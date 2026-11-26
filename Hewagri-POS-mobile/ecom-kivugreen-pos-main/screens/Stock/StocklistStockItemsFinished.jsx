@@ -37,11 +37,15 @@ export const StockFinishedScreen = ({ navigation, route }) => {
     // Filter products to only show finished/ecoulé items (qte <= 0 or qte <= qte_critique)
     const filterFinishedProducts = (stockRows) => {
         const finished: any[] = [];
+        let totalProducts = 0;
+        let finishedCount = 0;
+
         for (const stock of stockRows) {
             const finishedProducts = [];
             const { __tbl_ecom_produits, ...stockRest } = stock;
 
             for (const produit of __tbl_ecom_produits || []) {
+                totalProducts++;
                 const { __tbl_ecom_hasproducts, ...prodRest } = produit;
                 const { qte = 0, qte_critique = 0 } = __tbl_ecom_hasproducts || {};
 
@@ -49,8 +53,29 @@ export const StockFinishedScreen = ({ navigation, route }) => {
                 const numericQte = Number(qte);
                 const numericCritique = Number(qte_critique);
 
-                if (numericQte <= 0 || (numericCritique > 0 && numericQte <= numericCritique)) {
+                const isFinished = numericQte <= 0;
+                const isCritical = numericCritique > 0 && numericQte <= numericCritique;
+
+                if (isFinished || isCritical) {
+                    finishedCount++;
                     finishedProducts.push(produit);
+                    console.log('[StockFinishedScreen] FINISHED/CRITICAL:', {
+                        transaction: stock.transaction,
+                        produit: produit.produit,
+                        qte: numericQte,
+                        qte_critique: numericCritique,
+                        isFinished,
+                        isCritical
+                    });
+                } else {
+                    console.log('[StockFinishedScreen] IN STOCK:', {
+                        transaction: stock.transaction,
+                        produit: produit.produit,
+                        qte: numericQte,
+                        qte_critique: numericCritique,
+                        isFinished,
+                        isCritical
+                    });
                 }
             }
 
@@ -61,6 +86,8 @@ export const StockFinishedScreen = ({ navigation, route }) => {
                 });
             }
         }
+
+        console.log('[StockFinishedScreen] SUMMARY:', { totalProducts, finishedCount, finishedStockTransactions: finished.length });
         return finished;
     };
 
