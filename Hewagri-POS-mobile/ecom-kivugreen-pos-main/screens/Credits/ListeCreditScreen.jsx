@@ -110,44 +110,11 @@ export const ListeCreditScreen = ({ navigation, route }) => {
                 underlayColor={Colors.whiteColor}
                 onPress={() => {
                     if (step === 1) {
+                        const statusText = returnStatus({ status });
+                        const statusColor = status ? Colors.primaryColor : Colors.darkColor;
                         ref.current.pop({
-                            title: <Text style={{ fontFamily: "mons" }}>Informations sur le crédit</Text>,
-                            content: (
-                                <View style={{ width: 250 }}>
-                                    <Text style={{ fontFamily: "mons-e", fontSize: 14 }}>Montant</Text>
-                                    <Text style={{ fontFamily: "mons-b", fontSize: 14 }}>
-                                        {montant}{currency}
-                                    </Text>
-                                    <View style={{ marginTop: 10, width: "100%" }}>
-                                        <Text style={{ fontFamily: "mons-e", fontSize: 12 }}>
-                                            Nom: <Text style={{ fontFamily: "mons-b" }}>{nom || "---"}</Text>
-                                        </Text>
-                                        <Text style={{ fontFamily: "mons-e", fontSize: 12 }}>
-                                            Postnom: <Text style={{ fontFamily: "mons-b" }}>{postnom || "---"}</Text>
-                                        </Text>
-                                        <Text style={{ fontFamily: "mons-e", fontSize: 12 }}>
-                                            Prenom: <Text style={{ fontFamily: "mons-b" }}>{prenom || "---"}</Text>
-                                        </Text>
-                                        <Text style={{ fontFamily: "mons-e", fontSize: 12 }}>
-                                            Téléphone: <Text style={{ fontFamily: "mons-b" }}>{phone}</Text>
-                                        </Text>
-                                    </View>
-                                    <View style={{ marginTop: 10, width: "100%" }}>
-                                        <Text style={{ fontFamily: "mons-e", fontSize: 12 }}>
-                                            Etat de la démande:{" "}
-                                            <Text
-                                                style={{
-                                                    color: status ? Colors.primaryColor : Colors.darkColor,
-                                                    fontFamily: "mons",
-                                                    fontSize: Dims.titletextsize
-                                                }}
-                                            >
-                                                {returnStatus({ status })}
-                                            </Text>
-                                        </Text>
-                                    </View>
-                                </View>
-                            ),
+                            title: "Informations sur le crédit",
+                            content: `Montant: ${montant}${currency}\nNom: ${nom || "---"}\nPostnom: ${postnom || "---"}\nPrénom: ${prenom || "---"}\nTéléphone: ${phone}\nÉtat de la demande: ${statusText}`,
                             btns: [
                                 {
                                     text: 'Afficher tous les détails',

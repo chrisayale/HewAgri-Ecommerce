@@ -545,8 +545,8 @@ export const CreditsScreen = ({ route, navigation }) => {
                                 setstep(0)
                               } else {
                                 ref.current.confirm({
-                                  title: <Text style={{ fontFamily: "mons" }}>Carte non autorisée</Text>,
-                                  content: [<Text style={{ fontFamily: "mons-e" }}>Cette opération ne peut être effectuer car la carte scannée appartient à une coopérative autre que <Text style={{ fontFamily: "mons" }}>{cooperative}</Text> essayer avec une autre carte</Text>],
+                                  title: "Carte non autorisée",
+                                  content: `Cette opération ne peut être effectuer car la carte scannée appartient à une coopérative autre que ${cooperative}, essayer avec une autre carte`,
                                   ok: {
                                     text: "Réessayer",
                                     style: {

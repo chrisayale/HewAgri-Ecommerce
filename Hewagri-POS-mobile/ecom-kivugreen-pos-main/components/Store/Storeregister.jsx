@@ -96,31 +96,11 @@ export const StoreAsRegisterComponent = ({ isloading, zork = false }) => {
                                         key={randomLongNumber({ length: 5 })}
                                         onPress={() => {
                                             if (zork) {
+                                                const statusText = qte > qte_critique ? '✓ Suffisant' : '⚠ Critique';
+                                                const statusColor = qte > qte_critique ? Colors.successColor : Colors.dangerColor;
                                                 ref.current.confirm({
-                                                    title: <Text style={{ fontFamily: "mons" }}>Etat de ( {produit} )</Text>,
-                                                    content: [
-                                                        <View style={{ width: 300, padding: 8, paddingLeft: 12, }}>
-                                                            <Text style={{ fontFamily: "mons-e", fontSize: 12 }}>
-                                                                Produit: <Text style={{ fontFamily: "mons-b", color: Colors.primaryColor }}>{produit}</Text>
-                                                            </Text>
-                                                            <View style={{ flexDirection: "row", alignContent: "center", justifyContent: "flex-start", alignItems: "center" }}>
-                                                                <Text style={{ fontFamily: "mons-e", fontSize: 12 }}>Quantité disponible:</Text>
-                                                                {(qte > qte_critique)
-                                                                    ? <MaterialIcons name="arrow-drop-up" size={24} color={Colors.successColor} />
-                                                                    : <MaterialIcons name="arrow-drop-down" size={24} color={Colors.dangerColor} />
-                                                                }
-                                                                <Text style={{ fontFamily: "mons-b" }}>{qte} {unity}</Text>
-                                                            </View>
-                                                            <Text style={{ fontFamily: "mons-e", fontSize: 12 }}>Unité de mésure: <Text style={{ fontFamily: "mons-b" }}>{unity}</Text></Text>
-                                                            <Text style={{ fontFamily: "mons-e", fontSize: 12 }}>Prix unitaire: <Text style={{ fontFamily: "mons-b" }}>{prix_plus_commission} {currency}</Text></Text>
-                                                            <Text style={{ fontFamily: "mons-e", fontSize: 12 }}>Dernière mis à jour: <Text style={{ fontFamily: "mons-b" }}>{d}</Text></Text>
-                                                            <View>
-                                                                <Divider style={{ marginVertical: 5 }} />
-                                                                <Text style={{ fontFamily: "mons-e", fontSize: 12 }}>Prix unitaire</Text>
-                                                                <Text style={{ fontFamily: "mons-b", color: Colors.dangerColor, fontSize: 12 }}>{prix_plus_commission} {currency} / {unity}</Text>
-                                                            </View>
-                                                        </View>
-                                                    ],
+                                                    title: `État de stock - ${produit}`,
+                                                    content: `Produit: ${produit}\nQuantité disponible: ${qte} ${unity} (${statusText})\nUnité de mesure: ${unity}\nPrix unitaire: ${prix_plus_commission} ${currency}\nDernière mise à jour: ${d}\nPrix unitaire: ${prix_plus_commission} ${currency} / ${unity}`,
                                                     ok: {
                                                         text: "Modifier le prix sur le marché",
                                                         style: {
