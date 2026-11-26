@@ -126,7 +126,7 @@ export const LoadingSceen = ({ navigation }) => {
         ]).then((done) => {
           console.log('[LoadingScreen] DB result:', done);
 
-          if (done && done.length > 0) {
+          if (Array.isArray(done) && done.length > 0) {
             const user = done[0];
             const { token, idcooperative, typeaccount } = user;
             global.user = user;
