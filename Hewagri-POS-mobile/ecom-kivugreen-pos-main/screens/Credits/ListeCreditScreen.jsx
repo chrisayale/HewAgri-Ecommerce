@@ -50,7 +50,11 @@ export const ListeCreditScreen = ({ navigation, route }) => {
             columns: ['nom', 'phone', 'postnom'],
             keyword: k,
             cb: ({ rows, length }) => {
-                const l = step === 0 ? [...rows].filter(item => item['__tbl_ecom_user'] === null) : [...rows].filter(item => item['__tbl_ecom_user'] !== null)
+                // Pour la coopérative (step 0): crédits créés par l'admin plateforme (id_user = 1)
+                // Pour les membres (step 1): crédits créés par les membres (id_user !== 1)
+                const l = step === 0
+                    ? [...rows].filter(item => item.id_user === 1)
+                    : [...rows].filter(item => item.id_user !== 1)
                 setlist(l)
             }
         })
@@ -73,7 +77,11 @@ export const ListeCreditScreen = ({ navigation, route }) => {
                         postnom: c.__tbl_ecom_user && c.__tbl_ecom_user.postnom ? c.__tbl_ecom_user.postnom : '',
                         phone: c.__tbl_ecom_user && c.__tbl_ecom_user.phon ? c.__tbl_ecom_user.phone : ''
                     }))
-                    const l = step === 0 ? [...rows].filter(item => item['__tbl_ecom_user'] === null) : [...rows].filter(item => item['__tbl_ecom_user'] !== null)
+                    // Pour la coopérative (step 0): crédits créés par l'admin plateforme (id_user = 1)
+                    // Pour les membres (step 1): crédits créés par les membres (id_user !== 1)
+                    const l = step === 0
+                        ? [...rows].filter(item => item.id_user === 1)
+                        : [...rows].filter(item => item.id_user !== 1)
                     setlist(l)
                     settemps(rows)
                 } else {
@@ -274,10 +282,10 @@ export const ListeCreditScreen = ({ navigation, route }) => {
                                     const { selectedSegmentIndex } = nativeEvent;
                                     setstep(selectedSegmentIndex)
                                     if (selectedSegmentIndex === 1) {
-                                        const asForMembers = [...temps].filter(item => item['__tbl_ecom_user'] !== null)
+                                        const asForMembers = [...temps].filter(item => item.id_user !== 1)
                                         setlist(asForMembers)
                                     } else {
-                                        const asForMembers = [...temps].filter(item => item['__tbl_ecom_user'] === null)
+                                        const asForMembers = [...temps].filter(item => item.id_user === 1)
                                         setlist(asForMembers)
                                     }
                                 }}
