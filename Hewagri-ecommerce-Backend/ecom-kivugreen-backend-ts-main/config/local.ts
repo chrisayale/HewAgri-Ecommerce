@@ -1,4 +1,4 @@
-// Local development configuration
+// Local development configuration - using local Docker MySQL
 export default {
   "port": 3306,
   "host": "localhost",

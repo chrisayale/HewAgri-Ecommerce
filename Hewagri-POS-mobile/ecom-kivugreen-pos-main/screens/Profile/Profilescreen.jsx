@@ -1,6 +1,6 @@
 import { LinearGradient } from 'expo-linear-gradient';
 import * as React from 'react';
-import { View, Text, TouchableHighlight, ScrollView } from 'react-native';
+import { View, Text, TouchableHighlight, ScrollView, Platform } from 'react-native';
 import { Avatar } from 'react-native-elements';
 import { Colors } from '../../assets/colors/Colors';
 import { AntDesign, Entypo, Ionicons, Feather, MaterialIcons, Fontisto, FontAwesome, FontAwesome5, MaterialCommunityIcons, Zocial, Octicons } from '@expo/vector-icons';
@@ -11,59 +11,50 @@ import { onDeconnextion } from '../../services/communications';
 import { appname, endpoint } from '../../assets/configs/configs';
 import { emailValidator, returnInitialOfNames } from '../../assets/helper/helper.all';
 import { Footer } from '../../components/Footer/comp.footer';
-import RNRestart from 'react-native-restart';
 import { StatusBar } from 'react-native';
 import { Title } from '../../components/Title/Title';
 import { routes } from '../../assets/helper/helper.routes';
+import { handleLogout } from '../../assets/helper/helper.restart';
 
 export const ProfileScreen = ({ navigation }) => {
 
     const user = global && global['user'];
     const ref = React.useRef();
     const [showmore, setshowmore] = React.useState(true);
-    const { realid, avatar, nom, email } = user
+    const { realid, avatar, nom, email } = user;
 
     const handlDeconnexion = () => {
         ref.current.confirm({
-            title: <Text style={{ fontFamily: "mons", fontSize: Dims.titletextsize }}>Déconnexion </Text>,
-            content: [<Text style={{ fontFamily: "mons-e", fontSize: Dims.subtitletextsize, marginHorizontal: 25 }} >Vous êtes sur le point de vous déconnecter de cet appareil, voulez-vous vraiement continuer  ? </Text>],
+            title: "Déconnexion",
+            content: "Vous êtes sur le point de vous déconnecter de cet appareil, voulez-vous vraiment continuer ?",
             ok: {
-                text: 'Continue',
+                text: 'Continuer',
                 style: {
                     color: Colors.primaryColor,
                     fontFamily: 'mons'
                 },
-                callback: () => {
+                callback: async () => {
                     try {
-                        onDeconnextion((err, done) => {
-                            if (done) {
-                                Toast.show({
-                                    type: 'success',
-                                    text1: 'Logout',
-                                    text2: 'Successfuly loggedout',
-                                });
-                                RNRestart.Restart()
-                            } else {
-                                console.log("error => ", err);
-                                Toast.show({
-                                    type: 'error',
-                                    text1: 'Logout',
-                                    text2: 'An error occured, try again later !'
-                                });
-                            }
-                        })
+                        const success = await handleLogout(navigation, onDeconnextion);
+                        if (!success) {
+                            Toast.show({
+                                type: 'error',
+                                text1: 'Déconnexion',
+                                text2: 'Une erreur est survenue, veuillez réessayer plus tard !'
+                            });
+                        }
                     } catch (error) {
                         Toast.show({
                             type: 'error',
-                            text1: 'Logout',
-                            text2: 'An error occured, try again later !'
+                            text1: 'Déconnexion',
+                            text2: 'Une erreur est survenue, veuillez réessayer plus tard !'
                         });
                         console.log(error);
                     }
                 }
             },
             cancel: {
-                text: 'Cancel',
+                text: 'Annuler',
                 style: {
                     color: Colors.darkColor,
                     fontFamily: "mons-e"
@@ -223,7 +214,7 @@ export const ProfileScreen = ({ navigation }) => {
                                     <Text style={{ fontFamily: "mons-b", fontSize: Dims.subtitletextsize }}>Synchronisation</Text>
                                 </View>
                                 <View>
-                                    <Text>&nbsp;</Text>
+                                    <Text>{' '}</Text>
                                 </View>
                             </>
                         </TouchableHighlight>
@@ -418,7 +409,7 @@ export const ProfileScreen = ({ navigation }) => {
                                     <Text style={{ fontFamily: "mons-b", fontSize: Dims.subtitletextsize }}>Déconnexion </Text>
                                 </View>
                                 <View>
-                                    <Text>&nbsp;</Text>
+                                    <Text>{' '}</Text>
                                 </View>
                             </>
                         </TouchableHighlight>

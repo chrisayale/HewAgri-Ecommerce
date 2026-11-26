@@ -93,8 +93,8 @@ export const ApprovisionnemtScreen = ({ route, navigation }) => {
                                         navigation.navigate(routes['storagemaker'], { customer, item: str, cooperative: global.coopec, products })
                                     } else {
                                         ref.current.confirm({
-                                            title: <Text style={{ fontFamily: "mons" }}>Carte non autorisée</Text>,
-                                            content: [<Text style={{ fontFamily: "mons-e" }}>Cette opération ne peut être effectuer car la carte scannée appartient à une coopérative autre que <Text style={{ fontFamily: "mons" }}>{cooperative}</Text> essayer avec une autre carte</Text>],
+                                            title: "Carte non autorisée",
+                                            content: `Cette opération ne peut être effectuer car la carte scannée appartient à une coopérative autre que ${cooperative}, essayer avec une autre carte`,
                                             ok: {
                                                 text: "Réessayer",
                                                 style: {
@@ -117,8 +117,8 @@ export const ApprovisionnemtScreen = ({ route, navigation }) => {
                                     }
                                 } else {
                                     dialogbox.current.confirm({
-                                        title: <Text style={{ fontFamily: "mons" }}>Carte expirée</Text>,
-                                        content: [<Text style={{ fontFamily: "mons-e" }}>Cette opération ne peut être effectuer car la carte a déjà expiée; sa date d'expiration est <Text style={{ fontFamily: "mons" }}>{unixToDate({ unix: expiresin })}</Text> essayer avec une autre carte</Text>],
+                                        title: "Carte expirée",
+                                        content: `Cette opération ne peut être effectuer car la carte a déjà expiée; sa date d'expiration est ${unixToDate({ unix: expiresin })}, essayer avec une autre carte`,
                                         ok: {
                                             text: "Réessayer",
                                             style: {
@@ -141,8 +141,8 @@ export const ApprovisionnemtScreen = ({ route, navigation }) => {
                                 }
                             } else {
                                 dialogbox.current.confirm({
-                                    title: <Text style={{ fontFamily: "mons" }}>Lecteur QR Code</Text>,
-                                    content: [<Text style={{ fontFamily: "mons" }}>Le QRCode scanné est incorrect, veuillez scanner un QRCode qui est correcte</Text>],
+                                    title: "Lecteur QR Code",
+                                    content: "Le QRCode scanné est incorrect, veuillez scanner un QRCode qui est correcte",
                                     ok: {
                                         text: "Réessayer",
                                         style: {
@@ -165,8 +165,8 @@ export const ApprovisionnemtScreen = ({ route, navigation }) => {
                             }
                         } else {
                             dialogbox.current.confirm({
-                                title: <Text style={{ fontFamily: "mons" }}>Lecteur QR Code</Text>,
-                                content: [<Text style={{ fontFamily: "mons" }}>Le QRCode scanné est incorrect, veuillez scanner un QRCode qui est correcte</Text>],
+                                title: "Lecteur QR Code",
+                                content: "Le QRCode scanné est incorrect, veuillez scanner un QRCode qui est correcte",
                                 ok: {
                                     text: "Réessayer",
                                     style: {

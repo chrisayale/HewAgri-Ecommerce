@@ -122,8 +122,8 @@ const ScreenLivreurGetTheCommande = ({ navigation }) => {
                             _handleChangeState({ id_customer, transaction })
                         } else {
                             dialogbox.current.confirm({
-                                title: <Text style={{ fontFamily: "mons" }}>QR Code</Text>,
-                                content: [<Text style={{ fontFamily: "mons-e" }}>Cette opération ne peut être effectuer car le qr code que vous avez scanner est invalide, réessayer avec un QRCode valide</Text>],
+                                title: "QR Code",
+                                content: "Cette opération ne peut être effectuer car le qr code que vous avez scanner est invalide, réessayer avec un QRCode valide",
                                 ok: {
                                     text: "Réessayer",
                                     style: {
@@ -146,8 +146,8 @@ const ScreenLivreurGetTheCommande = ({ navigation }) => {
                         }
                     } else {
                         dialogbox.current.confirm({
-                            title: <Text style={{ fontFamily: "mons" }}>Lecteur QR Code</Text>,
-                            content: [<Text style={{ fontFamily: "mons" }}>Le QRCode scanné est incorrect, veuillez scanner un QRCode qui est correcte</Text>],
+                            title: "Lecteur QR Code",
+                            content: "Le QRCode scanné est incorrect, veuillez scanner un QRCode qui est correcte",
                             ok: {
                                 text: "Réessayer",
                                 style: {

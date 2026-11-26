@@ -35,8 +35,8 @@ export const NfcreaderScreen = ({ navigation, route }) => {
         })
         .catch(err => {
           dialogbox.current.confirm({
-            title: <Text style={{ fontFamily: "mons", fontSize: 14, color: Colors.dangerColor }}>Erreur de lecture | RFID</Text>,
-            content: [<Text style={{ fontFamily: "mons", fontSize: 13 }} >Une erreur vient de se produire lors de la lecture de la carte. Veuillez rapprocher la carte RFID tout prêt de l'appareil</Text>],
+            title: "Erreur de lecture | RFID",
+            content: "Une erreur vient de se produire lors de la lecture de la carte. Veuillez rapprocher la carte RFID tout prêt de l'appareil",
             ok: {
               text: "Reessayer",
               style: {
@@ -69,8 +69,8 @@ export const NfcreaderScreen = ({ navigation, route }) => {
       setonwait(false)
       // console.warn('Oops!', ex);
       dialogbox.current.confirm({
-        title: <Text style={{ fontFamily: "mons", fontSize: 14, color: Colors.dangerColor }}>Erreur de lecture | RFID</Text>,
-        content: [<Text style={{ fontFamily: "mons", fontSize: 13 }} >Une erreur vient de se produire lors de la lecture de la carte. Veuillez rapprocher la carte RFID tout prêt de l'appareil</Text>],
+        title: "Erreur de lecture | RFID",
+        content: "Une erreur vient de se produire lors de la lecture de la carte. Veuillez rapprocher la carte RFID tout prêt de l'appareil",
         ok: {
           text: "Reessayer",
           style: {

@@ -220,8 +220,8 @@ export const SigninScreen = ({ navigation, route }) => {
                 case 402:
                   setoutput("Votre compte n'est pas encore activé")
                   ref.current.confirm({
-                    title: <Text style={{ fontFamily: "mons", fontSize: Dims.titletextsize }}>Vérification compte</Text>,
-                    content: [<Text style={{ fontFamily: "mons-e", fontSize: Dims.subtitletextsize, marginHorizontal: 25 }} >Votre compte n'est pas encore activé, voulez-vous activer le compte</Text>],
+                    title: "Vérification compte",
+                    content: "Votre compte n'est pas encore activé, voulez-vous activer le compte ?",
                     ok: {
                       text: 'Vérifier le compte',
                       style: {

@@ -417,7 +417,7 @@ export const CreditsScreen = ({ route, navigation }) => {
                               maxLength={200}
                               keyboardType={"default"}
                               onChangeText={(t) => handleChange('motif')(`${t}`)}
-                              style={[input, { fontFamily: "mons", width: "100%", height: 100, fontSize: inputFontSize, textAlignVertical: 'top', paddingTop: 12 }]}
+                              style={[input, { fontFamily: "mons", width: "100%", height: 100, fontSize: inputFontSize, verticalAlign: 'top', paddingTop: 12 }]}
                             />
                           </View>
                           {errors.motif && <Text style={[inputErrorText, { fontSize: 12, marginTop: Spacing.xs }]}>{errors.motif}</Text>}
@@ -574,8 +574,8 @@ export const CreditsScreen = ({ route, navigation }) => {
                               }
                             } else {
                               ref.current.confirm({
-                                title: <Text style={{ fontFamily: "mons" }}>Carte non autorisée</Text>,
-                                content: [<Text style={{ fontFamily: "mons-e" }}>Cette opération ne peut être effectuer car la carte scannée appartient à une coopérative autre que <Text style={{ fontFamily: "mons" }}>{cooperative}</Text> essayer avec une autre carte</Text>],
+                                title: "Carte non autorisée",
+                                content: `Cette opération ne peut être effectuer car la carte scannée appartient à une coopérative autre que ${cooperative}, essayer avec une autre carte`,
                                 ok: {
                                   text: "Réessayer",
                                   style: {
@@ -604,8 +604,8 @@ export const CreditsScreen = ({ route, navigation }) => {
                           })
                         } else {
                           ref.current.confirm({
-                            title: <Text style={{ fontFamily: "mons" }}>Carte expirée</Text>,
-                            content: [<Text style={{ fontFamily: "mons-e" }}>Cette opération ne peut être effectuer car la carte a déjà expiée; sa date d'expiration est <Text style={{ fontFamily: "mons" }}>{unixToDate({ unix: expiresin })}</Text> essayer avec une autre carte</Text>],
+                            title: "Carte expirée",
+                            content: `Cette opération ne peut être effectuer car la carte a déjà expiée; sa date d'expiration est ${unixToDate({ unix: expiresin })} essayer avec une autre carte`,
                             ok: {
                               text: "Réessayer",
                               style: {
@@ -628,8 +628,8 @@ export const CreditsScreen = ({ route, navigation }) => {
                         }
                       } else {
                         ref.current.confirm({
-                          title: <Text style={{ fontFamily: "mons" }}>Carte non autorisée</Text>,
-                          content: [<Text style={{ fontFamily: "mons-e" }}>Cette opération ne peut être effectuer car la carte scannée appartient à une coopérative autre que <Text style={{ fontFamily: "mons" }}>{cooperative}</Text> essayer avec une autre carte</Text>],
+                          title: "Carte non autorisée",
+                          content: `Cette opération ne peut être effectuer car la carte scannée appartient à une coopérative autre que ${cooperative}, essayer avec une autre carte`,
                           ok: {
                             text: "Réessayer",
                             style: {
@@ -652,8 +652,8 @@ export const CreditsScreen = ({ route, navigation }) => {
                       }
                     } else {
                       ref.current.confirm({
-                        title: <Text style={{ fontFamily: "mons" }}>Lecteur QR Code</Text>,
-                        content: [<Text style={{ fontFamily: "mons" }}>Le QRCode scanné est incorrect, veuillez scanner un QRCode qui est correcte</Text>],
+                        title: "Lecteur QR Code",
+                        content: "Le QRCode scanné est incorrect, veuillez scanner un QRCode qui est correcte",
                         ok: {
                           text: "Réessayer",
                           style: {
@@ -676,8 +676,8 @@ export const CreditsScreen = ({ route, navigation }) => {
                     }
                   } else {
                     ref.current.confirm({
-                      title: <Text style={{ fontFamily: "mons" }}>Lecteur QR Code</Text>,
-                      content: [<Text style={{ fontFamily: "mons" }}>Le QRCode scanné est incorrect, veuillez scanner un QRCode qui est correcte</Text>],
+                      title: "Lecteur QR Code",
+                      content: "Le QRCode scanné est incorrect, veuillez scanner un QRCode qui est correcte",
                       ok: {
                         text: "Réessayer",
                         style: {

@@ -8,15 +8,12 @@ import { Dims } from '../../assets/dimensions/Dimemensions';
 import DialogBox from 'react-native-dialogbox';
 import Toast from 'react-native-toast-message';
 import { onDeconnextion } from '../../services/communications';
-import * as Updates from 'expo-updates';
-import * as Linking from 'expo-linking';
 import { appname } from '../../assets/configs/configs';
 import { emailValidator, returnInitialOfNames } from '../../assets/helper/helper.all';
 import { Footer } from '../../components/Footer/comp.footer';
-import RNRestart from 'react-native-restart';
-import { StatusBar } from 'react-native';
 import { Title } from '../../components/Title/Title';
 import { routes } from '../../assets/helper/helper.routes';
+import { handleLogout } from '../../assets/helper/helper.restart';
 
 export const ProfileLivreurScreen = ({ navigation }) => {
 
@@ -26,45 +23,36 @@ export const ProfileLivreurScreen = ({ navigation }) => {
 
     const handlDeconnexion = () => {
         ref.current.confirm({
-            title: <Text style={{ fontFamily: "mons", fontSize: Dims.titletextsize }}>Déconnexion </Text>,
-            content: [<Text style={{ fontFamily: "mons-e", fontSize: Dims.subtitletextsize, marginHorizontal: 25 }} >Vous êtes sur le point de vous déconnecter de cet appareil, voulez-vous vraiement continuer  ? </Text>],
+            title: "Déconnexion",
+            content: "Vous êtes sur le point de vous déconnecter de cet appareil, voulez-vous vraiment continuer ?",
             ok: {
-                text: 'Continue',
+                text: 'Continuer',
                 style: {
                     color: Colors.primaryColor,
                     fontFamily: 'mons'
                 },
-                callback: () => {
+                callback: async () => {
                     try {
-                        onDeconnextion((err, done) => {
-                            if (done) {
-                                Toast.show({
-                                    type: 'success',
-                                    text1: 'Logout',
-                                    text2: 'Successfuly loggedout',
-                                });
-                                RNRestart.Restart()
-                            } else {
-                                console.log("error => ", err);
-                                Toast.show({
-                                    type: 'error',
-                                    text1: 'Logout',
-                                    text2: 'An error occured, try again later !'
-                                });
-                            }
-                        })
+                        const success = await handleLogout(navigation, onDeconnextion);
+                        if (!success) {
+                            Toast.show({
+                                type: 'error',
+                                text1: 'Déconnexion',
+                                text2: 'Une erreur est survenue, veuillez réessayer plus tard !'
+                            });
+                        }
                     } catch (error) {
                         Toast.show({
                             type: 'error',
-                            text1: 'Logout',
-                            text2: 'An error occured, try again later !'
+                            text1: 'Déconnexion',
+                            text2: 'Une erreur est survenue, veuillez réessayer plus tard !'
                         });
                         console.log(error);
                     }
                 }
             },
             cancel: {
-                text: 'Cancel',
+                text: 'Annuler',
                 style: {
                     color: Colors.darkColor,
                     fontFamily: "mons-e"
@@ -214,7 +202,7 @@ export const ProfileLivreurScreen = ({ navigation }) => {
                                     <Text style={{ fontFamily: "mons-b", fontSize: Dims.subtitletextsize }}>Synchronisation</Text>
                                 </View>
                                 <View>
-                                    <Text>&nbsp;</Text>
+                                    <Text>{' '}</Text>
                                 </View>
                             </>
                         </TouchableHighlight>
@@ -409,7 +397,7 @@ export const ProfileLivreurScreen = ({ navigation }) => {
                                     <Text style={{ fontFamily: "mons-b", fontSize: Dims.subtitletextsize }}>Déconnexion </Text>
                                 </View>
                                 <View>
-                                    <Text>&nbsp;</Text>
+                                    <Text>{' '}</Text>
                                 </View>
                             </>
                         </TouchableHighlight>

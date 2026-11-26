@@ -60,12 +60,12 @@ export const Title = ({ title, subtitle, action, navigation }) => {
                             title={<Text style={{fontFamily: "mons-e"}}>Paramètres</Text>}
                         />
                         <Divider />
-                        <Menu.Item 
+                        <Menu.Item
                             icon={() => (<FontAwesome name="sign-out" size={Dims.iconsize - 5} color="black" />) }
                             onPress={() => {
                                 ref.current.confirm({
-                                    title: <Text style={{ fontFamily: "mons", fontSize: Dims.titletextsize }}>Déconnexion</Text>,
-                                    content: [<Text style={{ fontFamily: "mons-e", fontSize: Dims.subtitletextsize, marginHorizontal: 25 }} >Vous êtes sur le point de vous déconnectez de cet appareil, voulez-vous vraiement continuer </Text>],
+                                    title: "Déconnexion",
+                                    content: "Vous êtes sur le point de vous déconnectez de cet appareil, voulez-vous vraiment continuer ?",
                                     ok: {
                                         text: 'Continuer',
                                         style: {
@@ -82,7 +82,7 @@ export const Title = ({ title, subtitle, action, navigation }) => {
                                         }
                                     },
                                 })
-                            }} 
+                            }}
                             title={<Text style={{fontFamily: "mons-e"}}>Déconnexion</Text>}
                         />
                     </Menu>

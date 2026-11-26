@@ -107,8 +107,8 @@ const ScreenCoopecScanCard = ({ navigation }) => {
                             // _handleChangeState({ id_customer, transaction })
                         } else {
                             dialogbox.current.confirm({
-                                title: <Text style={{ fontFamily: "mons" }}>Carte expirée</Text>,
-                                content: [<Text style={{ fontFamily: "mons-e" }}>Cette opération ne peut être effectuer car la carte a déjà expiée; sa date d'expiration est <Text style={{ fontFamily: "mons" }}>{unixToDate({ unix: expiresin })}</Text> essayer avec une autre carte</Text>],
+                                title: "Carte expirée",
+                                content: "Cette opération ne peut être effectuer car la carte a déjà expiée, essayer avec une autre carte",
                                 ok: {
                                     text: "Réessayer",
                                     style: {
@@ -131,8 +131,8 @@ const ScreenCoopecScanCard = ({ navigation }) => {
                         }
                     } else {
                         dialogbox.current.confirm({
-                            title: <Text style={{ fontFamily: "mons" }}>Lecteur QR Code</Text>,
-                            content: [<Text style={{ fontFamily: "mons" }}>Le QRCode scanné est incorrect, veuillez scanner un QRCode qui est correcte</Text>],
+                            title: "Lecteur QR Code",
+                            content: "Le QRCode scanné est incorrect, veuillez scanner un QRCode qui est correcte",
                             ok: {
                                 text: "Réessayer",
                                 style: {

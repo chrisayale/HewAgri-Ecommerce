@@ -76,8 +76,8 @@ export const Searchscreen = ({ navigation, route }) => {
                 }}
                 onPress={(e) => {
                     dialogbox.current.confirm({
-                        title: <Text style={{ fontFamily: "mons", fontSize: 17, color: Colors.primaryColor }}>Permis | {perminumber}</Text>,
-                        content: [<Text style={{ fontFamily: "mons", fontSize: 13 }} >permis <Text style={{ color: Colors.primaryColor }}>{item['code_permi']}</Text>, appartenant {`\n`} à {nom} {postnom}</Text>],
+                        title: `Permis | ${perminumber}`,
+                        content: `permis ${item['code_permi']}, appartenant à ${nom} ${postnom}`,
                         ok: {
                             text: "Afficher",
                             style: {

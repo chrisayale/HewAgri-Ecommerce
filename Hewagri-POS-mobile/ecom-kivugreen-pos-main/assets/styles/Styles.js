@@ -19,8 +19,28 @@ export function sanitizeStyle(style) {
   for (const [key, value] of Object.entries(style)) {
     if (value !== undefined && value !== null) {
       // Skip web-incompatible style properties
-      if (key === 'boxShadow' || (Platform.OS === 'web' && key === 'elevation')) {
-        continue;
+      // On web, skip React Native shadow props (use boxShadow instead)
+      // On native, skip boxShadow (use shadow*/elevation instead)
+      if (Platform.OS === 'web') {
+        if (key === 'boxShadow') continue; // Will be handled by the shadow token's boxShadow
+        if (key === 'elevation') continue;
+        if (key === 'shadowColor') continue;
+        if (key === 'shadowOffset') continue;
+        if (key === 'shadowOpacity') continue;
+        if (key === 'shadowRadius') continue;
+        // Skip textAlignVertical on web
+        if (key === 'textAlignVertical') continue;
+        // Skip props that are native-only or have no effect on web
+        if (key === 'pointerEvents') continue;
+        if (key === 'returnKeyType') continue;
+        if (key === 'selectable') continue;
+        if (key === 'keyboardType') continue;
+        if (key === 'numberOfLines') continue;
+        if (key === 'accessibilityRole') continue;
+        if (key === 'accessibilityDisabled') continue;
+      } else {
+        // On native, skip boxShadow
+        if (key === 'boxShadow') continue;
       }
       if (typeof value === 'object' && !Array.isArray(value)) {
         sanitized[key] = sanitizeStyle(value);

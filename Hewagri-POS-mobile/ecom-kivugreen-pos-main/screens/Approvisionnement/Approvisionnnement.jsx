@@ -142,8 +142,8 @@ export const ApprovionnementScreen = ({ route, navigation }) => {
                     // setshowform(true)
                 } else {
                     ref.current.confirm({
-                        title: <Text style={{ fontFamily: "mons" }}>Carte non autorisée</Text>,
-                        content: [<Text style={{ fontFamily: "mons-e" }}>Cette opération ne peut être effectuer car la carte scannée appartient à une coopérative autre que <Text style={{ fontFamily: "mons" }}>{cooperative}</Text> essayer avec une autre carte</Text>],
+                        title: "Carte non autorisée",
+                        content: `Cette opération ne peut être effectuer car la carte scannée appartient à une coopérative autre que ${cooperative}, essayer avec une autre carte`,
                         ok: {
                             text: "Réessayer",
                             style: {
@@ -171,8 +171,8 @@ export const ApprovionnementScreen = ({ route, navigation }) => {
                 }
             } else {
                 ref.current.confirm({
-                    title: <Text style={{ fontFamily: "mons" }}>Carte non autorisée</Text>,
-                    content: [<Text style={{ fontFamily: "mons-e" }}>Cette opération ne peut être effectuer car la carte scannée appartient à une coopérative autre que <Text style={{ fontFamily: "mons" }}>{cooperative}</Text> essayer avec une autre carte</Text>],
+                    title: "Carte non autorisée",
+                    content: `Cette opération ne peut être effectuer car la carte scannée appartient à une coopérative autre que ${cooperative}, essayer avec une autre carte`,
                     ok: {
                         text: "Réessayer",
                         style: {
@@ -464,25 +464,25 @@ export const ApprovionnementScreen = ({ route, navigation }) => {
                         <TouchableHighlight
                             onPress={() => {
                                 ref.current.confirm({
-                                    title: <Text style={{ fontFamily: "mons", fontSize: Dims.titletextsize }}>Approvisionnement</Text>,
-                                    content: [<Text style={{ fontFamily: "mons-e", fontSize: Dims.subtitletextsize, marginHorizontal: 25 }} >Vous êtes sur le point de faire un approvisionnement dans le stock cooperative, voulez-vous vraiement continuer ?</Text>],
-                                    ok: {
-                                        text: 'Confirmer',
-                                        style: {
-                                            color: Colors.primaryColor,
-                                            fontFamily: 'mons'
-                                        },
-                                        callback: () => handleApprovisionnement()
+                                title: "Approvisionnement",
+                                content: "Vous êtes sur le point de faire un approvisionnement dans le stock cooperative, voulez-vous vraiment continuer ?",
+                                ok: {
+                                    text: 'Confirmer',
+                                    style: {
+                                        color: Colors.primaryColor,
+                                        fontFamily: 'mons'
+                                    },
+                                    callback: () => handleApprovisionnement()
 
-                                    },
-                                    cancel: {
-                                        text: 'Annuler',
-                                        style: {
-                                            color: Colors.darkColor,
-                                            fontFamily: "mons-e"
-                                        }
-                                    },
-                                })
+                                },
+                                cancel: {
+                                    text: 'Annuler',
+                                    style: {
+                                        color: Colors.darkColor,
+                                        fontFamily: "mons-e"
+                                    }
+                                },
+                            })
                             }}
                             disabled={isloading || Object.keys(items).length <= 0}
                             underlayColor={Colors.primaryColor}

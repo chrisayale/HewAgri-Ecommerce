@@ -41,31 +41,10 @@ export const Memberslist = ({ route, navigation }) => {
                 <TouchableHighlight
                     underlayColor={"transparent"}
                     onPress={() => {
+                        const memberInfo = `ID Membre: ${asid || "---"}\nMembre depuis: ${createdAt || "---"}\nNom: ${nom || "---"}\nPostnom: ${postnom || "---"}\nPrénom: ${prenom || "---"}\nTéléphone: ${phone || "---"}\nEmail: ${trucString({ nomItem: email, longueurMax: 20 }) || "---"}\nDate d'expiration: ${date_expiration || "---"}`;
                         ref.current.tip({
-                            title: <Text style={{ fontFamily: "mons", fontSize: Dims.titletextsize }}>Informations sur le membre </Text>,
-                            content: [<View style={{ width: 250 }}>
-                                <View style={{ flexDirection: "column", width: "100%" }}>
-                                    <View>
-                                        <Text style={{ fontFamily: "mons-e", fontSize: 13 }}>ID Membre:
-                                            <Text style={{ fontFamily: "mons-b", color: Colors.primaryColor }}>{" "}{`${asid || "---"}`}</Text>
-                                        </Text>
-                                    </View>
-                                    <View>
-                                        <Text style={{ fontFamily: "mons-e", fontSize: 14 }}>Membre depuis</Text>
-                                        <Text style={{ fontFamily: "mons-b", fontSize: 14 }}>{`${createdAt} || "---"`}</Text>
-                                        <View style={{ marginTop: 10, width: "100%" }}>
-                                            <Text style={{ fontFamily: "mons-e", fontSize: 12 }}>Nom: <Text style={{ fontFamily: "mons-b" }}>{`${nom || "---"}`}</Text></Text>
-                                            <Text style={{ fontFamily: "mons-e", fontSize: 12 }}>Postnom: <Text style={{ fontFamily: "mons-b" }}>{`${postnom || "---"}`}</Text></Text>
-                                            <Text style={{ fontFamily: "mons-e", fontSize: 12 }}>Prenom: <Text style={{ fontFamily: "mons-b" }}>{`${prenom || "---"}`}</Text></Text>
-                                        </View>
-                                        <View style={{ marginTop: 10, width: "100%" }}>
-                                            <Text style={{ fontFamily: "mons-e", fontSize: 12 }}>Téléphone: <Text style={{ fontFamily: "mons-b" }}>{`${phone}`}</Text></Text>
-                                            <Text style={{ fontFamily: "mons-e", fontSize: 11 }}>Email: <Text style={{ fontFamily: "mons-b" }}>{`${trucString({ nomItem: email, longueurMax: 20 }) || "---"}`}</Text></Text>
-                                            <Text style={{ fontFamily: "mons-e", fontSize: 12 }}>Date d'expiration: <Text style={{ fontFamily: "mons-b", color: Colors.dangerColor }}>{`${date_expiration || "---"}`}</Text></Text>
-                                        </View>
-                                    </View>
-                                </View>
-                            </View>],
+                            title: "Informations sur le membre",
+                            content: memberInfo,
                             btn: {
                                 text: 'OK',
                                 style: {
@@ -126,15 +105,28 @@ export const Memberslist = ({ route, navigation }) => {
         setisloading(true)
         onRunExternalRQST({
             method: "GET",
-            url: `/cooperatives/cooperative/${idcooperative}`
+            url: `/members/list/bycooperative/${idcooperative}`
         }, (err, done) => {
             setisloading(false)
             if (done) {
                 const { status, message, data } = done;
                 if (status === 200) {
-                    const { __tbl_ecom_users } = data || {};
-                    setlist(__tbl_ecom_users || [])
-                    settemps(__tbl_ecom_users || [])
+                    const { rows } = data || {};
+                    // Transform the response to match expected format with __tbl_ecom_hasmembers
+                    const transformed = (rows || []).map(item => ({
+                        ...item.__tbl_ecom_user,
+                        __tbl_ecom_hasmembers: {
+                            id: item.id,
+                            carte: item.carte,
+                            date_expiration: item.date_expiration,
+                            date_expiration_unix: item.date_expiration_unix,
+                            is_payed: item.is_payed,
+                            createdAt: item.createdAt,
+                            updatedAt: item.updatedAt
+                        }
+                    }));
+                    setlist(transformed)
+                    settemps(transformed)
                 } else {
                     settemps([])
                     setlist([])
