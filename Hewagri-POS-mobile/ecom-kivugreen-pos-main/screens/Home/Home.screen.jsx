@@ -17,21 +17,57 @@ export const HomeScreen = ({ navigation }) => {
   const [inf, setinf] = React.useState({});
   const [isloading, setisloading] = React.useState(false)
   const tooltipRef = React.useRef(null);
-  const { num_enregistrement, phone, sigle, cooperative, adresse, __tbl_ecom_users = [], id: idcooperative } = global.coopec || {}
+  const { num_enregistrement, phone, sigle, cooperative, adresse, id: idcooperative } = global.coopec || {}
+
+  // Fetch member count from the correct API endpoint
+  const fetchMemberCount = async () => {
+    if (!idcooperative) return 0;
+    return new Promise((resolve) => {
+      onRunExternalRQST({
+        method: "GET",
+        url: `/members/list/bycooperative/${idcooperative}`
+      }, (err, done) => {
+        if (done) {
+          const { status, data } = done;
+          if (status === 200) {
+            const { count, rows } = data || {};
+            console.log('[HomeScreen] Member count fetched:', { count, rowsLength: rows?.length });
+            resolve(count || rows?.length || 0);
+          } else {
+            console.warn('[HomeScreen] Failed to fetch member count:', message);
+            resolve(0);
+          }
+        } else {
+          console.error('[HomeScreen] Member count fetch error:', err);
+          resolve(0);
+        }
+      })
+    });
+  };
 
   const __ = async () => {
     setisloading(true)
-    onRunExternalRQST({
-      method: "GET",
-      url: `/cooperatives/cooperative/${idcooperative}`
-    }, (err, done) => {
+    try {
+      // Fetch cooperative info and member count in parallel
+      const [coopDone, memberCount] = await Promise.all([
+        new Promise((resolve) => {
+          onRunExternalRQST({
+            method: "GET",
+            url: `/cooperatives/cooperative/${idcooperative}`
+          }, (err, done) => resolve({ err, done }));
+        }),
+        fetchMemberCount()
+      ]);
+
+      const { err, done } = coopDone;
       setisloading(false)
       console.log('[HomeScreen] Cooperative fetch response:', { err, done });
+
       if (done) {
         const { status, message, data } = done;
         if (status === 200) {
           global.coopec = data;
-          const { num_enregistrement: newNumEnregistrement, phone: newPhone, sigle: newSigle, cooperative: newCooperative, adresse: newAdresse, __tbl_ecom_users: newUsers = [] } = data || {};
+          const { num_enregistrement: newNumEnregistrement, phone: newPhone, sigle: newSigle, cooperative: newCooperative, adresse: newAdresse, __tbl_ecom_user: newUser = {} } = data || {};
           setinf({
             ...(global['user'] || {}),
             num_enregistrement: newNumEnregistrement ?? num_enregistrement,
@@ -39,7 +75,7 @@ export const HomeScreen = ({ navigation }) => {
             sigle: newSigle ?? sigle,
             cooperative: newCooperative ?? cooperative,
             adresse: newAdresse ?? adresse,
-            nombre_membres: Array.from(newUsers).length
+            nombre_membres: memberCount
           })
         } else {
           Snackbar.show({
@@ -56,7 +92,15 @@ export const HomeScreen = ({ navigation }) => {
           backgroundColor: Colors.dangerColor
         });
       }
-    })
+    } catch (error) {
+      setisloading(false)
+      console.error('[HomeScreen] Error in refresh:', error);
+      Snackbar.show({
+        text: "Erreur lors du rafraîchissement",
+        duration: Snackbar.LENGTH_LONG,
+        backgroundColor: Colors.dangerColor
+      });
+    }
   }
 
   React.useEffect(() => {
@@ -150,7 +194,9 @@ export const HomeScreen = ({ navigation }) => {
                   <View style={{ marginTop: 10, alignContent: "center" }}>
                     <Text style={{ fontFamily: "mons-e", color: Colors.pillColor, textAlign: "center" }}>Nombre membres</Text>
                     <Text style={{ fontFamily: "mons", color: Colors.pillColor, textAlign: "center" }}>
-                      {inf && inf['nombre_membres'] ? String(inf['nombre_membres']).concat(" Membre ( s ) ") : '0 Membre ( s )'}
+                      {inf && inf['nombre_membres'] !== undefined
+                        ? `${inf['nombre_membres']} Membre${inf['nombre_membres'] > 1 ? 's' : ''}`
+                        : '0 Membre'}
                     </Text>
                   </View>
                   <MaterialIcons name="arrow-drop-down" size={24} color={Colors.whiteColor} />
