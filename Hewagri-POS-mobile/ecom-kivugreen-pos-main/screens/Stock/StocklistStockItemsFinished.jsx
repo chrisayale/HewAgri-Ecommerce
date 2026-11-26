@@ -26,7 +26,7 @@ export const StockFinishedScreen = ({ navigation, route }) => {
     const __onSearch = async ({ k }) => {
         handleSearch({
             rows: temps,
-            columns: ['transaction'],
+            columns: ['transaction', 'produit'],
             keyword: k,
             cb: ({ rows, length }) => {
                 setlist(rows)
@@ -34,31 +34,65 @@ export const StockFinishedScreen = ({ navigation, route }) => {
         })
     }
 
+    // Filter products to only show finished/ecoulé items (qte <= 0 or qte <= qte_critique)
+    const filterFinishedProducts = (stockRows) => {
+        const finished: any[] = [];
+        for (const stock of stockRows) {
+            const finishedProducts = [];
+            const { __tbl_ecom_produits, ...stockRest } = stock;
+
+            for (const produit of __tbl_ecom_produits || []) {
+                const { __tbl_ecom_hasproducts, ...prodRest } = produit;
+                const { qte = 0, qte_critique = 0 } = __tbl_ecom_hasproducts || {};
+
+                // Consider finished if quantity is 0 or <= critical quantity
+                const numericQte = Number(qte);
+                const numericCritique = Number(qte_critique);
+
+                if (numericQte <= 0 || (numericCritique > 0 && numericQte <= numericCritique)) {
+                    finishedProducts.push(produit);
+                }
+            }
+
+            if (finishedProducts.length > 0) {
+                finished.push({
+                    ...stockRest,
+                    __tbl_ecom_produits: finishedProducts
+                });
+            }
+        }
+        return finished;
+    };
+
     const __onLoad = async () => {
         setisloading(true)
         onRunExternalRQST({
             method: "GET",
-            url: `/stocks/stock/finished/${idcooperative}`
+            url: `/stocks/stock/${idcooperative}`
         }, (errr, done) => {
             setisloading(false)
+            console.log('[StockFinishedScreen] API Response:', { errr, done });
             if (done) {
                 const { data, message, status } = done
                 if (status === 200) {
-                    const { rows, } = data
-                    setlist(rows)
-                    settemps(rows)
+                    const { rows } = data
+                    // Filter to show only finished/ecoulé products
+                    const finishedRows = filterFinishedProducts(rows);
+                    console.log('[StockFinishedScreen] Total rows:', rows.length, '| Finished rows:', finishedRows.length);
+                    setlist(finishedRows)
+                    settemps(finishedRows)
                 } else {
                     setlist([])
                     settemps([])
                     Snackbar.show({
-                        text: "Erreur de chargement veuillez réessayez encore",
+                        text: message || "Erreur de chargement veuillez réessayez encore",
                         duration: Snackbar.LENGTH_LONG,
                         backgroundColor: Colors.dangerColor
                     });
                 }
             } else {
-                settemps(rows)
                 setlist([])
+                settemps([])
                 Snackbar.show({
                     text: "Erreur de chargement veuillez réessayez encore",
                     duration: Snackbar.LENGTH_LONG,
@@ -94,15 +128,21 @@ export const StockFinishedScreen = ({ navigation, route }) => {
                                     </View>
                                 </View>
                                 <View style={{ marginTop: 10 }}>
-                                    <Text style={{ fontFamily: "mons-e" }}>Produits approvionnés ({Array.from(__tbl_ecom_produits).length})</Text>
+                                    <Text style={{ fontFamily: "mons-e", color: Colors.dangerColor }}>Produits écoulés ({Array.from(__tbl_ecom_produits).length})</Text>
                                     <View>
                                         {Array.from(__tbl_ecom_produits).map((prd, index) => {
                                             const { produit, __tbl_ecom_hasproducts, __tbl_ecom_unitesmesures } = prd;
                                             const { unity } = __tbl_ecom_unitesmesures;
-                                            const { qte, prix_unitaire, currency } = __tbl_ecom_hasproducts
+                                            const { qte, prix_unitaire, currency, qte_critique } = __tbl_ecom_hasproducts
+                                            const statusText = Number(qte) <= 0 ? 'Écoulé' : `Critique (≤${qte_critique})`;
+                                            const statusColor = Number(qte) <= 0 ? Colors.dangerColor : Colors.warningColor;
                                             return (
                                                 <View style={{}} key={index}>
-                                                    <Text style={{ fontFamily: "mons" }}>{produit} | Qte. :{qte}{unity} | Prix :{prix_unitaire}{currency} </Text>
+                                                    <Text style={{ fontFamily: "mons", fontSize: 12 }}>
+                                                        {produit} | Qte: {qte}{unity} | Prix: {prix_unitaire}{currency}
+                                                        {'\n'}
+                                                        <Text style={{ color: statusColor, fontFamily: "mons-b" }}>[{statusText}]</Text>
+                                                    </Text>
                                                 </View>
                                             )
                                         })}
@@ -129,7 +169,7 @@ export const StockFinishedScreen = ({ navigation, route }) => {
     return (
         <>
             <View style={{ backgroundColor: Colors.whiteColor, flex: 1 }} >
-                <Title title={"Stock ecoulé"} subtitle={"Liste des produits disponibles dans le stock"} navigation={navigation} />
+                <Title title={"Stock écoulé"} subtitle={"Produits à quantité 0 ou quantité critique"} navigation={navigation} />
                 <View style={{ flexDirection: "column", alignSelf: "center", width: "100%", paddingTop: 8, paddingHorizontal: 12, backgroundColor: Colors.primaryColor }}>
                     <View style={{
                         flexDirection: "column",
@@ -139,7 +179,7 @@ export const StockFinishedScreen = ({ navigation, route }) => {
                         alignItems: "center"
                     }}>
                         <TextInput
-                            placeholder="ex: P1..."
+                            placeholder="ex: P1... (recherche par transaction ou produit)"
                             value={keyword}
                             maxLength={60}
                             returnKeyType="next"
@@ -158,16 +198,6 @@ export const StockFinishedScreen = ({ navigation, route }) => {
                                 color: Colors.primaryColor
                             }}
                         />
-                        {/* <TouchableHighlight
-                            underlayColor={Colors.pillColor}
-                            style={[btn, { backgroundColor: Colors.whiteColor, marginVertical: 20, elevation: 8 }]}
-                            onPress={__onSearch}
-                        >
-                            <View style={{ flexDirection: "row", alignContent: "center", alignItems: "center", justifyContent: "center", paddingVertical: 5, height: 48 }}>
-                                <Ionicons name='search' color={Colors.primaryColor} size={25} />
-                                <Text style={{ fontFamily: "mons-b", color: Colors.primaryColor, paddingLeft: 12 }}>Chercher</Text>
-                            </View>
-                        </TouchableHighlight> */}
                     </View>
                 </View>
                 <View style={{ paddingHorizontal: 10, marginVertical: 10 }}>
@@ -185,20 +215,6 @@ export const StockFinishedScreen = ({ navigation, route }) => {
                         />}
                     />
                 </View>
-                {/* <Spinner
-                    overlayColor='rgba(0,0,0,.9)'
-                    visible={isloading}
-                    size={100}
-                    color={Colors.primaryColor}
-                    textContent={<View style={{ flexDirection: "column", alignContent: "center", alignItems: "center" }}>
-                        <Text style={{ fontSize: 25, fontFamily: "mons", color: Colors.primaryColor }}>Chargement en cours</Text>
-                        <Text style={{ fontFamily: "mons-e", color: Colors.primaryColor }}>Envoie de la requête de connexion en cours veuillez pationtez</Text>
-                    </View>}
-                    textStyle={{
-                        alignSelf: "center",
-
-                    }}
-                /> */}
             </View>
         </>
     )
