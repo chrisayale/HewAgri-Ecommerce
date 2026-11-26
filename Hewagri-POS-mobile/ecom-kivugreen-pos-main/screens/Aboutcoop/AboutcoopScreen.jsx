@@ -6,12 +6,53 @@ import { Dims } from '../../assets/dimensions/Dimemensions';
 import { Footer } from '../../components/Footer/comp.footer';
 import { Title } from '../../components/Title/Title';
 import { Divider } from 'react-native-elements';
+import { onRunExternalRQST } from '../../services/communications';
 
 export const AboutcoopScreen = ({ navigation }) => {
-    const { sigle, cooperative, logo, isformel, email, phone, num_enregistrement, adresse, description, coordonnees_gps, __tbl_ecom_province, __tbl_ecom_territoire, __tbl_ecom_users } = global.coopec || {}
+    const { sigle, cooperative, logo, isformel, email, phone, num_enregistrement, adresse, description, coordonnees_gps, __tbl_ecom_province, __tbl_ecom_territoire, id: idcooperative } = global.coopec || {}
 
-    // Safely get member count - __tbl_ecom_users might be undefined if not included in API response
-    const memberCount = __tbl_ecom_users?.length ?? 0;
+    const [memberCount, setMemberCount] = React.useState(0);
+    const [isLoading, setIsLoading] = React.useState(true);
+
+    // Fetch member count from the same API endpoint as HomeScreen
+    const fetchMemberCount = React.useCallback(async () => {
+        if (!idcooperative) {
+            setMemberCount(0);
+            setIsLoading(false);
+            return;
+        }
+
+        try {
+            onRunExternalRQST({
+                method: "GET",
+                url: `/members/list/bycooperative/${idcooperative}`
+            }, (err, done) => {
+                if (done) {
+                    const { status, data } = done;
+                    if (status === 200) {
+                        const { count, rows } = data || {};
+                        const countValue = count || rows?.length || 0;
+                        setMemberCount(countValue);
+                    } else {
+                        console.warn('[AboutcoopScreen] Failed to fetch member count:', data?.message);
+                        setMemberCount(0);
+                    }
+                } else {
+                    console.error('[AboutcoopScreen] Member count fetch error:', err);
+                    setMemberCount(0);
+                }
+                setIsLoading(false);
+            });
+        } catch (error) {
+            console.error('[AboutcoopScreen] Error fetching member count:', error);
+            setMemberCount(0);
+            setIsLoading(false);
+        }
+    }, [idcooperative]);
+
+    React.useEffect(() => {
+        fetchMemberCount();
+    }, [fetchMemberCount]);
 
     React.useEffect(() => {
         // console.log('====================================');
@@ -54,7 +95,11 @@ export const AboutcoopScreen = ({ navigation }) => {
                     </View>
                     <View style={{ paddingTop: 10 }}>
                         <Text style={{ fontFamily: "mons-e" }} >Nombre des membres</Text>
-                        <Text style={{ fontFamily: "mons" }} >{memberCount} Membre{memberCount > 1 ? 's' : ''}</Text>
+                        {isLoading ? (
+                            <Text style={{ fontFamily: "mons", color: Colors.textColor }}>Chargement...</Text>
+                        ) : (
+                            <Text style={{ fontFamily: "mons" }} >{memberCount} Membre{memberCount > 1 ? 's' : ''}</Text>
+                        )}
                     </View>
                     <View style={{ paddingTop: 10 }}>
                         <Text style={{ fontFamily: "mons-e" }} >Numero de contact</Text>
