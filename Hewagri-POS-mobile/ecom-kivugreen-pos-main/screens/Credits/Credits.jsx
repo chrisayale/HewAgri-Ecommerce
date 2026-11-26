@@ -242,7 +242,7 @@ export const CreditsScreen = ({ route, navigation }) => {
         <>
           {step === 0 && (
             <ScrollView
-              contentContainerStyle={{ paddingBottom: 100, backgroundColor: Colors.background.primary, width: '100%' }}
+              contentContainerStyle={{ paddingBottom: 40, backgroundColor: Colors.background.primary, width: '100%' }}
               showsHorizontalScrollIndicator={false}
               showsVerticalScrollIndicator={false}
               keyboardDismissMode='interactive'

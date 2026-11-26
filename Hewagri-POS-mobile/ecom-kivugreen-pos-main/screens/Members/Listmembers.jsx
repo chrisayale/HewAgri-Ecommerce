@@ -185,10 +185,10 @@ export const Memberslist = ({ route, navigation }) => {
                     />
                 </View>
             </View>
-            <View style={{ width: "100%", paddingHorizontal: 10 }}>
+            <View style={{ width: "100%", paddingHorizontal: 10, flex: 1 }}>
                 <FlatList
                     showsVerticalScrollIndicator={false}
-                    contentContainerStyle={{ paddingBottom: "100%" }}
+                    contentContainerStyle={{ paddingBottom: 40 }}
                     ListEmptyComponent={<EmptyList />}
                     getItemLayout={getItemLayout}
                     keyExtractor={keyExtractor}

@@ -1,5 +1,6 @@
 import * as React from 'react';
-import { StatusBar, View, Text, Animated, TouchableHighlight, Modal, TextInput, Keyboard, ScrollView, RefreshControl, Platform } from 'react-native';
+import { StatusBar, View, Text, Animated, TouchableHighlight, Modal, TextInput, Keyboard, ScrollView, RefreshControl, Platform, Dimensions } from 'react-native';
+import { useFocusEffect } from '@react-navigation/native';
 import { Dims } from '../../assets/dimensions/Dimemensions';
 import { AntDesign, Entypo, Ionicons, Feather, MaterialIcons, MaterialCommunityIcons, FontAwesome6 } from '@expo/vector-icons';
 import DialogBox from 'react-native-dialogbox';
@@ -10,17 +11,34 @@ import { btnHeader, btnHome, Colors } from '../../assets/styles/Styles';
 import { StoreAsRegisterComponent } from '../../components/Store/Storeregister';
 import { Tooltip } from 'react-native-elements';
 import Spinner from 'react-native-loading-spinner-overlay';
+import { Layout, Responsive } from '../../assets/tokens/DesignTokens';
+import { useWindowDimensions } from 'react-native';
 
 export const HomeScreen = ({ navigation }) => {
+
+  const { width, height } = useWindowDimensions();
+  const isWeb = Platform.OS === 'web';
+  const isMobile = width < Layout.breakpoints.md; // < 768px
+  const isTablet = width >= Layout.breakpoints.md && width < Layout.breakpoints.lg; // 768-1024px
+  const isDesktop = isWeb && width >= Layout.breakpoints.lg; // >= 1024px on web
+
+  // Responsive values
+  const headerHeight = isDesktop ? 140 : isTablet ? 130 : 120;
+  const cardBorderRadius = isDesktop ? 16 : isTablet ? 14 : 12;
+  const cardPadding = isDesktop ? 16 : isTablet ? 14 : 12;
+  const iconSize = isDesktop ? Dims.iconsize * 1.8 : isTablet ? Dims.iconsize * 1.6 : Dims.iconsize * 1.5;
+  const titleFontSize = isDesktop ? 14 : isTablet ? 13 : 12;
+  const headerButtonSize = isDesktop ? 64 : isTablet ? 60 : 56;
+  const headerIconSize = isDesktop ? 32 : isTablet ? 30 : 28;
+  const sectionBorderWidth = 0.6;
 
   const ref = React.useRef(null);
   const [inf, setinf] = React.useState({});
   const [isloading, setisloading] = React.useState(false)
   const tooltipRef = React.useRef(null);
-  const { num_enregistrement, phone, sigle, cooperative, adresse, id: idcooperative } = global.coopec || {}
 
   // Fetch member count from the correct API endpoint
-  const fetchMemberCount = async () => {
+  const fetchMemberCount = async (idcooperative) => {
     if (!idcooperative) return 0;
     return new Promise((resolve) => {
       onRunExternalRQST({
@@ -34,7 +52,7 @@ export const HomeScreen = ({ navigation }) => {
             console.log('[HomeScreen] Member count fetched:', { count, rowsLength: rows?.length });
             resolve(count || rows?.length || 0);
           } else {
-            console.warn('[HomeScreen] Failed to fetch member count:', message);
+            console.warn('[HomeScreen] Failed to fetch member count:', data?.message);
             resolve(0);
           }
         } else {
@@ -45,8 +63,31 @@ export const HomeScreen = ({ navigation }) => {
     });
   };
 
-  const __ = async () => {
-    setisloading(true)
+  const refreshData = async () => {
+    // Use global.user.idcooperative (from local DB after login) as primary source
+    // Fallback to global.coopec.id or global.coopec.idcooperative
+    const userCoopId = global.user?.idcooperative;
+    const coopecId = global.coopec?.id || global.coopec?.idcooperative;
+    const idcooperative = userCoopId ?? coopecId;
+
+    if (!idcooperative) {
+      console.warn('[HomeScreen] No cooperative ID available in global.user or global.coopec');
+      // Set fallback values from global.user if available
+      const fallbackUser = global.user || {};
+      setinf({
+        nom: fallbackUser.nom || '',
+        postnom: fallbackUser.postnom || '',
+        prenom: fallbackUser.prenom || '',
+        cooperative: fallbackUser.cooperative || fallbackUser.sigle || '---',
+        phone: fallbackUser.phone || '',
+        email: fallbackUser.email || '',
+        nombre_membres: 0
+      });
+      setisloading(false);
+      return;
+    }
+
+    setisloading(true);
     try {
       // Fetch cooperative info and member count in parallel
       const [coopDone, memberCount] = await Promise.all([
@@ -56,36 +97,79 @@ export const HomeScreen = ({ navigation }) => {
             url: `/cooperatives/cooperative/${idcooperative}`
           }, (err, done) => resolve({ err, done }));
         }),
-        fetchMemberCount()
+        fetchMemberCount(idcooperative)
       ]);
 
       const { err, done } = coopDone;
-      setisloading(false)
       console.log('[HomeScreen] Cooperative fetch response:', { err, done });
+
+      const fallbackUser = global.user || {};
 
       if (done) {
         const { status, message, data } = done;
         if (status === 200) {
           global.coopec = data;
-          const { num_enregistrement: newNumEnregistrement, phone: newPhone, sigle: newSigle, cooperative: newCooperative, adresse: newAdresse, __tbl_ecom_user: newUser = {} } = data || {};
+          // API response may have different field names - use fallbacks
+          const {
+            num_enregistrement,
+            phone = data.telephone,
+            sigle,
+            cooperative = data.nom || data.cooperative_nom || data.raison_sociale,
+            adresse,
+            email = data.mail,
+            __tbl_ecom_user = {},
+            id: coopId,
+            idcooperative: coopIdCoop
+          } = data || {};
+
+          // Admin name: prefer API's __tbl_ecom_user, fallback to global.user (local DB)
+          const apiUser = __tbl_ecom_user || {};
+          const adminNom = apiUser.nom || fallbackUser.nom || '';
+          const adminPostnom = apiUser.postnom || fallbackUser.postnom || '';
+          const adminPrenom = apiUser.prenom || fallbackUser.prenom || '';
+
           setinf({
-            ...(global['user'] || {}),
-            num_enregistrement: newNumEnregistrement ?? num_enregistrement,
-            phone: newPhone ?? phone,
-            sigle: newSigle ?? sigle,
-            cooperative: newCooperative ?? cooperative,
-            adresse: newAdresse ?? adresse,
+            nom: adminNom,
+            postnom: adminPostnom,
+            prenom: adminPrenom,
+            num_enregistrement,
+            phone,
+            sigle,
+            cooperative,
+            adresse,
+            email,
             nombre_membres: memberCount
-          })
+          });
         } else {
+          console.warn('[HomeScreen] Cooperative API error:', message);
+          // On API error, show fallback from global.user
+          setinf({
+            nom: fallbackUser.nom || '',
+            postnom: fallbackUser.postnom || '',
+            prenom: fallbackUser.prenom || '',
+            cooperative: fallbackUser.cooperative || fallbackUser.sigle || '---',
+            phone: fallbackUser.phone || '',
+            email: fallbackUser.email || '',
+            nombre_membres: 0
+          });
           Snackbar.show({
-            text: message || "Une erreur est survenue lors de traitement des informations !",
+            text: message || "Erreur lors du chargement de la coopérative",
             duration: Snackbar.LENGTH_LONG,
             backgroundColor: Colors.dangerColor
           });
         }
       } else {
         console.error('[HomeScreen] Cooperative fetch failed:', err);
+        // On network error, show fallback from global.user
+        setinf({
+          nom: fallbackUser.nom || '',
+          postnom: fallbackUser.postnom || '',
+          prenom: fallbackUser.prenom || '',
+          cooperative: fallbackUser.cooperative || fallbackUser.sigle || '---',
+          phone: fallbackUser.phone || '',
+          email: fallbackUser.email || '',
+          nombre_membres: 0
+        });
         Snackbar.show({
           text: "Impossible de charger les données de la coopérative. Vérifiez votre connexion.",
           duration: Snackbar.LENGTH_LONG,
@@ -93,19 +177,34 @@ export const HomeScreen = ({ navigation }) => {
         });
       }
     } catch (error) {
-      setisloading(false)
       console.error('[HomeScreen] Error in refresh:', error);
+      // On exception, show fallback from global.user
+      const fallbackUser = global.user || {};
+      setinf({
+        nom: fallbackUser.nom || '',
+        postnom: fallbackUser.postnom || '',
+        prenom: fallbackUser.prenom || '',
+        cooperative: fallbackUser.cooperative || fallbackUser.sigle || '---',
+        phone: fallbackUser.phone || '',
+        email: fallbackUser.email || '',
+        nombre_membres: 0
+      });
       Snackbar.show({
         text: "Erreur lors du rafraîchissement",
         duration: Snackbar.LENGTH_LONG,
         backgroundColor: Colors.dangerColor
       });
+    } finally {
+      setisloading(false);
     }
   }
 
-  React.useEffect(() => {
-    __()
-  }, [])
+  // Refresh data when screen comes into focus (e.g., after login/logout or tab switch)
+  useFocusEffect(
+    React.useCallback(() => {
+      refreshData();
+    }, [])
+  );
 
   const renderIcon = (item) => {
     const IconComponent = {
@@ -117,7 +216,7 @@ export const HomeScreen = ({ navigation }) => {
       MaterialIcons,
       FontAwesome6,
     }[item.iconLib] || MaterialCommunityIcons;
-    return <IconComponent name={item.icon} size={Dims.iconsize * 1.5} color={Colors.primaryColor} />;
+    return <IconComponent name={item.icon} size={iconSize} color={Colors.primaryColor} />;
   };
 
   // Menu items matching original design
@@ -136,85 +235,95 @@ export const HomeScreen = ({ navigation }) => {
     { id: 'aboutcoop', label: 'À propos', icon: 'information', iconLib: 'MaterialCommunityIcons', route: routes['aboutcoop'] },
   ];
 
+  // Responsive grid columns
+  const columns = isDesktop ? 4 : isTablet ? 3 : 2;
+  const cardWidth = `${100 / columns}%`;
+  const cardHorizontalPadding = isDesktop ? 12 : isTablet ? 10 : 8;
+  const cardMarginBottom = isDesktop ? 20 : isTablet ? 18 : 15;
+
   return (
     <>
       <StatusBar barStyle="light-content" backgroundColor={Colors.primaryColor} />
       <View style={{ paddingBottom: 0, backgroundColor: Colors.primaryColor, width: "100%" }}>
-        <View style={{ minHeight: 120, paddingBottom: 20 }}>
-          <View style={{ flexDirection: "row" }}>
-            <View style={{ width: "60%", padding: 12, height: "auto" }}>
+        <View style={{ minHeight: headerHeight, paddingBottom: isDesktop ? 24 : 20 }}>
+          <View style={{ flexDirection: "row", flexWrap: 'wrap' }}>
+            <View style={{ width: "60%", padding: isDesktop ? 16 : 12, height: "auto", minWidth: 280 }}>
               <TouchableHighlight
                 underlayColor="transparent"
                 onPress={() => navigation.navigate(routes['aboutcoop'])}
               >
-                <View style={{ flexDirection: "row", alignContent: "center", alignItems: "center" }}>
-                  <Text style={{ fontSize: 18, color: Colors.whiteColor, fontFamily: "mons", textTransform: "capitalize" }}>
+                <View style={{ flexDirection: "row", alignContent: "center", alignItems: "center", flexWrap: 'wrap' }}>
+                  <Text style={{ fontSize: isDesktop ? 20 : 18, color: Colors.whiteColor, fontFamily: "mons", textTransform: "capitalize", flex: 1, flexShrink: 1, minWidth: 0 }}>
                     {inf && inf['cooperative'] ? String(inf['cooperative']) : '---'}
                   </Text>
                 </View>
               </TouchableHighlight>
-              <View style={{ flexDirection: "row", alignItems: "center" }}>
-                <Ionicons name="call" color={Colors.whiteColor} style={{ paddingRight: 7 }} />
-                <Text style={{ color: Colors.whiteColor, fontFamily: "mons-e", fontSize: 11 }}>
-                  {inf && inf['phone'] ? String(inf['phone']) : ''}
-                </Text>
-              </View>
-              <View style={{ flexDirection: "row", alignItems: "center" }}>
-                <MaterialIcons name="email" color={Colors.whiteColor} style={{ paddingRight: 7 }} />
-                <Text style={{ color: Colors.whiteColor, fontFamily: "mons-e", fontSize: 11 }}>
-                  {inf && inf['email'] ? String(inf['email']) : ''}
-                </Text>
+              <View style={{ flexDirection: "row", alignItems: "center", flexWrap: 'wrap', gap: 8, marginTop: 8 }}>
+                <View style={{ flexDirection: "row", alignItems: "center" }}>
+                  <Ionicons name="call" color={Colors.whiteColor} style={{ paddingRight: 7 }} />
+                  <Text style={{ color: Colors.whiteColor, fontFamily: "mons-e", fontSize: isDesktop ? 12 : 11 }}>
+                    {inf && inf['phone'] ? String(inf['phone']) : ''}
+                  </Text>
+                </View>
+                <View style={{ flexDirection: "row", alignItems: "center" }}>
+                  <MaterialIcons name="email" color={Colors.whiteColor} style={{ paddingRight: 7 }} />
+                  <Text style={{ color: Colors.whiteColor, fontFamily: "mons-e", fontSize: isDesktop ? 12 : 11 }}>
+                    {inf && inf['email'] ? String(inf['email']) : ''}
+                  </Text>
+                </View>
               </View>
             </View>
-            <View style={{ width: "40%", padding: 8, flexDirection: "row", justifyContent: "flex-end", alignItems: "center", gap: 8 }}>
+            <View style={{ width: "40%", padding: isDesktop ? 12 : 8, flexDirection: "row", justifyContent: "flex-end", alignItems: "center", gap: isDesktop ? 12 : 8, minWidth: 200 }}>
               <TouchableHighlight
                 underlayColor={Colors.primaryColor}
-                style={[btnHeader, { minWidth: 56, height: 56, justifyContent: "center", alignItems: "center" }]}
+                style={[btnHeader, { minWidth: headerButtonSize, height: headerButtonSize, justifyContent: "center", alignItems: "center", borderRadius: isDesktop ? 12 : 10 }]}
                 onPress={() => navigation.navigate(routes['storagestate'])}
               >
-                <MaterialCommunityIcons name="store-check" size={28} color={Colors.whiteColor} />
+                <MaterialCommunityIcons name="store-check" size={headerIconSize} color={Colors.whiteColor} />
               </TouchableHighlight>
               <TouchableHighlight
                 underlayColor={Colors.primaryColor}
-                style={[btnHeader, { minWidth: 56, height: 56, justifyContent: "center", alignItems: "center" }]}
-                onPress={__}
+                style={[btnHeader, { minWidth: headerButtonSize, height: headerButtonSize, justifyContent: "center", alignItems: "center", borderRadius: isDesktop ? 12 : 10 }]}
+                onPress={refreshData}
               >
-                <Ionicons name="refresh-circle" size={28} color={Colors.whiteColor} />
+                <Ionicons name="refresh-circle" size={headerIconSize} color={Colors.whiteColor} />
               </TouchableHighlight>
             </View>
           </View>
           <View>
-            <View style={{ width: "95%", alignSelf: "center", borderTopColor: Colors.pillColor, borderTopWidth: .6, flexDirection: "row" }}>
+            <View style={{ width: "95%", alignSelf: "center", borderTopColor: Colors.pillColor, borderTopWidth: sectionBorderWidth, flexDirection: "row", flexWrap: 'wrap' }}>
               <TouchableHighlight
                 underlayColor="transparent"
                 onPress={() => navigation.navigate(routes['members'])}
-                style={{ width: "50%", paddingHorizontal: 5, marginTop: 6 }}
+                style={{ width: "50%", paddingHorizontal: isDesktop ? 12 : 5, marginTop: 6, minWidth: 140 }}
               >
                 <View style={{ flexDirection: "column", alignContent: "center", alignItems: "center", alignSelf: "center" }}>
                   <View style={{ marginTop: 10, alignContent: "center" }}>
-                    <Text style={{ fontFamily: "mons-e", color: Colors.pillColor, textAlign: "center" }}>Nombre membres</Text>
-                    <Text style={{ fontFamily: "mons", color: Colors.pillColor, textAlign: "center" }}>
+                    <Text style={{ fontFamily: "mons-e", color: Colors.pillColor, textAlign: "center", fontSize: isDesktop ? 13 : 12 }}>Nombre membres</Text>
+                    <Text style={{ fontFamily: "mons", color: Colors.pillColor, textAlign: "center", fontSize: isDesktop ? 16 : 15 }}>
                       {inf && inf['nombre_membres'] !== undefined
                         ? `${inf['nombre_membres']} Membre${inf['nombre_membres'] > 1 ? 's' : ''}`
                         : '0 Membre'}
                     </Text>
                   </View>
-                  <MaterialIcons name="arrow-drop-down" size={24} color={Colors.whiteColor} />
+                  <MaterialIcons name="arrow-drop-down" size={isDesktop ? 28 : 24} color={Colors.whiteColor} />
                 </View>
               </TouchableHighlight>
               <TouchableHighlight
                 underlayColor="transparent"
                 onPress={() => navigation.navigate(routes['profile'])}
-                style={{ width: "50%", paddingHorizontal: 5, marginTop: 6, borderLeftWidth: .6, borderLeftColor: Colors.pillColor }}
+                style={{ width: "50%", paddingHorizontal: isDesktop ? 12 : 5, marginTop: 6, borderLeftWidth: sectionBorderWidth, borderLeftColor: Colors.pillColor, minWidth: 140 }}
               >
                 <View style={{ flexDirection: "column", alignContent: "center", alignItems: "center", alignSelf: "center" }}>
                   <View style={{ marginTop: 10 }}>
-                    <Text style={{ fontFamily: "mons-e", color: Colors.pillColor, textAlign: "center" }}>Administrateur</Text>
-                    <Text style={{ fontFamily: "mons", color: Colors.whiteColor, textAlign: "center" }}>
-                      {inf && inf['nom'] ? String(inf['nom']).concat(" ").concat(String(inf['postnom'] || '')) : '---'}
+                    <Text style={{ fontFamily: "mons-e", color: Colors.pillColor, textAlign: "center", fontSize: isDesktop ? 13 : 12 }}>Administrateur</Text>
+                    <Text style={{ fontFamily: "mons", color: Colors.whiteColor, textAlign: "center", fontSize: isDesktop ? 16 : 15 }}>
+                      {inf && inf['nom']
+                        ? String(inf['prenom'] || '').concat(" ").concat(String(inf['nom'])).concat(" ").concat(String(inf['postnom'] || ''))
+                        : '---'}
                     </Text>
                   </View>
-                  <MaterialIcons name="arrow-drop-down" size={24} color={Colors.whiteColor} />
+                  <MaterialIcons name="arrow-drop-down" size={isDesktop ? 28 : 24} color={Colors.whiteColor} />
                 </View>
               </TouchableHighlight>
             </View>
@@ -223,52 +332,56 @@ export const HomeScreen = ({ navigation }) => {
       </View>
       <View style={{ backgroundColor: Colors.neutreColor, flex: 1 }}>
         <ScrollView
-          contentContainerStyle={{ paddingBottom: "30%" }}
+          contentContainerStyle={{
+            paddingBottom: 40,
+            paddingHorizontal: cardHorizontalPadding,
+          }}
           refreshControl={<RefreshControl
             colors={[Colors.primaryColor]}
             refreshing={isloading}
-            onRefresh={__}
+            onRefresh={refreshData}
           />}
         >
-          <View style={{ marginTop: 10, width: "100%" }}>
+          <View style={{ marginTop: 16, width: "100%" }}>
             {menuItems.map((item, index) => {
-              const isFirstInRow = index % 2 === 0;
-              const isLastInRow = index % 2 === 1;
+              const colIndex = index % columns;
+              const rowIndex = Math.floor(index / columns);
+              const isFirstInRow = colIndex === 0;
+              const isLastInRow = colIndex === columns - 1;
               const isLastItem = index === menuItems.length - 1;
 
               if (isFirstInRow) {
+                const rowItems = menuItems.slice(index, index + columns);
                 return (
-                  <View key={`row-${index}`} style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", paddingHorizontal: 10, marginBottom: 15 }}>
-                    <View style={{ width: "50%", paddingHorizontal: 5 }}>
-                      <TouchableHighlight
-                        style={[btnHome]}
-                        underlayColor={Colors.pillColor}
-                        onPress={() => navigation.navigate(item.route)}
-                      >
-                        <View style={{ flexDirection: "column", alignContent: "center", alignItems: "center", paddingTop: 10 }}>
-                          <View style={{ borderColor: Colors.primaryColor, borderWidth: 0, borderRadius: 12, padding: 12, marginBottom: 5 }}>
-                            {renderIcon(item)}
-                          </View>
-                          <Text style={{ textAlign: "center", fontFamily: "mons-b", fontSize: 12, color: Colors.primaryColor }}>{item.label}</Text>
-                        </View>
-                      </TouchableHighlight>
-                    </View>
-                    {isLastItem ? null : (
-                      <View style={{ width: "50%", paddingHorizontal: 5 }}>
+                  <View key={`row-${rowIndex}`} style={{
+                    flexDirection: "row",
+                    justifyContent: "space-between",
+                    alignItems: "stretch",
+                    paddingHorizontal: cardHorizontalPadding / 2,
+                    marginBottom: cardMarginBottom,
+                    flexWrap: 'wrap',
+                  }}>
+                    {rowItems.map((rowItem, rowItemIndex) => (
+                      <View key={`col-${rowIndex}-${rowItemIndex}`} style={{
+                        width: cardWidth,
+                        paddingHorizontal: cardHorizontalPadding / 2,
+                        minWidth: isDesktop ? 180 : isTablet ? 160 : 140,
+                        flex: 1,
+                      }}>
                         <TouchableHighlight
-                          style={[btnHome]}
+                          style={[btnHome, { minHeight: isDesktop ? 160 : isTablet ? 150 : 140, borderRadius: cardBorderRadius, padding: cardPadding }]}
                           underlayColor={Colors.pillColor}
-                          onPress={() => navigation.navigate(menuItems[index + 1].route)}
+                          onPress={() => navigation.navigate(rowItem.route)}
                         >
-                          <View style={{ flexDirection: "column", alignContent: "center", alignItems: "center", paddingTop: 10 }}>
-                            <View style={{ borderColor: Colors.primaryColor, borderWidth: 0, borderRadius: 12, padding: 12, marginBottom: 5 }}>
-                              {renderIcon(menuItems[index + 1])}
+                          <View style={{ flexDirection: "column", alignContent: "center", alignItems: "center", paddingTop: 10, flex: 1, justifyContent: 'center' }}>
+                            <View style={{ borderColor: Colors.primaryColor, borderWidth: 0, borderRadius: 12, padding: 12, marginBottom: 8 }}>
+                              {renderIcon(rowItem)}
                             </View>
-                            <Text style={{ textAlign: "center", fontFamily: "mons-b", fontSize: 12, color: Colors.primaryColor }}>{menuItems[index + 1].label}</Text>
+                            <Text style={{ textAlign: "center", fontFamily: "mons-b", fontSize: titleFontSize, color: Colors.primaryColor, maxWidth: '100%', lineHeight: titleFontSize * 1.4 }}>{rowItem.label}</Text>
                           </View>
                         </TouchableHighlight>
                       </View>
-                    )}
+                    ))}
                   </View>
                 );
               }

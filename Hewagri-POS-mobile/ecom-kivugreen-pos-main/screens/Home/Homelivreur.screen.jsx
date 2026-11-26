@@ -189,9 +189,9 @@ export const HomeLivreurScreen = ({ navigation }) => {
                     </TouchableHighlight>
                 </View>
             </View>
-            <View style={{ width: "100%", paddingHorizontal: 10, backgroundColor: Colors.whiteColor }}>
+            <View style={{ width: "100%", paddingHorizontal: 10, backgroundColor: Colors.whiteColor, flex: 1 }}>
                 <FlatList
-                    contentContainerStyle={{ paddingBottom: "110%" }}
+                    contentContainerStyle={{ paddingBottom: 40 }}
                     showsVerticalScrollIndicator={false}
                     ListEmptyComponent={<EmptyList />}
                     refreshControl={<RefreshControl

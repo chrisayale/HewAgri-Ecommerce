@@ -294,11 +294,11 @@ export const ListeCreditScreen = ({ navigation, route }) => {
                         </View>
                     </View>
                 </View>
-                <View style={{ paddingHorizontal: 10, marginVertical: 10 }}>
+                <View style={{ paddingHorizontal: 10, marginVertical: 10, flex: 1 }}>
                     <FlatList
                         showsHorizontalScrollIndicator={false}
                         showsVerticalScrollIndicator={false}
-                        contentContainerStyle={{ paddingBottom: "100%" }}
+                        contentContainerStyle={{ paddingBottom: 40 }}
                         data={list}
                         keyExtractor={(item, index) => item['id']}
                         renderItem={({ item }) => <RenderItem item={item} />}

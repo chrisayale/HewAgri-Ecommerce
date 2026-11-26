@@ -128,11 +128,11 @@ export const LoadingSceen = ({ navigation }) => {
 
           if (Array.isArray(done) && done.length > 0) {
             const user = done[0];
-            const { token, idcooperative, typeaccount } = user;
+            const { token, idcooperative, typeaccount, id, nom, postnom } = user;
             global.user = user;
             global.token = token;
             global.idcooperative = idcooperative;
-            console.log('[LoadingScreen] User found:', { id: user.id, typeaccount, idcooperative });
+            console.log('[LoadingScreen] User found:', { id, nom, postnom, typeaccount, idcooperative });
 
             // Strictly allow ONLY typeaccount=2 (Coop Admin) and typeaccount=1 (Livreur)
             // Reject role 5 (client), role 1 (super_admin) without cooperative, etc.

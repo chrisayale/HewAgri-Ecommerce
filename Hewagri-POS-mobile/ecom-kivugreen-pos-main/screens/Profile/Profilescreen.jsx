@@ -127,8 +127,8 @@ export const ProfileScreen = ({ navigation }) => {
                 )}
             </LinearGradient>
             <ScrollView
-                style={{ paddingHorizontal: 10, backgroundColor: Colors.pillColor }}
-                contentContainerStyle={{ paddingBottom: "50%" }}
+                style={{ paddingHorizontal: 10, backgroundColor: Colors.pillColor, flex: 1 }}
+                contentContainerStyle={{ paddingBottom: 40 }}
                 showsVerticalScrollIndicator={false}
                 showsHorizontalScrollIndicator={false}
             >

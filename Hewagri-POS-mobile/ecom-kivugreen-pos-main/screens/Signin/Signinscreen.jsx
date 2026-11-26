@@ -1,5 +1,5 @@
 import * as React from 'react';
-import { View, Text, TextInput, TouchableHighlight, ScrollView, Keyboard, TouchableHighlightBase, RefreshControl, Platform } from 'react-native';
+import { View, Text, TextInput, TouchableHighlight, ScrollView, Keyboard, KeyboardAvoidingView, Platform, RefreshControl } from 'react-native';
 import { Colors } from '../../assets/styles/Styles';
 import { Dims } from '../../assets/dimensions/Dimemensions';
 import { Footer } from '../../components/Footer/comp.footer';
@@ -47,13 +47,25 @@ import {
   Shadows,
 } from '../../assets/styles/Styles';
 import { useWindowDimensions } from 'react-native';
+import { Layout, Responsive } from '../../assets/tokens/DesignTokens';
 
 export const SigninScreen = ({ navigation, route }) => {
 
   const { width, height } = useWindowDimensions();
   const isWeb = Platform.OS === 'web';
-  const isDesktop = isWeb && width > 768;
-  const formMaxWidth = isDesktop ? 420 : '90%';
+  const isMobile = width < Layout.breakpoints.md; // < 768px
+  const isTablet = width >= Layout.breakpoints.md && width < Layout.breakpoints.lg; // 768-1024px
+  const isDesktop = isWeb && width >= Layout.breakpoints.lg; // >= 1024px on web
+
+  // Responsive values
+  const formMaxWidth = isDesktop ? 420 : isTablet ? 480 : '92%';
+  const screenPaddingHorizontal = isDesktop ? 32 : isTablet ? 24 : 16;
+  const cardPadding = isDesktop ? 32 : isTablet ? 28 : 24;
+  const logoSize = isDesktop ? 96 : isTablet ? 88 : 80;
+  const borderRadius = isDesktop ? 16 : isTablet ? 14 : 12;
+  const buttonHeight = isDesktop ? 56 : 52;
+  const inputHeight = isDesktop ? 56 : isTablet ? 52 : 48;
+  const fontScale = isDesktop ? 1 : isTablet ? 0.95 : 0.9;
 
   const [isloading, setisloading] = React.useState(false);
   const [num, setnum] = React.useState("");
@@ -290,13 +302,18 @@ export const SigninScreen = ({ navigation, route }) => {
 
   return (
     <>
-      <View style={[screenContainer, { backgroundColor: Colors.primary[500] }]}>
+      <KeyboardAvoidingView
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        style={[screenContainer, { backgroundColor: Colors.primary[500] }]}
+        keyboardVerticalOffset={0}
+      >
         <ScrollView
           contentContainerStyle={{
-            paddingBottom: isDesktop ? 80 : 60,
+            flexGrow: 1,
+            justifyContent: 'center',
+            paddingBottom: isDesktop ? 80 : 40,
             backgroundColor: Colors.primary[500],
-            paddingHorizontal: isDesktop ? 32 : 16,
-            minHeight: height - (isDesktop ? 80 : 60), // Ensure scrollability on short viewports
+            paddingHorizontal: screenPaddingHorizontal,
           }}
           showsHorizontalScrollIndicator={false}
           showsVerticalScrollIndicator={false}
@@ -308,19 +325,19 @@ export const SigninScreen = ({ navigation, route }) => {
             onRefresh={() => {}}
           />}
         >
-          <View style={{ width: formMaxWidth, alignSelf: 'center', marginTop: isDesktop ? 80 : 32, marginBottom: isDesktop ? 60 : 40 }}>
+          <View style={{ width: formMaxWidth, alignSelf: 'center', marginTop: isDesktop ? 80 : isTablet ? 48 : 32, marginBottom: isDesktop ? 60 : 32 }}>
             {/* Logo/Brand Section */}
-            <View style={{ ...flexColCenter, marginBottom: 40, gap: 12 }}>
+            <View style={{ ...flexColCenter, marginBottom: isDesktop ? 48 : 40, gap: 12 }}>
               <View style={{
-                width: 88,
-                height: 88,
-                borderRadius: 44,
+                width: logoSize,
+                height: logoSize,
+                borderRadius: logoSize / 2,
                 backgroundColor: Colors.whiteColor,
                 ...flexRowCenter,
                 ...Shadows.shadow.lg,
                 marginBottom: 8,
               }}>
-                <Ionicons name="leaf" size={44} color={Colors.primary[500]} />
+                <Ionicons name="leaf" size={logoSize * 0.5} color={Colors.primary[500]} />
               </View>
               <Text style={{
                 ...text.h2,
@@ -329,6 +346,7 @@ export const SigninScreen = ({ navigation, route }) => {
                 letterSpacing: -0.5,
                 textAlign: 'center',
                 maxWidth: '100%',
+                fontSize: text.h2.fontSize * fontScale,
               }}>
                 HewAgri POS
               </Text>
@@ -337,14 +355,15 @@ export const SigninScreen = ({ navigation, route }) => {
                 color: 'rgba(255,255,255,0.9)',
                 textAlign: 'center',
                 maxWidth: '100%',
-                lineHeight: 22,
+                lineHeight: 22 * fontScale,
+                fontSize: text.bodyMedium.fontSize * fontScale,
               }}>
                 Connectez-vous à votre espace
               </Text>
             </View>
 
             {/* Login Form Card */}
-            <View style={[cardElevated, { padding: isDesktop ? 32 : 24, backgroundColor: Colors.whiteColor, borderRadius: isDesktop ? 16 : 12 }]}>
+            <View style={[cardElevated, { padding: cardPadding, backgroundColor: Colors.whiteColor, borderRadius }]}>
               {String(output).length > 0 && (
                 <View style={{
                   backgroundColor: Colors.dInRGBA,
@@ -354,11 +373,11 @@ export const SigninScreen = ({ navigation, route }) => {
                   borderLeftWidth: 3,
                   borderLeftColor: Colors.danger.main,
                   flexDirection: 'row',
-                  alignItems: 'flex-start',
-                  gap: 8,
+                  alignItems: 'center', // Center vertically to align icon with first line
+                  gap: 10,
                 }}>
-                  <Ionicons name="alert-circle-outline" size={20} color={Colors.danger.main} style={{ marginTop: 2 }} />
-                  <Text style={{ ...text.bodySmall, color: Colors.danger.main, flex: 1 }}>
+                  <Ionicons name="alert-circle-outline" size={22} color={Colors.danger.main} style={{ flexShrink: 0, marginTop: 0 }} />
+                  <Text style={{ ...text.bodySmall, color: Colors.danger.main, flex: 1, flexShrink: 1, minWidth: 0, lineHeight: 20 }}>
                     {output}
                   </Text>
                 </View>
@@ -367,12 +386,28 @@ export const SigninScreen = ({ navigation, route }) => {
               {/* Email/Phone Field */}
               <View style={fieldGroup}>
                 <Text style={inputLabel}>Adresse email ou téléphone</Text>
-                <View style={{ flexDirection: 'row', alignItems: 'center', backgroundColor: Colors.neutral[50], borderRadius: 8, borderWidth: 1, borderColor: Colors.border.main }}>
-                  <View style={{ paddingHorizontal: 16, borderRightWidth: 1, borderRightColor: Colors.border.light, justifyContent: 'center', alignItems: 'center' }}>
+                <View style={{
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  backgroundColor: Colors.neutral[50],
+                  borderRadius: 8,
+                  borderWidth: 1,
+                  borderColor: Colors.border.main,
+                  minHeight: inputHeight,
+                }}>
+                  <View style={{
+                    paddingHorizontal: 16,
+                    borderRightWidth: 1,
+                    borderRightColor: Colors.border.light,
+                    justifyContent: 'center',
+                    alignItems: 'center',
+                    minWidth: 56,
+                    flexShrink: 0,
+                  }}>
                     <FontAwesome5 name="envelope" size={20} color={Colors.primary[500]} />
                   </View>
                   <TextInput
-                    placeholder="ex: user@domaine.com ou +243xxxxxxxxx"
+                    placeholder={isMobile ? "Email ou téléphone" : "ex: user@domaine.com ou +243xxxxxxxxx"}
                     value={num}
                     maxLength={50}
                     keyboardType="email-address"
@@ -382,11 +417,13 @@ export const SigninScreen = ({ navigation, route }) => {
                     style={{
                       ...input,
                       flex: 1,
+                      minWidth: 0, // Critical for text truncation on flex children
                       backgroundColor: 'transparent',
                       borderWidth: 0,
                       paddingHorizontal: 16,
                       paddingVertical: 14,
-                      fontSize: 16,
+                      fontSize: 16 * fontScale,
+                      height: inputHeight,
                     }}
                   />
                 </View>
@@ -395,8 +432,24 @@ export const SigninScreen = ({ navigation, route }) => {
               {/* Password Field */}
               <View style={fieldGroup}>
                 <Text style={inputLabel}>Mot de passe</Text>
-                <View style={{ flexDirection: 'row', alignItems: 'center', backgroundColor: Colors.neutral[50], borderRadius: 8, borderWidth: 1, borderColor: Colors.border.main }}>
-                  <View style={{ paddingHorizontal: 16, borderRightWidth: 1, borderRightColor: Colors.border.light, justifyContent: 'center', alignItems: 'center' }}>
+                <View style={{
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  backgroundColor: Colors.neutral[50],
+                  borderRadius: 8,
+                  borderWidth: 1,
+                  borderColor: Colors.border.main,
+                  minHeight: inputHeight,
+                }}>
+                  <View style={{
+                    paddingHorizontal: 16,
+                    borderRightWidth: 1,
+                    borderRightColor: Colors.border.light,
+                    justifyContent: 'center',
+                    alignItems: 'center',
+                    minWidth: 56,
+                    flexShrink: 0,
+                  }}>
                     <Entypo name="lock" size={20} color={Colors.primary[500]} />
                   </View>
                   <TextInput
@@ -408,17 +461,19 @@ export const SigninScreen = ({ navigation, route }) => {
                     style={{
                       ...input,
                       flex: 1,
+                      minWidth: 0,
                       backgroundColor: 'transparent',
                       borderWidth: 0,
                       paddingHorizontal: 16,
                       paddingVertical: 14,
-                      fontSize: 16,
+                      fontSize: 16 * fontScale,
+                      height: inputHeight,
                     }}
                   />
                   <TouchableHighlight
                     underlayColor="transparent"
                     onPress={() => seteye(!eye)}
-                    style={{ paddingHorizontal: 16, paddingVertical: 14 }}
+                    style={{ paddingHorizontal: 16, paddingVertical: 14, flexShrink: 0 }}
                   >
                     <Ionicons name={eye ? "eye-off-outline" : "eye-outline"} size={22} color={Colors.text.tertiary} />
                   </TouchableHighlight>
@@ -431,16 +486,20 @@ export const SigninScreen = ({ navigation, route }) => {
                   onPress={onSubmit}
                   disabled={isloading}
                   underlayColor={Colors.primary[600]}
-                  style={[btnPrimaryLg, { minHeight: 56, borderRadius: isDesktop ? 10 : 8, ...(isDesktop ? Shadows.shadow.md : {}) }]}
+                  style={[btnPrimaryLg, {
+                    minHeight: buttonHeight,
+                    borderRadius: isDesktop ? 10 : 8,
+                    ...(isDesktop ? Shadows.shadow.md : {})
+                  }]}
                   activeOpacity={0.9}
                 >
                   {isloading ? (
                     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
                       <Spinner size="small" color={Colors.whiteColor} />
-                      <Text style={{ ...text.buttonLarge, color: Colors.whiteColor }}>Connexion en cours...</Text>
+                      <Text style={{ ...text.buttonLarge, color: Colors.whiteColor, fontSize: text.buttonLarge.fontSize * fontScale }}>Connexion en cours...</Text>
                     </View>
                   ) : (
-                    <Text style={{ ...text.buttonLarge, color: Colors.whiteColor }}>Se connecter</Text>
+                    <Text style={{ ...text.buttonLarge, color: Colors.whiteColor, fontSize: text.buttonLarge.fontSize * fontScale }}>Se connecter</Text>
                   )}
                 </TouchableHighlight>
               </View>
@@ -450,7 +509,7 @@ export const SigninScreen = ({ navigation, route }) => {
             <View style={{ ...flexRowCenter, marginVertical: 28, gap: 16 }}>
               <View style={{ flex: 1, height: 1, backgroundColor: 'rgba(255,255,255,0.3)' }} />
               <View style={{ backgroundColor: 'rgba(255,255,255,0.15)', paddingHorizontal: 16, paddingVertical: 4, borderRadius: 20 }}>
-                <Text style={{ ...text.labelSmall, color: Colors.whiteColor, textTransform: 'uppercase', letterSpacing: 1.5, fontWeight: '600' }}>Ou</Text>
+                <Text style={{ ...text.labelSmall, color: Colors.whiteColor, textTransform: 'uppercase', letterSpacing: 1.5, fontWeight: '600', fontSize: text.labelSmall.fontSize * fontScale }}>Ou</Text>
               </View>
               <View style={{ flex: 1, height: 1, backgroundColor: 'rgba(255,255,255,0.3)' }} />
             </View>
@@ -460,44 +519,44 @@ export const SigninScreen = ({ navigation, route }) => {
               <TouchableHighlight
                 underlayColor={Colors.neutral[200]}
                 onPress={() => navigation.navigate(routes['auth'])}
-                style={[btnGhostLg, { backgroundColor: Colors.whiteColor, borderWidth: 1.5, borderColor: Colors.primary[500], minHeight: 52, borderRadius: isDesktop ? 10 : 8 }]}
+                style={[btnGhostLg, { backgroundColor: Colors.whiteColor, borderWidth: 1.5, borderColor: Colors.primary[500], minHeight: buttonHeight, borderRadius: isDesktop ? 10 : 8 }]}
                 activeOpacity={0.9}
               >
-                <Text style={{ ...text.buttonLarge, color: Colors.primary[500], fontWeight: '600' }}>Créer un compte</Text>
+                <Text style={{ ...text.buttonLarge, color: Colors.primary[500], fontWeight: '600', fontSize: text.buttonLarge.fontSize * fontScale }}>Créer un compte</Text>
               </TouchableHighlight>
 
               <TouchableHighlight
                 underlayColor={Colors.neutral[200]}
                 onPress={() => navigation.navigate("verifyaccount")}
-                style={[btnGhostLg, { backgroundColor: 'rgba(255,255,255,0.1)', borderWidth: 1.5, borderColor: 'rgba(255,255,255,0.4)', minHeight: 52, borderRadius: isDesktop ? 10 : 8 }]}
+                style={[btnGhostLg, { backgroundColor: 'rgba(255,255,255,0.1)', borderWidth: 1.5, borderColor: 'rgba(255,255,255,0.4)', minHeight: buttonHeight, borderRadius: isDesktop ? 10 : 8 }]}
                 activeOpacity={0.9}
               >
-                <Text style={{ ...text.buttonLarge, color: Colors.whiteColor, fontWeight: '600' }}>Vérifier mon compte</Text>
+                <Text style={{ ...text.buttonLarge, color: Colors.whiteColor, fontWeight: '600', fontSize: text.buttonLarge.fontSize * fontScale }}>Vérifier mon compte</Text>
               </TouchableHighlight>
 
               <TouchableHighlight
                 underlayColor={Colors.neutral[200]}
                 onPress={() => navigation.navigate("forgotpassword")}
-                style={[btnGhostLg, { backgroundColor: 'rgba(255,255,255,0.1)', borderWidth: 1.5, borderColor: 'rgba(255,255,255,0.4)', minHeight: 52, borderRadius: isDesktop ? 10 : 8 }]}
+                style={[btnGhostLg, { backgroundColor: 'rgba(255,255,255,0.1)', borderWidth: 1.5, borderColor: 'rgba(255,255,255,0.4)', minHeight: buttonHeight, borderRadius: isDesktop ? 10 : 8 }]}
                 activeOpacity={0.9}
               >
-                <Text style={{ ...text.buttonLarge, color: Colors.whiteColor, fontWeight: '600' }}>Mot de passe oublié</Text>
+                <Text style={{ ...text.buttonLarge, color: Colors.whiteColor, fontWeight: '600', fontSize: text.buttonLarge.fontSize * fontScale }}>Mot de passe oublié</Text>
               </TouchableHighlight>
             </View>
 
             {/* Footer info */}
             <View style={{ marginTop: 40, paddingTop: 28, borderTopWidth: 1, borderTopColor: 'rgba(255,255,255,0.15)', gap: 8 }}>
-              <Text style={{ ...text.caption, color: 'rgba(255,255,255,0.7)', textAlign: 'center', lineHeight: 20 }}>
+              <Text style={{ ...text.caption, color: 'rgba(255,255,255,0.7)', textAlign: 'center', lineHeight: 20, fontSize: text.caption.fontSize * fontScale }}>
                 HewAgri POS - Gestion coopérative agricole
               </Text>
-              <Text style={{ ...text.caption, color: 'rgba(255,255,255,0.55)', textAlign: 'center', lineHeight: 20 }}>
+              <Text style={{ ...text.caption, color: 'rgba(255,255,255,0.55)', textAlign: 'center', lineHeight: 20, fontSize: text.caption.fontSize * fontScale }}>
                 Version 1.0.0
               </Text>
             </View>
           </View>
         </ScrollView>
         <Footer />
-      </View>
+      </KeyboardAvoidingView>
       <DialogBox ref={ref} isOverlayClickClose={false} />
     </>
   )

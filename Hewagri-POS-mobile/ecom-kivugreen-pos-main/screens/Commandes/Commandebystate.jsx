@@ -165,9 +165,9 @@ export const CommandeslistebystateScreen = ({ route, navigation }) => {
                     />
                 </View>
             </View>
-            <View style={{ width: "100%", paddingHorizontal: 10 }}>
+            <View style={{ width: "100%", paddingHorizontal: 10, flex: 1 }}>
                 <FlatList
-                    contentContainerStyle={{ paddingBottom: "50%" }}
+                    contentContainerStyle={{ paddingBottom: 40 }}
                     showsVerticalScrollIndicator={false}
                     ListEmptyComponent={<EmptyList />}
                     initialNumToRender={10}

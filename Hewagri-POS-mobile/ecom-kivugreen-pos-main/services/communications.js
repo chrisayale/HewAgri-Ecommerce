@@ -91,12 +91,15 @@ export const onRunRawQRY = async ({ table, sql, options }, cb) => {
 
 export const onRunRemoveQRY = async ({ table, clause }, cb) => {
     try {
-        // DELETE FROM `__tbl_users` WHERE `__tbl_users`.`id` = 1 » ?
         db.transaction(
             (tx) => {
-                const sql = `delete from ${table} where id <> 0`;
+                // Use provided clause or default to delete all records (id >= 0 to be safe)
+                const whereClause = clause ? clause : 'id >= 0';
+                const sql = `delete from ${table} where ${whereClause}`;
+                console.log('[communications] onRunRemoveQRY executing:', sql);
                 tx.executeSql(sql, null,
                     (line) => {
+                        console.log('[communications] Delete successful, rows affected:', line.rowsAffected);
                         cb(undefined, 'done');
                     },
                     (err) => {
@@ -116,8 +119,10 @@ export const onRunRetrieveQRY = async ({ table, limit }, cb) => {
     try {
         db.transaction(
             (tx) => {
-                tx.executeSql(`select * from ${table} limit ${limit}`, [], (_, { rows }) => {
+                // Order by crearedon desc to get the most recently logged in user first
+                tx.executeSql(`select * from ${table} order by crearedon desc limit ${limit}`, [], (_, { rows }) => {
                     const result = rows['_array'] && rows['_array']['length'] ? rows['_array'] : [];
+                    console.log('[communications] onRunRetrieveQRY result:', result);
                     cb(undefined, result);
                 }, (err) => {
                     console.error('[communications] Query error:', err);

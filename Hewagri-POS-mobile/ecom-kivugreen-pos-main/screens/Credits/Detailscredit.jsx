@@ -25,7 +25,7 @@ export const DetailsCreditScreen = ({ navigation, route }) => {
                 title={"Détails démande de crédit"}
             />
             <ScrollView
-                contentContainerStyle={{ paddingBottom: "100%", paddingTop: 0 }}
+                contentContainerStyle={{ paddingBottom: 40, paddingTop: 0 }}
             >
                 <View style={{ width: "95%", alignSelf: "center", marginTop: 20, backgroundColor: Colors.pInRGBA, padding: 20 }}>
                     <>

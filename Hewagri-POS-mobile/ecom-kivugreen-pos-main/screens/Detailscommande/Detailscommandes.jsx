@@ -505,7 +505,7 @@ export const DetailscommandeScreen = ({ navigation, route }) => {
                 </View> */}
                 <FlatList
                     showsVerticalScrollIndicator={false}
-                    contentContainerStyle={{ paddingBottom: "50%", paddingHorizontal: 20 }}
+                    contentContainerStyle={{ paddingBottom: 40, paddingHorizontal: 20 }}
                     data={group}
                     renderItem={renderItem}
                     ListHeaderComponent={() => {
