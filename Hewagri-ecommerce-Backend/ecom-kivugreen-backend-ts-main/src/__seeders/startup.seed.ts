@@ -11,6 +11,11 @@ import { Categories } from '../__models/model.categories';
 import { Souscategories } from '../__models/model.souscategories';
 import { Produits } from '../__models/model.produits';
 import { Unites } from '../__models/model.unitemesures';
+import { Stocks } from '../__models/model.stocks';
+import { Hasproducts } from '../__models/model.hasproducts';
+import { Historiquesmembersstocks } from '../__models/model.histories';
+import { Typelivraisons } from '../__models/model.typelivraison';
+import { Credits } from '../__models/model.credits';
 import { hashPWD } from '../__helpers/helper.passwords';
 import { fillphone } from '../__helpers/helper.fillphone';
 import { randomLongNumber } from '../__helpers/helper.random';
@@ -114,6 +119,82 @@ interface SeedProductConfig {
     createdby?: number;
 }
 
+interface SeedMemberConfig {
+    nom: string;
+    postnom: string;
+    prenom: string;
+    email: string;
+    phone: string;
+    password: string;
+    sexe: 'M' | 'F';
+    date_naiss?: string;
+    isvalidated: number;
+    cooperativeId: number;
+    // Member-specific fields
+    marital_status?: string; // célibataire, marié, veuf, divorcé
+    children_count?: number;
+    main_crops?: string; // cultures principales
+    farming_types?: string; // types de culture: Pluviale, Irrigation, etc.
+}
+
+interface SeedSupplyConfig {
+    reference: string; // deterministic unique reference for idempotency
+    cooperativeId: number;
+    memberId: number;
+    productId: number;
+    unitId: number;
+    categoryId: number;
+    quantity: number;
+    unitPrice: number;
+    currency: string;
+    dateProduction: string; // YYYY-MM-DD
+    dateExpiration?: string;
+    description: string;
+    status: 'validated' | 'pending' | 'delivered'; // validation status
+}
+
+interface SeedDeliveryTypeConfig {
+    type: string;
+    description: string;
+    lieux: string[]; // locations/areas
+    quantite: number;
+    frais_livraison: number;
+}
+
+interface SeedSaleConfig {
+    transaction: string; // deterministic unique reference for idempotency (VNT- or CMD-)
+    cooperativeId: number;
+    clientId: number; // customer user ID
+    driverId: number; // delivery driver user ID
+    productId: number;
+    unitId: number;
+    categoryId: number;
+    quantity: number;
+    unitPrice: number;
+    totalPrice: number;
+    currency: string;
+    deliveryTypeId: number;
+    paymentPhone: string;
+    state: 0 | 1 | 2 | 3 | 4; // 0=non payé, 1=Annulé, 2=En cours, 3=Possibilité, 4=Livrée
+    paymentStatus: 0 | 1 | 2; // 0=initiated, 1=success, 2=failed
+    description: string;
+    deliveryCode?: string; // 6-digit code for delivery validation
+    createdAt: string; // YYYY-MM-DD HH:MM:SS
+}
+
+interface SeedCreditConfig {
+    reference: string; // deterministic unique reference for idempotency (CRD- prefix)
+    cooperativeId: number;
+    memberId?: number; // optional - if null, it's a cooperative-level request
+    userId: number; // creator user ID (member or coop admin)
+    montant: number;
+    currency: string; // CDF or USD
+    motif: string; // purpose of credit
+    periode_remboursement: number; // in months
+    status: 0 | 1 | 2 | 3; // 0=en attente, 1=validée, 2=en examen, 3=rejetée
+    createdAt: string; // YYYY-MM-DD HH:MM:SS
+}
+
 // Helper to ensure phone numbers have +243 prefix
 const formatPhone = (phone: string): string => {
     let formatted = phone.trim();
@@ -205,10 +286,13 @@ export async function runStartupSeed(): Promise<void> {
         // 10. Seed 10 Bank Accounts
         await seedBankAccounts();
 
-        // 11. Seed Units of Measure (Unites)
+        // 11. Seed Delivery Types (Typelivraisons)
+        await seedDeliveryTypes();
+
+        // 12. Seed Units of Measure (Unites)
         await seedUnites();
 
-        // 12. Seed Agricultural Product Categories
+        // 13. Seed Agricultural Product Categories
         await seedProductCategories();
 
         // 13. Seed Agricultural Product Subcategories
@@ -216,6 +300,18 @@ export async function runStartupSeed(): Promise<void> {
 
         // 14. Seed Agricultural Products with Images
         await seedProducts();
+
+        // 15. Seed 10 Members per Cooperative (110 members total for 11 cooperatives)
+        await seedCooperativeMembers();
+
+        // 16. Phase 5: Seed Agricultural Supplies / Productions (Approvisionnements / Productions agricoles)
+        await seedSuppliesProductions();
+
+        // 17. Phase 6: Seed Cooperative Sales (Ventes réalisées par plusieurs coopératives)
+        await seedSales();
+
+        // 18. Phase 7: Seed Credit Requests (Demandes de crédit de plusieurs coopératives et de plusieurs membres)
+        await seedCredits();
 
         logSeed('✅ Startup seed routine completed successfully');
     } catch (error) {
@@ -1033,6 +1129,78 @@ async function seedBankAccounts(): Promise<void> {
 }
 
 /**
+ * Seed Delivery Types (Typelivraisons)
+ */
+async function seedDeliveryTypes(): Promise<void> {
+    logSeed('Seeding delivery types...');
+
+    const deliveryTypes: SeedDeliveryTypeConfig[] = [
+        {
+            type: 'Livraison Standard',
+            description: 'Livraison standard à domicile ou point de retrait',
+            lieux: ['Goma', 'Bukavu', 'Beni', 'Butembo', 'Kinshasa', 'Lubumbashi', 'Kisangani'],
+            quantite: 1,
+            frais_livraison: 5000,
+        },
+        {
+            type: 'Livraison Express',
+            description: 'Livraison express sous 24h dans les grandes villes',
+            lieux: ['Goma', 'Bukavu', 'Kinshasa', 'Lubumbashi'],
+            quantite: 1,
+            frais_livraison: 15000,
+        },
+        {
+            type: 'Livraison Groupe',
+            description: 'Livraison groupée pour plusieurs clients même zone',
+            lieux: ['Goma', 'Bukavu', 'Beni', 'Butembo', 'Kinshasa', 'Lubumbashi', 'Kisangani', 'Kindu', 'Kisangani'],
+            quantite: 5,
+            frais_livraison: 3000,
+        },
+        {
+            type: 'Livraison Coopérative',
+            description: 'Livraison directe depuis la coopérative productrice',
+            lieux: ['Beni', 'Rutshuru', 'Goma', 'Butembo', 'Walikale', 'Masisi', 'Bukavu', 'Kindu', 'Kisangani'],
+            quantite: 10,
+            frais_livraison: 8000,
+        },
+        {
+            type: 'Retrait Magasin',
+            description: 'Retrait gratuit au point de vente ou entrepôt',
+            lieux: ['Goma - Entrepôt Central', 'Bukavu - Dépôt', 'Beni - Siège', 'Kinshasa - Showroom'],
+            quantite: 1,
+            frais_livraison: 0,
+        },
+        {
+            type: 'Livraison Poids Lourd',
+            description: 'Livraison gros volumes par camion (sacs, tonnes)',
+            lieux: ['Kinshasa', 'Lubumbashi', 'Matadi', 'Kisangani', 'Goma', 'Bukavu'],
+            quantite: 100,
+            frais_livraison: 25000,
+        },
+    ];
+
+    for (const dtData of deliveryTypes) {
+        // Use type + description as unique identifier for idempotency
+        const [deliveryType, created] = await Typelivraisons.findOrCreate({
+            where: { type: dtData.type, description: dtData.description },
+            defaults: {
+                type: dtData.type,
+                description: dtData.description,
+                lieux: dtData.lieux,
+                quantite: dtData.quantite,
+                frais_livraison: dtData.frais_livraison,
+            },
+        });
+
+        if (created) {
+            logSeed(`Created delivery type: ${deliveryType.type} (${deliveryType.frais_livraison} CDF)`);
+        } else if (isDevelopment) {
+            logSeed(`Delivery type already exists: ${deliveryType.type}`);
+        }
+    }
+}
+
+/**
  * Seed Units of Measure (Unites)
  */
 async function seedUnites(): Promise<void> {
@@ -1785,3 +1953,1131 @@ async function seedHasmember(userId: number, cooperativeId: number): Promise<voi
         logSeed(`Hasmember already exists for user ${userId} in cooperative ${cooperativeId}`);
     }
 }
+
+/**
+ * Seed 10 Members per Cooperative (idempotent)
+ * Creates 10 distinct members for each of the 11 cooperatives (10 seeded + 1 platform)
+ */
+async function seedCooperativeMembers(): Promise<void> {
+    logSeed('Seeding 10 members per cooperative...');
+
+    // Get all cooperatives
+    const cooperatives = await Cooperatives.findAll();
+    if (cooperatives.length === 0) {
+        logSeed('No cooperatives found, skipping member seeding');
+        return;
+    }
+
+    // Member password (same for all seeded members)
+    const memberPassword = 'Membre2024!';
+    const hashedPassword = await hashPWD({ plaintext: memberPassword });
+
+    // Congolese names pool for generating varied members
+    const congoleseNames = {
+        male: [
+            { nom: 'Mukendi', postnom: 'Kabongo', prenom: 'Jean' },
+            { nom: 'Ngoma', postnom: 'Lumbu', prenom: 'Pierre' },
+            { nom: 'Kasongo', postnom: 'Mbuyu', prenom: 'André' },
+            { nom: 'Tshisekedi', postnom: 'Mukendi', prenom: 'François' },
+            { nom: 'Ilunga', postnom: 'Kalala', prenom: 'Michel' },
+            { nom: 'Mbuyi', postnom: 'Kabeya', prenom: 'Paul' },
+            { nom: 'Kalonji', postnom: 'Mukendi', prenom: 'Jacques' },
+            { nom: 'Mwanza', postnom: 'Nkulu', prenom: 'Robert' },
+            { nom: 'Nzuzi', postnom: 'Lubaki', prenom: 'David' },
+            { nom: 'Banza', postnom: 'Kasongo', prenom: 'Joseph' },
+            { nom: 'Lubamba', postnom: 'Mwanza', prenom: 'Thomas' },
+            { nom: 'Kabeya', postnom: 'Ilunga', prenom: 'Simon' },
+            { nom: 'Mukuna', postnom: 'Ngoma', prenom: 'Philippe' },
+            { nom: 'Lumbu', postnom: 'Kalonji', prenom: 'Antoine' },
+            { nom: 'Nkulu', postnom: 'Tshisekedi', prenom: 'Gabriel' },
+        ],
+        female: [
+            { nom: 'Mukendi', postnom: 'Kabongo', prenom: 'Marie' },
+            { nom: 'Ngoma', postnom: 'Lumbu', prenom: 'Jeanne' },
+            { nom: 'Kasongo', postnom: 'Mbuyu', prenom: 'Grace' },
+            { nom: 'Tshisekedi', postnom: 'Mukendi', prenom: 'Catherine' },
+            { nom: 'Ilunga', postnom: 'Kalala', prenom: 'Rose' },
+            { nom: 'Mbuyi', postnom: 'Kabeya', prenom: 'Anne' },
+            { nom: 'Kalonji', postnom: 'Mukendi', prenom: 'Therese' },
+            { nom: 'Mwanza', postnom: 'Nkulu', prenom: 'Elizabeth' },
+            { nom: 'Nzuzi', postnom: 'Lubaki', prenom: 'Sophie' },
+            { nom: 'Banza', postnom: 'Kasongo', prenom: 'Julienne' },
+            { nom: 'Lubamba', postnom: 'Mwanza', prenom: 'Beatrice' },
+            { nom: 'Kabeya', postnom: 'Ilunga', prenom: 'Martine' },
+            { nom: 'Mukuna', postnom: 'Ngoma', prenom: 'Lucie' },
+            { nom: 'Lumbu', postnom: 'Kalonji', prenom: 'Chantal' },
+            { nom: 'Nkulu', postnom: 'Tshisekedi', prenom: 'Veronique' },
+        ],
+    };
+
+    const maritalStatuses = ['célibataire', 'marié', 'veuf', 'divorcé'];
+    const farmingTypes = ['Pluviale', 'Irrigation', 'Pluviale+Irrigation', 'Hydroponie'];
+    const cropsByCategory: Record<number, string[]> = {
+        1: ['Maïs', 'Riz', 'Sorgho', 'Mil', 'Fonio'], // Céréales
+        2: ['Haricot', 'Soja', 'Arachide', 'Niébé'], // Légumineuses
+        3: ['Manioc', 'Pomme de terre', 'Patate douce', 'Igname'], // Tubercules
+        4: ['Banane', 'Ananas', 'Mangue', 'Avocat'], // Fruits
+        5: ['Tomate', 'Chou', 'Oignon', 'Amarante'], // Légumes
+        6: ['Café', 'Cacao', 'Thé', 'Vanille'], // Cultures de rente
+        7: ['Gingembre', 'Piment', 'Ail', 'Curcuma'], // Épices
+        8: ['Farine de manioc', 'Huile de palme', 'Miel', 'Confiture'], // Transformés
+    };
+
+    let totalMembersCreated = 0;
+    let totalMembersExisting = 0;
+
+    for (const coop of cooperatives) {
+        const coopId = coop.id!;
+        const catId = coop.id_category || 1;
+        const availableCrops = cropsByCategory[catId] || ['Maïs', 'Haricot', 'Manioc'];
+        const coopSigle = coop.sigle || `COOP${coopId}`;
+
+        // Create 10 members for this cooperative
+        for (let i = 1; i <= 10; i++) {
+            const isMale = i % 2 === 1; // Alternate genders
+            const names = isMale ? congoleseNames.male : congoleseNames.female;
+            const nameIndex = ((coopId - 1) * 10 + i - 1) % names.length;
+            const { nom, postnom, prenom } = names[nameIndex];
+
+            // Generate unique email and phone per member
+            const memberNumber = (coopId - 1) * 10 + i;
+            const email = `membre${memberNumber}.${coopSigle.toLowerCase()}@kivugreen.cd`;
+            const phone = ensurePlus243(`+243810${String(700000 + memberNumber).padStart(6, '0')}`);
+            const storagePhone = formatPhoneForStorage(phone);
+
+            // Member attributes
+            const maritalStatus = maritalStatuses[Math.floor(Math.random() * maritalStatuses.length)];
+            const childrenCount = maritalStatus === 'marié' ? Math.floor(Math.random() * 6) + 1 : 0;
+            const farmingType = farmingTypes[Math.floor(Math.random() * farmingTypes.length)];
+            const mainCrop = availableCrops[Math.floor(Math.random() * availableCrops.length)];
+            const isvalidated = Math.random() > 0.2 ? 1 : 0; // 80% validated
+
+            // Check if user already exists (by email or phone)
+            let user = await Users.findOne({ where: { email } });
+            if (!user) {
+                user = await Users.findOne({ where: { phone: storagePhone } });
+            }
+
+            let userCreated = false;
+            if (!user) {
+                user = await Users.create({
+                    nom,
+                    postnom,
+                    prenom,
+                    email,
+                    phone: storagePhone,
+                    password: hashedPassword,
+                    isvalidated,
+                    uuid: `seed-member-${memberNumber}-${Date.now()}`,
+                    sexe: isMale ? 'M' : 'F',
+                    date_naiss: new Date(1960 + Math.floor(Math.random() * 40), Math.floor(Math.random() * 12), Math.floor(Math.random() * 28) + 1).toISOString().split('T')[0],
+                    hectare_cultive: String(Math.floor(Math.random() * 50) + 1),
+                });
+                userCreated = true;
+                logSeed(`Created member: ${email} (${nom} ${prenom}) for coop ${coopSigle}`);
+            } else {
+                if (isDevelopment) {
+                    logSeed(`Member already exists: ${email} for coop ${coopSigle}`);
+                }
+                // Update password/phone in dev if needed
+                if (isDevelopment) {
+                    const updates: any = {};
+                    if (user.password !== hashedPassword) updates.password = hashedPassword;
+                    if (user.phone !== storagePhone) updates.phone = storagePhone;
+                    if (Object.keys(updates).length > 0) {
+                        try {
+                            await user.update(updates);
+                        } catch (updateError: any) {
+                            if (updateError.name === 'SequelizeUniqueConstraintError' && updates.phone) {
+                                delete updates.phone;
+                                await user.update(updates);
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Assign client role (member role) - idempotent
+            await Hasroles.findOrCreate({
+                where: { TblEcomUserId: user.id!, TblEcomRoleId: 5 }, // client role
+                defaults: { TblEcomUserId: user.id!, TblEcomRoleId: 5 },
+            });
+
+            // Create Extras record - idempotent
+            await Extras.findOrCreate({
+                where: { id_user: user.id },
+                defaults: { id_user: user.id!, verification: '123456', lastlogin: undefined },
+            });
+
+            // Create Hasmember link - idempotent (unique index on TblEcomCooperativeId, TblEcomUserId)
+            const [hasmember, hmCreated] = await Hasmembers.findOrCreate({
+                where: { TblEcomUserId: user.id!, TblEcomCooperativeId: coopId },
+                defaults: {
+                    TblEcomUserId: user.id!,
+                    TblEcomCooperativeId: coopId,
+                    is_payed: isvalidated === 1 ? 1 : 0,
+                    carte: randomLongNumber({ length: 12 }),
+                    date_expiration: new Date(Date.now() + 365 * 24 * 60 * 60 * 1000).toISOString(),
+                    date_expiration_unix: String(Math.floor(Date.now() / 1000) + 365 * 24 * 60 * 60),
+                },
+            });
+
+            if (hmCreated) {
+                totalMembersCreated++;
+            } else {
+                totalMembersExisting++;
+            }
+        }
+    }
+
+    if (isDevelopment) {
+        console.log('\n===========================================');
+        console.log('👥 COOPERATIVE MEMBERS (DEV MODE)');
+        console.log('===========================================');
+        console.log(`Total cooperatives: ${cooperatives.length}`);
+        console.log(`Members created this run: ${totalMembersCreated}`);
+        console.log(`Members already existed: ${totalMembersExisting}`);
+        console.log(`Expected total: ${cooperatives.length * 10}`);
+        console.log(`All members password: ${memberPassword}`);
+        console.log('===========================================\n');
+    }
+}
+
+/**
+ * Phase 5: Seed Agricultural Supplies / Productions (Approvisionnements / Productions agricoles)
+ * Creates idempotent supply records across cooperatives, members, and products
+ * Generates Stocks (transactions), Hasproducts (stock updates), and Historiquesmembersstocks (member history)
+ */
+async function seedSuppliesProductions(isDevelopment: boolean = false): Promise<void> {
+    console.log('\n===========================================');
+    console.log('🌾 PHASE 5: AGRICULTURAL SUPPLIES / PRODUCTIONS');
+    console.log('===========================================');
+
+    // Fetch all required data
+    const cooperatives = await Cooperatives.findAll({
+        attributes: ['id', 'sigle', 'cooperative'],
+    });
+
+    const members = await Users.findAll({
+        include: [
+            {
+                model: Roles,
+                where: { id: 5 }, // Role 5 = client/member
+                through: { attributes: [] },
+                required: true,
+            },
+            {
+                model: Hasmembers,
+                as: 'memberships',
+                attributes: ['TblEcomCooperativeId'],
+                required: true,
+            },
+        ],
+        attributes: ['id', 'email', 'phone'],
+    });
+
+    const products = await Produits.findAll({
+        attributes: ['id', 'produit', 'id_category', 'id_unity'],
+    });
+
+    const units = await Unites.findAll({
+        attributes: ['id', 'unity'],
+    });
+
+    const categories = await Categories.findAll({
+        attributes: ['id', 'category'],
+    });
+
+    if (cooperatives.length === 0 || members.length === 0 || products.length === 0) {
+        console.log('[Supply Seed] Missing required data (cooperatives, members, or products). Skipping Phase 5.');
+        return;
+    }
+
+    // Build maps for quick lookup
+    const memberCoopMap = new Map<number, number>();
+    for (const member of members) {
+        const hasmember = (member as any).memberships?.[0];
+        if (hasmember) {
+            memberCoopMap.set(member.id, hasmember.TblEcomCooperativeId);
+        }
+    }
+
+    // Filter members that belong to cooperatives
+    const validMembers = members.filter(m => memberCoopMap.has(m.id));
+
+    // Helper: deterministic reference for idempotency
+    const makeRef = (coopSigle: string, productName: string, memberId: number, date: Date): string => {
+        const dateStr = date.toISOString().split('T')[0].replace(/-/g, '');
+        const base = `${coopSigle}-${productName}-${memberId}-${dateStr}`;
+        // Create a deterministic hash-like suffix
+        let hash = 0;
+        for (let i = 0; i < base.length; i++) {
+            hash = ((hash << 5) - hash) + base.charCodeAt(i);
+            hash |= 0;
+        }
+        return `SUP-${coopSigle}-${Math.abs(hash).toString(36).toUpperCase().padStart(8, '0')}`;
+    };
+
+    // Helper: deterministic transaction code for Stocks
+    const makeTransaction = (coopSigle: string, productName: string, date: Date): string => {
+        const dateStr = date.toISOString().split('T')[0].replace(/-/g, '');
+        const base = `${coopSigle}-${productName}-${dateStr}-IN`;
+        let hash = 0;
+        for (let i = 0; i < base.length; i++) {
+            hash = ((hash << 5) - hash) + base.charCodeAt(i);
+            hash |= 0;
+        }
+        return `TRX-${coopSigle}-${Math.abs(hash).toString(36).toUpperCase().padStart(8, '0')}`;
+    };
+
+    // Configuration for supply generation
+    const supplyConfigs: Array<{
+        cooperativeIndex: number;
+        memberCount: number;
+        productCount: number;
+        suppliesPerMember: number;
+        statuses: Array<'pending' | 'validated' | 'delivered' | 'rejected'>;
+        dateRange: { start: Date; end: Date };
+    }> = [
+        { cooperativeIndex: 0, memberCount: 4, productCount: 6, suppliesPerMember: 2, statuses: ['validated', 'delivered', 'pending'], dateRange: { start: new Date('2024-01-15'), end: new Date('2024-12-15') } },
+        { cooperativeIndex: 1, memberCount: 5, productCount: 5, suppliesPerMember: 2, statuses: ['validated', 'delivered'], dateRange: { start: new Date('2024-02-01'), end: new Date('2024-11-30') } },
+        { cooperativeIndex: 2, memberCount: 4, productCount: 4, suppliesPerMember: 3, statuses: ['validated', 'pending', 'rejected'], dateRange: { start: new Date('2024-03-01'), end: new Date('2024-10-31') } },
+        { cooperativeIndex: 3, memberCount: 6, productCount: 7, suppliesPerMember: 1, statuses: ['validated', 'delivered', 'validated'], dateRange: { start: new Date('2024-01-20'), end: new Date('2024-12-20') } },
+        { cooperativeIndex: 4, memberCount: 5, productCount: 6, suppliesPerMember: 2, statuses: ['validated', 'delivered'], dateRange: { start: new Date('2024-02-15'), end: new Date('2024-11-15') } },
+        { cooperativeIndex: 5, memberCount: 4, productCount: 5, suppliesPerMember: 2, statuses: ['pending', 'validated'], dateRange: { start: new Date('2024-03-15'), end: new Date('2024-10-15') } },
+        { cooperativeIndex: 6, memberCount: 5, productCount: 4, suppliesPerMember: 2, statuses: ['validated', 'delivered', 'rejected'], dateRange: { start: new Date('2024-01-10'), end: new Date('2024-12-10') } },
+        { cooperativeIndex: 7, memberCount: 4, productCount: 5, suppliesPerMember: 3, statuses: ['validated', 'pending'], dateRange: { start: new Date('2024-02-20'), end: new Date('2024-11-20') } },
+        { cooperativeIndex: 8, memberCount: 5, productCount: 6, suppliesPerMember: 1, statuses: ['validated', 'delivered'], dateRange: { start: new Date('2024-03-20'), end: new Date('2024-10-20') } },
+        { cooperativeIndex: 9, memberCount: 6, productCount: 5, suppliesPerMember: 2, statuses: ['validated', 'rejected', 'pending'], dateRange: { start: new Date('2024-01-25'), end: new Date('2024-12-25') } },
+    ];
+
+    let totalStocksCreated = 0;
+    let totalStocksExisting = 0;
+    let totalHasProductsCreated = 0;
+    let totalHasProductsExisting = 0;
+    let totalHistoriesCreated = 0;
+    let totalHistoriesExisting = 0;
+
+    // Get the platform cooperative (id: 8) for createdby
+    const platformCoop = cooperatives.find(c => c.sigle === 'KVG-PLAT') || cooperatives[0];
+    const platformAdmin = await Users.findOne({
+        where: { email: 'platform-admin@kivugreen.cd' },
+        attributes: ['id'],
+    });
+
+    const createdById = platformAdmin?.id || 1;
+
+    for (const config of supplyConfigs) {
+        if (config.cooperativeIndex >= cooperatives.length) continue;
+
+        const coop = cooperatives[config.cooperativeIndex];
+        const coopMembers = validMembers.filter(m => memberCoopMap.get(m.id) === coop.id).slice(0, config.memberCount);
+        const coopProducts = products.slice(0, config.productCount);
+
+        if (coopMembers.length === 0 || coopProducts.length === 0) continue;
+
+        for (let memberIdx = 0; memberIdx < coopMembers.length; memberIdx++) {
+            const member = coopMembers[memberIdx];
+
+            for (let prodIdx = 0; prodIdx < coopProducts.length; prodIdx++) {
+                const product = coopProducts[prodIdx];
+
+                // Determine how many supply records for this member-product combo
+                const supplyCount = config.suppliesPerMember;
+
+                for (let supplyIdx = 0; supplyIdx < supplyCount; supplyIdx++) {
+                    // Deterministic date based on indices
+                    const daysRange = Math.floor((config.dateRange.end.getTime() - config.dateRange.start.getTime()) / (1000 * 60 * 60 * 24));
+                    const dayOffset = (memberIdx * config.productCount * supplyCount + prodIdx * supplyCount + supplyIdx) * 7;
+                    const supplyDate = new Date(config.dateRange.start.getTime() + (dayOffset % daysRange) * 24 * 60 * 60 * 1000);
+
+                    // Format dates as YYYY-MM-DD strings for database
+                    const supplyDateStr = supplyDate.toISOString().split('T')[0];
+
+                    // Deterministic status
+                    const status = config.statuses[(memberIdx + prodIdx + supplyIdx) % config.statuses.length];
+
+                    // Deterministic quantity (50-500 kg/pieces)
+                    const baseQty = 50 + ((memberIdx * 37 + prodIdx * 13 + supplyIdx * 7) % 450);
+                    const quantity = baseQty;
+
+                    // Deterministic unit price (base price with variation since Produits doesn't have prix_unitaire)
+                    const basePrice = 1000; // Default base price in CDF
+                    const priceVariation = 0.8 + ((memberIdx * 11 + prodIdx * 17 + supplyIdx * 5) % 40) / 100; // 0.8 to 1.19
+                    const unitPrice = Math.round(basePrice * priceVariation);
+
+                    // Commission (5-15%)
+                    const commissionRate = 0.05 + ((memberIdx * 7 + prodIdx * 3 + supplyIdx * 2) % 10) / 100;
+                    const priceWithCommission = Math.round(unitPrice * (1 + commissionRate));
+
+                    // Deterministic expiration date (3-12 months from supply date)
+                    const expMonths = 3 + ((memberIdx + prodIdx + supplyIdx) % 10);
+                    const expirationDate = new Date(supplyDate);
+                    expirationDate.setMonth(expirationDate.getMonth() + expMonths);
+                    const expirationDateStr = expirationDate.toISOString().split('T')[0];
+
+                    // Reference codes for idempotency
+                    const transactionRef = makeTransaction(coop.sigle, product.produit, supplyDate);
+                    const supplyRef = makeRef(coop.sigle, product.produit, member.id, supplyDate);
+
+                    // Description
+                    const description = `Approvisionnement ${product.produit} - ${coop.sigle} - Membre ${member.id}`;
+
+                    // Currency
+                    const currency = 'CDF';
+
+                    // Unit
+                    const unit = units.find(u => u.id === product.id_unity) || units[0];
+
+                    // Category
+                    const category = categories.find(c => c.id === product.id_category) || categories[0];
+
+                    // 1. Create Stocks entry (transaction record) - idempotent on transaction
+                    const [stock, stockCreated] = await Stocks.findOrCreate({
+                        where: { transaction: transactionRef },
+                        defaults: {
+                            transaction: transactionRef,
+                            id_cooperative: coop.id,
+                            date_production: supplyDateStr,
+                            date_expiration: expirationDateStr,
+                            description,
+                            createdby: createdById,
+                        },
+                    });
+
+                    if (stockCreated) totalStocksCreated++;
+                    else totalStocksExisting++;
+
+                    // 2. Create Hasproducts entry (stock update) - idempotent on unique combination (TblEcomCooperativeId, TblEcomProduitId)
+                    // Note: Hasproducts uses id_membre (JSON) not TblEcomUserId
+                    const hasProductKey = {
+                        TblEcomCooperativeId: coop.id,
+                        TblEcomProduitId: product.id,
+                    };
+
+                    const [hasProduct, hpCreated] = await Hasproducts.findOrCreate({
+                        where: hasProductKey,
+                        defaults: {
+                            ...hasProductKey,
+                            TblEcomStockId: stock.id,
+                            id_membre: member.id,
+                            TblEcomCategoryId: product.id_category,
+                            TblEcomUnitesmesureId: product.id_unity,
+                            qte: quantity,
+                            prix_unitaire: unitPrice,
+                            prix_plus_commission: priceWithCommission,
+                            currency,
+                            date_production: supplyDateStr,
+                        },
+                    });
+
+                    if (hpCreated) totalHasProductsCreated++;
+                    else totalHasProductsExisting++;
+
+                    // 3. Create Historiquesmembersstocks entry (member history) - idempotent on available fields
+                    // Using available fields: TblEcomCooperativeId, TblEcomUserId, TblEcomProduitId, qte, date_production, TblEcomCategoryId, TblEcomUnitesmesureId, TblEcomStockId
+                    const historyKey = {
+                        TblEcomCooperativeId: coop.id,
+                        TblEcomUserId: member.id,
+                        TblEcomProduitId: product.id,
+                        TblEcomCategoryId: product.id_category,
+                        TblEcomUnitesmesureId: product.id_unity,
+                        TblEcomStockId: stock.id,
+                        date_production: supplyDateStr,
+                    };
+
+                    const [history, histCreated] = await Historiquesmembersstocks.findOrCreate({
+                        where: historyKey,
+                        defaults: {
+                            ...historyKey,
+                            qte: quantity,
+                        },
+                    });
+
+                    if (histCreated) totalHistoriesCreated++;
+                    else totalHistoriesExisting++;
+                }
+            }
+        }
+    }
+
+    if (isDevelopment) {
+        console.log('\n===========================================');
+        console.log('🌾 AGRICULTURAL SUPPLIES / PRODUCTIONS (DEV MODE)');
+        console.log('===========================================');
+        console.log(`Stocks (transactions) created: ${totalStocksCreated}`);
+        console.log(`Stocks already existed: ${totalStocksExisting}`);
+        console.log(`Hasproducts (stock updates) created: ${totalHasProductsCreated}`);
+        console.log(`Hasproducts already existed: ${totalHasProductsExisting}`);
+        console.log(`Historiquesmembersstocks (member history) created: ${totalHistoriesCreated}`);
+        console.log(`Historiquesmembersstocks already existed: ${totalHistoriesExisting}`);
+        console.log('===========================================\n');
+    }
+
+    console.log('[Supply Seed] Phase 5 completed successfully');
+}
+
+/**
+ * Phase 6: Seed Cooperative Sales (Ventes réalisées par plusieurs coopératives)
+ * Creates idempotent sales records across 10+ cooperatives with proper associations:
+ * - Commandes (orders) with transaction references
+ * - Paiements (payments) linked to orders
+ * - Codelivraisons (delivery codes) for validation
+ * - Links to Hasproducts inventory for realistic product availability
+ * - Varied states, dates, clients, drivers, payment records
+ */
+async function seedSales(): Promise<void> {
+    console.log('\n===========================================');
+    console.log('🛒 PHASE 6: COOPERATIVE SALES (VENTES COOPÉRATIVES)');
+    console.log('===========================================');
+
+    // Import models needed
+    const { Commandes } = await import('../__models/model.commandes');
+    const { Paiements } = await import('../__models/model.payements');
+    const { Codelivraisons } = await import('../__models/model.codelivraison');
+    const { Typelivraisons } = await import('../__models/model.typelivraison');
+    const { Hasproducts } = await import('../__models/model.hasproducts');
+    const { Users } = await import('../__models/model.users');
+    const { Roles } = await import('../__models/model.roles');
+    const { Hasmembers } = await import('../__models/model.hasmembers');
+    const { Cooperatives } = await import('../__models/model.cooperatives');
+    const { Produits } = await import('../__models/model.produits');
+    const { Unites } = await import('../__models/model.unitemesures');
+    const { Categories } = await import('../__models/model.categories');
+
+    // Fetch all required data
+    const cooperatives = await Cooperatives.findAll({
+        attributes: ['id', 'sigle', 'cooperative'],
+        limit: 11, // Platform + 10 seeded cooperatives
+    });
+
+    // Get customers (role 5 = client) - e-commerce clients
+    const clients = await Users.findAll({
+        include: [
+            {
+                model: Roles,
+                where: { id: 5 }, // Role 5 = client
+                through: { attributes: [] },
+                required: true,
+            },
+        ],
+        attributes: ['id', 'email', 'phone', 'nom', 'postnom', 'prenom'],
+        limit: 20,
+    });
+
+    // Get delivery drivers (role 4 = agent/livreur)
+    const drivers = await Users.findAll({
+        include: [
+            {
+                model: Roles,
+                where: { id: 4 }, // Role 4 = agent
+                through: { attributes: [] },
+                required: true,
+            },
+        ],
+        attributes: ['id', 'email', 'phone', 'nom', 'postnom', 'prenom', 'isvalidated'],
+        limit: 20,
+    });
+
+    // Get products that have inventory in Hasproducts
+    // Fetch Hasproducts first, then separately fetch related data to avoid association issues
+    const hasProductsRaw = await Hasproducts.findAll({
+        attributes: ['id', 'qte', 'prix_unitaire', 'prix_plus_commission', 'currency', 'TblEcomCooperativeId', 'TblEcomProduitId', 'TblEcomUnitesmesureId', 'TblEcomCategoryId'],
+    });
+
+    // Fetch related data separately
+    const products = await Produits.findAll({
+        attributes: ['id', 'produit', 'id_category', 'id_unity'],
+    });
+    const units = await Unites.findAll({
+        attributes: ['id', 'unity'],
+    });
+    const categories = await Categories.findAll({
+        attributes: ['id', 'category'],
+    });
+
+    // Build maps for quick lookup
+    const productMap = new Map(products.map(p => [p.id, p]));
+    const unitMap = new Map(units.map(u => [u.id, u]));
+    const categoryMap = new Map(categories.map(c => [c.id, c]));
+
+    // Build enhanced hasProducts with related data
+    const hasProducts = hasProductsRaw.map(hp => ({
+        ...hp.toJSON(),
+        Produit: productMap.get(hp.TblEcomProduitId),
+        Unite: unitMap.get(hp.TblEcomUnitesmesureId),
+        Category: categoryMap.get(hp.TblEcomCategoryId),
+    })).filter(hp => hp.Produit); // Filter out any without product
+
+    // Get delivery types
+    const deliveryTypes = await Typelivraisons.findAll({
+        attributes: ['id', 'type', 'description', 'frais_livraison'],
+    });
+
+    // Get platform admin for createdby
+    const platformAdmin = await Users.findOne({
+        where: { email: 'platform-admin@kivugreen.cd' },
+        attributes: ['id'],
+    });
+    const createdById = platformAdmin?.id || 1;
+
+    // Debug: log counts
+    console.log(`[Sales Seed] Debug: cooperatives=${cooperatives.length}, clients=${clients.length}, drivers=${drivers.length}, hasProducts=${hasProducts.length}, deliveryTypes=${deliveryTypes.length}`);
+    console.log(`[Sales Seed] Debug: cooperatives:`, cooperatives.map(c => `${c.sigle}(id:${c.id})`).join(', '));
+    if (hasProducts.length > 0) {
+        console.log(`[Sales Seed] Debug: hasProducts sample:`, hasProducts.slice(0,3).map(hp => `${hp.TblEcomCooperativeId}-${hp.TblEcomProduitId}-qte:${hp.qte}`).join(', '));
+    }
+
+    if (cooperatives.length === 0 || clients.length === 0 || drivers.length === 0 || hasProducts.length === 0 || deliveryTypes.length === 0) {
+        console.log('[Sales Seed] Missing required data. Skipping Phase 6.');
+        return;
+    }
+
+    // Filter to active drivers (isvalidated = 1)
+    const activeDrivers = drivers.filter(d => d.isvalidated === 1);
+    const availableDrivers = activeDrivers.length > 0 ? activeDrivers : drivers;
+
+    // Build product availability map by cooperative
+    const productByCoop = new Map<number, typeof hasProducts>();
+    for (const hp of hasProducts) {
+        const coopId = hp.TblEcomCooperativeId;
+        if (!productByCoop.has(coopId)) {
+            productByCoop.set(coopId, []);
+        }
+        productByCoop.get(coopId)!.push(hp);
+    }
+
+    // Helper: deterministic transaction reference for sales (VNT- prefix for ventes)
+    const makeTransactionRef = (coopSigle: string, productName: string, clientId: number, date: Date): string => {
+        const dateStr = date.toISOString().split('T')[0].replace(/-/g, '');
+        const base = `${coopSigle}-${productName}-${clientId}-${dateStr}-SALE`;
+        let hash = 0;
+        for (let i = 0; i < base.length; i++) {
+            hash = ((hash << 5) - hash) + base.charCodeAt(i);
+            hash |= 0;
+        }
+        return `VNT-${coopSigle}-${Math.abs(hash).toString(36).toUpperCase().padStart(8, '0')}`;
+    };
+
+    // Helper: deterministic payment reference
+    const makePaymentRef = (transactionRef: string): string => {
+        const base = `PAY-${transactionRef}`;
+        let hash = 0;
+        for (let i = 0; i < base.length; i++) {
+            hash = ((hash << 5) - hash) + base.charCodeAt(i);
+            hash |= 0;
+        }
+        return `PAY-${Math.abs(hash).toString(36).toUpperCase().padStart(10, '0')}`;
+    };
+
+    // Helper: deterministic delivery code (6 digits)
+    const makeDeliveryCode = (transactionRef: string): string => {
+        let hash = 0;
+        for (let i = 0; i < transactionRef.length; i++) {
+            hash = ((hash << 5) - hash) + transactionRef.charCodeAt(i);
+            hash |= 0;
+        }
+        return Math.abs(hash).toString().padStart(6, '0').slice(0, 6);
+    };
+
+    // Configuration for sales generation across 10+ cooperatives
+    // Target: 40-60 sales total
+    const saleConfigs: Array<{
+        cooperativeIndex: number;
+        salesCount: number;
+        states: Array<0 | 1 | 2 | 3 | 4>;
+        paymentStatuses: Array<0 | 1 | 2>;
+        dateRange: { start: Date; end: Date };
+    }> = [
+        { cooperativeIndex: 0, salesCount: 5, states: [4, 4, 2, 3, 1], paymentStatuses: [1, 1, 0, 1, 2], dateRange: { start: new Date('2024-01-15'), end: new Date('2024-12-15') } },      // CAKN
+        { cooperativeIndex: 1, salesCount: 5, states: [4, 2, 4, 0, 4], paymentStatuses: [1, 1, 1, 0, 1], dateRange: { start: new Date('2024-02-01'), end: new Date('2024-11-30') } },      // UPR
+        { cooperativeIndex: 2, salesCount: 6, states: [4, 4, 2, 4, 3, 4], paymentStatuses: [1, 1, 0, 1, 1, 1], dateRange: { start: new Date('2024-03-01'), end: new Date('2024-10-31') } },      // CCKC
+        { cooperativeIndex: 3, salesCount: 5, states: [4, 2, 4, 4, 2], paymentStatuses: [1, 0, 1, 1, 1], dateRange: { start: new Date('2024-01-20'), end: new Date('2024-12-20') } },      // FPE
+        { cooperativeIndex: 4, salesCount: 4, states: [4, 4, 4, 1], paymentStatuses: [1, 1, 1, 2], dateRange: { start: new Date('2024-02-15'), end: new Date('2024-11-15') } },      // CGKE
+        { cooperativeIndex: 5, salesCount: 4, states: [4, 2, 0, 3], paymentStatuses: [1, 1, 0, 1], dateRange: { start: new Date('2024-03-15'), end: new Date('2024-10-15') } },      // GPM
+        { cooperativeIndex: 6, salesCount: 4, states: [4, 4, 2, 4], paymentStatuses: [1, 1, 0, 1], dateRange: { start: new Date('2024-01-10'), end: new Date('2024-12-10') } },      // ACW
+        { cooperativeIndex: 7, salesCount: 5, states: [4, 2, 4, 4, 3], paymentStatuses: [1, 0, 1, 1, 1], dateRange: { start: new Date('2024-02-20'), end: new Date('2024-11-20') } },      // CAS
+        { cooperativeIndex: 8, salesCount: 5, states: [4, 4, 2, 4, 4], paymentStatuses: [1, 1, 0, 1, 1], dateRange: { start: new Date('2024-03-20'), end: new Date('2024-10-20') } },      // RPM
+        { cooperativeIndex: 9, salesCount: 4, states: [4, 4, 1, 2], paymentStatuses: [1, 1, 2, 0], dateRange: { start: new Date('2024-01-25'), end: new Date('2024-12-25') } },      // GAPI
+        { cooperativeIndex: 10, salesCount: 3, states: [4, 2, 4], paymentStatuses: [1, 0, 1], dateRange: { start: new Date('2024-02-10'), end: new Date('2024-11-10') } },     // KVG-PLAT (platform)
+    ];
+
+    // Total expected sales: 50 (within 40-60 range)
+    const totalExpectedSales = saleConfigs.reduce((sum, c) => sum + c.salesCount, 0);
+
+    let totalSalesCreated = 0;
+    let totalSalesExisting = 0;
+    let totalPaymentsCreated = 0;
+    let totalPaymentsExisting = 0;
+    let totalDeliveryCodesCreated = 0;
+    let totalDeliveryCodesExisting = 0;
+
+    for (const config of saleConfigs) {
+        if (config.cooperativeIndex >= cooperatives.length) continue;
+
+        const coop = cooperatives[config.cooperativeIndex];
+        const coopProducts = productByCoop.get(coop.id) || [];
+
+        if (coopProducts.length === 0) {
+            // Fallback: use any products if this cooperative has no Hasproducts entries
+            console.log(`[Sales Seed] Cooperative ${coop.sigle} has no Hasproducts, using fallback products`);
+            continue;
+        }
+
+        for (let saleIdx = 0; saleIdx < config.salesCount; saleIdx++) {
+            // Pick a product (cycle through available products)
+            const productIndex = saleIdx % coopProducts.length;
+            const hp = coopProducts[productIndex];
+            const produit = hp.Produit;
+            const unite = hp.Unite;
+            const category = hp.Category;
+
+            if (!produit) continue; // Skip if no product found
+
+            // Pick client (cycle through clients)
+            const clientIndex = (config.cooperativeIndex * config.salesCount + saleIdx) % clients.length;
+            const client = clients[clientIndex];
+
+            // Pick driver (cycle through active drivers)
+            const driverIndex = (config.cooperativeIndex * config.salesCount + saleIdx) % availableDrivers.length;
+            const driver = availableDrivers[driverIndex];
+
+            // Pick delivery type
+            const deliveryType = deliveryTypes[saleIdx % deliveryTypes.length];
+
+            // Deterministic date
+            const daysRange = Math.floor((config.dateRange.end.getTime() - config.dateRange.start.getTime()) / (1000 * 60 * 60 * 24));
+            const dayOffset = (saleIdx * 3 + config.cooperativeIndex * 7) % Math.max(1, daysRange);
+            const saleDate = new Date(config.dateRange.start.getTime() + dayOffset * 24 * 60 * 60 * 1000);
+            const createdAtStr = saleDate.toISOString().slice(0, 19).replace('T', ' '); // YYYY-MM-DD HH:MM:SS
+
+            // Deterministic state and payment status
+            const state = config.states[saleIdx % config.states.length];
+            const paymentStatus = config.paymentStatuses[saleIdx % config.paymentStatuses.length];
+
+            // Quantity: 1-10 units (respecting available stock)
+            const availableQty = hp.qte || 100;
+            const maxQty = Math.min(10, Math.max(1, Math.floor(availableQty * 0.1))); // Max 10% of stock, min 1
+            const quantity = 1 + ((saleIdx * 7 + config.cooperativeIndex * 3) % maxQty);
+
+            // Unit price from Hasproducts (prix_plus_commission or prix_unitaire)
+            const unitPrice = hp.prix_plus_commission || hp.prix_unitaire || 1000;
+            const totalPrice = Math.round(unitPrice * quantity);
+
+            // Delivery fee
+            const deliveryFee = deliveryType.frais_livraison || 0;
+            const finalTotalPrice = totalPrice + deliveryFee;
+
+            // Currency
+            const currency = hp.currency || 'CDF';
+
+            // Client phone (for payment)
+            const paymentPhone = client.phone;
+
+            // Description
+            const description = `Vente ${produit.produit} - ${coop.sigle} - Client ${client.id}`;
+
+            // Deterministic references
+            const transactionRef = makeTransactionRef(coop.sigle, produit.produit, client.id, saleDate);
+            const paymentRef = makePaymentRef(transactionRef);
+            const deliveryCode = makeDeliveryCode(transactionRef);
+
+            // 1. Create Commande (order) - idempotent on transaction
+            const [commande, cmdCreated] = await Commandes.findOrCreate({
+                where: { transaction: transactionRef },
+                defaults: {
+                    transaction: transactionRef,
+                    real_transaction: transactionRef,
+                    id_produit: produit.id,
+                    qte: quantity,
+                    prix_total: finalTotalPrice,
+                    prix_unit: unitPrice,
+                    currency,
+                    payament_phone: paymentPhone,
+                    type_livraison: deliveryType.id,
+                    id_unity: produit.id_unity,
+                    id_cooperative: coop.id,
+                    state,
+                    createdby: createdById,
+                    updatedby: state === 4 ? driver.id : 0,
+                    description,
+                    is_pending: state === 0 ? 1 : 0,
+                    shipped_to: client.adresse || 'Adresse non spécifiée',
+                },
+            });
+
+            if (cmdCreated) totalSalesCreated++;
+            else totalSalesExisting++;
+
+            // 2. Create Paiement (payment) - idempotent on reference
+            const [payment, payCreated] = await Paiements.findOrCreate({
+                where: { reference: paymentRef },
+                defaults: {
+                    reference: paymentRef,
+                    realref: transactionRef,
+                    customer_phone: paymentPhone,
+                    phone: paymentPhone,
+                    amount: finalTotalPrice,
+                    currency,
+                    category: 1, // vente category
+                    description: `Paiement pour commande ${transactionRef}`,
+                    status: paymentStatus,
+                    createdby: createdById,
+                },
+            });
+
+            if (payCreated) totalPaymentsCreated++;
+            else totalPaymentsExisting++;
+
+            // 3. Create Codelivraison (delivery code) for orders that are in delivery states (2, 3, 4)
+            // Only create if state allows delivery validation
+            if ([2, 3, 4].includes(state)) {
+                const [codeLivraison, cdCreated] = await Codelivraisons.findOrCreate({
+                    where: { id_transaction: transactionRef },
+                    defaults: {
+                        id_transaction: transactionRef,
+                        id_livreur: driver.id,
+                        id_customer: client.id,
+                        code_livraison: deliveryCode,
+                        description: JSON.stringify({
+                            transaction: transactionRef,
+                            driver_id: driver.id,
+                            customer_id: client.id,
+                            cooperative_id: coop.id,
+                        }),
+                    },
+                });
+
+                if (cdCreated) totalDeliveryCodesCreated++;
+                else totalDeliveryCodesExisting++;
+            }
+        }
+    }
+
+    if (isDevelopment) {
+        console.log('\n===========================================');
+        console.log('🛒 COOPERATIVE SALES (VENTES COOPÉRATIVES) - DEV MODE');
+        console.log('===========================================');
+        console.log(`Target cooperatives: ${saleConfigs.length}`);
+        console.log(`Expected total sales: ${totalExpectedSales}`);
+        console.log(`Commandes (orders) created: ${totalSalesCreated}`);
+        console.log(`Commandes already existed: ${totalSalesExisting}`);
+        console.log(`Paiements (payments) created: ${totalPaymentsCreated}`);
+        console.log(`Paiements already existed: ${totalPaymentsExisting}`);
+        console.log(`Codelivraisons (delivery codes) created: ${totalDeliveryCodesCreated}`);
+        console.log(`Codelivraisons already existed: ${totalDeliveryCodesExisting}`);
+        console.log('===========================================\n');
+    }
+
+    console.log('[Sales Seed] Phase 6 completed successfully');
+}
+
+/**
+ * Phase 7: Seed Credit Requests (Demandes de crédit de plusieurs coopératives et de plusieurs membres)
+ * Creates idempotent credit requests across multiple cooperatives (formelle/informelle) and members
+ * Supports both cooperative-level requests (memberId = null) and member-level requests
+ * Statuses: 0=en attente, 1=validée, 2=en examen, 3=rejetée
+ */
+/**
+ * Phase 7: Seed Credit Requests (Demandes de crédit de plusieurs coopératives et de plusieurs membres)
+ * Creates idempotent credit requests across multiple cooperatives (formelle/informelle) and members
+ * Supports both cooperative-level requests (id_user = coop admin) and member-level requests (id_user = member)
+ * Statuses: 0=en attente, 1=validée, 2=en examen, 3=rejetée
+ * Idempotency: Uses deterministic unique codes embedded in the motif field (e.g., "CRD-CAKN-COOP-20240115-A1B2C3D4 | Achat intrants...")
+ */
+async function seedCredits(): Promise<void> {
+    console.log('\n===========================================');
+    console.log('💰 PHASE 7: CREDIT REQUESTS (DEMANDES DE CRÉDIT)');
+    console.log('===========================================');
+
+    // Import models needed
+    const { Users } = await import('../__models/model.users');
+    const { Roles } = await import('../__models/model.roles');
+    const { Hasmembers } = await import('../__models/model.hasmembers');
+    const { Cooperatives } = await import('../__models/model.cooperatives');
+    const { Categoriescooperatives } = await import('../__models/model.categscooperatives');
+
+    // Fetch all required data
+    const cooperatives = await Cooperatives.findAll({
+        attributes: ['id', 'sigle', 'cooperative', 'isformel', 'id_category'],
+        limit: 11, // Platform + 10 seeded cooperatives
+    });
+
+    // Fetch categories separately (no association defined)
+    const categories = await Categoriescooperatives.findAll({
+        attributes: ['id', 'category'],
+    });
+    const categoryMap = new Map(categories.map(c => [c.id, c.category]));
+
+    // Get members (role 5 = client) who have Hasmembers entries
+    const members = await Users.findAll({
+        include: [
+            {
+                model: Roles,
+                where: { id: 5 }, // Role 5 = client/member
+                through: { attributes: [] },
+                required: true,
+            },
+            {
+                model: Hasmembers,
+                as: 'memberships',
+                attributes: ['TblEcomCooperativeId'],
+                required: true,
+            },
+        ],
+        attributes: ['id', 'email', 'phone', 'nom', 'postnom', 'prenom'],
+        limit: 150, // Up to 10 members per cooperative * 11 cooperatives
+    });
+
+    // Get platform admin for cooperative-level requests
+    const platformAdmin = await Users.findOne({
+        where: { email: 'platform-admin@kivugreen.cd' },
+        attributes: ['id'],
+    });
+
+    // Debug: log counts
+    console.log(`[Credit Seed] Debug: cooperatives=${cooperatives.length}, members=${members.length}`);
+
+    if (cooperatives.length === 0 || members.length === 0) {
+        console.log('[Credit Seed] Missing required data (cooperatives or members). Skipping Phase 7.');
+        return;
+    }
+
+    // Build member-to-cooperative map
+    const memberCoopMap = new Map<number, number>();
+    for (const member of members) {
+        const hasmember = (member as any).memberships?.[0];
+        if (hasmember) {
+            memberCoopMap.set(member.id, hasmember.TblEcomCooperativeId);
+        }
+    }
+
+    // Filter members that belong to cooperatives
+    const validMembers = members.filter(m => memberCoopMap.has(m.id));
+
+    // Group members by cooperative
+    const membersByCoop = new Map<number, typeof validMembers>();
+    for (const member of validMembers) {
+        const coopId = memberCoopMap.get(member.id)!;
+        if (!membersByCoop.has(coopId)) {
+            membersByCoop.set(coopId, []);
+        }
+        membersByCoop.get(coopId)!.push(member);
+    }
+
+    // Helper: deterministic unique code for idempotency (embedded in motif)
+    const makeCreditCode = (coopSigle: string, memberId: number | null, date: Date, isCoopLevel: boolean, index: number): string => {
+        const dateStr = date.toISOString().split('T')[0].replace(/-/g, '');
+        const base = `${coopSigle}-${isCoopLevel ? 'COOP' : `MEM${memberId}`}-${dateStr}-${index}-CREDIT`;
+        let hash = 0;
+        for (let i = 0; i < base.length; i++) {
+            hash = ((hash << 5) - hash) + base.charCodeAt(i);
+            hash |= 0;
+        }
+        return `CRD-${Math.abs(hash).toString(36).toUpperCase().padStart(8, '0')}`;
+    };
+
+    // Credit purposes (motifs) by category
+    const creditMotifs = {
+        cooperative: [
+            'Achat intrants agricoles (semences, engrais) pour la campagne',
+            'Préparation des terres et irrigation',
+            'Construction/réhabilitation entrepôts de stockage',
+            'Achat matériel agricole (tracteur, motoculteur, pulvérisateur)',
+            'Fonds de roulement pour collecte et commercialisation',
+            'Transformation et conditionnement produits agricoles',
+            'Formation et appui technique aux membres',
+            'Certification bio / commerce équitable',
+        ],
+        member: [
+            'Achat semences et engrais pour ma parcelle',
+            'Préparation du sol et labour de mon champ',
+            'Achat petit matériel (houe, pulvérisateur, arrosoir)',
+            'Irrigation et système d\'arrosage',
+            'Stockage post-récolte (sacs, silo, séchoir)',
+            'Transformation artisanale (farine, huile, jus)',
+            'Frais de transport vers le marché',
+            'Diversification cultures (nouvelles variétés)',
+        ],
+    };
+
+    // Configuration for credit generation
+    // Target: ~12 cooperative-level credits + ~24 member-level credits = ~36 total
+    const creditConfigs: Array<{
+        cooperativeIndex: number;
+        coopLevelCredits: number;
+        memberLevelCredits: number;
+        membersPerCoop: number;
+        statuses: Array<0 | 1 | 2 | 3>;
+        currencies: Array<'CDF' | 'USD'>;
+        dateRange: { start: Date; end: Date };
+        montantRangeCoop: { min: number; max: number };
+        montantRangeMember: { min: number; max: number };
+    }> = [
+        { cooperativeIndex: 0, coopLevelCredits: 2, memberLevelCredits: 3, membersPerCoop: 2, statuses: [0, 1, 2], currencies: ['CDF', 'USD'], dateRange: { start: new Date('2024-01-15'), end: new Date('2024-12-15') }, montantRangeCoop: { min: 500000, max: 5000000 }, montantRangeMember: { min: 100000, max: 1000000 } },      // CAKN - Formelle, Petite
+        { cooperativeIndex: 1, coopLevelCredits: 1, memberLevelCredits: 2, membersPerCoop: 2, statuses: [1, 0], currencies: ['CDF'], dateRange: { start: new Date('2024-02-01'), end: new Date('2024-11-30') }, montantRangeCoop: { min: 300000, max: 3000000 }, montantRangeMember: { min: 50000, max: 500000 } },      // UPR - Formelle, Petite
+        { cooperativeIndex: 2, coopLevelCredits: 2, memberLevelCredits: 3, membersPerCoop: 3, statuses: [2, 1, 0], currencies: ['CDF', 'USD'], dateRange: { start: new Date('2024-03-01'), end: new Date('2024-10-31') }, montantRangeCoop: { min: 1000000, max: 10000000 }, montantRangeMember: { min: 200000, max: 2000000 } },     // CCKC - Formelle, Moyenne
+        { cooperativeIndex: 3, coopLevelCredits: 2, memberLevelCredits: 3, membersPerCoop: 3, statuses: [1, 1, 2], currencies: ['CDF', 'USD'], dateRange: { start: new Date('2024-01-20'), end: new Date('2024-12-20') }, montantRangeCoop: { min: 1000000, max: 10000000 }, montantRangeMember: { min: 200000, max: 2000000 } },     // FPE - Formelle, Moyenne
+        { cooperativeIndex: 4, coopLevelCredits: 2, memberLevelCredits: 2, membersPerCoop: 2, statuses: [1, 0], currencies: ['USD'], dateRange: { start: new Date('2024-02-15'), end: new Date('2024-11-15') }, montantRangeCoop: { min: 5000000, max: 50000000 }, montantRangeMember: { min: 500000, max: 5000000 } },    // CGKE - Formelle, Grande
+        { cooperativeIndex: 5, coopLevelCredits: 1, memberLevelCredits: 2, membersPerCoop: 2, statuses: [0, 3], currencies: ['CDF'], dateRange: { start: new Date('2024-03-15'), end: new Date('2024-10-15') }, montantRangeCoop: { min: 200000, max: 2000000 }, montantRangeMember: { min: 50000, max: 500000 } },      // GPM - Informelle, Petite
+        { cooperativeIndex: 6, coopLevelCredits: 1, memberLevelCredits: 2, membersPerCoop: 2, statuses: [2, 1], currencies: ['CDF'], dateRange: { start: new Date('2024-01-10'), end: new Date('2024-12-10') }, montantRangeCoop: { min: 200000, max: 2000000 }, montantRangeMember: { min: 50000, max: 500000 } },      // ACW - Informelle, Petite
+        { cooperativeIndex: 7, coopLevelCredits: 1, memberLevelCredits: 3, membersPerCoop: 3, statuses: [0, 1, 2], currencies: ['CDF', 'USD'], dateRange: { start: new Date('2024-02-20'), end: new Date('2024-11-20') }, montantRangeCoop: { min: 500000, max: 5000000 }, montantRangeMember: { min: 100000, max: 1000000 } },      // CAS - Informelle, Moyenne
+        { cooperativeIndex: 8, coopLevelCredits: 1, memberLevelCredits: 2, membersPerCoop: 2, statuses: [1, 0], currencies: ['CDF', 'USD'], dateRange: { start: new Date('2024-03-20'), end: new Date('2024-10-20') }, montantRangeCoop: { min: 500000, max: 5000000 }, montantRangeMember: { min: 100000, max: 1000000 } },      // RPM - Informelle, Moyenne
+        { cooperativeIndex: 9, coopLevelCredits: 1, memberLevelCredits: 2, membersPerCoop: 2, statuses: [0, 3, 1], currencies: ['CDF'], dateRange: { start: new Date('2024-01-25'), end: new Date('2024-12-25') }, montantRangeCoop: { min: 1000000, max: 10000000 }, montantRangeMember: { min: 200000, max: 2000000 } },     // GAPI - Informelle, Grande
+        { cooperativeIndex: 10, coopLevelCredits: 0, memberLevelCredits: 1, membersPerCoop: 1, statuses: [1], currencies: ['CDF'], dateRange: { start: new Date('2024-02-10'), end: new Date('2024-11-10') }, montantRangeCoop: { min: 100000, max: 1000000 }, montantRangeMember: { min: 50000, max: 500000 } },       // KVG-PLAT - Platform
+    ];
+
+    let totalCreditsCreated = 0;
+    let totalCreditsExisting = 0;
+    let totalCoopCredits = 0;
+    let totalMemberCredits = 0;
+
+    const createdById = platformAdmin?.id || 1;
+
+    // Status labels for logging
+    const statusLabels = ['en attente', 'validée', 'en examen', 'rejetée'];
+
+    for (const config of creditConfigs) {
+        if (config.cooperativeIndex >= cooperatives.length) continue;
+
+        const coop = cooperatives[config.cooperativeIndex];
+        const coopMembers = (membersByCoop.get(coop.id) || []).slice(0, config.membersPerCoop);
+        const isFormelle = coop.isformel === 1;
+        const coopCategory = categoryMap.get(coop.id_category) || 'Inconnue';
+
+        console.log(`[Credit Seed] Processing ${coop.sigle} (${isFormelle ? 'Formelle' : 'Informelle'}, ${coopCategory}) - ${config.coopLevelCredits} coop + ${config.memberLevelCredits} member credits`);
+
+        // --- Cooperative-level credits ---
+        for (let i = 0; i < config.coopLevelCredits; i++) {
+            // Deterministic date
+            const daysRange = Math.floor((config.dateRange.end.getTime() - config.dateRange.start.getTime()) / (1000 * 60 * 60 * 24));
+            const dayOffset = (i * 17 + config.cooperativeIndex * 13) % Math.max(1, daysRange);
+            const creditDate = new Date(config.dateRange.start.getTime() + dayOffset * 24 * 60 * 60 * 1000);
+
+            // Deterministic status
+            const status = config.statuses[i % config.statuses.length];
+
+            // Deterministic currency
+            const currency = config.currencies[i % config.currencies.length];
+
+            // Deterministic montant
+            const baseMontant = config.montantRangeCoop.min + ((i * 23 + config.cooperativeIndex * 19) % (config.montantRangeCoop.max - config.montantRangeCoop.min));
+            const montant = currency === 'USD' ? Math.round(baseMontant / 2800) : baseMontant; // ~2800 CDF/USD
+
+            // Deterministic motif with unique code for idempotency
+            const motifIndex = (i + config.cooperativeIndex * 3) % creditMotifs.cooperative.length;
+            const baseMotif = creditMotifs.cooperative[motifIndex];
+            const uniqueCode = makeCreditCode(coop.sigle, null, creditDate, true, i);
+            const motif = `${uniqueCode} | ${baseMotif}`;
+
+            // Deterministic repayment period (6-36 months for cooperatives)
+            const periode_remboursement = 6 + ((i * 7 + config.cooperativeIndex * 5) % 30);
+
+            // Create credit request - idempotent on unique motif code
+            const [credit, creditCreated] = await Credits.findOrCreate({
+                where: {
+                    id_cooperative: coop.id,
+                    id_user: createdById,
+                    motif: motif, // Unique motif with embedded code ensures idempotency
+                },
+                defaults: {
+                    id_cooperative: coop.id,
+                    id_user: createdById,
+                    montant,
+                    currency,
+                    motif,
+                    status,
+                    periode_remboursement,
+                    createdat: creditDate,
+                    created_at: creditDate,
+                },
+            });
+
+            if (creditCreated) {
+                totalCreditsCreated++;
+                totalCoopCredits++;
+                console.log(`  ✓ Created coop credit: ${coop.sigle} - ${montant} ${currency} - ${statusLabels[status]} - ${motif.substring(0, 50)}...`);
+            } else {
+                totalCreditsExisting++;
+                console.log(`  ⊙ Existing coop credit: ${coop.sigle} - ${motif.substring(0, 50)}...`);
+            }
+        }
+
+        // --- Member-level credits ---
+        for (let i = 0; i < config.memberLevelCredits; i++) {
+            if (coopMembers.length === 0) break;
+
+            // Pick member (cycle through available members)
+            const member = coopMembers[i % coopMembers.length];
+
+            // Deterministic date
+            const daysRange = Math.floor((config.dateRange.end.getTime() - config.dateRange.start.getTime()) / (1000 * 60 * 60 * 24));
+            const dayOffset = ((i + 5) * 17 + config.cooperativeIndex * 13) % Math.max(1, daysRange);
+            const creditDate = new Date(config.dateRange.start.getTime() + dayOffset * 24 * 60 * 60 * 1000);
+
+            // Deterministic status
+            const status = config.statuses[i % config.statuses.length];
+
+            // Deterministic currency
+            const currency = config.currencies[i % config.currencies.length];
+
+            // Deterministic montant (smaller for members)
+            const baseMontant = config.montantRangeMember.min + ((i * 29 + config.cooperativeIndex * 23) % (config.montantRangeMember.max - config.montantRangeMember.min));
+            const montant = currency === 'USD' ? Math.round(baseMontant / 2800) : baseMontant; // ~2800 CDF/USD
+
+            // Deterministic motif with unique code for idempotency
+            const motifIndex = (i + config.cooperativeIndex * 5 + 7) % creditMotifs.member.length;
+            const baseMotif = creditMotifs.member[motifIndex];
+            const uniqueCode = makeCreditCode(coop.sigle, member.id, creditDate, false, i);
+            const motif = `${uniqueCode} | ${baseMotif}`;
+
+            // Deterministic repayment period (3-24 months for members)
+            const periode_remboursement = 3 + ((i * 11 + config.cooperativeIndex * 7) % 21);
+
+            // Create credit request - idempotent on unique motif code
+            const [credit, creditCreated] = await Credits.findOrCreate({
+                where: {
+                    id_cooperative: coop.id,
+                    id_user: member.id, // Member creates the request
+                    motif: motif, // Unique motif with embedded code ensures idempotency
+                },
+                defaults: {
+                    id_cooperative: coop.id,
+                    id_user: member.id,
+                    montant,
+                    currency,
+                    motif,
+                    status,
+                    periode_remboursement,
+                    createdat: creditDate,
+                    created_at: creditDate,
+                },
+            });
+
+            if (creditCreated) {
+                totalCreditsCreated++;
+                totalMemberCredits++;
+                console.log(`  ✓ Created member credit: ${coop.sigle} - Membre ${member.id} - ${montant} ${currency} - ${statusLabels[status]} - ${motif.substring(0, 50)}...`);
+            } else {
+                totalCreditsExisting++;
+                console.log(`  ⊙ Existing member credit: ${coop.sigle} - Membre ${member.id} - ${motif.substring(0, 50)}...`);
+            }
+        }
+    }
+
+    // Summary
+    console.log('\n===========================================');
+    console.log('💰 CREDIT REQUESTS (DEMANDES DE CRÉDIT) - DEV MODE');
+    console.log('===========================================');
+    console.log(`Target cooperatives: ${creditConfigs.length}`);
+    console.log(`Total cooperative-level credits: ${totalCoopCredits}`);
+    console.log(`Total member-level credits: ${totalMemberCredits}`);
+    console.log(`Total credits created: ${totalCreditsCreated}`);
+    console.log(`Total credits already existed: ${totalCreditsExisting}`);
+    console.log(`Status breakdown: 0=en attente, 1=validée, 2=en examen, 3=rejetée`);
+    console.log('===========================================\n');
+
+    console.log('[Credit Seed] Phase 7 completed successfully');
+}
+
+export { seedCredits };

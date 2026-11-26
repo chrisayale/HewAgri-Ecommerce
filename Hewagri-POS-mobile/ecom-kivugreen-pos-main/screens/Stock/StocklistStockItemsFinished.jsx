@@ -1,8 +1,8 @@
 import * as React from 'react'
 import { Colors } from '../../assets/colors/Colors'
-import { FlatList, RefreshControl, Text, TextInput, TouchableHighlight, View } from 'react-native'
+import { FlatList, RefreshControl, Text, TextInput, TouchableHighlight, View, StyleSheet } from 'react-native'
 import { Title } from '../../components/Title/Title'
-import { Entypo, Ionicons } from '@expo/vector-icons'
+import { Entypo, Ionicons, MaterialCommunityIcons } from '@expo/vector-icons'
 import { btn } from '../../assets/styles/Styles'
 import { routes } from '../../assets/helper/helper.routes'
 import { Divider } from 'react-native-elements'
@@ -10,7 +10,6 @@ import { Dims } from '../../assets/dimensions/Dimemensions'
 import { formatDate, randomString } from '../../assets/helper/helper.all'
 import { onRunExternalRQST } from '../../services/communications'
 import Snackbar from 'react-native-snackbar'
-import { EmptyList } from '../../components/Emptylist/com.emptylist'
 import { handleSearch, asyncSearch } from 'dm-handlesearch'
 import Spinner from 'react-native-loading-spinner-overlay'
 
@@ -20,6 +19,7 @@ export const StockFinishedScreen = ({ navigation, route }) => {
     const [list, setlist] = React.useState([])
     const [temps, settemps] = React.useState([])
     const [isloading, setisloading] = React.useState(false)
+    const [summary, setSummary] = React.useState({ totalProducts: 0, finishedCount: 0, finishedStockTransactions: 0, minQte: 0, maxQte: 0 })
     const { idcooperative, user, token } = global;
     const { nom, postnom, phone } = user;
 
@@ -34,11 +34,57 @@ export const StockFinishedScreen = ({ navigation, route }) => {
         })
     }
 
+    // Custom empty state component for "Stock écoulé"
+    const EmptyStockState = () => {
+        const { totalProducts, minQte, maxQte } = summary;
+        const hasData = totalProducts > 0;
+
+        return (
+            <View style={styles.emptyContainer}>
+                <View style={styles.emptyCard}>
+                    <MaterialCommunityIcons
+                        name={hasData ? "check-circle-outline" : "package-variant-closed"}
+                        size={64}
+                        color={hasData ? Colors.successColor : Colors.darkColor}
+                    />
+                    <Text style={styles.emptyTitle}>
+                        {hasData ? "Tous les articles sont en stock" : "Aucun stock enregistré"}
+                    </Text>
+                    {hasData && (
+                        <View style={styles.emptyDetails}>
+                            <Text style={styles.emptyText}>
+                                {totalProducts} article{totalProducts > 1 ? 's' : ''} disponible{totalProducts > 1 ? 's' : ''}
+                            </Text>
+                            <Text style={styles.emptyText}>
+                                Quantités : {minQte} à {maxQte} unités
+                            </Text>
+                        </View>
+                    )}
+                    {hasData && (
+                        <TouchableHighlight
+                            style={styles.emptyActionBtn}
+                            underlayColor={Colors.primaryColor}
+                            onPress={() => navigation.navigate(routes['storage'])}
+                        >
+                            <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8 }}>
+                                <MaterialCommunityIcons name="eye" size={20} color={Colors.whiteColor} />
+                                <Text style={{ fontFamily: "mons-b", color: Colors.whiteColor, fontSize: 14 }}>
+                                    Voir Stock disponible
+                                </Text>
+                            </View>
+                        </TouchableHighlight>
+                    )}
+                </View>
+            </View>
+        )
+    };
+
     // Filter products to only show finished/ecoulé items (qte <= 0 or qte <= qte_critique)
     const filterFinishedProducts = (stockRows) => {
-        const finished: any[] = [];
+        const finished = [];
         let totalProducts = 0;
         let finishedCount = 0;
+        let allQuantities = [];
 
         for (const stock of stockRows) {
             const finishedProducts = [];
@@ -53,29 +99,14 @@ export const StockFinishedScreen = ({ navigation, route }) => {
                 const numericQte = Number(qte);
                 const numericCritique = Number(qte_critique);
 
+                allQuantities.push(numericQte);
+
                 const isFinished = numericQte <= 0;
                 const isCritical = numericCritique > 0 && numericQte <= numericCritique;
 
                 if (isFinished || isCritical) {
                     finishedCount++;
                     finishedProducts.push(produit);
-                    console.log('[StockFinishedScreen] FINISHED/CRITICAL:', {
-                        transaction: stock.transaction,
-                        produit: produit.produit,
-                        qte: numericQte,
-                        qte_critique: numericCritique,
-                        isFinished,
-                        isCritical
-                    });
-                } else {
-                    console.log('[StockFinishedScreen] IN STOCK:', {
-                        transaction: stock.transaction,
-                        produit: produit.produit,
-                        qte: numericQte,
-                        qte_critique: numericCritique,
-                        isFinished,
-                        isCritical
-                    });
                 }
             }
 
@@ -87,8 +118,15 @@ export const StockFinishedScreen = ({ navigation, route }) => {
             }
         }
 
-        console.log('[StockFinishedScreen] SUMMARY:', { totalProducts, finishedCount, finishedStockTransactions: finished.length });
-        return finished;
+        const summary = {
+            totalProducts,
+            finishedCount,
+            finishedStockTransactions: finished.length,
+            minQte: allQuantities.length ? Math.min(...allQuantities) : 0,
+            maxQte: allQuantities.length ? Math.max(...allQuantities) : 0
+        };
+        console.log('[StockFinishedScreen] SUMMARY:', summary);
+        return { finished, summary };
     };
 
     const __onLoad = async () => {
@@ -104,13 +142,15 @@ export const StockFinishedScreen = ({ navigation, route }) => {
                 if (status === 200) {
                     const { rows } = data
                     // Filter to show only finished/ecoulé products
-                    const finishedRows = filterFinishedProducts(rows);
-                    console.log('[StockFinishedScreen] Total rows:', rows.length, '| Finished rows:', finishedRows.length);
-                    setlist(finishedRows)
-                    settemps(finishedRows)
+                    const { finished, summary } = filterFinishedProducts(rows);
+                    console.log('[StockFinishedScreen] Total rows:', rows.length, '| Finished rows:', finished.length);
+                    setlist(finished)
+                    settemps(finished)
+                    setSummary(summary)
                 } else {
                     setlist([])
                     settemps([])
+                    setSummary({ totalProducts: 0, finishedCount: 0, finishedStockTransactions: 0, minQte: 0, maxQte: 0 })
                     Snackbar.show({
                         text: message || "Erreur de chargement veuillez réessayez encore",
                         duration: Snackbar.LENGTH_LONG,
@@ -120,6 +160,7 @@ export const StockFinishedScreen = ({ navigation, route }) => {
             } else {
                 setlist([])
                 settemps([])
+                setSummary({ totalProducts: 0, finishedCount: 0, finishedStockTransactions: 0, minQte: 0, maxQte: 0 })
                 Snackbar.show({
                     text: "Erreur de chargement veuillez réessayez encore",
                     duration: Snackbar.LENGTH_LONG,
@@ -234,7 +275,7 @@ export const StockFinishedScreen = ({ navigation, route }) => {
                         contentContainerStyle={{ paddingBottom: "100%" }}
                         data={list}
                         renderItem={renderItem}
-                        ListEmptyComponent={<EmptyList />}
+                        ListEmptyComponent={<EmptyStockState />}
                         refreshControl={<RefreshControl
                             refreshing={isloading}
                             onRefresh={__onLoad}
@@ -246,3 +287,52 @@ export const StockFinishedScreen = ({ navigation, route }) => {
         </>
     )
 }
+
+const styles = StyleSheet.create({
+    emptyContainer: {
+        flex: 1,
+        justifyContent: 'center',
+        alignItems: 'center',
+        paddingHorizontal: 20,
+        paddingVertical: 40,
+    },
+    emptyCard: {
+        width: '100%',
+        maxWidth: 320,
+        alignItems: 'center',
+        padding: 24,
+        backgroundColor: Colors.whiteColor,
+        borderRadius: 16,
+        elevation: 4,
+        shadowColor: Colors.darkColor,
+        shadowOffset: { width: 0, height: 2 },
+        shadowOpacity: 0.1,
+        shadowRadius: 8,
+    },
+    emptyTitle: {
+        marginTop: 16,
+        fontFamily: "mons-b",
+        fontSize: 18,
+        color: Colors.darkColor,
+        textAlign: 'center',
+    },
+    emptyDetails: {
+        marginTop: 12,
+        alignItems: 'center',
+        gap: 4,
+    },
+    emptyText: {
+        fontFamily: "mons-e",
+        fontSize: 14,
+        color: Colors.textColor,
+        textAlign: 'center',
+    },
+    emptyActionBtn: {
+        marginTop: 20,
+        paddingVertical: 14,
+        paddingHorizontal: 24,
+        backgroundColor: Colors.primaryColor,
+        borderRadius: 10,
+        minWidth: 200,
+    },
+});
