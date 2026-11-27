@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { StyleSheet, Text, View, TouchableOpacity, TouchableHighlight, Platform } from 'react-native';
+import { StyleSheet, Text, View, TouchableOpacity, TouchableHighlight, Platform, Alert } from 'react-native';
 import { Camera, } from 'expo-camera';
 import { BarCodeScanner } from 'expo-barcode-scanner';
 import Ionicons from 'react-native-vector-icons/Ionicons';
@@ -30,6 +30,8 @@ export const BarcodereaderComponenent = ({ navigation, cb, rescann, instructionT
   const [type, setType] = useState('back');
   const [lightmd, setlightmode] = React.useState(Camera.Constants.FlashMode.off);
   const [scanned, setscanned] = React.useState(false)
+  const [showManualInput, setShowManualInput] = React.useState(false)
+  const [manualCode, setManualCode] = React.useState('')
 
   useEffect(() => {
     (async () => {
@@ -44,9 +46,21 @@ export const BarcodereaderComponenent = ({ navigation, cb, rescann, instructionT
     setscanned(true)
     return cb({ data, target, type })
   }
+
+  const handleManualSubmit = () => {
+    if (manualCode.trim()) {
+      onBarCodeScanned({
+        data: manualCode.trim(),
+        target: 'manual',
+        type: 'manual'
+      });
+      setManualCode('');
+      setShowManualInput(false);
+    }
+  };
+
   const toggletype = () => {
     const m = type === "back" ? "front" : "back"
-    // alert(m)
     setType(m)
   }
   const togglelight = () => {
@@ -79,12 +93,65 @@ export const BarcodereaderComponenent = ({ navigation, cb, rescann, instructionT
           >
             <Text style={{ color: Colors.whiteColor, fontFamily: "mons-b", fontSize: 16 }}>Retour</Text>
           </TouchableHighlight>
+          <TouchableHighlight
+            underlayColor={Colors.neutral[200]}
+            onPress={() => setShowManualInput(true)}
+            style={{
+              marginTop: Spacing.md,
+              paddingHorizontal: Spacing.xl,
+              paddingVertical: Spacing.md,
+              backgroundColor: Colors.secondary[500],
+              borderRadius: BorderRadius.md,
+              ...Shadows.shadow.sm,
+            }}
+            activeOpacity={0.9}
+          >
+            <Text style={{ color: Colors.whiteColor, fontFamily: "mons-b", fontSize: 16 }}>Saisir le code manuellement</Text>
+          </TouchableHighlight>
         </View>
       </View>
     );
   }
 
   const hasInstructionBanner = instructionTitle || instructionMessage;
+
+  const renderManualInputModal = () => (
+    <View style={styles.modalOverlay}>
+      <View style={styles.modalContent}>
+        <Text style={styles.modalTitle}>Saisie manuelle du code</Text>
+        <Text style={styles.modalSubtitle}>Entrez le code-barres ou QR code manuellement</Text>
+        <TextInput
+          style={styles.modalInput}
+          value={manualCode}
+          onChangeText={setManualCode}
+          placeholder="Code-barres / QR Code"
+          autoFocus
+          maxLength={200}
+          autoCapitalize="none"
+          autoCompleteType="off"
+        />
+        <View style={styles.modalButtons}>
+          <TouchableHighlight
+            style={styles.modalCancelButton}
+            underlayColor={Colors.neutral[200]}
+            onPress={() => setShowManualInput(false)}
+            activeOpacity={0.9}
+          >
+            <Text style={styles.modalButtonText}>Annuler</Text>
+          </TouchableHighlight>
+          <TouchableHighlight
+            style={styles.modalConfirmButton}
+            underlayColor={Colors.primary[200]}
+            onPress={handleManualSubmit}
+            activeOpacity={0.9}
+            disabled={!manualCode.trim()}
+          >
+            <Text style={styles.modalButtonText}>Valider</Text>
+          </TouchableHighlight>
+        </View>
+      </View>
+    </View>
+  );
 
   return (
     <>
@@ -138,6 +205,14 @@ export const BarcodereaderComponenent = ({ navigation, cb, rescann, instructionT
             } size={IconSizes.header} color={Colors.whiteColor} />
           </TouchableHighlight>
           <TouchableHighlight
+            onPress={() => setShowManualInput(true)}
+            style={[styles.button, styles.manualButton]}
+            activeOpacity={0.8}
+            underlayColor="rgba(255,255,255,0.2)"
+          >
+            <Ionicons name='keypad-outline' size={IconSizes.header} color={Colors.whiteColor} />
+          </TouchableHighlight>
+          <TouchableHighlight
             onPress={() => navigation.goBack()}
             style={styles.button}
             activeOpacity={0.8}
@@ -147,10 +222,14 @@ export const BarcodereaderComponenent = ({ navigation, cb, rescann, instructionT
           </TouchableHighlight>
         </View>
       </BarCodeScanner>
+      {showManualInput && renderManualInputModal()}
       <DialogBox ref={dialogbox} />
     </>
   );
 }
+
+// Need to import TextInput for the manual input modal
+import { TextInput } from 'react-native';
 
 const styles = StyleSheet.create({
   loadingContainer: {
@@ -250,9 +329,85 @@ const styles = StyleSheet.create({
     borderRadius: BorderRadius.full,
     ...Shadows.shadow.md,
   },
+  manualButton: {
+    backgroundColor: Colors.secondary[500],
+  },
   text: {
     fontSize: 18,
     color: Colors.whiteColor,
+  },
+  modalOverlay: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    backgroundColor: 'rgba(0, 0, 0, 0.7)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 20,
+    zIndex: 1000,
+  },
+  modalContent: {
+    backgroundColor: Colors.whiteColor,
+    borderRadius: 16,
+    padding: 24,
+    width: '100%',
+    maxWidth: 400,
+  },
+  modalTitle: {
+    fontSize: 20,
+    fontWeight: 'bold',
+    color: Colors.textColor,
+    marginBottom: 8,
+    textAlign: 'center',
+    fontFamily: "mons-b",
+  },
+  modalSubtitle: {
+    fontSize: 14,
+    color: Colors.greyColor,
+    marginBottom: 20,
+    textAlign: 'center',
+    fontFamily: "mons-e",
+  },
+  modalInput: {
+    width: '100%',
+    padding: 16,
+    borderWidth: 1,
+    borderColor: Colors.borderColor,
+    borderRadius: 8,
+    fontSize: 16,
+    marginBottom: 20,
+    fontFamily: "mons",
+    color: Colors.textColor,
+    backgroundColor: Colors.whiteColor,
+  },
+  modalButtons: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    gap: 12,
+  },
+  modalCancelButton: {
+    flex: 1,
+    paddingVertical: 12,
+    backgroundColor: Colors.neutreColor,
+    borderRadius: 8,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  modalConfirmButton: {
+    flex: 1,
+    paddingVertical: 12,
+    backgroundColor: Colors.primaryColor,
+    borderRadius: 8,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  modalButtonText: {
+    fontSize: 16,
+    fontWeight: '600',
+    color: Colors.whiteColor,
+    fontFamily: "mons-b",
   },
 });
 

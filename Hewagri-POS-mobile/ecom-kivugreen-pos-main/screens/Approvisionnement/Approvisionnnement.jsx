@@ -41,6 +41,7 @@ export const ApprovionnementScreen = ({ route, navigation }) => {
     const [date, setDate] = React.useState(new Date())
     const [rescann, setrescann] = React.useState(false)
     const [customer, setcustomer] = React.useState({})
+    const [memberAssociated, setMemberAssociated] = React.useState(false)
     const [expiredon, id_customer, id_cooperative] = String(item).split(".")
 
     const itemSchema = Yup.object().shape({
@@ -58,6 +59,18 @@ export const ApprovionnementScreen = ({ route, navigation }) => {
 
     const handleApprovisionnement = () => {
         const _items = Object.values(items)
+        // Use member ID from customer object if available, otherwise fallback to id_customer from QR code
+        const memberId = customer?.id || id_customer
+
+        if (!memberId) {
+            Snackbar.show({
+                text: "Aucun membre associé à cet approvisionnement",
+                duration: Snackbar.LENGTH_LONG,
+                backgroundColor: Colors.dangerColor
+            });
+            return
+        }
+
         setisloading(true)
         onRunExternalRQST({
             data: {
@@ -66,8 +79,8 @@ export const ApprovionnementScreen = ({ route, navigation }) => {
                 date_production: `${new Date().toString()}`,
                 date_expiration: `${addDays({ plusDays: 5 })}`,
                 approv_by: realid,
-                description: `Approvisonnement par ${nom}-${postnom}-${phone} de ${_items.length} produits en date du ${new Date().toString()}`,
-                items: Array.from(_items).map(item => ({ ...item, id_member: id_customer })),
+                description: `Approvisonnement par ${nom}-${postnom}-${phone} de ${_items.length} produits pour le membre ${customer?.nom || ''} ${customer?.postnom || ''} en date du ${new Date().toString()}`,
+                items: Array.from(_items).map(item => ({ ...item, id_member: parseInt(memberId) })),
                 token
             },
             method: "POST",
@@ -128,8 +141,18 @@ export const ApprovionnementScreen = ({ route, navigation }) => {
         forceUpdate()
     }
 
-    const loadCustomer = async ({ id_customer }) => {
+    const loadCustomer = async ({ id_customer, memberData }) => {
         setisloading(true)
+
+        // If member data is passed directly (from manual entry or member code search)
+        if (memberData) {
+            setcustomer(memberData)
+            setMemberAssociated(true)
+            setisloading(false)
+            return
+        }
+
+        // Otherwise fetch from API (QR code flow)
         await onRunExternalRQST({
             method: "GET",
             url: `/users/user/${id_customer}`,
@@ -234,7 +257,8 @@ export const ApprovionnementScreen = ({ route, navigation }) => {
     }
 
     React.useEffect(() => {
-        loadCustomer({ id_customer: id_customer })
+        const { customer: routeCustomer } = route.params || {}
+        loadCustomer({ id_customer: id_customer, memberData: routeCustomer })
         PosPrinter.init(false)
             .then((res) => { })
             .catch((err) => console.log(err));
@@ -259,19 +283,33 @@ export const ApprovionnementScreen = ({ route, navigation }) => {
                     {!isloading && (
                         <>
                             {Object.keys(customer).length > 0 && (
-                                <View style={{ width: "85%", alignContent: "center", alignItems: "center", justifyContent: "center", alignSelf: "center", height: "auto", paddingVertical: 10, backgroundColor: Colors.primaryColor, marginTop: 25 }}>
-                                    <Text style={{ fontFamily: "mons", color: Colors.whiteColor }}>
-                                        <Text style={{ fontFamily: "mons-e" }}>Numéro de la carte : </Text>
-                                        {customer && customer['__tbl_ecom_hasmember'] ? customer['__tbl_ecom_hasmember']['id'] : ""}
-                                    </Text>
-                                    <Text style={{ fontFamily: "mons", color: Colors.whiteColor }}>
+                                <View style={{ width: "90%", alignContent: "center", alignItems: "center", justifyContent: "center", alignSelf: "center", height: "auto", paddingVertical: 15, backgroundColor: Colors.primaryColor, marginTop: 20, borderRadius: 12 }}>
+                                    <View style={{ flexDirection: "row", alignItems: "center", marginBottom: 8 }}>
+                                        <Text style={{ fontFamily: "mons-b", color: Colors.whiteColor, fontSize: 16 }}>Membre associé</Text>
+                                        {memberAssociated && (
+                                            <View style={{ marginLeft: 8, paddingHorizontal: 6, paddingVertical: 2, backgroundColor: Colors.successColor, borderRadius: 4 }}>
+                                                <Text style={{ fontFamily: "mons-e", color: Colors.whiteColor, fontSize: 10 }}>Saisie manuelle</Text>
+                                            </View>
+                                        )}
+                                    </View>
+                                    <Text style={{ fontFamily: "mons", color: Colors.whiteColor, marginVertical: 2 }}>
                                         <Text style={{ fontFamily: "mons-e" }}>Membre : </Text>
-                                        {customer && customer['nom'] ? String(customer['nom']).concat(" ").concat(customer['postnom']) : ""}
+                                        {customer && customer['nom'] ? String(customer['nom']).concat(" ").concat(customer['postnom'] || '').concat(" ").concat(customer['prenom'] || '') : "---"}
                                     </Text>
-                                    <Text style={{ fontFamily: "mons", color: Colors.whiteColor }}>
-                                        <Text style={{ fontFamily: "mons-e" }}>Contact Membre : </Text>
-                                        {customer && customer['phone'] ? String(customer['phone']) : ""}
+                                    <Text style={{ fontFamily: "mons", color: Colors.whiteColor, marginVertical: 2 }}>
+                                        <Text style={{ fontFamily: "mons-e" }}>Téléphone : </Text>
+                                        {customer && customer['phone'] ? String(customer['phone']) : "---"}
                                     </Text>
+                                    <Text style={{ fontFamily: "mons", color: Colors.whiteColor, marginVertical: 2 }}>
+                                        <Text style={{ fontFamily: "mons-e" }}>Email : </Text>
+                                        {customer && customer['email'] ? String(customer['email']) : "---"}
+                                    </Text>
+                                    {customer && customer['__tbl_ecom_hasmember'] && (
+                                        <Text style={{ fontFamily: "mons", color: Colors.whiteColor, marginVertical: 2 }}>
+                                            <Text style={{ fontFamily: "mons-e" }}>N° Carte : </Text>
+                                            {customer['__tbl_ecom_hasmember']['id'] || "---"}
+                                        </Text>
+                                    )}
                                 </View>
                             )}
                         </>
