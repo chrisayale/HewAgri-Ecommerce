@@ -284,3 +284,14 @@ export const differenceInMonths = ({ date1, date2 }) => {
 
     return Math.floor(differenceInMonths);
 };
+
+// Normalize string: remove accents, extra spaces, convert to lowercase
+export const normalizeString = (str) => {
+    if (!str) return ''
+    return str
+        .normalize('NFD') // Decompose accents
+        .replace(/[̀-ͯ]/g, '') // Remove diacritical marks
+        .replace(/\s+/g, ' ') // Normalize whitespace
+        .trim()
+        .toLowerCase()
+};

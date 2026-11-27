@@ -5,7 +5,7 @@ import { Colors } from '../../assets/colors/Colors';
 import { Dims } from '../../assets/dimensions/Dimemensions';
 import Snackbar from 'react-native-snackbar';
 import { onRunExternalRQST } from '../../services/communications';
-import { addDays, belongsToThisCooperative, checkIfExpired, decodeBase64, formatDate, randomLongNumber, randomString, unixToDate } from '../../assets/helper/helper.all';
+import { addDays, belongsToThisCooperative, checkIfExpired, decodeBase64, formatDate, randomLongNumber, randomString, unixToDate, normalizeString } from '../../assets/helper/helper.all';
 import DialogBox from 'react-native-dialogbox';
 import { routes } from '../../assets/helper/helper.routes';
 import { BarcodereaderComponenent } from '../../components/Scanner/ScannerComponent';
@@ -45,15 +45,23 @@ export const ApprovisionnemtScreen = ({ route, navigation }) => {
     const [searchCode, setSearchCode] = React.useState('')
     const [searchCodeValid, setSearchCodeValid] = React.useState(null)
     const [searchCodeMember, setSearchCodeMember] = React.useState({})
+    const [codeSearchResults, setCodeSearchResults] = React.useState([])
+    const [isSearchingCode, setIsSearchingCode] = React.useState(false)
+    const [codeSearchDebounceTimer, setCodeSearchDebounceTimer] = React.useState(null)
 
     // State for name search (mode: 'name')
     const [searchName, setSearchName] = React.useState('')
     const [nameSearchResults, setNameSearchResults] = React.useState([])
     const [isSearchingNames, setIsSearchingNames] = React.useState(false)
     const [selectedMember, setSelectedMember] = React.useState(null)
+    const [nameSearchDebounceTimer, setNameSearchDebounceTimer] = React.useState(null)
 
     // State for scan mode selection
     const [scanMode, setScanMode] = React.useState('qr') // 'qr', 'code', 'name'
+
+    // Member cache state (loaded from API, used for instant search)
+    const [memberCache, setMemberCache] = React.useState([])
+    const [isLoadingMembers, setIsLoadingMembers] = React.useState(false)
 
     // Mode configuration
     const MODES = [
@@ -61,6 +69,100 @@ export const ApprovisionnemtScreen = ({ route, navigation }) => {
         { id: 'code', label: 'Recherche par code', icon: Entypo, iconName: 'keyboard', desc: 'QR / ID / Carte' },
         { id: 'name', label: 'Recherche par nom', icon: Feather, iconName: 'user-check', desc: 'Nom / Prénom' },
     ]
+
+    // Load cooperative members from API into local cache
+    const loadMemberCache = async () => {
+        if (memberCache.length > 0) return // Already loaded
+
+        setIsLoadingMembers(true)
+        try {
+            onRunExternalRQST({
+                method: "GET",
+                url: `/members/list/bycooperative/${global.idcooperative}`,
+            }, (err, done) => {
+                setIsLoadingMembers(false)
+                if (done && done.status === 200 && done.data?.rows?.length > 0) {
+                    const { rows: members } = done.data
+
+                    // Transform to flat member objects with all needed fields
+                    // Filter out admin accounts (typeaccount === 2)
+                    const transformed = members
+                        .filter(m => {
+                            const user = m.__tbl_ecom_user || m
+                            return user.typeaccount !== 2 // Exclude Coop Admin
+                        })
+                        .map(m => {
+                            const user = m.__tbl_ecom_user || m
+                            const memberInfo = m.__tbl_ecom_hasmembers || m
+                            return {
+                                id: user.id,
+                                nom: user.nom || '',
+                                postnom: user.postnom || '',
+                                prenom: user.prenom || '',
+                                phone: user.phone || '',
+                                email: user.email || '',
+                                code: memberInfo.carte || '', // member card number
+                                qrcode: memberInfo.qrcode || '',
+                                idcooperative: global.idcooperative,
+                                typeaccount: user.typeaccount || 0
+                            }
+                        })
+
+                    setMemberCache(transformed)
+                    console.log('[Approvisionnement] Member cache loaded:', transformed.length, 'members')
+                } else {
+                    console.warn('[Approvisionnement] Failed to load member cache:', done?.message)
+                }
+            })
+        } catch (error) {
+            console.error('[Approvisionnement] Error loading member cache:', error)
+            setIsLoadingMembers(false)
+        }
+    }
+
+    // Sort and filter members based on query
+    const filterAndSortMembers = (members, query, searchFields) => {
+        if (!query || !query.trim()) return []
+
+        const normalizedQuery = normalizeString(query.trim().toLowerCase())
+        if (!normalizedQuery) return []
+
+        // Score each member for relevance
+        const scored = members.map(member => {
+            let score = 0
+            let matchType = 'none'
+
+            searchFields.forEach(field => {
+                const value = normalizeString((member[field] || '').toLowerCase())
+                if (!value) return
+
+                if (value.startsWith(normalizedQuery)) {
+                    score += 1000 // Highest priority: starts with
+                    matchType = 'startsWith'
+                } else if (value.includes(normalizedQuery)) {
+                    score += 100 // Medium priority: contains
+                    if (matchType !== 'startsWith') matchType = 'includes'
+                }
+            })
+
+            return { member, score, matchType }
+        })
+
+        // Filter scored > 0 and sort
+        return scored
+            .filter(item => item.score > 0)
+            .sort((a, b) => {
+                // Primary: startsWith before includes
+                if (a.matchType !== b.matchType) {
+                    return a.matchType === 'startsWith' ? -1 : 1
+                }
+                // Secondary: alphabetical by nom, postnom
+                const nameA = `${a.member.nom} ${a.member.postnom} ${a.member.prenom}`.toLowerCase()
+                const nameB = `${b.member.nom} ${b.member.postnom} ${b.member.prenom}`.toLowerCase()
+                return nameA.localeCompare(nameB)
+            })
+            .map(item => item.member)
+    }
 
     const onLoadProducts = async () => {
         setisloading(true)
@@ -98,7 +200,11 @@ export const ApprovisionnemtScreen = ({ route, navigation }) => {
               .then((res) => { })
               .catch((err) => console.log(err));
         }
-    }, []);
+        // Load member cache on mount for instant search
+        if (memberCache.length === 0 && !isLoadingMembers) {
+            loadMemberCache()
+        }
+    }, [])
 
     // Cleanup scanner when mode changes away from QR
     React.useEffect(() => {
@@ -108,6 +214,14 @@ export const ApprovisionnemtScreen = ({ route, navigation }) => {
         }
     }, [scanMode])
 
+    // Cleanup debounce timers on unmount
+    React.useEffect(() => {
+        return () => {
+            if (codeSearchDebounceTimer) clearTimeout(codeSearchDebounceTimer)
+            if (nameSearchDebounceTimer) clearTimeout(nameSearchDebounceTimer)
+        }
+    }, [])
+
     // Handle mode change
     const handleModeChange = (modeId) => {
         setScanMode(modeId)
@@ -115,10 +229,13 @@ export const ApprovisionnemtScreen = ({ route, navigation }) => {
         setSearchCode('')
         setSearchCodeValid(null)
         setSearchCodeMember({})
+        setCodeSearchResults([])
         setSearchName('')
         setNameSearchResults([])
         setSelectedMember(null)
         setScannerError(null)
+        if (codeSearchDebounceTimer) clearTimeout(codeSearchDebounceTimer)
+        if (nameSearchDebounceTimer) clearTimeout(nameSearchDebounceTimer)
 
         if (modeId === 'qr') {
             setShowScanner(true)
@@ -128,7 +245,151 @@ export const ApprovisionnemtScreen = ({ route, navigation }) => {
         }
     }
 
-    // Validate manual QR code input (for 'code' mode)
+    // Debounced search for code (partial matching)
+    const debouncedCodeSearch = (query) => {
+        if (codeSearchDebounceTimer) clearTimeout(codeSearchDebounceTimer)
+        const timer = setTimeout(() => {
+            performCodeSearch(query)
+        }, 300)
+        setCodeSearchDebounceTimer(timer)
+    }
+
+    // Debounced search for name (partial matching)
+    const debouncedNameSearch = (query) => {
+        if (nameSearchDebounceTimer) clearTimeout(nameSearchDebounceTimer)
+        const timer = setTimeout(() => {
+            performNameSearch(query)
+        }, 300)
+        setNameSearchDebounceTimer(timer)
+    }
+
+    // Perform code search (partial matching on ID, card, QR)
+    const performCodeSearch = async (query) => {
+        const trimmedQuery = query.trim()
+        if (!trimmedQuery || trimmedQuery.length < 1) {
+            setCodeSearchResults([])
+            return
+        }
+
+        setIsSearchingCode(true)
+
+        // Ensure member cache is loaded
+        if (memberCache.length === 0 && !isLoadingMembers) {
+            await loadMemberCache()
+        }
+
+        // Search in member cache
+        const results = filterAndSortMembers(memberCache, trimmedQuery, ['code', 'id'])
+        setCodeSearchResults(results)
+        setIsSearchingCode(false)
+
+        // If no results in cache and not loading, try API as fallback
+        if (results.length === 0 && !isLoadingMembers) {
+            try {
+                onRunExternalRQST({
+                    method: "GET",
+                    url: `/members/list/bycooperative/${global.idcooperative}`,
+                }, (err, done) => {
+                    if (done && done.status === 200 && done.data?.rows?.length > 0) {
+                        const { rows: members } = done.data
+                        const transformed = members
+                            .filter(m => {
+                                const user = m.__tbl_ecom_user || m
+                                return user.typeaccount !== 2
+                            })
+                            .map(m => {
+                                const user = m.__tbl_ecom_user || m
+                                const memberInfo = m.__tbl_ecom_hasmembers || m
+                                return {
+                                    id: user.id,
+                                    nom: user.nom || '',
+                                    postnom: user.postnom || '',
+                                    prenom: user.prenom || '',
+                                    phone: user.phone || '',
+                                    email: user.email || '',
+                                    code: memberInfo.carte || '',
+                                    qrcode: memberInfo.qrcode || '',
+                                    idcooperative: global.idcooperative,
+                                    typeaccount: user.typeaccount || 0
+                                }
+                            })
+
+                        const apiResults = filterAndSortMembers(transformed, trimmedQuery, ['code', 'id'])
+                        if (apiResults.length > 0) {
+                            setCodeSearchResults(apiResults)
+                        }
+                    }
+                })
+            } catch (error) {
+                console.error('[performCodeSearch] API fallback error:', error)
+            }
+        }
+    }
+
+    // Perform name search (partial matching on nom, postnom, prenom, phone)
+    const performNameSearch = async (query) => {
+        const trimmedQuery = query.trim()
+        if (!trimmedQuery || trimmedQuery.length < 1) {
+            setNameSearchResults([])
+            return
+        }
+
+        setIsSearchingNames(true)
+
+        // Ensure member cache is loaded
+        if (memberCache.length === 0 && !isLoadingMembers) {
+            await loadMemberCache()
+        }
+
+        // Search in member cache
+        const results = filterAndSortMembers(memberCache, trimmedQuery, ['nom', 'postnom', 'prenom', 'phone'])
+        setNameSearchResults(results)
+        setIsSearchingNames(false)
+
+        // If no results in cache and not loading, try API as fallback
+        if (results.length === 0 && !isLoadingMembers) {
+            try {
+                onRunExternalRQST({
+                    method: "GET",
+                    url: `/members/list/bycooperative/${global.idcooperative}`,
+                }, (err, done) => {
+                    if (done && done.status === 200 && done.data?.rows?.length > 0) {
+                        const { rows: members } = done.data
+                        const transformed = members
+                            .filter(m => {
+                                const user = m.__tbl_ecom_user || m
+                                return user.typeaccount !== 2
+                            })
+                            .map(m => {
+                                const user = m.__tbl_ecom_user || m
+                                const memberInfo = m.__tbl_ecom_hasmembers || m
+                                return {
+                                    id: user.id,
+                                    nom: user.nom || '',
+                                    postnom: user.postnom || '',
+                                    prenom: user.prenom || '',
+                                    phone: user.phone || '',
+                                    email: user.email || '',
+                                    code: memberInfo.carte || '',
+                                    qrcode: memberInfo.qrcode || '',
+                                    idcooperative: global.idcooperative,
+                                    typeaccount: user.typeaccount || 0
+                                }
+                            })
+
+                        const apiResults = filterAndSortMembers(transformed, trimmedQuery, ['nom', 'postnom', 'prenom', 'phone'])
+                        if (apiResults.length > 0) {
+                            setNameSearchResults(apiResults)
+                        }
+                    }
+                })
+            } catch (error) {
+                console.error('[performNameSearch] API fallback error:', error)
+            }
+        }
+    }
+
+    // Validate exact code input (for direct validation on submit)
     const validateSearchCode = async (code) => {
         if (!code || code.trim().length === 0) {
             setSearchCodeValid(false)
@@ -307,68 +568,6 @@ export const ApprovisionnemtScreen = ({ route, navigation }) => {
                 }
             } else {
                 setSearchCodeValid(false)
-                Snackbar.show({
-                    text: "Erreur de connexion",
-                    duration: Snackbar.LENGTH_LONG,
-                    backgroundColor: Colors.dangerColor
-                })
-            }
-        })
-    }
-
-    // Search members by name (for 'name' mode)
-    const searchMembersByName = async (query) => {
-        if (!query || query.trim().length < 2) {
-            setNameSearchResults([])
-            return
-        }
-
-        setIsSearchingNames(true)
-        const trimmedQuery = query.trim()
-
-        onRunExternalRQST({
-            method: "GET",
-            url: `/users/list/byname/${trimmedQuery}`,
-        }, (err, done) => {
-            setIsSearchingNames(false)
-            if (done) {
-                const { status, message, data } = done;
-                if (status === 200 && data?.rows?.length > 0) {
-                    // Filter to only cooperative members
-                    const users = data.rows
-                    onRunExternalRQST({
-                        method: "GET",
-                        url: `/members/list/bycooperative/${global.idcooperative}`,
-                    }, (err2, done2) => {
-                        if (done2) {
-                            const { status: status2, data: data2 } = done2;
-                            if (status2 === 200) {
-                                const { rows: members } = data2 || {}
-                                const memberUserIds = new Set(members.map(m => m.__tbl_ecom_user?.id || m.TblEcomUserId).filter(Boolean))
-                                const filtered = users.filter(u => memberUserIds.has(u.id))
-                                setNameSearchResults(filtered)
-                            } else {
-                                setNameSearchResults([])
-                                Snackbar.show({
-                                    text: "Erreur lors de la vérification des membres",
-                                    duration: Snackbar.LENGTH_LONG,
-                                    backgroundColor: Colors.dangerColor
-                                })
-                            }
-                        } else {
-                            setNameSearchResults([])
-                            Snackbar.show({
-                                text: "Erreur de connexion",
-                                duration: Snackbar.LENGTH_LONG,
-                                backgroundColor: Colors.dangerColor
-                            })
-                        }
-                    })
-                } else {
-                    setNameSearchResults([])
-                }
-            } else {
-                setNameSearchResults([])
                 Snackbar.show({
                     text: "Erreur de connexion",
                     duration: Snackbar.LENGTH_LONG,
@@ -571,7 +770,7 @@ export const ApprovisionnemtScreen = ({ route, navigation }) => {
             <View style={[styles.inputSection, responsiveStyle.inputContainer]}>
                 <Text style={styles.sectionTitle}>Recherche par code</Text>
                 <Text style={styles.sectionDesc}>
-                    Collez ou saisissez un code QR (base64), un ID membre ou un numéro de carte
+                    Saisissez un ID membre, un numéro de carte ou un code QR (base64) pour rechercher
                 </Text>
 
                 <TextInput
@@ -584,13 +783,15 @@ export const ApprovisionnemtScreen = ({ route, navigation }) => {
                     onChangeText={(text) => {
                         setSearchCode(text)
                         if (searchCodeValid !== null) setSearchCodeValid(null)
+                        // Trigger debounced partial search
+                        debouncedCodeSearch(text)
                     }}
-                    placeholder="Code QR / ID Membre / N° Carte"
+                    placeholder="ID Membre / N° Carte / Code QR"
                     placeholderTextColor={Colors.greyColor}
                     maxLength={200}
                     autoCapitalize="none"
                     autoCompleteType="off"
-                    onSubmitEditing={validateSearchCode}
+                    onSubmitEditing={() => validateSearchCode(searchCode)}
                 />
 
                 <View style={styles.inputActions}>
@@ -601,7 +802,7 @@ export const ApprovisionnemtScreen = ({ route, navigation }) => {
                         style={[styles.actionButton, !searchCode.trim() && styles.buttonDisabled]}
                     >
                         <Text style={styles.actionButtonText}>
-                            {isloading ? 'Validation...' : 'Valider le code'}
+                            {isloading ? 'Validation...' : 'Valider le code exact'}
                         </Text>
                     </TouchableOpacity>
 
@@ -626,6 +827,94 @@ export const ApprovisionnemtScreen = ({ route, navigation }) => {
                         </View>
                     )}
                 </View>
+
+                {/* Partial search results - Suggestions list */}
+                {(codeSearchResults.length > 0 || (isSearchingCode && searchCode.trim().length >= 1)) && (
+                    <View style={styles.resultsSection}>
+                        {isSearchingCode ? (
+                            <View style={styles.resultsLoading}>
+                                <ActivityIndicator size="small" color={Colors.primaryColor} />
+                                <Text style={styles.resultsLoadingText}>Recherche en cours...</Text>
+                            </View>
+                        ) : codeSearchResults.length > 0 ? (
+                            <>
+                                <Text style={styles.resultsTitle}>
+                                    {codeSearchResults.length} correspondance{codeSearchResults.length > 1 ? 's' : ''} trouvée{codeSearchResults.length > 1 ? 's' : ''}
+                                </Text>
+                                <View style={styles.resultsListContainer}>
+                                    {codeSearchResults.map((item, index) => (
+                                        <TouchableOpacity
+                                            key={String(item.id)}
+                                            onPress={() => {
+                                                // Verify member belongs to cooperative before proceeding
+                                                onRunExternalRQST({
+                                                    method: "GET",
+                                                    url: `/members/list/bycooperative/${global.idcooperative}`,
+                                                }, (err2, done2) => {
+                                                    if (done2) {
+                                                        const { status: status2, data: data2 } = done2;
+                                                        if (status2 === 200) {
+                                                            const { rows: members } = data2 || {}
+                                                            const memberExists = members.some(m =>
+                                                                m.__tbl_ecom_user?.id === item.id || m.TblEcomUserId === item.id
+                                                            )
+                                                            if (memberExists) {
+                                                                navigation.navigate(routes['storagemaker'], {
+                                                                    customer: item,
+                                                                    item: `${Date.now()}.${item.id}.${global.idcooperative}`,
+                                                                    cooperative: global.coopec,
+                                                                    products
+                                                                })
+                                                            } else {
+                                                                Snackbar.show({
+                                                                    text: "Ce membre n'appartient pas à votre coopérative",
+                                                                    duration: Snackbar.LENGTH_LONG,
+                                                                    backgroundColor: Colors.dangerColor
+                                                                })
+                                                            }
+                                                        }
+                                                    }
+                                                })
+                                            }}
+                                            activeOpacity={0.85}
+                                            style={[styles.resultItem, index < codeSearchResults.length - 1 && styles.resultSeparator]}
+                                        >
+                                            <View style={styles.resultItemContent}>
+                                                <View style={styles.resultItemAvatar}>
+                                                    <MaterialIcons name="person" size={24} color={Colors.primaryColor} />
+                                                </View>
+                                                <View style={styles.resultItemInfo}>
+                                                    <Text style={styles.resultItemName}>
+                                                        {item.nom || ''} {item.postnom || ''} {item.prenom || ''}
+                                                    </Text>
+                                                    <Text style={styles.resultItemPhone}>
+                                                        {item.phone || '—'}
+                                                    </Text>
+                                                    <Text style={styles.resultItemMeta}>
+                                                        ID: {item.id} {item.code && `• Carte: ${item.code}`}
+                                                    </Text>
+                                                </View>
+                                                <MaterialIcons name="chevron-right" size={20} color={Colors.greyColor} />
+                                            </View>
+                                        </TouchableOpacity>
+                                    ))}
+                                </View>
+                                <View style={styles.resultsFooter}>
+                                    <Text style={styles.resultsFooterText}>
+                                        Appuyez sur un membre pour ouvrir l'approvisionnement
+                                    </Text>
+                                </View>
+                            </>
+                        ) : (
+                            <View style={styles.resultsEmpty}>
+                                <MaterialIcons name="search-off" size={32} color={Colors.greyColor} style={{ marginBottom: 8 }} />
+                                <Text style={styles.resultsEmptyText}>
+                                    Aucune correspondance trouvée pour « {searchCode} »
+                                </Text>
+                            </View>
+                        )}
+                    </View>
+                )}
             </View>
         )
     }
@@ -635,7 +924,7 @@ export const ApprovisionnemtScreen = ({ route, navigation }) => {
             <View style={[styles.inputSection, responsiveStyle.inputContainer]}>
                 <Text style={styles.sectionTitle}>Recherche par nom</Text>
                 <Text style={styles.sectionDesc}>
-                    Saisissez le nom ou prénom du membre pour le retrouver
+                    Saisissez le nom, postnom, prénom ou téléphone du membre pour le retrouver
                 </Text>
 
                 <TextInput
@@ -644,18 +933,20 @@ export const ApprovisionnemtScreen = ({ route, navigation }) => {
                     onChangeText={(text) => {
                         setSearchName(text)
                         setSelectedMember(null)
+                        // Trigger debounced partial search
+                        debouncedNameSearch(text)
                     }}
-                    placeholder="Nom ou prénom du membre"
+                    placeholder="Nom, postnom, prénom ou téléphone"
                     placeholderTextColor={Colors.greyColor}
                     maxLength={50}
                     autoCapitalize="words"
                     autoCompleteType="off"
-                    onSubmitEditing={() => searchMembersByName(searchName)}
+                    onSubmitEditing={() => performNameSearch(searchName)}
                 />
 
                 <View style={styles.inputActions}>
                     <TouchableOpacity
-                        onPress={() => searchMembersByName(searchName)}
+                        onPress={() => performNameSearch(searchName)}
                         disabled={isSearchingNames || !searchName.trim()}
                         activeOpacity={0.85}
                         style={[styles.actionButton, !searchName.trim() && styles.buttonDisabled]}
@@ -671,76 +962,92 @@ export const ApprovisionnemtScreen = ({ route, navigation }) => {
                     </TouchableOpacity>
                 </View>
 
-                {nameSearchResults.length > 0 && (
+                {/* Partial search results - Suggestions list */}
+                {(nameSearchResults.length > 0 || (isSearchingNames && searchName.trim().length >= 1)) && (
                     <View style={styles.resultsSection}>
-                        <Text style={styles.resultsTitle}>
-                            {nameSearchResults.length} membre{nameSearchResults.length > 1 ? 's' : ''} trouvé{nameSearchResults.length > 1 ? 's' : ''}
-                        </Text>
-                        <FlatList
-                            data={nameSearchResults}
-                            keyExtractor={(item) => String(item.id)}
-                            renderItem={({ item }) => (
-                                <TouchableOpacity
-                                    onPress={() => {
-                                        setSelectedMember(item)
-                                        // Verify member belongs to cooperative before proceeding
-                                        onRunExternalRQST({
-                                            method: "GET",
-                                            url: `/members/list/bycooperative/${global.idcooperative}`,
-                                        }, (err2, done2) => {
-                                            if (done2) {
-                                                const { status: status2, data: data2 } = done2;
-                                                if (status2 === 200) {
-                                                    const { rows: members } = data2 || {}
-                                                    const memberExists = members.some(m =>
-                                                        m.__tbl_ecom_user?.id === item.id || m.TblEcomUserId === item.id
-                                                    )
-                                                    if (memberExists) {
-                                                        navigation.navigate(routes['storagemaker'], {
-                                                            customer: item,
-                                                            item: `${Date.now()}.${item.id}.${global.idcooperative}`,
-                                                            cooperative: global.coopec,
-                                                            products
-                                                        })
-                                                    } else {
-                                                        Snackbar.show({
-                                                            text: "Ce membre n'appartient pas à votre coopérative",
-                                                            duration: Snackbar.LENGTH_LONG,
-                                                            backgroundColor: Colors.dangerColor
-                                                        })
+                        {isSearchingNames ? (
+                            <View style={styles.resultsLoading}>
+                                <ActivityIndicator size="small" color={Colors.primaryColor} />
+                                <Text style={styles.resultsLoadingText}>Recherche en cours...</Text>
+                            </View>
+                        ) : nameSearchResults.length > 0 ? (
+                            <>
+                                <Text style={styles.resultsTitle}>
+                                    {nameSearchResults.length} membre{nameSearchResults.length > 1 ? 's' : ''} trouvé{nameSearchResults.length > 1 ? 's' : ''}
+                                </Text>
+                                <View style={styles.resultsListContainer}>
+                                    {nameSearchResults.map((item, index) => (
+                                        <TouchableOpacity
+                                            key={String(item.id)}
+                                            onPress={() => {
+                                                setSelectedMember(item)
+                                                // Verify member belongs to cooperative before proceeding
+                                                onRunExternalRQST({
+                                                    method: "GET",
+                                                    url: `/members/list/bycooperative/${global.idcooperative}`,
+                                                }, (err2, done2) => {
+                                                    if (done2) {
+                                                        const { status: status2, data: data2 } = done2;
+                                                        if (status2 === 200) {
+                                                            const { rows: members } = data2 || {}
+                                                            const memberExists = members.some(m =>
+                                                                m.__tbl_ecom_user?.id === item.id || m.TblEcomUserId === item.id
+                                                            )
+                                                            if (memberExists) {
+                                                                navigation.navigate(routes['storagemaker'], {
+                                                                    customer: item,
+                                                                    item: `${Date.now()}.${item.id}.${global.idcooperative}`,
+                                                                    cooperative: global.coopec,
+                                                                    products
+                                                                })
+                                                            } else {
+                                                                Snackbar.show({
+                                                                    text: "Ce membre n'appartient pas à votre coopérative",
+                                                                    duration: Snackbar.LENGTH_LONG,
+                                                                    backgroundColor: Colors.dangerColor
+                                                                })
+                                                            }
+                                                        }
                                                     }
-                                                }
-                                            }
-                                        })
-                                    }}
-                                    activeOpacity={0.85}
-                                    style={styles.resultItem}
-                                >
-                                    <View style={styles.resultItemContent}>
-                                        <View style={styles.resultItemAvatar}>
-                                            <MaterialIcons name="person" size={24} color={Colors.primaryColor} />
-                                        </View>
-                                        <View style={styles.resultItemInfo}>
-                                            <Text style={styles.resultItemName}>
-                                                {item.nom} {item.postnom} {item.prenom || ''}
-                                            </Text>
-                                            <Text style={styles.resultItemPhone}>
-                                                {item.phone || '—'}
-                                            </Text>
-                                        </View>
-                                        <MaterialIcons name="chevron-right" size={20} color={Colors.greyColor} />
-                                    </View>
-                                </TouchableOpacity>
-                            )}
-                            ItemSeparatorComponent={() => <View style={styles.resultSeparator} />}
-                            ListFooterComponent={
+                                                })
+                                            }}
+                                            activeOpacity={0.85}
+                                            style={[styles.resultItem, index < nameSearchResults.length - 1 && styles.resultSeparator]}
+                                        >
+                                            <View style={styles.resultItemContent}>
+                                                <View style={styles.resultItemAvatar}>
+                                                    <MaterialIcons name="person" size={24} color={Colors.primaryColor} />
+                                                </View>
+                                                <View style={styles.resultItemInfo}>
+                                                    <Text style={styles.resultItemName}>
+                                                        {item.nom || ''} {item.postnom || ''} {item.prenom || ''}
+                                                    </Text>
+                                                    <Text style={styles.resultItemPhone}>
+                                                        {item.phone || '—'}
+                                                    </Text>
+                                                    <Text style={styles.resultItemMeta}>
+                                                        ID: {item.id} {item.code && `• Carte: ${item.code}`}
+                                                    </Text>
+                                                </View>
+                                                <MaterialIcons name="chevron-right" size={20} color={Colors.greyColor} />
+                                            </View>
+                                        </TouchableOpacity>
+                                    ))}
+                                </View>
                                 <View style={styles.resultsFooter}>
                                     <Text style={styles.resultsFooterText}>
                                         Appuyez sur un membre pour sélectionner
                                     </Text>
                                 </View>
-                            }
-                        />
+                            </>
+                        ) : (
+                            <View style={styles.resultsEmpty}>
+                                <MaterialIcons name="search-off" size={32} color={Colors.greyColor} style={{ marginBottom: 8 }} />
+                                <Text style={styles.resultsEmptyText}>
+                                    Aucun membre trouvé pour « {searchName} »
+                                </Text>
+                            </View>
+                        )}
                     </View>
                 )}
 
@@ -764,17 +1071,20 @@ export const ApprovisionnemtScreen = ({ route, navigation }) => {
                     <Text style={styles.infoTitle}>Comment ça marche</Text>
                 </View>
                 <View style={styles.infoList}>
-                    {MODES.map((mode, index) => (
-                        <View key={mode.id} style={styles.infoItem}>
-                            <View style={styles.infoItemIcon}>
-                                <mode.icon name={mode.iconName} size={20} color={Colors.primaryColor} />
+                    {MODES.map((mode, index) => {
+                        const IconComponent = mode.icon
+                        return (
+                            <View key={mode.id} style={styles.infoItem}>
+                                <View style={styles.infoItemIcon}>
+                                    <IconComponent name={mode.iconName} size={20} color={Colors.primaryColor} />
+                                </View>
+                                <View style={styles.infoItemContent}>
+                                    <Text style={styles.infoItemLabel}>{mode.label}</Text>
+                                    <Text style={styles.infoItemDesc}>{mode.desc}</Text>
+                                </View>
                             </View>
-                            <View style={styles.infoItemContent}>
-                                <Text style={styles.infoItemLabel}>{mode.label}</Text>
-                                <Text style={styles.infoItemDesc}>{mode.desc}</Text>
-                            </View>
-                        </View>
-                    ))}
+                        )
+                    })}
                 </View>
             </View>
         )
@@ -1049,10 +1359,20 @@ const styles = StyleSheet.create({
     resultsSection: {
         marginTop: 20,
         borderRadius: 10,
-        borderWidth: 1,
-        borderColor: Colors.borderColor,
+        borderWidth: 2,
+        borderColor: Colors.primaryColor,
         backgroundColor: Colors.whiteColor,
-        overflow: 'hidden',
+        // Removed overflow: 'hidden' to allow resultsListContainer to scroll
+        elevation: 4,
+        shadowColor: '#000',
+        shadowOffset: { width: 0, height: 2 },
+        shadowOpacity: 0.15,
+        shadowRadius: 4,
+    },
+    resultsListContainer: {
+        maxHeight: 280,
+        overflow: 'auto',
+        backgroundColor: Colors.whiteColor,
     },
     resultsTitle: {
         fontFamily: "mons-b",
@@ -1062,6 +1382,26 @@ const styles = StyleSheet.create({
         borderBottomWidth: 1,
         borderBottomColor: Colors.borderColor,
         backgroundColor: Colors.pillColor,
+    },
+    resultsLoading: {
+        padding: 20,
+        alignItems: 'center',
+        gap: 8,
+    },
+    resultsLoadingText: {
+        fontFamily: "mons-e",
+        fontSize: 13,
+        color: Colors.greyColor,
+    },
+    resultsEmpty: {
+        padding: 24,
+        alignItems: 'center',
+    },
+    resultsEmptyText: {
+        fontFamily: "mons-e",
+        fontSize: 13,
+        color: Colors.greyColor,
+        textAlign: 'center',
     },
     resultItem: {
         padding: 14,
@@ -1094,6 +1434,11 @@ const styles = StyleSheet.create({
     resultItemPhone: {
         fontFamily: "mons-e",
         fontSize: 12,
+        color: Colors.greyColor,
+    },
+    resultItemMeta: {
+        fontFamily: "mons-e",
+        fontSize: 11,
         color: Colors.greyColor,
     },
     resultSeparator: {

@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { StyleSheet, Text, View, TouchableOpacity, TouchableHighlight, Platform, Alert } from 'react-native';
+import { StyleSheet, Text, View, TouchableOpacity, Platform, Alert } from 'react-native';
 import { Camera, } from 'expo-camera';
 import { BarCodeScanner } from 'expo-barcode-scanner';
 import Ionicons from 'react-native-vector-icons/Ionicons';
@@ -78,8 +78,7 @@ export const BarcodereaderComponenent = ({ navigation, cb, rescann, instructionT
           <Text style={{ fontFamily: "mons-b", textAlign: "center", padding: Spacing.md, color: Colors.text.primary, fontSize: 16 }}>
             {appname} n'a pas d'accès à votre caméra; accorder d'abord l'accès à {appname} avant de continuer !
           </Text>
-          <TouchableHighlight
-            underlayColor={Colors.neutral[200]}
+          <TouchableOpacity
             onPress={() => navigation.goBack()}
             style={{
               marginTop: Spacing.lg,
@@ -92,9 +91,8 @@ export const BarcodereaderComponenent = ({ navigation, cb, rescann, instructionT
             activeOpacity={0.9}
           >
             <Text style={{ color: Colors.whiteColor, fontFamily: "mons-b", fontSize: 16 }}>Retour</Text>
-          </TouchableHighlight>
-          <TouchableHighlight
-            underlayColor={Colors.neutral[200]}
+          </TouchableOpacity>
+          <TouchableOpacity
             onPress={() => setShowManualInput(true)}
             style={{
               marginTop: Spacing.md,
@@ -107,7 +105,7 @@ export const BarcodereaderComponenent = ({ navigation, cb, rescann, instructionT
             activeOpacity={0.9}
           >
             <Text style={{ color: Colors.whiteColor, fontFamily: "mons-b", fontSize: 16 }}>Saisir le code manuellement</Text>
-          </TouchableHighlight>
+          </TouchableOpacity>
         </View>
       </View>
     );
@@ -131,23 +129,21 @@ export const BarcodereaderComponenent = ({ navigation, cb, rescann, instructionT
           autoCompleteType="off"
         />
         <View style={styles.modalButtons}>
-          <TouchableHighlight
+          <TouchableOpacity
             style={styles.modalCancelButton}
-            underlayColor={Colors.neutral[200]}
             onPress={() => setShowManualInput(false)}
             activeOpacity={0.9}
           >
             <Text style={styles.modalButtonText}>Annuler</Text>
-          </TouchableHighlight>
-          <TouchableHighlight
+          </TouchableOpacity>
+          <TouchableOpacity
             style={styles.modalConfirmButton}
-            underlayColor={Colors.primary[200]}
             onPress={handleManualSubmit}
             activeOpacity={0.9}
             disabled={!manualCode.trim()}
           >
             <Text style={styles.modalButtonText}>Valider</Text>
-          </TouchableHighlight>
+          </TouchableOpacity>
         </View>
       </View>
     </View>
@@ -186,40 +182,36 @@ export const BarcodereaderComponenent = ({ navigation, cb, rescann, instructionT
           edgeColor={Colors.primary[500]}
         />
         <View style={styles.buttonContainer}>
-          <TouchableHighlight
+          <TouchableOpacity
             style={styles.button}
             onPress={toggletype}
             activeOpacity={0.8}
-            underlayColor="rgba(255,255,255,0.2)"
           >
             <Ionicons name='sync' size={IconSizes.header} color={Colors.whiteColor} />
-          </TouchableHighlight>
-          <TouchableHighlight
+          </TouchableOpacity>
+          <TouchableOpacity
             onPress={togglelight}
             style={styles.button}
             activeOpacity={0.8}
-            underlayColor="rgba(255,255,255,0.2)"
           >
             <Ionicons name={
               lightmd === Camera.Constants.FlashMode.off ? "flash-outline" : "flash-off-outline"
             } size={IconSizes.header} color={Colors.whiteColor} />
-          </TouchableHighlight>
-          <TouchableHighlight
+          </TouchableOpacity>
+          <TouchableOpacity
             onPress={() => setShowManualInput(true)}
             style={[styles.button, styles.manualButton]}
             activeOpacity={0.8}
-            underlayColor="rgba(255,255,255,0.2)"
           >
             <Ionicons name='keypad-outline' size={IconSizes.header} color={Colors.whiteColor} />
-          </TouchableHighlight>
-          <TouchableHighlight
+          </TouchableOpacity>
+          <TouchableOpacity
             onPress={() => navigation.goBack()}
             style={styles.button}
             activeOpacity={0.8}
-            underlayColor="rgba(255,255,255,0.2)"
           >
             <Ionicons name='arrow-back-outline' color={Colors.whiteColor} size={IconSizes.header} />
-          </TouchableHighlight>
+          </TouchableOpacity>
         </View>
       </BarCodeScanner>
       {showManualInput && renderManualInputModal()}
