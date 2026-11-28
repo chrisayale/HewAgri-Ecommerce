@@ -384,12 +384,16 @@ export const ApprovionnementScreen = ({ route, navigation }) => {
 
     // Reset form for next product entry - keep currency as CDF, set date to today
     // today, todayDDMMYYYY, todayYYYYMMDD already declared at function start
-    setFieldValue('produit', '');
-    setFieldValue('qte', '');
-    setFieldValue('prix_unitaire', '');
-    setFieldValue('currency', 'CDF'); // Keep default currency
-    setFieldValue('date_production', todayDDMMYYYY); // Set to today's date
+    // Use shouldValidate=true to trigger immediate validation after reset
+    setFieldValue('produit', '', true);
+    setFieldValue('qte', '', true);
+    setFieldValue('prix_unitaire', '', true);
+    setFieldValue('currency', 'CDF', true); // Keep default currency
+    setFieldValue('date_production', todayDDMMYYYY, true); // Set to today's date
     setWebDate(todayYYYYMMDD); // Update web date input
+    // Also reset native date picker state
+    setDate(new Date());
+    setOpen(false);
   };
 
   const loadCustomer = async ({ id_customer, memberData }) => {
@@ -490,12 +494,16 @@ export const ApprovionnementScreen = ({ route, navigation }) => {
     const todayDDMMYYYY = formatDate({ date: today });
     const todayYYYYMMDD = today.toISOString().split('T')[0];
 
-    setFieldValue('produit', '');
-    setFieldValue('qte', '');
-    setFieldValue('prix_unitaire', '');
-    setFieldValue('currency', 'CDF'); // Keep default currency
-    setFieldValue('date_production', todayDDMMYYYY); // Set to today's date
+    // Use shouldValidate=true to trigger immediate validation after reset
+    setFieldValue('produit', '', true);
+    setFieldValue('qte', '', true);
+    setFieldValue('prix_unitaire', '', true);
+    setFieldValue('currency', 'CDF', true); // Keep default currency
+    setFieldValue('date_production', todayDDMMYYYY, true); // Set to today's date
     setWebDate(todayYYYYMMDD); // Update web date input
+    // Also reset native date picker state
+    setDate(new Date());
+    setOpen(false);
   };
 
   React.useEffect(() => {
@@ -606,6 +614,18 @@ export const ApprovionnementScreen = ({ route, navigation }) => {
                   const subtotal = calculateSubtotal(values.qte, values.prix_unitaire);
                   const selectedProduct = products.find(p => p.id === Number(values.produit));
                   const currentUnity = selectedProduct?.__tbl_ecom_unitesmesure?.unity || unity;
+
+                  // Manual validation check as fallback for isValid
+                  const isFormValid = !!(
+                    values.produit &&
+                    Number(values.produit) >= 1 &&
+                    values.qte &&
+                    Number(values.qte) >= 1 &&
+                    values.prix_unitaire &&
+                    Number(values.prix_unitaire) >= 1 &&
+                    values.currency &&
+                    values.date_production
+                  );
 
                   const handleFormSubmit = () => {
                     // Trigger Formik validation and submit
@@ -867,11 +887,11 @@ export const ApprovionnementScreen = ({ route, navigation }) => {
                       <View style={{ flexDirection: 'row', gap: 12, marginTop: 24, flexWrap: 'wrap' }}>
                         <TouchableOpacity
                           onPress={handleFormSubmit}
-                          disabled={isloading || isSubmitting || !isValid}
+                          disabled={isloading || isSubmitting || !isValid || !isFormValid}
                           activeOpacity={0.9}
                           style={[
                             primaryButtonStyle,
-                            (isloading || isSubmitting || !isValid) && disabledButtonStyle,
+                            (isloading || isSubmitting || !isValid || !isFormValid) && disabledButtonStyle,
                           ]}
                         >
                           <Entypo name='plus' size={20} color={Colors.whiteColor} />
