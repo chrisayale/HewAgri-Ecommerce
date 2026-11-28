@@ -9,6 +9,8 @@ OnInitialize(); // initialize tables and create them if not exist
 axios.interceptors.request.use(
     config => {
         config.headers['x-ecommerce-mobkgreen-api'] = `Bearer ${global.token}`;
+        // Add ngrok-skip-browser-warning header to bypass ngrok browser warning page
+        config.headers['ngrok-skip-browser-warning'] = 'true';
         return config;
     },
     error => Promise.reject(error)
