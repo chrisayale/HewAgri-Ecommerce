@@ -1140,7 +1140,6 @@ export const CreditsScreen = ({ route, navigation }) => {
                 <Text style={styles.resultsTitle}>
                   {codeSearchResults.length} correspondance
                   {codeSearchResults.length > 1 ? "s" : ""} trouvée
-                  {codeSearchResults.length > 1 ? "s" : ""}
                 </Text>
                 <View style={styles.resultsListContainer}>
                   {codeSearchResults.map((item, index) => (
@@ -1308,7 +1307,6 @@ export const CreditsScreen = ({ route, navigation }) => {
                 <Text style={styles.resultsTitle}>
                   {nameSearchResults.length} membre
                   {nameSearchResults.length > 1 ? "s" : ""} trouvé
-                  {nameSearchResults.length > 1 ? "s" : ""}
                 </Text>
                 <View style={styles.resultsListContainer}>
                   {nameSearchResults.map((item, index) => (
