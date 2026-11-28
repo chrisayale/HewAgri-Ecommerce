@@ -23,7 +23,11 @@ const HomeTaux = () => {
   const { token } = useAuth();
   const { data: dataTaux, isLoading: dataTauxLoad ,refetch} = useQuery(
     "auth-taux",
-    () => _taux(token!)
+    () => _taux(token!),
+    {
+      enabled: Boolean(token),
+      retry: (failureCount, error: any) => error?.response?.status !== 401 && failureCount < 2,
+    }
   );
   const dataSource = dataTaux?.data ? [dataTaux.data] : undefined;
 
@@ -97,6 +101,7 @@ const HomeTaux = () => {
                   <Table
                     dataSource={dataSource}
                     loading={dataTauxLoad}
+                    rowKey="id"
                     className=" h-[70vh] overflow-auto"
                     columns={[
                       {

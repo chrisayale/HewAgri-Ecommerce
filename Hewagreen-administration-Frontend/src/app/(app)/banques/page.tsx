@@ -30,11 +30,20 @@ const { Option } = Select;
 const Home = () => {
   const { token } = useAuth();
   const { data: dataBank, isLoading: dataBankLoad , refetch} = useQuery("auth-bank", () =>
-    _banks(token!)
+    _banks(token!),
+    {
+      enabled: Boolean(token),
+      retry: (failureCount, error: any) => error?.response?.status !== 401 && failureCount < 2,
+    }
   );
 
   const { data: dataIdentification, isLoading: dataBaqueLoad } =
-    useQuery("auth-profil3", () => _identification(token!));
+    useQuery("auth-profil3", () => _identification(token!),
+      {
+        enabled: Boolean(token),
+        retry: (failureCount, error: any) => error?.response?.status !== 401 && failureCount < 2,
+      }
+    );
 
   const {
     mutateAsync: _deleteBank,
@@ -307,6 +316,7 @@ const Home = () => {
                 <Table
                   dataSource={filteredData}
                   loading={dataBankLoad}
+                  rowKey="id"
                   columns={[
                     {
                       title: "N°",
@@ -404,7 +414,7 @@ const Home = () => {
                             <SheetContent className="w-[900px] md:w-full md:max-w-2xl lg:max-w-3xl">
                               <SheetHeader>
                                 <SheetTitle>Détail du crédit</SheetTitle>
-                                <SheetDescription>
+                                <SheetDescription asChild>
                                   <div className=" w-full py-6 px-2 flex flex-col gap-8">
                                     <div className=" w-full flex justify-center">
                                       <Avatar

@@ -769,7 +769,7 @@ export const __controllerUsers = {
         const { phone, password } = req.body;
         let role = await Roles.findAll({ where: {}, raw: true });
         role = [...role.map(r => r['id']), ...[1, 3, 2, 4, 5] as any];
-        // const role = [6]// allowed roles to connect 
+        // const role = [6]// allowed roles to connect
         if (!phone || !password) return Responder(res, HttpStatusCode.NotAcceptable, "This request must have at least phone and password !")
         try {
 
@@ -779,18 +779,7 @@ export const __controllerUsers = {
             // Users.belongsToMany(Roles, { through: Hasroles, foreignKey: 'TblEcomUserId', otherKey: 'TblEcomRoleId' });
             // Roles.belongsToMany(Users, { through: Hasroles, foreignKey: 'TblEcomRoleId', otherKey: 'TblEcomUserId' });
 
-            Provinces.hasOne(Users, { foreignKey: "id" });
-            Users.belongsTo(Provinces, { foreignKey: "idprovince" });
-
-            Territoires.hasOne(Users, { foreignKey: "id" });
-            Users.belongsTo(Territoires, { foreignKey: "idterritoire" });
-
-            Villages.hasOne(Users, { foreignKey: "id" });
-            Users.belongsTo(Villages, { foreignKey: "idvillage" });
-
-            Users.hasOne(Banks, { foreignKey: "id_responsable" });
-            // Users.belongsTo(Banks, { foreignKey: "id_responsable" });
-
+            // Use pre-defined associations with proper aliases
             Users.findOne({
                 where: {
                     [Op.or]: [
@@ -801,8 +790,8 @@ export const __controllerUsers = {
                 include: [
                     {
                         model: Banks,
+                        as: 'bank',
                         required: true,
-                        // attributes: ['id', 'village']
                     },
                     {
                         model: Roles,
@@ -811,16 +800,19 @@ export const __controllerUsers = {
                     },
                     {
                         model: Provinces,
+                        as: 'province',
                         required: false,
                         attributes: ['id', 'province']
                     },
                     {
                         model: Territoires,
+                        as: 'territoire',
                         required: false,
                         attributes: ['id', 'territoire']
                     },
                     {
                         model: Villages,
+                        as: 'village',
                         required: false,
                         attributes: ['id', 'village']
                     }

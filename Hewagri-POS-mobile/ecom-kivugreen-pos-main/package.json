@@ -93,6 +93,8 @@
     "@babel/core": "^7.24.0",
     "@babel/plugin-proposal-export-namespace-from": "^7.18.9",
     "@expo/cli": "~0.18.12",
+    "eslint": "^8.57.0",
+    "eslint-config-expo": "~7.1.2",
     "metro-minify-uglify": "^0.76.8"
   },
   "private": true,

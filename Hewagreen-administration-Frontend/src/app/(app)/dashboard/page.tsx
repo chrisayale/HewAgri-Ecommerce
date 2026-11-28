@@ -9,7 +9,11 @@ const Home = () => {
   const { token } = useAuth();
   const { data: dataDashboard, isLoading: dataDashboradLoad } = useQuery(
     "auth-dashbord",
-    () => _dashboard(token!)
+    () => _dashboard(token!),
+    {
+      enabled: Boolean(token),
+      retry: (failureCount, error: any) => error?.response?.status !== 401 && failureCount < 2,
+    }
   );
   return (
     <div>

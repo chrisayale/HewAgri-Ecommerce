@@ -1,7 +1,7 @@
 "use client";
 
 import { CustomImage } from "@/components/shared";
-import { baseUrl } from "@/constants";
+import { resolveImageUrl } from "@/utils";
 import { useAppSelector } from "@/lib/hook";
 import { formatMoney } from "@/utils";
 import React, { useRef } from "react";
@@ -169,7 +169,7 @@ const SingleOrder = ({ data }: any) => {
                 >
                   <div className="w-[100px] h-[100px] border rounded-lg overflow-hidden">
                     <CustomImage
-                      src={`${baseUrl}/${product?.__tbl_ecom_produit?.image}`}
+                      src={resolveImageUrl(product?.__tbl_ecom_produit?.image)}
                       alt="hewagri logo"
                       className="w-full h-full object-cover object-center"
                       width={500}

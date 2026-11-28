@@ -4,7 +4,7 @@ import React, { useState } from "react";
 import { CustomImage } from "../shared";
 import { MinusIcon, PlusIcon } from "@heroicons/react/24/solid";
 import Link from "next/link";
-import { baseUrl } from "@/constants";
+import { resolveImageUrl } from "@/utils";
 import { formatMoney } from "@/utils";
 import { useAppDispatch, useAppSelector } from "@/lib/hook";
 import { useToast } from "@/context";
@@ -36,7 +36,7 @@ const Page = ({ data }: any) => {
         <div className="lg:col-span-2">
           <div className="w-full h-[300px] md:h-[350px] lg:h-[400px] overflow-hidden">
             <CustomImage
-              src={`${baseUrl}/${data.__tbl_ecom_produit.image}`}
+              src={resolveImageUrl(data.__tbl_ecom_produit.image)}
               alt="product image"
               className="w-full h-full object-center object-cover"
               width={2000}
@@ -150,7 +150,7 @@ const Page = ({ data }: any) => {
                         name: data.__tbl_ecom_produit.produit,
                         price,
                         quantity: Quantity,
-                        image: `${baseUrl}/${data.__tbl_ecom_produit.image}`,
+                        image: resolveImageUrl(data.__tbl_ecom_produit.image),
                       },
                       quantity: Quantity,
                     })

@@ -23,7 +23,7 @@ export const exludedRoutes: string[] = [
     "/users/user/resendcode",
     "/users/user/refreshtoken",
     "/villages/byterritory",
-    // "/users/user/changepassword",
+    // "/user/changepassword",
     "/users/user/signin",
     "/services/carousels",
     "/users/user/signup",
@@ -39,7 +39,32 @@ export const exludedRoutes: string[] = [
     "/stocks/stock",
     "/typeslivraisons/list",
     "/services/service/newsletters",
-    "/payements/payement/makepayement"
+    "/payements/payement/makepayement",
+    // API prefixed routes
+    "/api/categories/list",
+    "/api/produits/list",
+    "/api/users/user/verify",
+    "/api/users/user/auth/bank",
+    "/api/users/user/resetpassword",
+    "/api/configurations/get",
+    "/api/users/user/recoverypassword",
+    "/api/users/user/resendcode",
+    "/api/users/user/refreshtoken",
+    "/api/villages/byterritory",
+    "/api/users/user/signin",
+    "/api/services/carousels",
+    "/api/users/user/signup",
+    "/api/users/user/auth",
+    "/api/marketplace",
+    "/api/provinces/list",
+    "/api/villages/list",
+    "/api/territoires/list",
+    "/api/cooperatives/list",
+    "/api/stocks/list",
+    "/api/stocks/stock",
+    "/api/typeslivraisons/list",
+    "/api/services/service/newsletters",
+    "/api/payements/payement/makepayement"
 ];
 
 export const isMarketplaceRoute = ({ route }: { route: string }) => {

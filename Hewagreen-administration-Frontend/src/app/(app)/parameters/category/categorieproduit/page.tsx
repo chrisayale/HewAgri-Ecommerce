@@ -31,7 +31,11 @@ const HomeCategorieProduit = () => {
   const { token } = useAuth();
 
   const { data: dataCategProduit, isLoading: dataCategProduitLoad, refetch } = useQuery("auth-produit-cat", () =>
-    _categorieProduit(token!)
+    _categorieProduit(token!),
+    {
+      enabled: Boolean(token),
+      retry: (failureCount, error: any) => error?.response?.status !== 401 && failureCount < 2,
+    }
   );
 
   const [credentials, setCredentials] = useState<CategorieProduitCredentials>({

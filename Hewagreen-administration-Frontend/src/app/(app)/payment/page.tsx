@@ -25,14 +25,26 @@ const Home = () => {
   const { token } = useAuth();
   const { data: dataPayement, isLoading: dataPayementLoad } = useQuery(
     "auth-taux",
-    () => _payement(token!)
+    () => _payement(token!),
+    {
+      enabled: Boolean(token),
+      retry: (failureCount, error: any) => error?.response?.status !== 401 && failureCount < 2,
+    }
   );
   const { data: dataType, isLoading: dataTypeLivraison } = useQuery("auth-typelivrai", () =>
-    _typeLivraison(token!)
+    _typeLivraison(token!),
+    {
+      enabled: Boolean(token),
+      retry: (failureCount, error: any) => error?.response?.status !== 401 && failureCount < 2,
+    }
   );
 
   const { data: dataProduit, isLoading: dataProduitLoad } = useQuery("auth-produits", () =>
-    _produit(token!)
+    _produit(token!),
+    {
+      enabled: Boolean(token),
+      retry: (failureCount, error: any) => error?.response?.status !== 401 && failureCount < 2,
+    }
   );
 
   const getProductNameById = (id: number) => {
@@ -79,6 +91,7 @@ const Home = () => {
                   <Table
                     dataSource={filteredData}
                     loading={dataPayementLoad}
+                    rowKey="id"
                     className=" h-[70vh] overflow-auto"
                     columns={[
                       {
@@ -151,7 +164,7 @@ const Home = () => {
                               <SheetContent className="w-[900px] md:w-full md:max-w-2xl lg:max-w-3xl">
                                 <SheetHeader>
                                   <SheetTitle>Détail paiement</SheetTitle>
-                                  <SheetDescription>
+                                  <SheetDescription asChild>
                                     <div className=" w-full py-6 px-2 flex flex-col gap-8">
 
                                       <div>

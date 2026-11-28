@@ -27,6 +27,8 @@ import { baseURL } from '@/controller/api/config/baseUrl';
 import CreditStatusButtons from '../component/CreditStatusButton';
 import { generateCreditsPdf } from '@/components/docs/creditspdf';
 import { FiPrinter } from 'react-icons/fi';
+import { EyeIcon } from 'lucide-react';
+import MemberHistoryDrawer from './components/MemberHistoryDrawer';
 
 const { Option } = Select;
 
@@ -45,6 +47,9 @@ const CreditByMember = () => {
     const [isModalOpen1, setIsModalOpen1] = useState(false);
     const [file, setFile] = useState('');
     const [title, setTitle] = useState("");
+    // Member History Drawer state
+    const [historyMember, setHistoryMember] = useState<{id: string, name: string, avatar?: string} | null>(null);
+    const [isHistoryDrawerOpen, setIsHistoryDrawerOpen] = useState(false);
 
     const { data: dataCooperativeSelect, isLoading: isLoadingCooperative } = useQuery(
         "auth-2",
@@ -91,7 +96,8 @@ const CreditByMember = () => {
             }
         },
         {
-            enabled: !!activeMember1,
+            enabled: Boolean(token) && !!activeMember1,
+            retry: (failureCount, error: any) => error?.response?.status !== 401 && failureCount < 2,
             refetchOnWindowFocus: false,
             refetchOnReconnect: false,
         }
@@ -103,15 +109,27 @@ const CreditByMember = () => {
 
     const { data: dataProvince } = useQuery(
         "auth-province3",
-        () => _province(token!)
+        () => _province(token!),
+        {
+          enabled: Boolean(token),
+          retry: (failureCount, error: any) => error?.response?.status !== 401 && failureCount < 2,
+        }
     );
     const { data: dataTerritoire } = useQuery(
         "auth-territoire3",
-        () => _territoire(token!, idTerritoire)
+        () => _territoire(token!, idTerritoire),
+        {
+          enabled: Boolean(token),
+          retry: (failureCount, error: any) => error?.response?.status !== 401 && failureCount < 2,
+        }
     );
 
     const { data: dataCategCooperative } = useQuery("auth-categ", () =>
-        _categorieCooperative(token!)
+        _categorieCooperative(token!),
+        {
+          enabled: Boolean(token),
+          retry: (failureCount, error: any) => error?.response?.status !== 401 && failureCount < 2,
+        }
     );
 
     const handleCoopChange = (value: string) => {
@@ -170,7 +188,18 @@ const CreditByMember = () => {
         setTitle(item)
     }
 
+    const handleOpenHistory = (memberId: string, memberName: string, memberAvatar?: string) => {
+        setHistoryMember({ id: memberId, name: memberName, avatar: memberAvatar });
+        setIsHistoryDrawerOpen(true);
+    }
+
+    const handleCloseHistory = () => {
+        setIsHistoryDrawerOpen(false);
+        setHistoryMember(null);
+    }
+
     return (
+        <>
         <div>
             <LayoutCompWithTable
 
@@ -263,6 +292,7 @@ const CreditByMember = () => {
                                     <Table
                                         dataSource={filteredData}
                                         loading={dataCreditsLoad}
+                                        rowKey="id"
                                         columns={[
                                             {
                                                 title: "N°",
@@ -396,16 +426,17 @@ const CreditByMember = () => {
                                                 align: "center",
                                                 render: (_, item, index) => (
                                                     <>
-                                                        <Sheet>
-                                                            <SheetTrigger>
-                                                                <Tag color="green" className=" p-2">
-                                                                    <ListCollapse size={16} />
-                                                                </Tag>
-                                                            </SheetTrigger>
+                                                        <div className="flex items-center justify-center gap-2">
+                                                            <Sheet>
+                                                                <SheetTrigger>
+                                                                    <Tag color="green" className=" p-2">
+                                                                        <ListCollapse size={16} />
+                                                                    </Tag>
+                                                                </SheetTrigger>
                                                             <SheetContent className="w-[900px] md:w-full md:max-w-2xl lg:max-w-3xl">
                                                                 <SheetHeader>
                                                                     <SheetTitle>Détail du crédit</SheetTitle>
-                                                                    <SheetDescription>
+                                                                    <SheetDescription asChild>
                                                                         <div className=" w-full py-6 px-2 flex flex-col gap-8">
                                                                             <div className=" w-full flex justify-center">
                                                                                 <Avatar
@@ -647,6 +678,20 @@ const CreditByMember = () => {
                                                                 </SheetHeader>
                                                             </SheetContent>
                                                         </Sheet>
+                                                            <Button
+                                                                variant="outline"
+                                                                size="icon"
+                                                                onClick={() => handleOpenHistory(
+                                                                    item?.__tbl_ecom_user?.id?.toString() || '',
+                                                                    `${item?.__tbl_ecom_user?.nom || ''} ${item?.__tbl_ecom_user?.postnom || ''} ${item?.__tbl_ecom_user?.prenom || ''}`.trim(),
+                                                                    item?.__tbl_ecom_user?.avatar
+                                                                )}
+                                                                className="h-8 w-8 text-green-700 hover:bg-green-50 hover:text-green-900"
+                                                                aria-label="Voir l'historique"
+                                                            >
+                                                                <EyeIcon size={16} />
+                                                            </Button>
+                                                        </div>
                                                     </>
                                                 ),
                                             },
@@ -662,6 +707,16 @@ const CreditByMember = () => {
 
             />
         </div>
+
+        {/* Member History Drawer */}
+        <MemberHistoryDrawer
+            memberId={historyMember?.id || ''}
+            memberName={historyMember?.name || ''}
+            memberAvatar={historyMember?.avatar}
+            isOpen={isHistoryDrawerOpen}
+            onClose={handleCloseHistory}
+        />
+        </>
     )
 }
 

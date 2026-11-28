@@ -5,7 +5,7 @@ import { ArrowLeftStartOnRectangleIcon } from "@heroicons/react/24/solid";
 import Link from "next/link";
 import React from "react";
 import { CustomImage } from "../shared";
-import { baseUrl } from "@/constants";
+import { resolveAvatarUrl } from "@/utils";
 import { useToast } from "@/context";
 
 const ProfileButton = () => {
@@ -42,7 +42,7 @@ const ProfileButton = () => {
           </span>
           <div className="w-[30px] h-[30px] border p-1 rounded-full overflow-hidden">
             <CustomImage
-              src={`${baseUrl}/${user.avatar}`}
+              src={resolveAvatarUrl(user.avatar)}
               alt={`${user.nom} profile`}
               className="w-full h-full object-center object-fit"
               width={1000}

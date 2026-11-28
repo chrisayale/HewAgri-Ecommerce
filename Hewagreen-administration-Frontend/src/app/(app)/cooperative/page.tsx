@@ -89,27 +89,52 @@ const Home = () => {
 
   const { data: dataCooperative, isLoading: dataCooperativeLoad, refetch } = useQuery(
     "auth-profil",
-    () => _cooperative(token!)
+    () => _cooperative(token!),
+    {
+      enabled: Boolean(token),
+      retry: (failureCount, error: any) => error?.response?.status !== 401 && failureCount < 2,
+    }
   );
 
   const { data: dataProvince } = useQuery(
     "auth-province",
-    () => _province(token!)
+    () => _province(token!),
+    {
+      enabled: Boolean(token),
+      retry: (failureCount, error: any) => error?.response?.status !== 401 && failureCount < 2,
+    }
   );
   const { data: dataTerritoire } = useQuery(
     "auth-territoire",
-    () => _territoire(token!, idProvince)
+    () => _territoire(token!, idProvince),
+    {
+      enabled: Boolean(token),
+      retry: (failureCount, error: any) => error?.response?.status !== 401 && failureCount < 2,
+    }
   );
   const { data: dataVillage, } = useQuery(
     "auth-village",
-    () => _village(token!, idTerritoire)
+    () => _village(token!, idTerritoire),
+    {
+      enabled: Boolean(token),
+      retry: (failureCount, error: any) => error?.response?.status !== 401 && failureCount < 2,
+    }
   );
 
   const { data: dataIdentification } =
-    useQuery("auth-procoop", () => _identification(token!));
+    useQuery("auth-procoop", () => _identification(token!),
+      {
+        enabled: Boolean(token),
+        retry: (failureCount, error: any) => error?.response?.status !== 401 && failureCount < 2,
+      }
+    );
 
   const { data: dataCategCooperative } = useQuery("auth-categpr", () =>
-    _categorieCooperative(token!)
+    _categorieCooperative(token!),
+    {
+      enabled: Boolean(token),
+      retry: (failureCount, error: any) => error?.response?.status !== 401 && failureCount < 2,
+    }
   );
 
   const {
@@ -1108,6 +1133,7 @@ const Home = () => {
                   <Table
                     dataSource={filteredData}
                     loading={dataCooperativeLoad}
+                    rowKey="id"
                     className=" h-[70vh] overflow-auto"
                     columns={[
                       {
@@ -1196,7 +1222,7 @@ const Home = () => {
                               >
                                 <SheetHeader>
                                   <SheetTitle>Détail du coopérative</SheetTitle>
-                                  <SheetDescription>
+                                  <SheetDescription asChild>
                                     <div className=" w-full py-6 px-2 flex flex-col gap-8  ">
                                       <div className=" w-full flex justify-center">
                                         <Avatar

@@ -22,11 +22,12 @@ const VenteParMembre = () => {
             "auth-2",
             () => _cooperative(token!),
             {
-                enabled: !!token,
+                enabled: Boolean(token),
+                retry: (failureCount, error: any) => error?.response?.status !== 401 && failureCount < 2,
                 refetchOnWindowFocus: false,
                 refetchOnReconnect: false,
                 onSuccess: (data) => {
-    
+
                     if (activeCooperative1 === null && data?.data?.rows?.length) {
                         setActiveCooperative1(String(data.data.rows[0].id));
                     }
@@ -43,11 +44,12 @@ const VenteParMembre = () => {
                 return Promise.resolve(null); // Ou gérez-le comme bon vous semble
             },
             {
-                enabled: !!activeCooperative1,
+                enabled: Boolean(token) && !!activeCooperative1,
+                retry: (failureCount, error: any) => error?.response?.status !== 401 && failureCount < 2,
                 refetchOnWindowFocus: false,
                 refetchOnReconnect: false,
                 onSuccess: (data) => {
-    
+
                     if (activeMember1 === null && data?.data?.rows?.length) {
                         setActiveMember1(String(data.data.rows[0].__tbl_ecom_user.id));
                     }
@@ -64,7 +66,8 @@ const VenteParMembre = () => {
                     return Promise.resolve(null); // Gérer le cas où activeMember1 est nul
                 },
                 {
-                    enabled: !!activeMember1,
+                    enabled: Boolean(token) && !!activeMember1,
+                    retry: (failureCount, error: any) => error?.response?.status !== 401 && failureCount < 2,
                     refetchOnWindowFocus: false,
                     refetchOnReconnect: false,
                 }

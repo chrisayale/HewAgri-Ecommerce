@@ -57,18 +57,35 @@ const CreditByStatus = () => {
 
     const { data: dataProvince } = useQuery(
         "auth-province1",
-        () => _province(token!)
+        () => _province(token!),
+        {
+          enabled: Boolean(token),
+          retry: (failureCount, error: any) => error?.response?.status !== 401 && failureCount < 2,
+        }
     );
     const { data: dataTerritoire } = useQuery(
         "auth-territoire1",
-        () => _territoire(token!, idTerritoire)
+        () => _territoire(token!, idTerritoire),
+        {
+          enabled: Boolean(token),
+          retry: (failureCount, error: any) => error?.response?.status !== 401 && failureCount < 2,
+        }
     );
 
     const { data: dataIdentification } =
-        useQuery("auth-profil12", () => _identification(token!));
+        useQuery("auth-profil12", () => _identification(token!),
+          {
+            enabled: Boolean(token),
+            retry: (failureCount, error: any) => error?.response?.status !== 401 && failureCount < 2,
+          }
+        );
 
     const { data: dataCategCooperative } = useQuery("auth-categ", () =>
-        _categorieCooperative(token!)
+        _categorieCooperative(token!),
+        {
+          enabled: Boolean(token),
+          retry: (failureCount, error: any) => error?.response?.status !== 401 && failureCount < 2,
+        }
     );
 
     const handleStatusChange = (value: any) => {
@@ -171,6 +188,7 @@ const CreditByStatus = () => {
                                     <Table
                                         dataSource={filteredData}
                                         loading={dataCreditsLoad}
+                                        rowKey="id"
                                         columns={[
                                             {
                                                 title: "N°",
@@ -313,7 +331,7 @@ const CreditByStatus = () => {
                                                             <SheetContent className="w-[900px] md:w-full md:max-w-2xl lg:max-w-3xl">
                                                                 <SheetHeader>
                                                                     <SheetTitle>Détail du crédit</SheetTitle>
-                                                                    <SheetDescription>
+                                                                    <SheetDescription asChild>
                                                                         <div className=" w-full py-6 px-2 flex flex-col gap-8">
                                                                             <div className=" w-full flex justify-center">
                                                                                 <Avatar

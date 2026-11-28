@@ -30,7 +30,11 @@ const HomeCategorieCoop = () => {
   const { token } = useAuth();
 
   const { data: dataCategCooperative, isLoading: dataCategCooperativeLoad, refetch } = useQuery("auth-catgiecoop", () =>
-    _categorieCooperative(token!)
+    _categorieCooperative(token!),
+    {
+      enabled: Boolean(token),
+      retry: (failureCount, error: any) => error?.response?.status !== 401 && failureCount < 2,
+    }
   );
 
   const {

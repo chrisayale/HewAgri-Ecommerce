@@ -141,7 +141,7 @@ export const __controllerMarketplace = {
     },
     marketplace: async (req: Request, res: Response) => {
         let { page_size, page_number } = req.query as any;
-        page_number = page_number ? parseInt(page_number) : 0
+        page_number = page_number ? parseInt(page_number) : 1
         page_size = page_size ? parseInt(page_size) : 100
 
         try {
@@ -153,7 +153,7 @@ export const __controllerMarketplace = {
             Hasproducts.belongsTo(Categories)
 
 
-            const offset = ((page_number) - 1) * (page_size);
+            const offset = (page_number - 1) * page_size;
 
             Hasproducts.findAll({
                 // attributes: ['id', 'qte', 'currency'],

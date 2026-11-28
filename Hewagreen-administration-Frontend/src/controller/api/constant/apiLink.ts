@@ -159,6 +159,7 @@ export const creditsBanque = {
   loadCreditByStatus: (status: string) => `/api/credits/bystatus/${status}`,
   loadCreditByMemberAndStatus: (idMember:string, status: string) => `/api/credits/bymember/${idMember}/${status}`,
   loadCreditByCoopAndStatus: (idCooperative:string, status: string) => `/api/credits/bycooperative/${idCooperative}/${status}`,
+  loadCreditByMember: (idMember:string) => `/api/credits/bymember/${idMember}`,
 }
 
 export const statistiqueBanque = {

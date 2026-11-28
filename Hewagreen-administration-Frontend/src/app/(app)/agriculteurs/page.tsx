@@ -31,14 +31,27 @@ const Home = () => {
   const { token } = useAuth();
 
   const { data: dataAgriculteur, isLoading: dataAgriculteurLoard ,refetch} = useQuery("auth-agri", () =>
-    _agriculteur(token!)
+    _agriculteur(token!),
+    {
+      enabled: Boolean(token),
+      retry: (failureCount, error: any) => error?.response?.status !== 401 && failureCount < 2,
+    }
   );
 
   const { data: dataIdentification } =
-    useQuery("data-identification", () => _identification(token!));
+    useQuery("data-identification", () => _identification(token!),
+      {
+        enabled: Boolean(token),
+        retry: (failureCount, error: any) => error?.response?.status !== 401 && failureCount < 2,
+      }
+    );
 
   const { data: dataCooperative } = useQuery("auth-coop", () =>
-    _cooperative(token!)
+    _cooperative(token!),
+    {
+      enabled: Boolean(token),
+      retry: (failureCount, error: any) => error?.response?.status !== 401 && failureCount < 2,
+    }
   );
 
   const [credentials, setCredentials] = useState<AgriculteurCredentials>({
@@ -217,6 +230,7 @@ const Home = () => {
                 <Table
                   dataSource={filteredData}
                   loading={dataAgriculteurLoard}
+                  rowKey="id"
                   className=" h-[70vh] overflow-auto"
                   columns={[
                     {
@@ -344,7 +358,7 @@ const Home = () => {
                             <SheetContent className="w-[900px] md:w-full md:max-w-2xl lg:max-w-3xl">
                               <SheetHeader>
                                 <SheetTitle>Détail Agriculteur</SheetTitle>
-                                <SheetDescription>
+                                <SheetDescription asChild>
                                   <div className=" w-full py-6 px-2 flex flex-col gap-8">
                                     <div className=" w-full flex justify-center">
                                       <Avatar

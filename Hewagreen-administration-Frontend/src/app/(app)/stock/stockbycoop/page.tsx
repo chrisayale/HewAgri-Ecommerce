@@ -30,7 +30,8 @@ const HomeStockByCoop = () => {
         "auth-coop1",
         () => _cooperative(token!),
         {
-            enabled: !!token, // Fetch data only if token is available
+            enabled: Boolean(token),
+            retry: (failureCount, error: any) => error?.response?.status !== 401 && failureCount < 2,
             refetchOnWindowFocus: false,
             refetchOnReconnect: false,
             onSuccess: (data) => {
@@ -51,7 +52,8 @@ const HomeStockByCoop = () => {
             return Promise.resolve(null);
         },
         {
-            enabled: !!activeCooperative,
+            enabled: Boolean(token) && !!activeCooperative,
+            retry: (failureCount, error: any) => error?.response?.status !== 401 && failureCount < 2,
 
         }
     );
@@ -67,6 +69,10 @@ const HomeStockByCoop = () => {
                 return response?.data; // Assurez-vous que response.data contient les données attendues
             }
             return undefined;
+        },
+        {
+          enabled: Boolean(token) && !!idstoch,
+          retry: (failureCount, error: any) => error?.response?.status !== 401 && failureCount < 2,
         }
     );
 
@@ -195,6 +201,7 @@ const HomeStockByCoop = () => {
                                                                 key={row.id}
                                                                 dataSource={row.__tbl_ecom_produits}
                                                                 loading={dataStockLoad}
+                                                                rowKey="id"
                                                                 className="h-[22vh] overflow-auto"
                                                                 columns={[
                                                                     {
@@ -286,7 +293,7 @@ const HomeStockByCoop = () => {
                                                                                     <SheetContent className="w-[900vh] md:w-full md:max-w-2xl lg:max-w-3xl">
                                                                                         <SheetHeader>
                                                                                             <SheetTitle>Historique de stock</SheetTitle>
-                                                                                            <SheetDescription>
+                                                                                            <SheetDescription asChild>
                                                                                                 {
                                                                                                     idstoch && (
                                                                                                         <>

@@ -496,15 +496,13 @@ export const ApprovionnementScreen = ({ route, navigation }) => {
     const memberCard = membre?.__tbl_ecom_hasmember?.id || '';
 
     const date = createdAt ? new Date(createdAt).toLocaleString('fr-FR') : new Date().toLocaleString('fr-FR');
-    const totalAmount = valorisation || produits?.reduce((sum, p) => sum + (Number(p.total_price) || 0), 0) || 0;
-
-    // Build product lines
+    // Calculate line totals from raw qte * prix_unitaire (base price, without TVA/commission)
     const productLines = (produits || []).map((p, idx) => {
       const name = p.produit || `Produit #${p.id_produit}`;
       const qte = Number(p.qte || 0);
       const unity = p.unity || p.__tbl_ecom_unitesmesure?.unity || 'UN';
       const unitPrice = Number(p.prix_unitaire || 0);
-      const total = Number(p.total_price || (qte * unitPrice));
+      const total = qte * unitPrice; // Raw base price, no TVA/commission
       return `
         <tr>
           <td style="padding: 4px 8px; border-bottom: 1px solid #eee; text-align: center;">${idx + 1}</td>
@@ -515,6 +513,9 @@ export const ApprovionnementScreen = ({ route, navigation }) => {
         </tr>
       `;
     }).join('');
+
+    // Grand total = sum of raw line totals (qte * prix_unitaire)
+    const totalAmount = produits?.reduce((sum, p) => sum + (Number(p.qte || 0) * Number(p.prix_unitaire || 0)), 0) || 0;
 
     return `
 <!DOCTYPE html>
@@ -646,7 +647,7 @@ export const ApprovionnementScreen = ({ route, navigation }) => {
 
   <div class="footer">
     <p>Merci pour votre confiance</p>
-    <p>Powered by ${global.coopec?.sigle || 'KivuGreen'}</p>
+    <p>Powered by KivuGreen-HewAgri</p>
   </div>
 
   <button class="btn-print no-print" onclick="window.print()">🖨 Imprimer / Enregistrer PDF</button>

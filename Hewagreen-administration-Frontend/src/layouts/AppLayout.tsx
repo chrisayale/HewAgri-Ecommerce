@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useState, ReactElement } from "react";
 import {
   MenuFoldOutlined,
   MenuUnfoldOutlined,
@@ -94,14 +94,18 @@ const AppLayout = ({
     logout();
   };
 
-  const userMenu = (
-    <Menu>
-      <Menu.Item key="profile">
+  const userMenuItems = [
+    {
+      key: 'profile',
+      label: (
         <Link href="/profil" className="flex items-center gap-2">
           <UserOutlined /> Profil
         </Link>
-      </Menu.Item>
-      <Menu.Item key="logout">
+      ),
+    },
+    {
+      key: 'logout',
+      label: (
         <Popconfirm
           title="Déconnexion"
           description="Voulez-vous vraiment vous déconnecter"
@@ -113,9 +117,9 @@ const AppLayout = ({
             <BiLogOut size={20} /> Déconnexion
           </p>
         </Popconfirm>
-      </Menu.Item>
-    </Menu>
-  );
+      ),
+    },
+  ];
 
   return (
     <AntdLayout>
@@ -184,7 +188,7 @@ const AppLayout = ({
             <div className=" pr-6 flex gap-2 items-center">
 
 
-              <Dropdown overlay={userMenu} trigger={["click"]}>
+              <Dropdown menu={{ items: userMenuItems }} trigger={["click"]}>
                 <div className=" flex flex-col gap-0 items-center cursor-pointer">
                   <Avatar
                     style={{ backgroundColor: "#87d068", marginBottom: -0 }}

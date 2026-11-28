@@ -86,6 +86,7 @@ export const Hasproducts = connect.define<Hasproduit>('__tbl_ecom_hasproducts', 
     indexes: [
         {
             unique: true,
+            name: 'idx_hasproducts_coop_prod',
             fields: ['TblEcomCooperativeId', 'TblEcomProduitId']
         }
     ]

@@ -5,7 +5,7 @@ import { useAppDispatch, useAppSelector } from "@/lib/hook";
 import { EmptyData, ErrorComponent, ProductCard } from "./shared";
 import { useEffect, useRef, useState } from "react";
 import { fetchProducts } from "@/lib/redux/slices/productsSlice";
-import { baseUrl } from "@/constants";
+import { resolveImageUrl } from "@/utils";
 import LoadingProduct from "./LoadingProduct";
 import { ListBulletIcon, Squares2X2Icon } from "@heroicons/react/24/solid";
 import ListProductCard from "./shared/ListProductCard";
@@ -183,7 +183,7 @@ const ProductsGrid = () => {
                   key={index}
                   name={product.__tbl_ecom_produit.produit}
                   price={parseFloat(product.prix_plus_commission)}
-                  image={`${baseUrl}/${product.__tbl_ecom_produit.image}`}
+                  image={resolveImageUrl(product.__tbl_ecom_produit.image)}
                   currency={product.currency}
                   unity={product.__tbl_ecom_unitesmesure.unity}
                   cooperative={product.__tbl_ecom_cooperative.cooperative}
@@ -249,7 +249,7 @@ const ProductsGrid = () => {
                   key={index}
                   name={product.__tbl_ecom_produit.produit}
                   price={parseFloat(product.prix_plus_commission)}
-                  image={`${baseUrl}/${product.__tbl_ecom_produit.image}`}
+                  image={resolveImageUrl(product.__tbl_ecom_produit.image)}
                   currency={currency}
                   unity={product.__tbl_ecom_unitesmesure.unity}
                   cooperative={product.__tbl_ecom_cooperative.cooperative}

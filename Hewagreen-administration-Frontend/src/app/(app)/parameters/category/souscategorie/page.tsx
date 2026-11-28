@@ -24,11 +24,19 @@ const HomeSOusCategorie = () => {
   const { token } = useAuth();
 
   const { data: dataSousCategProduit, isLoading: dataSousCategLoad, refetch } = useQuery("auth-sous", () =>
-    _sousCategorieProduit(token!)
+    _sousCategorieProduit(token!),
+    {
+      enabled: Boolean(token),
+      retry: (failureCount, error: any) => error?.response?.status !== 401 && failureCount < 2,
+    }
   );
   const [id, setId] = useState("")
   const { data: dataCategProduit } = useQuery("auth-categ", () =>
-    _categorieProduit(token!)
+    _categorieProduit(token!),
+    {
+      enabled: Boolean(token),
+      retry: (failureCount, error: any) => error?.response?.status !== 401 && failureCount < 2,
+    }
   );
 
   const [credentials, setCredentials] = useState<SousCategorieCredentials>({

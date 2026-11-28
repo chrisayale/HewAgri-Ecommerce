@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "dev": "next dev",
+    "dev": "cross-env NODE_OPTIONS='--max-old-space-size=4096' next dev",
     "build": "next build",
     "start": "next start -p 3000",
     "lint": "next lint"
@@ -16,6 +16,7 @@
     "@nextui-org/react": "^2.4.6",
     "@reduxjs/toolkit": "^2.2.7",
     "axios": "^1.7.4",
+    "cross-env": "^10.1.0",
     "framer-motion": "^11.3.24",
     "next": "14.2.5",
     "next-themes": "^0.3.0",

@@ -31,14 +31,22 @@ const CommaParTransaction = () => {
     }, [idTranstion])
 
     const { data: dataCommandeParTrans } = useQuery("auth-trans", () =>
-        _commandesParTransaction(token!)
+        _commandesParTransaction(token!),
+        {
+          enabled: Boolean(token),
+          retry: (failureCount, error: any) => error?.response?.status !== 401 && failureCount < 2,
+        }
     );
 
     const handleTransactionChange = (value: number) => {
         setIdTransaction(value)
     }
     const { data: dataCommandeIdrans, isLoading: dataCommandeIdLoad } = useQuery("auth-idtrans", () =>
-        _commandesParIdTrans(token!, idTranstion)
+        _commandesParIdTrans(token!, idTranstion),
+        {
+          enabled: Boolean(token),
+          retry: (failureCount, error: any) => error?.response?.status !== 401 && failureCount < 2,
+        }
     );
 
     const [searchedText, setSearchedText] = useState<string>("");
@@ -175,7 +183,7 @@ const CommaParTransaction = () => {
                                                                 <SheetContent className="w-[900px] md:w-full md:max-w-2xl lg:max-w-3xl">
                                                                     <SheetHeader>
                                                                         <SheetTitle>Détail Commande</SheetTitle>
-                                                                        <SheetDescription>
+                                                                        <SheetDescription asChild>
                                                                             <div className=" w-full py-6 px-2 flex flex-col gap-8">
                                                                                 <div className=" w-full flex justify-center">
                                                                                     <Avatar

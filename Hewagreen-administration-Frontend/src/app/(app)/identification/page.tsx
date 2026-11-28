@@ -71,23 +71,44 @@ const Home = () => {
   const [idTerritoire, _setIdTerritoire] = useState("");
 
   const { data: dataIdentification, isLoading: dataIdentificationLoad } =
-    useQuery("data-identification", () => _identification(token!));
+    useQuery("data-identification", () => _identification(token!),
+      {
+        enabled: Boolean(token),
+        retry: (failureCount, error: any) => error?.response?.status !== 401 && failureCount < 2,
+      }
+    );
 
   const { data: dataRole } = useQuery(
     "data-role",
-    () => _roles(token!)
+    () => _roles(token!),
+    {
+      enabled: Boolean(token),
+      retry: (failureCount, error: any) => error?.response?.status !== 401 && failureCount < 2,
+    }
   );
   const { data: dataProvince } = useQuery(
     "data-province",
-    () => _province(token!)
+    () => _province(token!),
+    {
+      enabled: Boolean(token),
+      retry: (failureCount, error: any) => error?.response?.status !== 401 && failureCount < 2,
+    }
   );
   const { data: dataTerritoire } = useQuery(
     "auth-territoire",
-    () => _territoire(token!, idProvince)
+    () => _territoire(token!, idProvince),
+    {
+      enabled: Boolean(token),
+      retry: (failureCount, error: any) => error?.response?.status !== 401 && failureCount < 2,
+    }
   );
   const { data: dataVillage } = useQuery(
     "auth-village",
-    () => _village(token!, idTerritoire)
+    () => _village(token!, idTerritoire),
+    {
+      enabled: Boolean(token),
+      retry: (failureCount, error: any) => error?.response?.status !== 401 && failureCount < 2,
+    }
   );
 
   const [credentials, setCredentials] = useState<IdentificationCredentials>({
@@ -1135,6 +1156,7 @@ const Home = () => {
                 <Table
                   dataSource={filteredData}
                   loading={dataIdentificationLoad}
+                  rowKey="id"
                   className=" h-[70vh] overflow-auto"
                   columns={[
                     {
@@ -1227,7 +1249,7 @@ const Home = () => {
                             <SheetContent className="w-[900px] md:w-full md:max-w-2xl lg:max-w-3xl">
                               <SheetHeader className=" w-full">
                                 <SheetTitle>Détail utilisateur</SheetTitle>
-                                <SheetDescription>
+                                <SheetDescription asChild>
                                   <div className=" w-full py-6 px-2 flex flex-col gap-8">
                                     <div className=" w-full flex justify-center">
                                       <Avatar

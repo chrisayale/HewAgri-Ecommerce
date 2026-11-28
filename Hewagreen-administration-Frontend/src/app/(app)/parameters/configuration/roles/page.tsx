@@ -31,7 +31,11 @@ const HomeRoles = () => {
   const { token } = useAuth();
   const { data: dataRole, isLoading: dataRoleLoad , refetch} = useQuery(
     "auth-role",
-    () => _roles(token!)
+    () => _roles(token!),
+    {
+      enabled: Boolean(token),
+      retry: (failureCount, error: any) => error?.response?.status !== 401 && failureCount < 2,
+    }
   );
 
   const [credentials, setCredentials] = useState<RoleCredentials>({
@@ -212,6 +216,7 @@ const HomeRoles = () => {
                   <Table
                     dataSource={filteredData}
                     loading={dataRoleLoad}
+                    rowKey="id"
                     className=" h-[70vh] overflow-auto"
                     columns={[
                       {

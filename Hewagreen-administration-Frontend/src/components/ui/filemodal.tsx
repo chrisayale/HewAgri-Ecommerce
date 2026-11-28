@@ -2,10 +2,23 @@ import { baseURL } from '@/controller/api/config/baseUrl';
 import { Modal } from 'antd';
 import { useEffect, useRef } from 'react';
 
-const FileModal = ({ isModalOpen, handleOk, handleCancel, file , title}: any) => {
+const FileModal = ({ isModalOpen, handleOk, handleCancel, file, title }: {
+  isModalOpen: boolean;
+  handleOk: () => void;
+  handleCancel: () => void;
+  file: string;
+  title: string;
+}) => {
 
   const iframeRef = useRef<HTMLIFrameElement>(null);
-console.log(`${baseURL}/${file}`)
+
+  // Log only once when file changes, not on every render
+  useEffect(() => {
+    if (file) {
+      console.log('[FileModal] Loading file:', `${baseURL}/${file}`);
+    }
+  }, [file]);
+
   useEffect(() => {
     if (iframeRef.current && typeof iframeRef.current.src === 'string') {
       iframeRef.current.src = `${baseURL}/${file}`;

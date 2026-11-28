@@ -37,18 +37,34 @@ const Home = () => {
   const [form] = useForm();
   const [loading, setLoading] = useState(false)
   const { data: dataProduit, isLoading: dataProduitLoad, refetch } = useQuery("auth-produits", () =>
-    _produit(token!)
+    _produit(token!),
+    {
+      enabled: Boolean(token),
+      retry: (failureCount, error: any) => error?.response?.status !== 401 && failureCount < 2,
+    }
   );
 
   const { data: dataCategProduit } = useQuery("auth-categ", () =>
-    _categorieProduit(token!)
+    _categorieProduit(token!),
+    {
+      enabled: Boolean(token),
+      retry: (failureCount, error: any) => error?.response?.status !== 401 && failureCount < 2,
+    }
   );
   const { data: dataSousCategProduit } = useQuery("auth-sous", () =>
-    _sousCategorieProduit(token!)
+    _sousCategorieProduit(token!),
+    {
+      enabled: Boolean(token),
+      retry: (failureCount, error: any) => error?.response?.status !== 401 && failureCount < 2,
+    }
   );
 
   const { data: dataUnite } = useQuery("auth-unite", () =>
-    _uniteMesure(token!)
+    _uniteMesure(token!),
+    {
+      enabled: Boolean(token),
+      retry: (failureCount, error: any) => error?.response?.status !== 401 && failureCount < 2,
+    }
   );
 
   const [image_default_name, setImageDefaultName] = useState('')
@@ -560,6 +576,7 @@ const Home = () => {
                 <Table
                   dataSource={filteredData}
                   loading={dataProduitLoad}
+                  rowKey="id"
                   className=" h-[70vh] overflow-auto"
                   columns={[
                     {
@@ -689,7 +706,7 @@ const Home = () => {
                             <SheetContent className="w-[900px] md:w-full md:max-w-2xl lg:max-w-3xl">
                               <SheetHeader>
                                 <SheetTitle>Détail Produit</SheetTitle>
-                                <SheetDescription>
+                                <SheetDescription asChild>
                                   <div className=" w-full py-6 px-2 flex flex-col gap-8">
                                     <div className=" w-full flex justify-center">
                                       <Avatar

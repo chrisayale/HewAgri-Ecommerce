@@ -56,11 +56,19 @@ const CmdReference: React.FC = () => {
     const { token } = useAuth();
     const { data: dataCooperative } = useQuery(
         "auth-toutcomman",
-        () => _cooperative(token!)
+        () => _cooperative(token!),
+        {
+          enabled: Boolean(token),
+          retry: (failureCount, error: any) => error?.response?.status !== 401 && failureCount < 2,
+        }
     );
     const { data: dataCommande, isLoading: dataCommandeLoad } = useQuery(
         "auth-profilcommande",
-        () => _commandes(token!)
+        () => _commandes(token!),
+        {
+          enabled: Boolean(token),
+          retry: (failureCount, error: any) => error?.response?.status !== 401 && failureCount < 2,
+        }
     );
 
     const [searchedText, setSearchedText] = useState<string>("");
@@ -269,7 +277,7 @@ const CmdReference: React.FC = () => {
                                                 <SheetContent className="w-[900px] md:w-full md:max-w-2xl lg:max-w-3xl">
                                                     <SheetHeader>
                                                         <SheetTitle>Détails Commandes</SheetTitle>
-                                                        <SheetDescription>
+                                                        <SheetDescription asChild>
                                                             <div className="w-full py-6 px-2 flex flex-col gap-8">
 
                                                                 <div>

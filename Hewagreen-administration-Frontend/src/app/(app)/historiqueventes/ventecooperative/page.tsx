@@ -75,7 +75,8 @@ const VenteParCooperative = () => {
         "auth-2",
         () => _cooperative(token!),
         {
-            enabled: !!token,
+            enabled: Boolean(token),
+            retry: (failureCount, error: any) => error?.response?.status !== 401 && failureCount < 2,
             refetchOnWindowFocus: false,
             refetchOnReconnect: false,
             onSuccess: (data) => {
@@ -97,7 +98,8 @@ const VenteParCooperative = () => {
             return Promise.resolve(null); // Gérer le cas où activeMember1 est nul
         },
         {
-            enabled: !!activeCooperative1,
+            enabled: Boolean(token) && !!activeCooperative1,
+            retry: (failureCount, error: any) => error?.response?.status !== 401 && failureCount < 2,
             refetchOnWindowFocus: false,
             refetchOnReconnect: false,
         }
@@ -400,7 +402,7 @@ const VenteParCooperative = () => {
                                                                             <SheetContent className="w-[900px] md:w-full md:max-w-2xl lg:max-w-3xl">
                                                                                 <SheetHeader>
                                                                                     <SheetTitle>Détail Commande</SheetTitle>
-                                                                                    <SheetDescription>
+                                                                                    <SheetDescription asChild>
                                                                                         <div className=" w-full py-6 px-2 flex flex-col gap-8">
                                                                                             <div className=" w-full flex justify-center">
                                                                                                 <Avatar

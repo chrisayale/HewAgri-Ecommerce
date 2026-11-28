@@ -44,19 +44,35 @@ const Home = () => {
 
   const { data: dataProvince } = useQuery(
     "data-province",
-    () => _province(token!)
+    () => _province(token!),
+    {
+      enabled: Boolean(token),
+      retry: (failureCount, error: any) => error?.response?.status !== 401 && failureCount < 2,
+    }
   );
   const { data: dataTerritoire } = useQuery(
     "auth-territoire",
-    () => _territoire(token!, '')
+    () => _territoire(token!, ''),
+    {
+      enabled: Boolean(token),
+      retry: (failureCount, error: any) => error?.response?.status !== 401 && failureCount < 2,
+    }
   );
   const { data: _dataVillage } = useQuery(
     "auth-village",
-    () => _village(token!, '')
+    () => _village(token!, ''),
+    {
+      enabled: Boolean(token),
+      retry: (failureCount, error: any) => error?.response?.status !== 401 && failureCount < 2,
+    }
   );
 
   const { data: dataCategCooperative } = useQuery("auth-categ", () =>
-    _categorieCooperative(token!)
+    _categorieCooperative(token!),
+    {
+      enabled: Boolean(token),
+      retry: (failureCount, error: any) => error?.response?.status !== 401 && failureCount < 2,
+    }
   );
 
 
@@ -67,7 +83,8 @@ const { data: dataCooperativeSelect, isLoading: isLoadingCooperative } = useQuer
   "auth-coop1",
   () => _cooperative(token!),
   {
-    enabled: !!token,
+    enabled: Boolean(token),
+    retry: (failureCount, error: any) => error?.response?.status !== 401 && failureCount < 2,
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,
     onSuccess: (data) => {
@@ -90,7 +107,8 @@ const { data: dataCooperativeSelect, isLoading: isLoadingCooperative } = useQuer
       return Promise.resolve(null); // Ou gérez-le comme bon vous semble
     },
     {
-      enabled: !!activeCooperative1, // Ne pas exécuter la requête si activeCooperative1 est null
+      enabled: Boolean(token) && !!activeCooperative1,
+      retry: (failureCount, error: any) => error?.response?.status !== 401 && failureCount < 2,
     }
   );
   //carte
@@ -214,6 +232,7 @@ const { data: dataCooperativeSelect, isLoading: isLoadingCooperative } = useQuer
                           dataSource={filteredData}
                           key={activeCooperative1}
                           loading={dataAgriculteurLoard}
+                          rowKey="id"
                           className="h-[70vh] overflow-auto"
                           columns={[
                             {

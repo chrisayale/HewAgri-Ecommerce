@@ -54,10 +54,15 @@ app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 const corsOptions = {
     origin: [
-        "http://localhost:3000",    // Frontend Client
+        "http://localhost:3000",    // Frontend Client (original)
+        "http://localhost:3001",    // Frontend Client (alt)
+        "http://localhost:3002",    // Backend itself
+        "http://localhost:3003",    // Frontend Client (current)
         "http://localhost:4003",    // Frontend Admin
         "http://localhost:4005",    // Mobile POS PWA
         "http://localhost:8081",    // Expo Web (primary)
+        "http://localhost:8082",    // Expo Web (current POS)
+        "http://localhost:8083",    // Expo Web (current POS - port 8083)
         "http://localhost:8084",    // Expo Metro Web
         "http://localhost:8088",    // Expo Metro Web (alt port)
         "http://localhost:8089",
@@ -65,9 +70,14 @@ const corsOptions = {
         "http://localhost:8093",    // Mobile POS Web
         "http://localhost:8095",    // Mobile POS Web (alt port)
         "http://127.0.0.1:3000",
+        "http://127.0.0.1:3001",
+        "http://127.0.0.1:3002",
+        "http://127.0.0.1:3003",
         "http://127.0.0.1:4003",
         "http://127.0.0.1:4005",
         "http://127.0.0.1:8081",    // Expo Web (primary)
+        "http://127.0.0.1:8082",    // Expo Web (current POS)
+        "http://127.0.0.1:8083",    // Expo Web (current POS - port 8083)
         "http://127.0.0.1:8084",
         "http://127.0.0.1:8088",
         "http://127.0.0.1:8089",

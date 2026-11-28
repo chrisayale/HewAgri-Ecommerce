@@ -27,12 +27,20 @@ const HomeTypeLivraison = () => {
   const { token } = useAuth();
 
   const { data: dataType, isLoading: dataTypeLivraison, refetch } = useQuery("auth-typelivrai", () =>
-    _typeLivraison(token!)
+    _typeLivraison(token!),
+    {
+      enabled: Boolean(token),
+      retry: (failureCount, error: any) => error?.response?.status !== 401 && failureCount < 2,
+    }
   );
 
   const { data: dataProvince } = useQuery(
     "auth-province",
-    () => _province(token!)
+    () => _province(token!),
+    {
+      enabled: Boolean(token),
+      retry: (failureCount, error: any) => error?.response?.status !== 401 && failureCount < 2,
+    }
   );
 
   const [credentials, setCredentials] = useState<TypeLivraisonCredentials>({

@@ -30,7 +30,11 @@ const HomeUniteMesure = () => {
   const { token } = useAuth();
 
   const { data: dataUnite, isLoading: dataUniteLoad, refetch } = useQuery("auth-uniter", () =>
-    _uniteMesure(token!)
+    _uniteMesure(token!),
+    {
+      enabled: Boolean(token),
+      retry: (failureCount, error: any) => error?.response?.status !== 401 && failureCount < 2,
+    }
   );
 
   const [credentials, setCredentials] = useState<UniteMesureCrendentials>({
@@ -246,6 +250,7 @@ const HomeUniteMesure = () => {
                 <Table
                   dataSource={filteredData}
                   loading={dataUniteLoad}
+                  rowKey="id"
                   className=" h-[70vh] overflow-auto"
                   columns={[
                     {

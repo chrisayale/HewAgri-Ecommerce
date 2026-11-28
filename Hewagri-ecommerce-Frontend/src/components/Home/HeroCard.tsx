@@ -3,7 +3,7 @@ import React from "react";
 import { CustomImage } from "../shared";
 import { images } from "@/data";
 import { StaticImageData } from "next/image";
-import { baseUrl } from "@/constants";
+import { resolveImageUrl } from "@/utils";
 
 interface HeroCardProps {
   title: string;
@@ -23,7 +23,7 @@ const HeroCard = ({ title, description, image }: HeroCardProps) => {
       <div className="absolute inset-0 w-full h-full z-30">
         <div className="absolute inset-0 bg-black/60" />
         <CustomImage
-          src={`${baseUrl}/${image}`}
+          src={resolveImageUrl(image)}
           alt={`${title} image`}
           className="w-full h-full object-center object-cover"
           width={1000}
