@@ -296,7 +296,11 @@ export const ApprovionnementScreen = ({ route, navigation }) => {
           const { createdAt, transaction, valorisation, produits } = data;
           const item_ = { ...data, __tbl_ecom_cooperative: global.coopec, 'derictly-printed': true, membre: customer };
 
-          confirmAndPrint({ item: item_ });
+          // Attempt to print receipt (non-blocking, errors won't break the success flow)
+          confirmAndPrint({ item: item_ })
+            .then((msg) => console.log('[confirmAndPrint] Success:', msg))
+            .catch((err) => console.warn('[confirmAndPrint] Failed (non-blocking):', err?.message || err));
+
           Snackbar.show({
             text: 'Opération d\'approvisionnement réussie avec succès !',
             duration: Snackbar.LENGTH_LONG,
@@ -469,25 +473,36 @@ export const ApprovionnementScreen = ({ route, navigation }) => {
   };
 
   const confirmAndPrint = async ({ item }) => {
+    // Skip printing on Web - PosPrinter is native-only (Bluetooth/USB)
+    if (Platform.OS === 'web') {
+      console.log('[confirmAndPrint] Web platform detected, skipping printer connection');
+      return Promise.resolve('Impression ignorée sur Web (plateforme non supportée)');
+    }
+
     return new Promise((resolve, reject) => {
       try {
         PosPrinter.connectDevice('IposPrinter-00:AA:11:BB:22:CC')
           .then((res) => {
-            delete item.__tbl_ecom_cooperative.__tbl_ecom_users;
-            delete item.__tbl_ecom_cooperative.__tbl_ecom_territoire;
-            delete item.__tbl_ecom_cooperative.__tbl_ecom_province;
+            // Clean up item for printing
+            const printItem = { ...item };
+            delete printItem.__tbl_ecom_cooperative?.__tbl_ecom_users;
+            delete printItem.__tbl_ecom_cooperative?.__tbl_ecom_territoire;
+            delete printItem.__tbl_ecom_cooperative?.__tbl_ecom_province;
 
-            let current_item = JSON.stringify(item);
+            let current_item = JSON.stringify(printItem);
             PosPrinter.printTestReceipt(current_item)
               .then((res) => resolve('Printer MACADDRESSE: `IposPrinter-00:AA:11:BB:22:CC`'))
-              .catch((err) => reject(err));
+              .catch((err) => {
+                console.warn('[confirmAndPrint] Print failed:', err);
+                reject(err);
+              });
           })
           .catch((err) => {
-            console.log(err);
+            console.warn('[confirmAndPrint] Connect failed:', err);
             reject(err);
           });
       } catch (e) {
-        console.log(e);
+        console.warn('[confirmAndPrint] Unexpected error:', e);
         reject(e);
       }
     });
