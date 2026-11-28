@@ -323,6 +323,11 @@ export const ApprovionnementScreen = ({ route, navigation }) => {
     const safeValues = values || { currency: 'CDF', date_production: '', prix_unitaire: '', produit: '', qte: '' };
     const { currency, date_production, prix_unitaire, produit, qte } = safeValues;
 
+    // Helper to get today's date in both formats
+    const today = new Date();
+    const todayDDMMYYYY = formatDate({ date: today }); // DD-MM-YYYY for form
+    const todayYYYYMMDD = today.toISOString().split('T')[0]; // YYYY-MM-DD for web input
+
     // Convert string values to numbers (Formik/Yup transform handles this but double-check)
     const qty = Number(qte);
     const price = Number(prix_unitaire);
@@ -377,13 +382,14 @@ export const ApprovionnementScreen = ({ route, navigation }) => {
       },
     });
 
-    // Reset form for next product entry
+    // Reset form for next product entry - keep currency as CDF, set date to today
+    // today, todayDDMMYYYY, todayYYYYMMDD already declared at function start
     setFieldValue('produit', '');
     setFieldValue('qte', '');
     setFieldValue('prix_unitaire', '');
-    setFieldValue('currency', '');
-    setFieldValue('date_production', '');
-    setWebDate(new Date().toISOString().split('T')[0]);
+    setFieldValue('currency', 'CDF'); // Keep default currency
+    setFieldValue('date_production', todayDDMMYYYY); // Set to today's date
+    setWebDate(todayYYYYMMDD); // Update web date input
   };
 
   const loadCustomer = async ({ id_customer, memberData }) => {
@@ -480,12 +486,16 @@ export const ApprovionnementScreen = ({ route, navigation }) => {
   };
 
   const clearForm = ({ setFieldValue }) => {
+    const today = new Date();
+    const todayDDMMYYYY = formatDate({ date: today });
+    const todayYYYYMMDD = today.toISOString().split('T')[0];
+
     setFieldValue('produit', '');
     setFieldValue('qte', '');
     setFieldValue('prix_unitaire', '');
-    setFieldValue('currency', '');
-    setFieldValue('date_production', '');
-    setWebDate(new Date().toISOString().split('T')[0]);
+    setFieldValue('currency', 'CDF'); // Keep default currency
+    setFieldValue('date_production', todayDDMMYYYY); // Set to today's date
+    setWebDate(todayYYYYMMDD); // Update web date input
   };
 
   React.useEffect(() => {
@@ -583,7 +593,7 @@ export const ApprovionnementScreen = ({ route, navigation }) => {
                   produit: '',
                   prix_unitaire: '',
                   currency: 'CDF',
-                  date_production: '',
+                  date_production: formatDate({ date: new Date() }), // Default to today's date
                 }}
                 validationSchema={itemSchema}
                 onSubmit={handleSubmit}
