@@ -328,6 +328,14 @@ export const ApprovionnementScreen = ({ route, navigation }) => {
     const todayDDMMYYYY = formatDate({ date: today }); // DD-MM-YYYY for form
     const todayYYYYMMDD = today.toISOString().split('T')[0]; // YYYY-MM-DD for web input
 
+    const resetFormValues = {
+      qte: '',
+      produit: '',
+      prix_unitaire: '',
+      currency: 'CDF',
+      date_production: todayDDMMYYYY,
+    };
+
     // Convert string values to numbers (Formik/Yup transform handles this but double-check)
     const qty = Number(qte);
     const price = Number(prix_unitaire);
@@ -384,12 +392,10 @@ export const ApprovionnementScreen = ({ route, navigation }) => {
 
     // Reset form for next product entry - keep currency as CDF, set date to today
     // today, todayDDMMYYYY, todayYYYYMMDD already declared at function start
-    // Use shouldValidate=true to trigger immediate validation after reset
-    setFieldValue('produit', '', true);
-    setFieldValue('qte', '', true);
-    setFieldValue('prix_unitaire', '', true);
-    setFieldValue('currency', 'CDF', true); // Keep default currency
-    setFieldValue('date_production', todayDDMMYYYY, true); // Set to today's date
+    // Use resetForm to properly reset all Formik state including validation
+    resetForm({
+      values: resetFormValues,
+    });
     setWebDate(todayYYYYMMDD); // Update web date input
     // Also reset native date picker state
     setDate(new Date());
@@ -489,17 +495,23 @@ export const ApprovionnementScreen = ({ route, navigation }) => {
     });
   };
 
-  const clearForm = ({ setFieldValue }) => {
+  const clearForm = ({ setFieldValue, resetForm }) => {
     const today = new Date();
     const todayDDMMYYYY = formatDate({ date: today });
     const todayYYYYMMDD = today.toISOString().split('T')[0];
 
-    // Use shouldValidate=true to trigger immediate validation after reset
-    setFieldValue('produit', '', true);
-    setFieldValue('qte', '', true);
-    setFieldValue('prix_unitaire', '', true);
-    setFieldValue('currency', 'CDF', true); // Keep default currency
-    setFieldValue('date_production', todayDDMMYYYY, true); // Set to today's date
+    const resetFormValues = {
+      qte: '',
+      produit: '',
+      prix_unitaire: '',
+      currency: 'CDF',
+      date_production: todayDDMMYYYY,
+    };
+
+    // Use resetForm to properly reset all Formik state including validation
+    resetForm({
+      values: resetFormValues,
+    });
     setWebDate(todayYYYYMMDD); // Update web date input
     // Also reset native date picker state
     setDate(new Date());
@@ -609,23 +621,21 @@ export const ApprovionnementScreen = ({ route, navigation }) => {
                 validateOnChange={true}
                 validateOnBlur={true}
               >
-                {({ handleChange, handleBlur, handleSubmit: formikHandleSubmit, values, errors, setFieldValue, setErrors, isSubmitting, isValid }) => {
+                {({ handleChange, handleBlur, handleSubmit: formikHandleSubmit, values, errors, setFieldValue, setErrors, isSubmitting, isValid, resetForm }) => {
                   // Live subtotal
                   const subtotal = calculateSubtotal(values.qte, values.prix_unitaire);
                   const selectedProduct = products.find(p => p.id === Number(values.produit));
                   const currentUnity = selectedProduct?.__tbl_ecom_unitesmesure?.unity || unity;
 
                   // Manual validation check as fallback for isValid
-                  const isFormValid = !!(
-                    values.produit &&
-                    Number(values.produit) >= 1 &&
-                    values.qte &&
-                    Number(values.qte) >= 1 &&
-                    values.prix_unitaire &&
-                    Number(values.prix_unitaire) >= 1 &&
-                    values.currency &&
-                    values.date_production
-                  );
+                  // Check that all required fields have values and no validation errors
+                  const requiredFields = ['produit', 'qte', 'prix_unitaire', 'currency', 'date_production'];
+                  const hasAllValues = requiredFields.every(field => {
+                    const val = values[field];
+                    return val !== undefined && val !== null && String(val).trim() !== '';
+                  });
+                  const hasNoErrors = requiredFields.every(field => !errors[field]);
+                  const isFormValid = hasAllValues && hasNoErrors;
 
                   const handleFormSubmit = () => {
                     // Trigger Formik validation and submit
@@ -898,7 +908,7 @@ export const ApprovionnementScreen = ({ route, navigation }) => {
                           <Text style={{ color: Colors.whiteColor, fontFamily: 'mons-b', fontSize: 16 }}>Ajouter à la liste</Text>
                         </TouchableOpacity>
                         <TouchableOpacity
-                          onPress={() => clearForm({ setFieldValue })}
+                          onPress={() => clearForm({ setFieldValue, resetForm })}
                           disabled={isloading}
                           activeOpacity={0.9}
                           style={[
