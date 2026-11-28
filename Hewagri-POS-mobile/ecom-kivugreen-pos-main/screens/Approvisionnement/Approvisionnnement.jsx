@@ -631,6 +631,8 @@ export const ApprovionnementScreen = ({ route, navigation }) => {
                           </Text>
                           <SelectDropdown
                             search
+                            searchPlaceHolder="Rechercher un produit..."
+                            searchPlaceHolderColor={Colors.greyColor}
                             data={products}
                             onSelect={(selectedItem, index) => {
                               const { __tbl_ecom_unitesmesure, id } = selectedItem;
@@ -684,7 +686,28 @@ export const ApprovionnementScreen = ({ route, navigation }) => {
                               </View>
                             )}
                             showsVerticalScrollIndicator={false}
-                            dropdownStyle={dropdown.dropdownMenuStyle}
+                            dropdownStyle={{
+                              backgroundColor: Colors.whiteColor,
+                              borderRadius: 12,
+                              borderWidth: 1,
+                              borderColor: Colors.borderColor || '#E0E4E8',
+                              maxHeight: 240,
+                              ...Platform.select({
+                                web: {
+                                  boxShadow: '0 8px 24px rgba(0,0,0,0.12), 0 2px 8px rgba(0,0,0,0.08)',
+                                  zIndex: 1000,
+                                  overflow: 'hidden',
+                                },
+                                default: {
+                                  elevation: 8,
+                                  shadowColor: '#000',
+                                  shadowOffset: { width: 0, height: 4 },
+                                  shadowOpacity: 0.15,
+                                  shadowRadius: 12,
+                                  zIndex: 1000,
+                                },
+                              }),
+                            }}
                           />
                           {errors.produit && <Text style={errorTextStyle}>{errors.produit}</Text>}
                         </View>
