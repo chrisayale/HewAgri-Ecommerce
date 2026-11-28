@@ -1,5 +1,5 @@
 import axios from 'axios';
-import { endpoint } from '../assets/configs/configs';
+import { endpoint, isNgrokEndpoint } from '../assets/configs/configs';
 import { db } from './dbconnect/dbconnect';
 
 import { OnInitialize, tbl_users } from './tables/tables';
@@ -9,8 +9,11 @@ OnInitialize(); // initialize tables and create them if not exist
 axios.interceptors.request.use(
     config => {
         config.headers['x-ecommerce-mobkgreen-api'] = `Bearer ${global.token}`;
-        // Add ngrok-skip-browser-warning header to bypass ngrok browser warning page
-        config.headers['ngrok-skip-browser-warning'] = 'true';
+        // Add ngrok-skip-browser-warning header when calling ngrok endpoints
+        // Use "1" as value (ngrok accepts "true", "1", or any truthy value)
+        if (isNgrokEndpoint()) {
+            config.headers['ngrok-skip-browser-warning'] = '1';
+        }
         return config;
     },
     error => Promise.reject(error)
