@@ -472,13 +472,240 @@ export const ApprovionnementScreen = ({ route, navigation }) => {
     });
   };
 
+  // Generate HTML receipt for Web printing
+  const generateReceiptHTML = ({ item }) => {
+    const {
+      createdAt,
+      transaction,
+      valorisation,
+      produits,
+      __tbl_ecom_cooperative,
+      membre
+    } = item;
+
+    const coopec = __tbl_ecom_cooperative || {};
+    const coopName = coopec.cooperative || coopec.sigle || 'COOPÉRATIVE';
+    const coopAddress = coopec.adresse || '';
+    const coopPhone = coopec.phone || '';
+    const coopNumEnreg = coopec.num_enregistrement || '';
+
+    const memberName = membre
+      ? `${membre.nom || ''} ${membre.postnom || ''} ${membre.prenom || ''}`.trim()
+      : 'Client non identifié';
+    const memberPhone = membre?.phone || '';
+    const memberCard = membre?.__tbl_ecom_hasmember?.id || '';
+
+    const date = createdAt ? new Date(createdAt).toLocaleString('fr-FR') : new Date().toLocaleString('fr-FR');
+    const totalAmount = valorisation || produits?.reduce((sum, p) => sum + (Number(p.total_price) || 0), 0) || 0;
+
+    // Build product lines
+    const productLines = (produits || []).map((p, idx) => {
+      const name = p.produit || `Produit #${p.id_produit}`;
+      const qte = Number(p.qte || 0);
+      const unity = p.unity || p.__tbl_ecom_unitesmesure?.unity || 'UN';
+      const unitPrice = Number(p.prix_unitaire || 0);
+      const total = Number(p.total_price || (qte * unitPrice));
+      return `
+        <tr>
+          <td style="padding: 4px 8px; border-bottom: 1px solid #eee; text-align: center;">${idx + 1}</td>
+          <td style="padding: 4px 8px; border-bottom: 1px solid #eee;">${name}</td>
+          <td style="padding: 4px 8px; border-bottom: 1px solid #eee; text-align: center;">${qte} ${unity}</td>
+          <td style="padding: 4px 8px; border-bottom: 1px solid #eee; text-align: right;">${unitPrice.toLocaleString()} CDF</td>
+          <td style="padding: 4px 8px; border-bottom: 1px solid #eee; text-align: right; font-weight: bold;">${total.toLocaleString()} CDF</td>
+        </tr>
+      `;
+    }).join('');
+
+    return `
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="UTF-8">
+  <title>Reçu Approvisionnement - ${transaction}</title>
+  <style>
+    @media print {
+      @page { margin: 0; size: 80mm auto; }
+      body { margin: 0; padding: 10px; }
+      .no-print { display: none !important; }
+    }
+    body {
+      font-family: 'Courier New', Courier, monospace;
+      font-size: 11px;
+      line-height: 1.4;
+      max-width: 300px;
+      margin: 0 auto;
+      padding: 10px;
+    }
+    .header { text-align: center; margin-bottom: 10px; }
+    .header h2 { margin: 0 0 4px 0; font-size: 14px; font-weight: bold; }
+    .header p { margin: 2px 0; font-size: 10px; }
+    .divider { border-top: 1px dashed #000; margin: 8px 0; }
+    .info-row { display: flex; justify-content: space-between; margin: 4px 0; font-size: 10px; }
+    .info-label { color: #666; }
+    .info-value { font-weight: bold; }
+    table { width: 100%; border-collapse: collapse; margin: 8px 0; }
+    th {
+      text-align: left;
+      padding: 4px 8px;
+      border-bottom: 1px solid #000;
+      font-size: 10px;
+      font-weight: bold;
+    }
+    th:nth-child(1), td:nth-child(1) { width: 30px; text-align: center; }
+    th:nth-child(3), td:nth-child(3) { width: 60px; text-align: center; }
+    th:nth-child(4), td:nth-child(4) { width: 80px; text-align: right; }
+    th:nth-child(5), td:nth-child(5) { width: 80px; text-align: right; }
+    .total-row {
+      display: flex;
+      justify-content: space-between;
+      font-size: 12px;
+      font-weight: bold;
+      margin-top: 10px;
+      padding-top: 8px;
+      border-top: 2px solid #000;
+    }
+    .footer { text-align: center; margin-top: 15px; font-size: 9px; color: #666; }
+    .btn-print {
+      display: block;
+      width: 100%;
+      padding: 12px;
+      background: #2E7D32;
+      color: white;
+      border: none;
+      border-radius: 4px;
+      font-size: 14px;
+      font-weight: bold;
+      cursor: pointer;
+      margin-top: 20px;
+    }
+    .btn-print:hover { background: #1B5E20; }
+  </style>
+</head>
+<body>
+  <div class="header">
+    <h2>${coopName}</h2>
+    ${coopAddress ? `<p>${coopAddress}</p>` : ''}
+    ${coopPhone ? `<p>Tél: ${coopPhone}</p>` : ''}
+    ${coopNumEnreg ? `<p>N° Enreg: ${coopNumEnreg}</p>` : ''}
+  </div>
+
+  <div class="divider"></div>
+
+  <div class="info-row">
+    <span class="info-label">REÇU APPROVISIONNEMENT</span>
+    <span class="info-value">#${transaction || 'N/A'}</span>
+  </div>
+  <div class="info-row">
+    <span class="info-label">Date</span>
+    <span class="info-value">${date}</span>
+  </div>
+  <div class="info-row">
+    <span class="info-label">Membre</span>
+    <span class="info-value">${memberName}</span>
+  </div>
+  ${memberPhone ? `
+  <div class="info-row">
+    <span class="info-label">Tél</span>
+    <span class="info-value">${memberPhone}</span>
+  </div>` : ''}
+  ${memberCard ? `
+  <div class="info-row">
+    <span class="info-label">Carte</span>
+    <span class="info-value">#${memberCard}</span>
+  </div>` : ''}
+  <div class="info-row">
+    <span class="info-label">Opérateur</span>
+    <span class="info-value">${global.user?.nom || ''} ${global.user?.postnom || ''}</span>
+  </div>
+
+  <div class="divider"></div>
+
+  <table>
+    <thead>
+      <tr>
+        <th>#</th>
+        <th>Produit</th>
+        <th>Qté</th>
+        <th>P.U.</th>
+        <th>Total</th>
+      </tr>
+    </thead>
+    <tbody>
+      ${productLines || '<tr><td colspan="5" style="text-align:center;padding:10px;">Aucun produit</td></tr>'}
+    </tbody>
+  </table>
+
+  <div class="divider"></div>
+
+  <div class="total-row">
+    <span>TOTAL</span>
+    <span>${totalAmount.toLocaleString()} CDF</span>
+  </div>
+
+  <div class="divider"></div>
+
+  <div class="footer">
+    <p>Merci pour votre confiance</p>
+    <p>Powered by ${global.coopec?.sigle || 'KivuGreen'}</p>
+  </div>
+
+  <button class="btn-print no-print" onclick="window.print()">🖨 Imprimer / Enregistrer PDF</button>
+
+  <script>
+    // Auto-trigger print dialog on load
+    window.addEventListener('load', () => {
+      setTimeout(() => window.print(), 300);
+    });
+  </script>
+</body>
+</html>
+    `;
+  };
+
   const confirmAndPrint = async ({ item }) => {
-    // Skip printing on Web - PosPrinter is native-only (Bluetooth/USB)
+    // Web platform: generate HTML receipt and use window.print()
     if (Platform.OS === 'web') {
-      console.log('[confirmAndPrint] Web platform detected, skipping printer connection');
-      return Promise.resolve('Impression ignorée sur Web (plateforme non supportée)');
+      try {
+        const html = generateReceiptHTML({ item });
+
+        // Open new window for printing
+        const printWindow = window.open('', '_blank', 'width=400,height=600');
+        if (!printWindow) {
+          console.warn('[confirmAndPrint] Popup blocked, falling back to current window');
+          // Fallback: replace current document (less ideal but works)
+          document.write(html);
+          document.close();
+          window.print();
+          // Restore original content after print
+          setTimeout(() => location.reload(), 1000);
+          return Promise.resolve('Reçu généré dans la fenêtre actuelle (fallback)');
+        }
+
+        printWindow.document.write(html);
+        printWindow.document.close();
+
+        // Handle case where print dialog is cancelled
+        return new Promise((resolve) => {
+          const checkPrint = setInterval(() => {
+            if (printWindow.closed) {
+              clearInterval(checkPrint);
+              resolve('Fenêtre d\'impression fermée');
+            }
+          }, 500);
+
+          // Also resolve after a reasonable time (print dialog shown)
+          setTimeout(() => {
+            clearInterval(checkPrint);
+            resolve('Reçu ouvert pour impression (Web)');
+          }, 2000);
+        });
+      } catch (e) {
+        console.warn('[confirmAndPrint] Web print failed:', e);
+        return Promise.resolve('Erreur impression Web (non-bloquant)');
+      }
     }
 
+    // Native platform: use PosPrinter
     return new Promise((resolve, reject) => {
       try {
         PosPrinter.connectDevice('IposPrinter-00:AA:11:BB:22:CC')
