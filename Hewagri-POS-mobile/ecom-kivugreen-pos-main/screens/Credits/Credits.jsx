@@ -88,38 +88,55 @@ import DatePicker from "react-native-date-picker";
 import { useWindowDimensions } from "react-native";
 
 // Web-compatible DatePicker fallback
-const WebDatePicker = ({ open, date, onConfirm, onCancel, ...props }) => {
-  const [localDate, setLocalDate] = React.useState(date);
+const WebDatePicker = React.forwardRef(
+  ({ open, date, onConfirm, onCancel, ...props }, ref) => {
+    const [localDate, setLocalDate] = React.useState(date);
+    const inputRef = React.useRef(null);
 
-  React.useEffect(() => {
-    if (open) {
-      // For web, we'll use a simple input type="date" approach
-      // The open prop is controlled by parent, so we don't need to do anything here
+    // Expose focus method to parent
+    React.useImperativeHandle(ref, () => ({
+      focus: () => {
+        inputRef.current?.focus();
+      },
+    }));
+
+    React.useEffect(() => {
+      if (open && inputRef.current) {
+        inputRef.current.focus();
+      }
+    }, [open]);
+
+    const handleChange = (e) => {
+      const newDate = new Date(e.target.value);
+      setLocalDate(newDate);
+      onConfirm(newDate);
+    };
+
+    const handleBlur = (e) => {
+      // Don't call onCancel immediately on blur, let the user pick a date
+      // onCancel will be called when the picker closes or user clicks away
+    };
+
+    if (Platform.OS !== "web") {
+      return null;
     }
-  }, [open, date]);
 
-  const handleChange = (e) => {
-    const newDate = new Date(e.target.value);
-    setLocalDate(newDate);
-    onConfirm(newDate);
-  };
+    return (
+      <View style={styles.webDatePickerContainer}>
+        <input
+          ref={inputRef}
+          type="date"
+          value={localDate ? localDate.toISOString().split("T")[0] : ""}
+          onChange={handleChange}
+          onBlur={handleBlur}
+          style={styles.webDateInput}
+        />
+      </View>
+    );
+  },
+);
 
-  if (Platform.OS !== "web") {
-    return null;
-  }
-
-  return (
-    <View style={styles.webDatePickerContainer}>
-      <input
-        type="date"
-        value={localDate ? localDate.toISOString().split("T")[0] : ""}
-        onChange={handleChange}
-        onBlur={onCancel}
-        style={styles.webDateInput}
-      />
-    </View>
-  );
-};
+WebDatePicker.displayName = "WebDatePicker";
 
 export const CreditsScreen = ({ route, navigation }) => {
   const { width, height } = useWindowDimensions();
@@ -164,6 +181,7 @@ export const CreditsScreen = ({ route, navigation }) => {
   const [open, setOpen] = React.useState(false);
   const [date, setDate] = React.useState(new Date());
   const ref = React.useRef();
+  const webDatePickerRef = React.useRef();
 
   // Scanner state
   const [showScanner, setShowScanner] = React.useState(false);
@@ -1949,6 +1967,7 @@ export const CreditsScreen = ({ route, navigation }) => {
 
                           {/* Web DatePicker fallback */}
                           <WebDatePicker
+                            ref={webDatePickerRef}
                             open={open}
                             date={date}
                             onConfirm={(date) => {
@@ -1999,6 +2018,13 @@ export const CreditsScreen = ({ route, navigation }) => {
                               }}
                               onPress={() => {
                                 setOpen(!open);
+                                // On web, focus the date input to open the native browser date picker
+                                if (
+                                  Platform.OS === "web" &&
+                                  webDatePickerRef.current
+                                ) {
+                                  webDatePickerRef.current.focus();
+                                }
                               }}
                               activeOpacity={0.8}
                             >
