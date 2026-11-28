@@ -235,8 +235,17 @@ class WebDatabase {
         }
 
         await localforage.setItem(table + '_ids', newIds);
-        return { rowsAffected: deleted };
+        return { rowsAffected: deleted, rows: { _array: [], length: 0 } };
       }
+      // DELETE without WHERE clause - delete all records in table
+      const ids = (await localforage.getItem(table + '_ids')) || [];
+      let deleted = 0;
+      for (const id of ids) {
+        await localforage.removeItem(table + '_' + id);
+        deleted++;
+      }
+      await localforage.setItem(table + '_ids', []);
+      return { rowsAffected: deleted, rows: { _array: [], length: 0 } };
     }
 
     return { rowsAffected: 0 };

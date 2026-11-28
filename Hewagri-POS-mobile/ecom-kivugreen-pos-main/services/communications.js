@@ -98,8 +98,10 @@ export const onRunRemoveQRY = async ({ table, clause }, cb) => {
                 const sql = `delete from ${table} where ${whereClause}`;
                 console.log('[communications] onRunRemoveQRY executing:', sql);
                 tx.executeSql(sql, null,
-                    (line) => {
-                        console.log('[communications] Delete successful, rows affected:', line.rowsAffected);
+                    (_, result) => {
+                        // Use optional chaining for safety - result may be null on some platforms
+                        const rowsAffected = result?.rowsAffected ?? 0;
+                        console.log('[communications] Delete successful, rows affected:', rowsAffected);
                         cb(undefined, 'done');
                     },
                     (err) => {
