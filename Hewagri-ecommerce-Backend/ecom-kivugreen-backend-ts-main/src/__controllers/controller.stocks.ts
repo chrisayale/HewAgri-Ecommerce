@@ -303,7 +303,10 @@ export const __controllerStocks = {
             return Responder(res, HttpStatusCode.NotAcceptable, "Items must be a non-empty array.");
         }
 
-        const id_transaction = randomLongNumber({ length: 15 });
+        // Generate a more unique transaction ID with timestamp + random component
+        const timestamp = Date.now().toString(36); // base36 timestamp
+        const randomPart = randomLongNumber({ length: 10 });
+        const id_transaction = `TXN${timestamp}${randomPart}`.substring(0, 50);
 
         try {
             // Récupération de la configuration
@@ -449,7 +452,10 @@ export const __controllerStocks = {
                 }
             } catch (error) {
                 await transaction.rollback();
-                return Responder(res, HttpStatusCode.Conflict, "No items were successfully processed.");
+                console.error("Transaction error:", error);
+                // Return the actual error message for debugging
+                const errorMessage = error instanceof Error ? error.message : String(error);
+                return Responder(res, HttpStatusCode.Conflict, errorMessage);
             }
         } catch (error: any) {
             console.error("Error in middleware:", error);

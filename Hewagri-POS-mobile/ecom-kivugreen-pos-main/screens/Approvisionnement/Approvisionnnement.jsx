@@ -270,18 +270,22 @@ export const ApprovionnementScreen = ({ route, navigation }) => {
       return;
     }
 
+    // Debug logging
+    const payload = {
+      id_ccoperative: idcooperative,
+      id_cooperative: idcooperative,
+      date_production: formatDate({ date: new Date() }),
+      date_expiration: formatDate({ date: addDays({ plusDays: 5 }) }),
+      approv_by: realid,
+      description: `Approvisonnement par ${nom}-${postnom}-${phone} de ${_items.length} produits pour le membre ${customer?.nom || ''} ${customer?.postnom || ''} en date du ${formatDate({ date: new Date() })}`,
+      items: Array.from(_items).map(item => ({ ...item, id_member: parseInt(memberId) })),
+      token,
+    };
+    console.log('[handleApprovisionnement] Payload:', JSON.stringify(payload, null, 2));
+
     setisloading(true);
     onRunExternalRQST({
-      data: {
-        id_ccoperative: idcooperative,
-        id_cooperative: idcooperative,
-        date_production: `${new Date().toString()}`,
-        date_expiration: `${addDays({ plusDays: 5 })}`,
-        approv_by: realid,
-        description: `Approvisonnement par ${nom}-${postnom}-${phone} de ${_items.length} produits pour le membre ${customer?.nom || ''} ${customer?.postnom || ''} en date du ${new Date().toString()}`,
-        items: Array.from(_items).map(item => ({ ...item, id_member: parseInt(memberId) })),
-        token,
-      },
+      data: payload,
       method: 'POST',
       url: `/stocks/stock/in`,
     }, (err, done) => {
@@ -302,8 +306,11 @@ export const ApprovionnementScreen = ({ route, navigation }) => {
           setitems({});
           forceUpdate();
         } else {
+          // Show detailed error from backend
+          const errorMessage = data?.message || data?.error || message || 'Une erreur est survenue lors du traitement !';
+          console.error('Approvisionnement error:', done);
           Snackbar.show({
-            text: 'Une erreur est survenue lors du traitement !',
+            text: errorMessage,
             duration: Snackbar.LENGTH_LONG,
             backgroundColor: Colors.dangerColor,
           });
@@ -322,6 +329,10 @@ export const ApprovionnementScreen = ({ route, navigation }) => {
     // Ensure values is always an object with defaults
     const safeValues = values || { currency: 'CDF', date_production: '', prix_unitaire: '', produit: '', qte: '' };
     const { currency, date_production, prix_unitaire, produit, qte } = safeValues;
+
+    // Debug logging
+    console.log('[handleSubmit] values:', safeValues);
+    console.log('[handleSubmit] currency:', currency, 'date_production:', date_production, 'prix_unitaire:', prix_unitaire, 'produit:', produit, 'qte:', qte);
 
     // Helper to get today's date in both formats
     const today = new Date();
@@ -343,6 +354,7 @@ export const ApprovionnementScreen = ({ route, navigation }) => {
 
     // Safety check - should not happen if Yup validation passes
     if (!prodId || isNaN(prodId) || !qty || isNaN(qty) || qty < 1 || !price || isNaN(price) || price < 1 || !date_production) {
+      console.log('[handleSubmit] Validation failed:', { prodId, qty, price, date_production });
       Snackbar.show({
         text: 'Veuillez remplir tous les champs obligatoires',
         duration: Snackbar.LENGTH_SHORT,

@@ -16,6 +16,7 @@ import { Hasproducts } from '../__models/model.hasproducts';
 import { Historiquesmembersstocks } from '../__models/model.histories';
 import { Typelivraisons } from '../__models/model.typelivraison';
 import { Credits } from '../__models/model.credits';
+import { Configs } from '../__models/model.configs';
 import { hashPWD } from '../__helpers/helper.passwords';
 import { fillphone } from '../__helpers/helper.fillphone';
 import { randomLongNumber } from '../__helpers/helper.random';
@@ -235,6 +236,35 @@ const logSeedError = (message: string, error: any) => {
 };
 
 /**
+ * Seed system configurations (idempotent)
+ * Creates the Configs record with id=1 required for stock operations and price calculations
+ */
+async function seedConfigs(): Promise<void> {
+    logSeed('Seeding system configurations...');
+
+    const [config, created] = await Configs.findOrCreate({
+        where: { id: 1 },
+        defaults: {
+            id: 1,
+            taux_change: 2800, // USD to CDF exchange rate (approximate)
+            commission_price: 0.05, // 5% commission
+        },
+    });
+
+    if (created) {
+        logSeed('✅ Created default system configuration', {
+            taux_change: config.taux_change,
+            commission_price: config.commission_price
+        });
+    } else {
+        logSeed('✅ System configuration already exists', {
+            taux_change: config.taux_change,
+            commission_price: config.commission_price
+        });
+    }
+}
+
+/**
  * Idempotent startup seed routine
  * Runs after DB connection is established
  * Uses findOrCreate / upsert patterns to avoid duplicates
@@ -251,6 +281,9 @@ export async function runStartupSeed(): Promise<void> {
         // Ensure DB connection
         await connect.authenticate();
         logSeed('Database connection verified');
+
+        // 0. Seed System Configs (idempotent) - Must be first for stock/price calculations
+        await seedConfigs();
 
         // 1. Seed Cooperative Categories (idempotent)
         await seedCoopCategories();
