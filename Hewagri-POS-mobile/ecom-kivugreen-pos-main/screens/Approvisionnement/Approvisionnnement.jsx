@@ -318,8 +318,10 @@ export const ApprovionnementScreen = ({ route, navigation }) => {
     });
   };
 
-  const handleSubmit = ({ values, setFieldValue, setErrors, resetForm }) => {
-    const { currency, date_production, prix_unitaire, produit, qte } = values;
+  const handleSubmit = (values, { setFieldValue, setErrors, resetForm }) => {
+    // Ensure values is always an object with defaults
+    const safeValues = values || { currency: 'CDF', date_production: '', prix_unitaire: '', produit: '', qte: '' };
+    const { currency, date_production, prix_unitaire, produit, qte } = safeValues;
 
     // Convert string values to numbers (Formik/Yup transform handles this but double-check)
     const qty = Number(qte);
@@ -848,7 +850,7 @@ export const ApprovionnementScreen = ({ route, navigation }) => {
                             isloading && disabledButtonStyle,
                           ]}
                         >
-                          <Entypo name='refresh' size={20} color={Colors.primaryColor} />
+                          <Entypo name='ccw' size={20} color={Colors.primaryColor} />
                           <Text style={{ color: Colors.primaryColor, fontFamily: 'mons-b', fontSize: 16 }}>Réinitialiser</Text>
                         </TouchableOpacity>
                       </View>
@@ -985,7 +987,7 @@ export const ApprovionnementScreen = ({ route, navigation }) => {
                   </>
                 ) : (
                   <View style={{ padding: 32, alignItems: 'center', backgroundColor: '#FAFAFA', borderRadius: 12, borderWidth: 1, borderColor: '#E8EDF2', borderStyle: 'dashed' }}>
-                    <Entypo name='package' size={48} color={Colors.greyColor} />
+                    <Entypo name='box' size={48} color={Colors.greyColor} />
                     <Text style={{ fontFamily: 'mons-b', color: Colors.textColor, marginTop: 12, fontSize: 16 }}>Aucun produit ajouté</Text>
                     <Text style={{ fontFamily: 'mons-e', color: Colors.greyColor, marginTop: 4, textAlign: 'center', maxWidth: 300 }}>
                       Remplissez le formulaire ci-dessus et appuyez sur <Text style={{ fontFamily: 'mons-b', color: Colors.primaryColor }}>« Ajouter à la liste »</Text> pour commencer.
