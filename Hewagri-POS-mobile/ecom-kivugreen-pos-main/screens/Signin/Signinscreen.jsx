@@ -76,16 +76,18 @@ export const SigninScreen = ({ navigation, route }) => {
 
   const onSubmit = async () => {
     setoutput("");
-    if (num.length > 0) {
-      if (password.length > 0) {
+    const trimmedPhone = num.trim();
+    const trimmedPassword = password.trim();
+    if (trimmedPhone.length > 0) {
+      if (trimmedPassword.length > 0) {
         setisloading(true)
         try {
           await onRunExternalRQST({
             method: "POST",
             url: "/users/user/auth",
             data: {
-              phone: num,
-              password
+              phone: trimmedPhone,
+              password: trimmedPassword
             }
           }, (err, done) => {
             if (done) {
@@ -221,10 +223,23 @@ export const SigninScreen = ({ navigation, route }) => {
                   })
                   })
                   break;
-                case 403:
-                  setoutput("Le mot de passe ou le nom d'utilisateur est incorrect")
+                case 401:
+                  // Backend returns 401 for "You dont have right access" (role not allowed)
+                  const errorMsg401 = data?.message || message || "Accès non autorisé : rôle non permis";
+                  setoutput(errorMsg401)
                   Snackbar.show({
-                    text: "Le mot de passe ou le nom d'utilisateur est incorrect",
+                    text: errorMsg401,
+                    duration: Snackbar.LENGTH_SHORT,
+                    backgroundColor: Colors.dangerColor
+                  });
+                  break;
+                case 403:
+                  // Backend returns 403 for "Phone | Email or Password incorrect"
+                  // Use backend message if available, otherwise show generic message
+                  const errorMsg403 = data?.message || message || "Le mot de passe ou le nom d'utilisateur est incorrect";
+                  setoutput(errorMsg403)
+                  Snackbar.show({
+                    text: errorMsg403,
                     duration: Snackbar.LENGTH_SHORT,
                     backgroundColor: Colors.dangerColor
                   });
@@ -257,9 +272,11 @@ export const SigninScreen = ({ navigation, route }) => {
                   });
                   break;
                 default:
-                  setoutput("Une erreur inconnue vient de se produire !")
+                  // Handle other status codes (e.g., 401 Unauthorized for role not allowed)
+                  const errorMsgDefault = data?.message || message || "Une erreur inconnue vient de se produire !";
+                  setoutput(errorMsgDefault)
                   Snackbar.show({
-                    text: "Une erreur inconnue vient de se produit !",
+                    text: errorMsgDefault,
                     duration: Snackbar.LENGTH_SHORT,
                     backgroundColor: Colors.dangerColor
                   });
