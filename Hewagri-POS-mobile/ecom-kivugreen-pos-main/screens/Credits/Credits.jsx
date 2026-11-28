@@ -1519,6 +1519,7 @@ export const CreditsScreen = ({ route, navigation }) => {
           flexGrow: 1,
           paddingBottom: 40,
           width: "100%",
+          backgroundColor: Colors.background.primary,
         }}
         showsHorizontalScrollIndicator={false}
         showsVerticalScrollIndicator={false}
@@ -1530,9 +1531,13 @@ export const CreditsScreen = ({ route, navigation }) => {
             <>
               <View
                 style={{
-                  width: formMaxWidth,
-                  alignSelf: "center",
+                  width: isWeb ? "100%" : formMaxWidth,
+                  alignSelf: isWeb ? "stretch" : "center",
                   paddingHorizontal: formPadding,
+                  paddingTop: isWeb ? Spacing.lg : Spacing.md,
+                  backgroundColor: isWeb
+                    ? Colors.background.primary
+                    : "transparent",
                 }}
               >
                 {Object.keys(customer).length > 0 && (
@@ -1962,7 +1967,9 @@ export const CreditsScreen = ({ route, navigation }) => {
                             }}
                           />
 
-                          <View style={fieldGroup}>
+                          <View
+                            style={{ ...fieldGroup, marginBottom: Spacing.lg }}
+                          >
                             <Text
                               style={[
                                 inputLabel,
@@ -2522,11 +2529,13 @@ const styles = StyleSheet.create({
   webDatePickerContainer: {
     width: "100%",
     marginTop: Spacing.md,
+    marginBottom: Spacing.md,
+    minHeight: 56,
   },
   webDateInput: {
     width: "100%",
     paddingHorizontal: 16,
-    paddingVertical: 12,
+    paddingVertical: 14,
     backgroundColor: Colors.surface.primary,
     borderWidth: 1,
     borderColor: Colors.border.main,
@@ -2534,6 +2543,7 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontFamily: "mons",
     color: Colors.text.primary,
+    minHeight: 52,
   },
 });
 
