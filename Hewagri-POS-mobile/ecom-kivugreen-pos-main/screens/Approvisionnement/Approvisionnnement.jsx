@@ -587,6 +587,9 @@ export const ApprovionnementScreen = ({ route, navigation }) => {
                 }}
                 validationSchema={itemSchema}
                 onSubmit={handleSubmit}
+                validateOnMount={true}
+                validateOnChange={true}
+                validateOnBlur={true}
               >
                 {({ handleChange, handleBlur, handleSubmit: formikHandleSubmit, values, errors, setFieldValue, setErrors, isSubmitting, isValid }) => {
                   // Live subtotal
