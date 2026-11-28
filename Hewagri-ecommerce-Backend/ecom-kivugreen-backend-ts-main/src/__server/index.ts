@@ -53,41 +53,72 @@ const io = new Server(server, {
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 const corsOptions = {
-    origin: [
-        "http://localhost:3000",    // Frontend Client (original)
-        "http://localhost:3001",    // Frontend Client (alt)
-        "http://localhost:3002",    // Backend itself
-        "http://localhost:3003",    // Frontend Client (current)
-        "http://localhost:4003",    // Frontend Admin
-        "http://localhost:4005",    // Mobile POS PWA
-        "http://localhost:8081",    // Expo Web (primary)
-        "http://localhost:8082",    // Expo Web (current POS)
-        "http://localhost:8083",    // Expo Web (current POS - port 8083)
-        "http://localhost:8084",    // Expo Metro Web
-        "http://localhost:8088",    // Expo Metro Web (alt port)
-        "http://localhost:8089",
-        "http://localhost:8092",    // Expo Metro Web
-        "http://localhost:8093",    // Mobile POS Web
-        "http://localhost:8095",    // Mobile POS Web (alt port)
-        "http://127.0.0.1:3000",
-        "http://127.0.0.1:3001",
-        "http://127.0.0.1:3002",
-        "http://127.0.0.1:3003",
-        "http://127.0.0.1:4003",
-        "http://127.0.0.1:4005",
-        "http://127.0.0.1:8081",    // Expo Web (primary)
-        "http://127.0.0.1:8082",    // Expo Web (current POS)
-        "http://127.0.0.1:8083",    // Expo Web (current POS - port 8083)
-        "http://127.0.0.1:8084",
-        "http://127.0.0.1:8088",
-        "http://127.0.0.1:8089",
-        "http://127.0.0.1:8092",
-        "http://127.0.0.1:8093",    // Mobile POS Web
-        "http://127.0.0.1:8095",    // Mobile POS Web (alt port)
-    ],
+    origin: function (origin, callback) {
+        // Allow requests with no origin (mobile apps, curl, etc.)
+        if (!origin) return callback(null, true);
+
+        const allowedOrigins = [
+            "http://localhost:3000",    // Frontend Client (original)
+            "http://localhost:3001",    // Frontend Client (alt)
+            "http://localhost:3002",    // Backend itself
+            "http://localhost:3003",    // Frontend Client (current)
+            "http://localhost:4003",    // Frontend Admin
+            "http://localhost:4005",    // Mobile POS PWA
+            "http://localhost:8081",    // Expo Web (primary)
+            "http://localhost:8082",    // Expo Web (current POS)
+            "http://localhost:8083",    // Expo Web (current POS - port 8083)
+            "http://localhost:8084",    // Expo Metro Web
+            "http://localhost:8088",    // Expo Metro Web (alt port)
+            "http://localhost:8089",
+            "http://localhost:8092",    // Expo Metro Web
+            "http://localhost:8093",    // Mobile POS Web
+            "http://localhost:8095",    // Mobile POS Web (alt port)
+            "http://127.0.0.1:3000",
+            "http://127.0.0.1:3001",
+            "http://127.0.0.1:3002",
+            "http://127.0.0.1:3003",
+            "http://127.0.0.1:4003",
+            "http://127.0.0.1:4005",
+            "http://127.0.0.1:8081",    // Expo Web (primary)
+            "http://127.0.0.1:8082",    // Expo Web (current POS)
+            "http://127.0.0.1:8083",    // Expo Web (current POS - port 8083)
+            "http://127.0.0.1:8084",
+            "http://127.0.0.1:8088",
+            "http://127.0.0.1:8089",
+            "http://127.0.0.1:8092",
+            "http://127.0.0.1:8093",    // Mobile POS Web
+            "http://127.0.0.1:8095",    // Mobile POS Web (alt port)
+        ];
+
+        // Check if origin is in allowed list
+        if (allowedOrigins.includes(origin)) {
+            return callback(null, true);
+        }
+
+        // Allow ngrok domains (https://*.ngrok.io, https://*.ngrok-free.app, http://localhost:* via ngrok)
+        const ngrokPattern = /^https?:\/\/([a-zA-Z0-9-]+\.)?(ngrok\.io|ngrok-free\.app|ngrok\.app)(:\d+)?$/;
+        if (ngrokPattern.test(origin)) {
+            return callback(null, true);
+        }
+
+        // Allow any localhost with any port (for dynamic Expo ports)
+        const localhostPattern = /^http:\/\/localhost:\d+$/;
+        if (localhostPattern.test(origin)) {
+            return callback(null, true);
+        }
+
+        // Allow any 127.0.0.1 with any port
+        const localhostIpPattern = /^http:\/\/127\.0\.0\.1:\d+$/;
+        if (localhostIpPattern.test(origin)) {
+            return callback(null, true);
+        }
+
+        console.warn('[CORS] Blocked origin:', origin);
+        callback(new Error('Not allowed by CORS'));
+    },
     credentials: true,
     methods: ["GET", "POST", "PUT", "DELETE", "PATCH", "OPTIONS"],
-    allowedHeaders: ["Content-Type", "Authorization", "X-Requested-With", "Accept", "Origin", "x-ecommerce-kgreen-api", "x-ecommerce-mobkgreen-api"],
+    allowedHeaders: ["Content-Type", "Authorization", "X-Requested-With", "Accept", "Origin", "x-ecommerce-kgreen-api", "x-ecommerce-mobkgreen-api", "ngrok-skip-browser-warning"],
     optionsSuccessStatus: 200,
 };
 
