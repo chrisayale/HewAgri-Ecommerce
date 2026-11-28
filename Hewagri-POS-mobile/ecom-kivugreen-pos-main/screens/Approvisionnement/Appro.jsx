@@ -133,7 +133,9 @@ export const ApprovisionnemtScreen = ({ route, navigation }) => {
             let matchType = 'none'
 
             searchFields.forEach(field => {
-                const value = normalizeString((member[field] || '').toLowerCase())
+                // Convert to string first to handle numbers (id, code, phone stored as numbers)
+                const fieldValue = String(member[field] ?? '').toLowerCase()
+                const value = normalizeString(fieldValue)
                 if (!value) return
 
                 if (value.startsWith(normalizedQuery)) {
