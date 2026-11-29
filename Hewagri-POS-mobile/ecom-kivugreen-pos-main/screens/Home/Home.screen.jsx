@@ -21,8 +21,21 @@ export const HomeScreen = ({ navigation }) => {
   const isDesktop = isWeb && width >= Layout.breakpoints.lg; // >= 1024px on web
 
   // Get typeaccount to determine if we're Coop Admin (2) or Livreur (1)
+  // Guard: global.user may not be set yet during initial render (race condition after LoadingScreen)
   const userTypeAccount = global.user?.typeaccount;
   const isLivreur = String(userTypeAccount) === '1';
+
+  // If user is not ready yet, render a loading placeholder
+  // This prevents crash and wrong UI during the brief moment between navigation and global.user being set
+  if (!global.user || !userTypeAccount) {
+    console.warn('[HomeScreen] User not ready yet, rendering loading placeholder');
+    return (
+      <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: Colors.whiteColor }}>
+        <ActivityIndicator size="large" color={Colors.primaryColor} />
+        <Text style={{ marginTop: 10, color: Colors.greyColor }}>Chargement de la session...</Text>
+      </View>
+    );
+  }
 
   // Responsive values
   const headerHeight = isDesktop ? 140 : isTablet ? 130 : 120;

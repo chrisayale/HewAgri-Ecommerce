@@ -3,7 +3,7 @@ import { HomeScreen } from '../../screens/Home/Home.screen';
 import { HomeLivreurScreen } from '../../screens/Home/Homelivreur.screen';
 import { Ionicons, MaterialCommunityIcons, MaterialIcons } from '@expo/vector-icons';
 import { Colors } from '../../assets/colors/Colors';
-import { View, TouchableOpacity, Animated, Platform, StyleSheet, Text } from 'react-native';
+import { View, TouchableOpacity, Animated, Platform, StyleSheet, Text, ActivityIndicator } from 'react-native';
 import { Dims } from '../../assets/dimensions/Dimemensions';
 import { routes } from '../../assets/helper/helper.routes';
 import { CommandeslistalleScreen } from '../../screens/Commandes/Commandesall';
@@ -143,10 +143,22 @@ const MobileTabBar = ({ state, descriptors, navigation, renderCircle }) => {
 };
 
 export const TabBottom = ({ navigation }) => {
-  const { idcooperative, user, token } = global;
-  const { typeaccount } = user;
+  // Guard: global.user may not be set yet during initial render (race condition after LoadingScreen)
+  const user = global.user;
+  const typeaccount = user?.typeaccount;
   const isLivreur = String(typeaccount) === '1'; // 1 = Livreur, 2 = Coop Admin
   const nav = useNavigation();
+
+  // If user is not ready, render a minimal loading state to avoid crash
+  if (!user || !typeaccount) {
+    console.warn('[TabBottom] User not ready yet, rendering loading placeholder');
+    return (
+      <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: Colors.whiteColor }}>
+        <ActivityIndicator size="large" color={Colors.primaryColor} />
+        <Text style={{ marginTop: 10, color: Colors.greyColor }}>Chargement de la session...</Text>
+      </View>
+    );
+  }
 
   const handleFABPress = () => {
     // Route based on user type:
