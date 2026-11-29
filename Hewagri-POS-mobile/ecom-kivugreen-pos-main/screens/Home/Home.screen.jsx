@@ -74,6 +74,8 @@ export const HomeScreen = ({ navigation }) => {
   const [inf, setinf] = React.useState({});
   const [isloading, setisloading] = React.useState(false)
   const tooltipRef = React.useRef(null);
+  // Track if initial data has been loaded to prevent repeated API calls on focus
+  const hasLoadedInitialData = React.useRef(false);
 
   // Fetch member count from the correct API endpoint
   const fetchMemberCount = async (idcooperative) => {
@@ -238,9 +240,13 @@ export const HomeScreen = ({ navigation }) => {
   }
 
   // Refresh data when screen comes into focus (e.g., after login/logout or tab switch)
+  // Only fetch on initial load, not on every focus - use pull-to-refresh for manual refresh
   useFocusEffect(
     React.useCallback(() => {
-      refreshData();
+      if (!hasLoadedInitialData.current) {
+        hasLoadedInitialData.current = true;
+        refreshData();
+      }
     }, [])
   );
 

@@ -3,7 +3,6 @@ import { Platform, StyleSheet, Text, View } from 'react-native';
 import { NavigationContainer } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { SigninScreen } from './screens/Signin/Signinscreen';
-import { SignupScreen } from './screens/Signup/Signupscreen';
 import { SettingScreen } from './screens/Settings/SettingScreen';
 import { ProfileScreen } from './screens/Profile/Profilescreen';
 import { TabBottom } from './components/Tabbottomnavigation/com.tabbottomnavigation';
@@ -11,13 +10,15 @@ import { LoadingSceen } from './screens/Loading/LoadingScreen';
 import { Provider } from 'react-native-paper';
 import Toast from 'react-native-toast-message';
 import { Searchscreen } from './screens/SearchScreen/SearchScreen';
-import { NfcreaderScreen } from './screens/Nfcreader/Nfcreader';
 import { AboutScreen } from './screens/About/AboutScreen';
 import { BarcodereaderScreen } from './screens/Barcodereader/BarcodeReaderScreen';
 import { RNPrintExample } from './screens/Print/PrintScreen';
 import { routes } from './assets/helper/helper.routes';
 import { ApprovisionnemtScreen } from './screens/Approvisionnement/Appro';
 import { ApprovisionnemtOutScreen } from './screens/Approvisionnement/Approvout';
+import { SignupScreen } from './screens/Signup/Signupscreen';
+import { VerifyaccountScreen } from './screens/Verifyqccount/VerifyaccountScreen';
+import { NfcreaderScreen } from './screens/Nfcreader/Nfcreader';
 
 // Global unhandled rejection guard for fontfaceobserver timeout errors on Web
 // Must be installed before any font loading occurs
@@ -84,6 +85,8 @@ export default function App() {
           <Stack.Screen name={routes['addmember']} component={AddmemberScreen} />
           <Stack.Screen name={routes['search']} component={Searchscreen} />
           <Stack.Screen name={routes['auth']} component={SigninScreen} />
+          <Stack.Screen name={routes['signup']} component={SignupScreen} />
+          <Stack.Screen name={routes['verifyaccount']} component={VerifyaccountScreen} />
           <Stack.Screen name={routes['profile']} component={ProfileScreen} />
           <Stack.Screen name={routes['settings']} component={SettingScreen} />
           <Stack.Screen name={routes['printentry']} component={RNPrintExample} />
@@ -100,6 +103,7 @@ export default function App() {
           <Stack.Screen name={routes['home']} component={HomeScreen} />
           <Stack.Screen name={routes['profilelivreur']} component={ProfileLivreurScreen} />
           <Stack.Screen name={routes['getcommande']} component={LivreurgotScreen} />
+          <Stack.Screen name={routes['nfcreader']} component={NfcreaderScreen} />
           <Stack.Screen name={routes['historiques']} component={StockhistoriquesScreen} />
           <Stack.Screen name={routes['detailshistoriques']} component={DetailsApproviionnementParMembre} />
           <Stack.Screen name={routes['listecredits']} component={ListeCreditScreen} />

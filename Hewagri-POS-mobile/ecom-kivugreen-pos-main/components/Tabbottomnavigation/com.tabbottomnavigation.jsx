@@ -45,15 +45,21 @@ const renderTabIcon = (routeName, selected, size) => {
 };
 
 // Floating action button (center circle)
-const FloatingActionButton = ({ navigation, onPress }) => (
-  <Animated.View style={styles.btnCircle}>
-    <TouchableOpacity
-      style={{ flex: 1, justifyContent: 'center' }}
-      onPress={onPress}>
-      <Ionicons name={'scan'} color={Colors.whiteColor} size={25} />
-    </TouchableOpacity>
-  </Animated.View>
-);
+const FloatingActionButton = ({ navigation, onPress }) => {
+  // On web, use regular View instead of Animated.View to avoid text node issues
+  // Also use web-specific style for proper absolute positioning
+  const ButtonContainer = Platform.OS === 'web' ? View : Animated.View;
+  const buttonStyle = Platform.OS === 'web' ? styles.webFloatingButton : styles.btnCircle;
+  return (
+    <ButtonContainer style={buttonStyle}>
+      <TouchableOpacity
+        style={{ flex: 1, justifyContent: 'center' }}
+        onPress={onPress}>
+        <Ionicons name={'scan'} color={Colors.whiteColor} size={25} />
+      </TouchableOpacity>
+    </ButtonContainer>
+  );
+};
 
 // Helper: get descriptor safely by route name
 const getDescriptorByName = (descriptors, state, routeName) => {
@@ -103,10 +109,10 @@ const WebTabBar = ({ state, descriptors, navigation }) => {
           </TouchableOpacity>
         );
       })}
-      {/* Center floating button */}
+      {/* Center floating button - absolutely positioned via webFloatingButton style */}
       <FloatingActionButton
         navigation={navigation}
-        onPress={() => navigation.navigate(routes['getcommande'])}
+        onPress={() => navigation.navigate(isLivreur ? routes['getcommande'] : routes['nfcreader'])}
       />
     </View>
   );
