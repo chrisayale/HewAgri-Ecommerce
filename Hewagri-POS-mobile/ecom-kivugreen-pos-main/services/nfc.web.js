@@ -18,6 +18,20 @@ const NfcTech = {
   NdefFormatable: 'NdefFormatable',
 };
 
+// Mock NDEF handler for web testing
+const NdefMock = {
+  uri: {
+    decodePayload: (payload) => {
+      // For web testing, simulate a decoded URI
+      // In real NFC, this would decode the NDEF URI record
+      return new TextDecoder().decode(payload);
+    },
+    encodePayload: (uri) => {
+      return new TextEncoder().encode(uri);
+    }
+  }
+};
+
 const NfcManagerMock = {
   start: () => Promise.resolve(),
   stop: () => Promise.resolve(),
@@ -27,8 +41,18 @@ const NfcManagerMock = {
   removeEventListener: () => {},
   requestTechnology: (tech) => Promise.resolve(),
   getTag: () => Promise.resolve(null),
-  isSupported: () => Promise.resolve(false),
-  isEnabled: () => Promise.resolve(false),
+  isSupported: () => Promise.resolve(false), // NFC not supported on web
+  isEnabled: () => Promise.resolve(false),  // NFC not enabled on web
+
+  // NDEF handler mock - allows testing NFC flow on web
+  ndefHandler: {
+    getNdefMessage: () => {
+      // Return a mock promise that simulates NFC tag read
+      // In real app, this resolves when a tag is scanned
+      // On web, we can't actually scan, so this is a placeholder
+      return Promise.reject(new Error('NFC not available on web - use manual input fallback'));
+    }
+  },
 
   // Propriétés/constantes attendues
   NfcTech,
@@ -49,3 +73,4 @@ const NfcManagerMock = {
 export default NfcManagerMock;
 export const NfcManager = NfcManagerMock;
 export { NfcTech };
+export const Ndef = NdefMock;

@@ -115,10 +115,11 @@ export const SigninScreen = ({ navigation, route }) => {
 
                   const roles = Array.from(__tbl_ecom_roles).map(r => r && r['id'])
 
-                  // STRICT ROLE VALIDATION: Only allow Coop Admin (has cooperative) or Livreur (role 3)
+                  // STRICT ROLE VALIDATION: Only allow Coop Admin (has cooperative) or Livreur (role 4 = agent)
+                  // Role mapping: 1=super_admin, 2=admin, 3=manager, 4=agent(livreur), 5=client
                   const hasCooperative = !isNaN(id_cooperative);
-                  const isLivreur = roles.includes(3); // role 3 = manager = Livreur
-                  const isCoopAdmin = hasCooperative && (roles.includes(2) || roles.includes(1)); // role 2 = admin, role 1 = super_admin
+                  const isLivreur = roles.includes(4); // role 4 = agent = Livreur
+                  const isCoopAdmin = hasCooperative && (roles.includes(1) || roles.includes(2) || roles.includes(3)); // role 1=super_admin, 2=admin, 3=manager
 
                   if (!isCoopAdmin && !isLivreur) {
                     setoutput(`Accès refusé : seuls les comptes Coopérative (Admin) et Livreur peuvent se connecter au POS.`)

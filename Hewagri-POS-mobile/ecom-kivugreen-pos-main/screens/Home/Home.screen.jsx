@@ -10,6 +10,7 @@ import { onRunExternalRQST } from '../../services/communications';
 import { btnHeader, btnHome, Colors } from '../../assets/styles/Styles';
 import { Layout, Responsive } from '../../assets/tokens/DesignTokens';
 import { useWindowDimensions } from 'react-native';
+import { global } from '../../assets/configs/configs';
 
 export const HomeScreen = ({ navigation }) => {
 
@@ -18,6 +19,10 @@ export const HomeScreen = ({ navigation }) => {
   const isMobile = width < Layout.breakpoints.md; // < 768px
   const isTablet = width >= Layout.breakpoints.md && width < Layout.breakpoints.lg; // 768-1024px
   const isDesktop = isWeb && width >= Layout.breakpoints.lg; // >= 1024px on web
+
+  // Get typeaccount to determine if we're Coop Admin (2) or Livreur (1)
+  const userTypeAccount = global.user?.typeaccount;
+  const isLivreur = String(userTypeAccount) === '1';
 
   // Responsive values
   const headerHeight = isDesktop ? 140 : isTablet ? 130 : 120;
@@ -28,6 +33,29 @@ export const HomeScreen = ({ navigation }) => {
   const headerButtonSize = isDesktop ? 64 : isTablet ? 60 : 56;
   const headerIconSize = isDesktop ? 32 : isTablet ? 30 : 28;
   const sectionBorderWidth = 0.6;
+
+  // Calculate scroll view bottom padding to avoid content being hidden by tab bar / FAB
+  // Web: tab bar ~70px + FAB overlap ~25px = ~95px minimum
+  // Mobile: CurvedBottomBar height (Dims.tabBottomHeight) + FAB radius
+  // Coop Admin (typeaccount=2): full tab bar visible
+  // Livreur (typeaccount=1): tab bar hidden on mobile, but FAB still present on web
+  const getScrollBottomPadding = () => {
+    if (isWeb) {
+      // On web, custom WebTabBar is 70px + FAB extends 25px above = ~95px
+      // Add extra safety margin
+      return isLivreur ? 100 : 120;
+    }
+    // On mobile with CurvedBottomBar
+    if (isLivreur) {
+      // Livreur: tab bar hidden (display: none), but FAB may still be rendered in some cases
+      // Add padding for FAB
+      return Dims.tabBottomHeight || 80;
+    }
+    // Coop Admin: full tab bar visible
+    return (Dims.tabBottomHeight || 60) + 20; // tab bar + safety margin
+  };
+
+  const scrollBottomPadding = getScrollBottomPadding();
 
   const ref = React.useRef(null);
   const [inf, setinf] = React.useState({});
@@ -330,14 +358,20 @@ export const HomeScreen = ({ navigation }) => {
       <View style={{ backgroundColor: Colors.neutreColor, flex: 1 }}>
         <ScrollView
           contentContainerStyle={{
-            paddingBottom: 40,
+            paddingBottom: scrollBottomPadding,
             paddingHorizontal: cardHorizontalPadding,
+            flexGrow: 1, // Ensure content can grow to fill space
           }}
           refreshControl={<RefreshControl
             colors={[Colors.primaryColor]}
             refreshing={isloading}
             onRefresh={refreshData}
           />}
+          // Ensure scroll works on web
+          {...(isWeb && {
+            style: { flex: 1 },
+            keyboardShouldPersistTaps: 'handled',
+          })}
         >
           <View style={{ marginTop: 16, width: "100%" }}>
             {menuItems.map((item, index) => {

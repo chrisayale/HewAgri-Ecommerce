@@ -8,8 +8,7 @@ import { SettingScreen } from './screens/Settings/SettingScreen';
 import { ProfileScreen } from './screens/Profile/Profilescreen';
 import { TabBottom } from './components/Tabbottomnavigation/com.tabbottomnavigation';
 import { LoadingSceen } from './screens/Loading/LoadingScreen';
-
-// import { VerifyaccountScreen } from './screens/Verifyqccount/VerifyaccountScreen';
+import { VerifyaccountScreen } from './screens/Verifyqccount/VerifyaccountScreen';
 import { Provider } from 'react-native-paper';
 import { toastConfig } from './assets/Toast/Toastconfig';
 import Toast from 'react-native-toast-message';
@@ -70,6 +69,8 @@ export default function App() {
           <Stack.Screen name={routes['addmember']} component={AddmemberScreen} />
           <Stack.Screen name={routes['search']} component={Searchscreen} />
           <Stack.Screen name={routes['auth']} component={SigninScreen} />
+          <Stack.Screen name={routes['signup']} component={SignupScreen} />
+          <Stack.Screen name={routes['verifyaccount']} component={VerifyaccountScreen} />
           <Stack.Screen name={routes['profile']} component={ProfileScreen} />
           <Stack.Screen name={routes['settings']} component={SettingScreen} />
           <Stack.Screen name={routes['printentry']} component={RNPrintExample} />
@@ -86,6 +87,7 @@ export default function App() {
           <Stack.Screen name={routes['home']} component={HomeScreen} />
           <Stack.Screen name={routes['profilelivreur']} component={ProfileLivreurScreen} />
           <Stack.Screen name={routes['getcommande']} component={LivreurgotScreen} />
+          <Stack.Screen name={routes['nfcreader']} component={NfcreaderScreen} />
           <Stack.Screen name={routes['historiques']} component={StockhistoriquesScreen} />
           <Stack.Screen name={routes['detailshistoriques']} component={DetailsApproviionnementParMembre} />
           <Stack.Screen name={routes['listecredits']} component={ListeCreditScreen} />

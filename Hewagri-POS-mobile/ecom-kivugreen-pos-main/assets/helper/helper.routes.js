@@ -28,6 +28,8 @@ export const routes = {
     settings: 'app-settings',
     profile: 'app-profile',
     auth: 'app-auth',
+    signup: 'app-signup',
+    verifyaccount: 'app-verifyaccount',
     search: 'app-search',
     about: 'app-about',
     tabs: 'app-tabs',
@@ -38,4 +40,5 @@ export const routes = {
     homelivreur: 'app-home-livreur',
     profilelivreur: 'app-profile-livreur',
     getcommande: 'app-getcommande-livreur',
+    nfcreader: 'app-nfc-reader',
 }

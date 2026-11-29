@@ -64,7 +64,7 @@ const getDescriptorByName = (descriptors, state, routeName) => {
 // Standard tab bar for web (no SVG, no text node issues)
 const WebTabBar = ({ state, descriptors, navigation }) => {
   const { typeaccount } = global.user || {};
-  const isLivreur = String(typeaccount) === '2';
+  const isLivreur = String(typeaccount) === '1'; // 1 = Livreur, 2 = Coop Admin
 
   // Build tabs dynamically based on mounted routes
   const tabs = [
@@ -145,11 +145,18 @@ const MobileTabBar = ({ state, descriptors, navigation, renderCircle }) => {
 export const TabBottom = ({ navigation }) => {
   const { idcooperative, user, token } = global;
   const { typeaccount } = user;
-  const isLivreur = String(typeaccount) === '2';
+  const isLivreur = String(typeaccount) === '1'; // 1 = Livreur, 2 = Coop Admin
   const nav = useNavigation();
 
   const handleFABPress = () => {
-    navigation.navigate(routes['getcommande']);
+    // Route based on user type:
+    // - Coop Admin (typeaccount=2): NFC reader for member card scanning
+    // - Livreur (typeaccount=1): QR scanner for order pickup
+    if (isLivreur) {
+      navigation.navigate(routes['getcommande']); // LivreurgotScreen - QR scanner
+    } else {
+      navigation.navigate(routes['nfcreader']); // NfcreaderScreen - NFC card reader for Coop Admin
+    }
   };
 
   const renderCircle = (

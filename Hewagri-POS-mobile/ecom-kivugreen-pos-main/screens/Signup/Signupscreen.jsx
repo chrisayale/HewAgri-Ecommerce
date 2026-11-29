@@ -1,224 +1,618 @@
 import * as React from 'react';
-import { View, Text, TextInput, TouchableHighlight, ScrollView, Keyboard } from 'react-native';
-import { Colors } from '../../assets/colors/Colors';
+import { View, Text, TextInput, TouchableHighlight, ScrollView, Keyboard, KeyboardAvoidingView, Platform } from 'react-native';
+import { Colors } from '../../assets/styles/Styles';
 import { Dims } from '../../assets/dimensions/Dimemensions';
 import { Footer } from '../../components/Footer/comp.footer';
-import { Header } from '../../components/Header/comp.header';
-import { AntDesign, Entypo, Feather, FontAwesome, MaterialIcons, FontAwesome5, MaterialCommunityIcons } from '@expo/vector-icons';
+import { AntDesign, Entypo, FontAwesome, Ionicons, FontAwesome5 } from '@expo/vector-icons';
 import { btn, inputGroup } from '../../assets/styles/Styles';
-import { Divider } from 'react-native-paper';
-import { onRunExternalRQST } from '../../services/communications';
-import { Dropdown } from 'react-native-element-dropdown';
 import Toast from 'react-native-toast-message';
-import { Title } from '../../components/Title/Title';
+import { onRunExternalRQST } from '../../services/communications';
+import { routes } from '../../assets/helper/helper.routes';
+import { Loader } from '../../components/Loader/comp.loader';
+import { useWindowDimensions } from 'react-native';
+import { Layout, Responsive } from '../../assets/tokens/DesignTokens';
 
 export const SignupScreen = ({ navigation, route }) => {
 
-    const [isloading, setisloading] = React.useState(false);
-    const [isFocus, setIsFocus] = React.useState(false);
-    const [isFocusg, setIsFocusg] = React.useState(false);
-    const [hosp, sethosp] = React.useState({});
-    const [gender, setgender] = React.useState("");
-    const [genders, setgeders] = React.useState([]);
-    const [hosps, sethops] = React.useState([]);
-    const [temp, settemp] = React.useState([]);
+  const { width, height } = useWindowDimensions();
+  const isWeb = Platform.OS === 'web';
+  const isMobile = width < Layout.breakpoints.md; // < 768px
+  const isTablet = width >= Layout.breakpoints.md && width < Layout.breakpoints.lg; // 768-1024px
+  const isDesktop = isWeb && width >= Layout.breakpoints.lg; // >= 1024px on web
 
-    const onSubmit = () => {
-        Toast.show({
-            type: 'info',
-            text1: 'Démande de permis',
-            text2: 'La demande de permis n\'est pas disponible pour le moment !',
-        });
-    };
+  // Responsive values
+  const formMaxWidth = isDesktop ? 420 : isTablet ? 480 : '92%';
+  const screenPaddingHorizontal = isDesktop ? 32 : isTablet ? 24 : 16;
+  const cardPadding = isDesktop ? 32 : isTablet ? 28 : 24;
+  const logoSize = isDesktop ? 96 : isTablet ? 88 : 80;
+  const borderRadius = isDesktop ? 16 : isTablet ? 14 : 12;
+  const buttonHeight = isDesktop ? 56 : 52;
+  const inputHeight = isDesktop ? 56 : isTablet ? 52 : 48;
+  const fontScale = isDesktop ? 1 : isTablet ? 0.95 : 0.9;
 
-    React.useEffect(() => {
-        setgeders(
-            [
-                { id: "Masculin", value: "Masculin" },
-                { id: "Feminin", value: "Feminin" }
-            ]
-        )
-    }, [])
+  const [isloading, setisloading] = React.useState(false);
+  const [nom, setnom] = React.useState("");
+  const [postnom, setpostnom] = React.useState("");
+  const [prenom, setprenom] = React.useState("");
+  const [email, setemail] = React.useState("");
+  const [phone, setphone] = React.useState("");
+  const [password, setpassword] = React.useState("");
+  const [confirmPassword, setconfirmPassword] = React.useState("");
+  const [eye, seteye] = React.useState(true);
+  const [eyeConfirm, seteyeConfirm] = React.useState(true);
+  const [output, setoutput] = React.useState("");
+  const ref = React.useRef();
 
-    return (
-        <>
-            <View style={{ flex: 1, backgroundColor: Colors.primaryColor }}>
-                <Title navigation={navigation} title={"Demande de permis"} subtitle={"Formulaire de démande de permis"} />
-                <ScrollView
-                    contentContainerStyle={{ paddingBottom: "auto", backgroundColor: Colors.primaryColor }}
-                    showsHorizontalScrollIndicator={false}
-                    showsVerticalScrollIndicator={false}
-                >
-                    <View style={{ borderTopEndRadius: Dims.bigradius, borderTopStartRadius: Dims.bigradius, backgroundColor: Colors.whiteColor, marginTop: Dims.smallradius, paddingBottom: 100 }}>
-                        <View style={{ width: "85%", alignSelf: "center", marginTop: Dims.bigradius }}>
-                            <View style={{ width: "100%", height: 65, flexDirection: "column", marginTop: 0 }}>
-                                <Text style={{ fontFamily: "mons-b", paddingLeft: 10, color: Colors.primaryColor }}>Nom <Text style={{ color: Colors.dangerColor }}>*</Text></Text>
-                                <View style={inputGroup.container}>
-                                    <View style={inputGroup.inputcontainer}>
-                                        <TextInput placeholder='Nom' style={{ backgroundColor: Colors.pillColor, height: "100%", width: "100%", paddingLeft: 25, fontFamily: "mons", fontSize: Dims.iputtextsize }} />
-                                    </View>
-                                    <View style={[inputGroup.iconcontainer, { backgroundColor: Colors.primaryColor }]}>
-                                        <FontAwesome name="user" size={Dims.iconsize} color={Colors.whiteColor} />
-                                    </View>
-                                </View>
-                            </View>
-                            {/* ------------------------ */}
-                            <View style={{ width: "100%", height: 65, flexDirection: "column", marginTop: 15 }}>
-                                <Text style={{ fontFamily: "mons-b", paddingLeft: 10, color: Colors.primaryColor }}>Postnom <Text style={{ color: Colors.dangerColor }}>*</Text></Text>
-                                <View style={inputGroup.container}>
-                                    <View style={inputGroup.inputcontainer}>
-                                        <TextInput placeholder='Postnom' style={{ backgroundColor: Colors.pillColor, height: "100%", width: "100%", paddingLeft: 25, fontFamily: "mons", fontSize: Dims.iputtextsize }} />
-                                    </View>
-                                    <View style={[inputGroup.iconcontainer, { backgroundColor: Colors.primaryColor }]}>
-                                        <FontAwesome name="user" size={Dims.iconsize} color={Colors.whiteColor} />
-                                    </View>
-                                </View>
-                            </View>
-                            {/* -------------------------- */}
-                            <View style={{ width: "100%", height: 65, flexDirection: "column", marginTop: 15 }}>
-                                <Text style={{ fontFamily: "mons-b", paddingLeft: 10, color: Colors.primaryColor }}>Prenom </Text>
-                                <View style={inputGroup.container}>
-                                    <View style={inputGroup.inputcontainer}>
-                                        <TextInput placeholder='Prenom ...' style={{ backgroundColor: Colors.pillColor, height: "100%", width: "100%", paddingLeft: 25, fontFamily: "mons", fontSize: Dims.iputtextsize }} />
-                                    </View>
-                                    <View style={[inputGroup.iconcontainer, { backgroundColor: Colors.primaryColor }]}>
-                                        <FontAwesome name="user" size={Dims.iconsize} color={Colors.whiteColor} />
-                                    </View>
-                                </View>
-                            </View>
-                            {/* -------------------------- */}
-                            <View style={{ width: "100%", height: 65, flexDirection: "column", marginTop: 15 }}>
-                                <Text style={{ fontFamily: "mons-b", paddingLeft: 10, color: Colors.primaryColor }}>Numéro de téléphone <Text style={{ color: Colors.dangerColor }}>*</Text></Text>
-                                <View style={inputGroup.container}>
-                                    <View style={inputGroup.inputcontainer}>
-                                        <TextInput placeholder='Numéro de téléphone' style={{ backgroundColor: Colors.pillColor, height: "100%", width: "100%", paddingLeft: 25, fontFamily: "mons", fontSize: Dims.iputtextsize }} />
-                                    </View>
-                                    <View style={[inputGroup.iconcontainer, { backgroundColor: Colors.primaryColor }]}>
-                                        <Entypo name="phone" size={Dims.iconsize} color={Colors.whiteColor} />
-                                    </View>
-                                </View>
-                            </View>
-                            {/* -------------------------- */}
-                            <View style={{ width: "100%", height: 65, flexDirection: "column", marginTop: 15 }}>
-                                <Text style={{ fontFamily: "mons-b", paddingLeft: 10, color: Colors.primaryColor }}>Genre <Text style={{ color: Colors.dangerColor }}>*</Text></Text>
-                                <View style={inputGroup.container}>
-                                    <View style={inputGroup.inputcontainer}>
-                                        {/* <TextInput style={{ backgroundColor: Colors.pillColor,fontFamily: "mons",  height: "100%", width: "100%", paddingLeft: 25, fontFamily: "mons", fontSize: Dims.iputtextsize }} /> */}
-                                        <Dropdown
-                                            style={[{ width: "100%", paddingRight: 15, marginTop: 0, height: "100%", backgroundColor: Colors.pillColor }]}
-                                            placeholderStyle={{ color: Colors.placeHolderColor, fontFamily: "mons", fontSize: Dims.iputtextsize, paddingLeft: 25 }}
-                                            containerStyle={{}}
-                                            selectedTextStyle={{ color: Colors.primaryColor, fontFamily: "mons", paddingLeft: 25, fontSize: Dims.iputtextsize }}
-                                            inputSearchStyle={{ backgroundColor: Colors.pillColor, height: 45, width: "95%", paddingLeft: 5, fontFamily: "mons", fontSize: Dims.iputtextsize }}
-                                            // iconStyle={styles.iconStyle}
-                                            data={genders}
-                                            // search
-                                            maxHeight={200}
-                                            labelField="value"
-                                            valueField="id"
-                                            placeholder={!isFocusg ? 'Séléctionner le genre' : '...'}
-                                            searchPlaceholder="Recherche ..."
-                                            value={gender}
-                                            onFocus={() => setIsFocus(true)}
-                                            onBlur={() => setIsFocus(false)}
-                                            onChange={item => {
-                                                setgender(item.value);
-                                                setIsFocusg(false);
-                                            }}
-                                        />
-                                    </View>
-                                    <View style={[inputGroup.iconcontainer, { backgroundColor: Colors.primaryColor }]}>
-                                        {/* <Entypo name="phone" size={ Dims.iconsize } color={ Colors.whiteColor } /> */}
-                                        <MaterialCommunityIcons name="gender-male-female" size={Dims.iconsize} color={Colors.whiteColor} />
-                                    </View>
-                                </View>
-                            </View>
-                            {/* -------------------------- */}
-                            <View style={{ width: "100%", height: 65, flexDirection: "column", marginTop: 15 }}>
-                                <Text style={{ fontFamily: "mons-b", paddingLeft: 10, color: Colors.primaryColor }}>Age <Text style={{ color: Colors.dangerColor }}>*</Text></Text>
-                                <View style={inputGroup.container}>
-                                    <View style={inputGroup.inputcontainer}>
-                                        <TextInput placeholder="Tappe l'âge ici " style={{ backgroundColor: Colors.pillColor, height: "100%", width: "100%", paddingLeft: 25, fontFamily: "mons", fontSize: Dims.iputtextsize }} />
-                                    </View>
-                                    <View style={[inputGroup.iconcontainer, { backgroundColor: Colors.primaryColor }]}>
-                                        <MaterialIcons name="verified-user" size={Dims.iconsize} color={Colors.whiteColor} />
-                                        {/* <Entypo name="phone" size={ Dims.iconsize } color={ Colors.whiteColor } /> */}
-                                    </View>
-                                </View>
-                            </View>
-                            {/* -------------------------- */}
-                            {/* <View style={{ width: "100%", height: 65, flexDirection: "column", marginTop: 15 }}>
-                                <Text style={{ fontFamily: "mons-b", paddingLeft: 10, color: Colors.primaryColor }}>Hôpital de reférence </Text>
-                                <View style={inputGroup.container}>
-                                    <View style={inputGroup.inputcontainer}>
-                                        <Dropdown
-                                            style={[{ width: "100%", paddingRight: 15, marginTop: 0, height: "100%" }]}
-                                            placeholderStyle={{ color: Colors.placeHolderColor, fontFamily: "mons", fontSize: Dims.iputtextsize, paddingLeft: 25 }}
-                                            containerStyle={{}}
-                                            selectedTextStyle={{ color: Colors.primaryColor, fontFamily: "mons", paddingLeft: 25, fontSize: Dims.iputtextsize }}
-                                            inputSearchStyle={{ backgroundColor: Colors.pillColor, height: 45, width: "95%", paddingLeft: 5, fontFamily: "mons", fontSize: Dims.iputtextsize }}
-                                            data={hosps}
-                                            search
-                                            maxHeight={200}
-                                            labelField="name"
-                                            valueField="id"
-                                            placeholder={!isFocus ? 'Séléctionner un établissement' : '...'}
-                                            searchPlaceholder="Recherche ..."
-                                            value={hosp}
-                                            onFocus={() => setIsFocus(true)}
-                                            onBlur={() => setIsFocus(false)}
-                                            onChange={item => {
-                                                // alert(item.value)
-                                                sethosp(item.name);
-                                                setIsFocus(false);
-                                            }}
-                                        />
-                                    </View>
-                                    <View style={[inputGroup.iconcontainer, { backgroundColor: Colors.primaryColor }]}>
-                                        <FontAwesome5 name="hospital-symbol" size={Dims.iconsize} color={Colors.whiteColor} />
-                                    </View>
-                                </View>
-                            </View> */}
-                            {/* -------------------------- */}
-                            <Divider style={{ marginTop: 25 }} />
-                            {/* <View style={{ width: "100%", height: 65, flexDirection: "column", marginTop: 10 }}>
-                                <Text style={{ fontFamily: "mons-b", paddingLeft: 10, color: Colors.primaryColor }}>Mot de passe <Text style={{ color: Colors.dangerColor }}>*</Text></Text>
-                                <View style={inputGroup.container}>
-                                    <View style={inputGroup.inputcontainer}>
-                                        <TextInput placeholder='Crée un mot de passe ici ' style={{ backgroundColor: Colors.pillColor, height: "100%", width: "100%", paddingLeft: 25, fontFamily: "mons", fontSize: Dims.iputtextsize }} />
-                                    </View>
-                                    <View style={[inputGroup.iconcontainer, { backgroundColor: Colors.primaryColor }]}>
-                                        <Entypo name="lock" size={Dims.iconsize} color={Colors.whiteColor} />
-                                    </View>
-                                </View>
-                            </View> */}
-                            {/* ------------------------ */}
-                            {/* <View style={{ width: "100%", height: 65, flexDirection: "column", marginTop: 15 }}>
-                                <Text style={{ fontFamily: "mons-b", paddingLeft: 10, color: Colors.primaryColor }}>Confirmation mot de passe <Text style={{ color: Colors.dangerColor }}>*</Text></Text>
-                                <View style={inputGroup.container}>
-                                    <View style={inputGroup.inputcontainer}>
-                                        <TextInput placeholder='confirme le mot de passe ici ' style={{ backgroundColor: Colors.pillColor, height: "100%", width: "100%", paddingLeft: 25, fontFamily: "mons", fontSize: Dims.iputtextsize }} />
-                                    </View>
-                                    <View style={[inputGroup.iconcontainer, { backgroundColor: Colors.primaryColor }]}>
-                                        <Entypo name="lock" size={Dims.iconsize} color={Colors.whiteColor} />
-                                    </View>
-                                </View>
-                            </View> */}
-                            {/* -------------------------- */}
-                            <View style={{ width: "100%", height: 65, flexDirection: "column", marginTop: 25 }}>
-                                <TouchableHighlight
-                                    underlayColor={Colors.primaryColor}
-                                    onPress={onSubmit}
-                                    style={[btn, {}]}
-                                >
-                                    <Text style={{ color: Colors.whiteColor, fontFamily: "mons" }}>Confirmer la démande de permis</Text>
-                                </TouchableHighlight>
-                            </View>
-                        </View>
-                    </View>
-                    <Footer />
-                </ScrollView>
+  const validateForm = () => {
+    if (!nom.trim()) {
+      setoutput("Le nom est requis");
+      return false;
+    }
+    if (!postnom.trim()) {
+      setoutput("Le postnom est requis");
+      return false;
+    }
+    if (!phone.trim()) {
+      setoutput("Le numéro de téléphone est requis");
+      return false;
+    }
+    if (!password.trim()) {
+      setoutput("Le mot de passe est requis");
+      return false;
+    }
+    if (password.length < 6) {
+      setoutput("Le mot de passe doit contenir au moins 6 caractères");
+      return false;
+    }
+    if (password !== confirmPassword) {
+      setoutput("Les mots de passe ne correspondent pas");
+      return false;
+    }
+    if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      setoutput("Format d'email invalide");
+      return false;
+    }
+    return true;
+  };
+
+  const onSubmit = async () => {
+    setoutput("");
+    if (!validateForm()) return;
+
+    setisloading(true);
+    try {
+      await onRunExternalRQST({
+        method: "POST",
+        url: "/users/user/signup",
+        data: {
+          nom: nom.trim(),
+          postnom: postnom.trim(),
+          prenom: prenom.trim() || undefined,
+          email: email.trim() || undefined,
+          phone: phone.trim(),
+          password: password,
+        }
+      }, (err, done) => {
+        setisloading(false);
+        if (done) {
+          const { status, data, message } = done;
+          switch (status) {
+            case 200:
+            case 201:
+              // Success - navigate to verify account with user data
+              Toast.show({
+                type: 'success',
+                text1: 'Inscription réussie',
+                text2: 'Un code de vérification a été envoyé par SMS',
+              });
+              navigation.navigate(routes['verifyaccount'], {
+                item: { user: data?.user, phone: phone.trim() }
+              });
+              break;
+            case 400:
+              setoutput(data?.message || message || "Données invalides");
+              break;
+            case 409:
+              setoutput(data?.message || message || "Ce numéro est déjà enregistré");
+              break;
+            default:
+              setoutput(data?.message || message || "Une erreur est survenue");
+          }
+        } else {
+          const errMsg = err?.response?.data?.message || err?.message || "Erreur de connexion au serveur";
+          setoutput(errMsg);
+        }
+      });
+    } catch (error) {
+      setisloading(false);
+      setoutput("Une erreur inattendue s'est produite");
+    }
+  };
+
+  return (
+    <>
+      <KeyboardAvoidingView
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        style={{ flex: 1, backgroundColor: Colors.primary[500] }}
+        keyboardVerticalOffset={0}
+      >
+        <ScrollView
+          contentContainerStyle={{
+            flexGrow: 1,
+            justifyContent: 'center',
+            paddingBottom: isDesktop ? 80 : 40,
+            backgroundColor: Colors.primary[500],
+            paddingHorizontal: screenPaddingHorizontal,
+          }}
+          showsHorizontalScrollIndicator={false}
+          showsVerticalScrollIndicator={false}
+          keyboardDismissMode='interactive'
+          keyboardShouldPersistTaps="handled"
+        >
+          <View style={{ width: formMaxWidth, alignSelf: 'center', marginTop: isDesktop ? 80 : isTablet ? 48 : 32, marginBottom: isDesktop ? 60 : 32 }}>
+            {/* Logo/Brand Section */}
+            <View style={{ alignItems: "center", marginBottom: isDesktop ? 48 : 40, gap: 12 }}>
+              <View style={{
+                width: logoSize,
+                height: logoSize,
+                borderRadius: logoSize / 2,
+                backgroundColor: Colors.whiteColor,
+                justifyContent: 'center',
+                alignItems: 'center',
+                shadowColor: '#000',
+                shadowOffset: { width: 0, height: 4 },
+                shadowOpacity: 0.15,
+                shadowRadius: 12,
+                elevation: 8,
+                marginBottom: 8,
+              }}>
+                <Ionicons name="leaf" size={logoSize * 0.5} color={Colors.primary[500]} />
+              </View>
+              <Text style={{
+                fontSize: 28 * fontScale,
+                fontWeight: '700',
+                color: Colors.whiteColor,
+                letterSpacing: -0.5,
+                textAlign: 'center',
+                maxWidth: '100%',
+                fontFamily: "mons-b",
+              }}>
+                HewAgri POS
+              </Text>
+              <Text style={{
+                fontSize: 15 * fontScale,
+                color: 'rgba(255,255,255,0.9)',
+                textAlign: 'center',
+                maxWidth: '100%',
+                lineHeight: 22 * fontScale,
+                fontFamily: "mons-e",
+              }}>
+                Créez votre compte e-commerce
+              </Text>
             </View>
-        </>
-    )
+
+            {/* Signup Form Card */}
+            <View style={{ backgroundColor: Colors.whiteColor, borderRadius, padding: cardPadding, shadowColor: '#000', shadowOffset: { width: 0, height: 8 }, shadowOpacity: 0.15, shadowRadius: 24, elevation: 12 }}>
+              {String(output).length > 0 && (
+                <View style={{
+                  backgroundColor: Colors.dInRGBA,
+                  borderRadius: 8,
+                  padding: 12,
+                  marginBottom: 16,
+                  borderLeftWidth: 3,
+                  borderLeftColor: Colors.danger.main,
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  gap: 10,
+                }}>
+                  <Ionicons name="alert-circle-outline" size={22} color={Colors.danger.main} style={{ flexShrink: 0, marginTop: 0 }} />
+                  <Text style={{ color: Colors.danger.main, flex: 1, flexShrink: 1, minWidth: 0, lineHeight: 20, fontFamily: "mons-e", fontSize: 13 * fontScale }}>
+                    {output}
+                  </Text>
+                </View>
+              )}
+
+              {/* Nom Field */}
+              <View style={inputGroup}>
+                <Text style={{ fontFamily: "mons-b", color: Colors.text.main, marginBottom: 8, fontSize: 14 * fontScale }}>Nom <Text style={{ color: Colors.danger.main }}>*</Text></Text>
+                <View style={{
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  backgroundColor: Colors.neutral[50],
+                  borderRadius: 8,
+                  borderWidth: 1,
+                  borderColor: Colors.border.main,
+                  minHeight: inputHeight,
+                }}>
+                  <View style={{
+                    paddingHorizontal: 16,
+                    borderRightWidth: 1,
+                    borderRightColor: Colors.border.light,
+                    justifyContent: 'center',
+                    alignItems: 'center',
+                    minWidth: 56,
+                    flexShrink: 0,
+                  }}>
+                    <FontAwesome name="user" size={20} color={Colors.primary[500]} />
+                  </View>
+                  <TextInput
+                    placeholder={isMobile ? "Nom" : "Votre nom"}
+                    value={nom}
+                    maxLength={50}
+                    autoCapitalize="words"
+                    autoComplete="given-name"
+                    onChangeText={setnom}
+                    style={{
+                      flex: 1,
+                      minWidth: 0,
+                      backgroundColor: 'transparent',
+                      borderWidth: 0,
+                      paddingHorizontal: 16,
+                      paddingVertical: 14,
+                      fontSize: 16 * fontScale,
+                      height: inputHeight,
+                      fontFamily: "mons",
+                      color: Colors.text.main,
+                    }}
+                  />
+                </View>
+              </View>
+
+              {/* Postnom Field */}
+              <View style={{ ...inputGroup, marginTop: 16 }}>
+                <Text style={{ fontFamily: "mons-b", color: Colors.text.main, marginBottom: 8, fontSize: 14 * fontScale }}>Postnom <Text style={{ color: Colors.danger.main }}>*</Text></Text>
+                <View style={{
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  backgroundColor: Colors.neutral[50],
+                  borderRadius: 8,
+                  borderWidth: 1,
+                  borderColor: Colors.border.main,
+                  minHeight: inputHeight,
+                }}>
+                  <View style={{
+                    paddingHorizontal: 16,
+                    borderRightWidth: 1,
+                    borderRightColor: Colors.border.light,
+                    justifyContent: 'center',
+                    alignItems: 'center',
+                    minWidth: 56,
+                    flexShrink: 0,
+                  }}>
+                    <FontAwesome name="user" size={20} color={Colors.primary[500]} />
+                  </View>
+                  <TextInput
+                    placeholder={isMobile ? "Postnom" : "Votre postnom"}
+                    value={postnom}
+                    maxLength={50}
+                    autoCapitalize="words"
+                    autoComplete="family-name"
+                    onChangeText={setpostnom}
+                    style={{
+                      flex: 1,
+                      minWidth: 0,
+                      backgroundColor: 'transparent',
+                      borderWidth: 0,
+                      paddingHorizontal: 16,
+                      paddingVertical: 14,
+                      fontSize: 16 * fontScale,
+                      height: inputHeight,
+                      fontFamily: "mons",
+                      color: Colors.text.main,
+                    }}
+                  />
+                </View>
+              </View>
+
+              {/* Prénom Field (optional) */}
+              <View style={{ ...inputGroup, marginTop: 16 }}>
+                <Text style={{ fontFamily: "mons-b", color: Colors.text.main, marginBottom: 8, fontSize: 14 * fontScale }}>Prénom</Text>
+                <View style={{
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  backgroundColor: Colors.neutral[50],
+                  borderRadius: 8,
+                  borderWidth: 1,
+                  borderColor: Colors.border.main,
+                  minHeight: inputHeight,
+                }}>
+                  <View style={{
+                    paddingHorizontal: 16,
+                    borderRightWidth: 1,
+                    borderRightColor: Colors.border.light,
+                    justifyContent: 'center',
+                    alignItems: 'center',
+                    minWidth: 56,
+                    flexShrink: 0,
+                  }}>
+                    <FontAwesome name="user" size={20} color={Colors.primary[500]} />
+                  </View>
+                  <TextInput
+                    placeholder={isMobile ? "Prénom (optionnel)" : "Votre prénom (optionnel)"}
+                    value={prenom}
+                    maxLength={50}
+                    autoCapitalize="words"
+                    autoComplete="additional-name"
+                    onChangeText={setprenom}
+                    style={{
+                      flex: 1,
+                      minWidth: 0,
+                      backgroundColor: 'transparent',
+                      borderWidth: 0,
+                      paddingHorizontal: 16,
+                      paddingVertical: 14,
+                      fontSize: 16 * fontScale,
+                      height: inputHeight,
+                      fontFamily: "mons",
+                      color: Colors.text.main,
+                    }}
+                  />
+                </View>
+              </View>
+
+              {/* Email Field (optional) */}
+              <View style={{ ...inputGroup, marginTop: 16 }}>
+                <Text style={{ fontFamily: "mons-b", color: Colors.text.main, marginBottom: 8, fontSize: 14 * fontScale }}>Email (optionnel)</Text>
+                <View style={{
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  backgroundColor: Colors.neutral[50],
+                  borderRadius: 8,
+                  borderWidth: 1,
+                  borderColor: Colors.border.main,
+                  minHeight: inputHeight,
+                }}>
+                  <View style={{
+                    paddingHorizontal: 16,
+                    borderRightWidth: 1,
+                    borderRightColor: Colors.border.light,
+                    justifyContent: 'center',
+                    alignItems: 'center',
+                    minWidth: 56,
+                    flexShrink: 0,
+                  }}>
+                    <FontAwesome5 name="envelope" size={20} color={Colors.primary[500]} />
+                  </View>
+                  <TextInput
+                    placeholder={isMobile ? "Email (optionnel)" : "votre@email.com (optionnel)"}
+                    value={email}
+                    maxLength={100}
+                    keyboardType="email-address"
+                    autoCapitalize="none"
+                    autoComplete="email"
+                    onChangeText={setemail}
+                    style={{
+                      flex: 1,
+                      minWidth: 0,
+                      backgroundColor: 'transparent',
+                      borderWidth: 0,
+                      paddingHorizontal: 16,
+                      paddingVertical: 14,
+                      fontSize: 16 * fontScale,
+                      height: inputHeight,
+                      fontFamily: "mons",
+                      color: Colors.text.main,
+                    }}
+                  />
+                </View>
+              </View>
+
+              {/* Phone Field */}
+              <View style={{ ...inputGroup, marginTop: 16 }}>
+                <Text style={{ fontFamily: "mons-b", color: Colors.text.main, marginBottom: 8, fontSize: 14 * fontScale }}>Numéro de téléphone <Text style={{ color: Colors.danger.main }}>*</Text></Text>
+                <View style={{
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  backgroundColor: Colors.neutral[50],
+                  borderRadius: 8,
+                  borderWidth: 1,
+                  borderColor: Colors.border.main,
+                  minHeight: inputHeight,
+                }}>
+                  <View style={{
+                    paddingHorizontal: 16,
+                    borderRightWidth: 1,
+                    borderRightColor: Colors.border.light,
+                    justifyContent: 'center',
+                    alignItems: 'center',
+                    minWidth: 56,
+                    flexShrink: 0,
+                  }}>
+                    <Entypo name="phone" size={20} color={Colors.primary[500]} />
+                  </View>
+                  <TextInput
+                    placeholder={isMobile ? "+243 xxx xxx xxx" : "ex: +243810000000"}
+                    value={phone}
+                    maxLength={20}
+                    keyboardType="phone-pad"
+                    autoComplete="tel"
+                    onChangeText={setphone}
+                    style={{
+                      flex: 1,
+                      minWidth: 0,
+                      backgroundColor: 'transparent',
+                      borderWidth: 0,
+                      paddingHorizontal: 16,
+                      paddingVertical: 14,
+                      fontSize: 16 * fontScale,
+                      height: inputHeight,
+                      fontFamily: "mons",
+                      color: Colors.text.main,
+                    }}
+                  />
+                </View>
+              </View>
+
+              {/* Password Field */}
+              <View style={{ ...inputGroup, marginTop: 16 }}>
+                <Text style={{ fontFamily: "mons-b", color: Colors.text.main, marginBottom: 8, fontSize: 14 * fontScale }}>Mot de passe <Text style={{ color: Colors.danger.main }}>*</Text></Text>
+                <View style={{
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  backgroundColor: Colors.neutral[50],
+                  borderRadius: 8,
+                  borderWidth: 1,
+                  borderColor: Colors.border.main,
+                  minHeight: inputHeight,
+                }}>
+                  <View style={{
+                    paddingHorizontal: 16,
+                    borderRightWidth: 1,
+                    borderRightColor: Colors.border.light,
+                    justifyContent: 'center',
+                    alignItems: 'center',
+                    minWidth: 56,
+                    flexShrink: 0,
+                  }}>
+                    <Entypo name="lock" size={20} color={Colors.primary[500]} />
+                  </View>
+                  <TextInput
+                    placeholder="••••••••"
+                    value={password}
+                    secureTextEntry={eye}
+                    autoComplete="new-password"
+                    onChangeText={setpassword}
+                    style={{
+                      flex: 1,
+                      minWidth: 0,
+                      backgroundColor: 'transparent',
+                      borderWidth: 0,
+                      paddingHorizontal: 16,
+                      paddingVertical: 14,
+                      fontSize: 16 * fontScale,
+                      height: inputHeight,
+                      fontFamily: "mons",
+                      color: Colors.text.main,
+                    }}
+                  />
+                  <TouchableHighlight
+                    underlayColor="transparent"
+                    onPress={() => seteye(!eye)}
+                    style={{ paddingHorizontal: 16, paddingVertical: 14, flexShrink: 0 }}
+                  >
+                    <Ionicons name={eye ? "eye-off-outline" : "eye-outline"} size={22} color={Colors.text.tertiary} />
+                  </TouchableHighlight>
+                </View>
+              </View>
+
+              {/* Confirm Password Field */}
+              <View style={{ ...inputGroup, marginTop: 16 }}>
+                <Text style={{ fontFamily: "mons-b", color: Colors.text.main, marginBottom: 8, fontSize: 14 * fontScale }}>Confirmer le mot de passe <Text style={{ color: Colors.danger.main }}>*</Text></Text>
+                <View style={{
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  backgroundColor: Colors.neutral[50],
+                  borderRadius: 8,
+                  borderWidth: 1,
+                  borderColor: Colors.border.main,
+                  minHeight: inputHeight,
+                }}>
+                  <View style={{
+                    paddingHorizontal: 16,
+                    borderRightWidth: 1,
+                    borderRightColor: Colors.border.light,
+                    justifyContent: 'center',
+                    alignItems: 'center',
+                    minWidth: 56,
+                    flexShrink: 0,
+                  }}>
+                    <Entypo name="lock" size={20} color={Colors.primary[500]} />
+                  </View>
+                  <TextInput
+                    placeholder="••••••••"
+                    value={confirmPassword}
+                    secureTextEntry={eyeConfirm}
+                    autoComplete="new-password"
+                    onChangeText={setconfirmPassword}
+                    style={{
+                      flex: 1,
+                      minWidth: 0,
+                      backgroundColor: 'transparent',
+                      borderWidth: 0,
+                      paddingHorizontal: 16,
+                      paddingVertical: 14,
+                      fontSize: 16 * fontScale,
+                      height: inputHeight,
+                      fontFamily: "mons",
+                      color: Colors.text.main,
+                    }}
+                  />
+                  <TouchableHighlight
+                    underlayColor="transparent"
+                    onPress={() => seteyeConfirm(!eyeConfirm)}
+                    style={{ paddingHorizontal: 16, paddingVertical: 14, flexShrink: 0 }}
+                  >
+                    <Ionicons name={eyeConfirm ? "eye-off-outline" : "eye-outline"} size={22} color={Colors.text.tertiary} />
+                  </TouchableHighlight>
+                </View>
+              </View>
+
+              {/* Submit Button */}
+              <View style={{ marginTop: 24 }}>
+                <TouchableHighlight
+                  onPress={onSubmit}
+                  disabled={isloading}
+                  underlayColor={Colors.primary[600]}
+                  style={{ minHeight: buttonHeight, borderRadius: isDesktop ? 10 : 8, backgroundColor: Colors.primary[500] }}
+                  activeOpacity={0.9}
+                >
+                  {isloading ? (
+                    <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 }}>
+                      <Loader size={20} color={Colors.whiteColor} />
+                      <Text style={{ color: Colors.whiteColor, fontFamily: "mons-b", fontSize: 16 * fontScale }}>Création en cours...</Text>
+                    </View>
+                  ) : (
+                    <Text style={{ color: Colors.whiteColor, fontFamily: "mons-b", fontSize: 16 * fontScale, textAlign: 'center' }}>Créer mon compte</Text>
+                  )}
+                </TouchableHighlight>
+              </View>
+            </View>
+
+            {/* Divider with "OR" */}
+            <View style={{ flexDirection: 'row', alignItems: 'center', marginVertical: 28, gap: 16 }}>
+              <View style={{ flex: 1, height: 1, backgroundColor: 'rgba(255,255,255,0.3)' }} />
+              <View style={{ backgroundColor: 'rgba(255,255,255,0.15)', paddingHorizontal: 16, paddingVertical: 4, borderRadius: 20 }}>
+                <Text style={{ color: Colors.whiteColor, textTransform: 'uppercase', letterSpacing: 1.5, fontWeight: '600', fontFamily: "mons-e", fontSize: 11 * fontScale }}>Ou</Text>
+              </View>
+              <View style={{ flex: 1, height: 1, backgroundColor: 'rgba(255,255,255,0.3)' }} />
+            </View>
+
+            {/* Secondary Actions */}
+            <View style={{ gap: 10, marginTop: 4 }}>
+              <TouchableHighlight
+                underlayColor={Colors.neutral[200]}
+                onPress={() => navigation.navigate(routes['auth'])}
+                style={{ backgroundColor: Colors.whiteColor, borderWidth: 1.5, borderColor: Colors.primary[500], minHeight: buttonHeight, borderRadius: isDesktop ? 10 : 8 }}
+                activeOpacity={0.9}
+              >
+                <Text style={{ color: Colors.primary[500], fontFamily: "mons-b", fontSize: 16 * fontScale, fontWeight: '600', textAlign: 'center' }}>J'ai déjà un compte</Text>
+              </TouchableHighlight>
+
+              <TouchableHighlight
+                underlayColor={Colors.neutral[200]}
+                onPress={() => navigation.navigate("forgotpassword")}
+                style={{ backgroundColor: 'rgba(255,255,255,0.1)', borderWidth: 1.5, borderColor: 'rgba(255,255,255,0.4)', minHeight: buttonHeight, borderRadius: isDesktop ? 10 : 8 }}
+                activeOpacity={0.9}
+              >
+                <Text style={{ color: Colors.whiteColor, fontFamily: "mons-b", fontSize: 16 * fontScale, fontWeight: '600', textAlign: 'center' }}>Mot de passe oublié</Text>
+              </TouchableHighlight>
+            </View>
+
+            {/* Footer info */}
+            <View style={{ marginTop: 40, paddingTop: 28, borderTopWidth: 1, borderTopColor: 'rgba(255,255,255,0.15)', gap: 8, alignItems: 'center' }}>
+              <Text style={{ color: 'rgba(255,255,255,0.7)', textAlign: 'center', lineHeight: 20, fontFamily: "mons-e", fontSize: 12 * fontScale }}>
+                HewAgri POS - E-commerce agricole
+              </Text>
+              <Text style={{ color: 'rgba(255,255,255,0.55)', textAlign: 'center', lineHeight: 20, fontFamily: "mons-e", fontSize: 12 * fontScale }}>
+                Version 1.0.0
+              </Text>
+            </View>
+          </View>
+        </ScrollView>
+        <Footer />
+      </KeyboardAvoidingView>
+    </>
+  )
 }
+
+export default SignupScreen;
