@@ -8,7 +8,7 @@ import { Colors } from '../../assets/colors/Colors';
 import { Footer } from '../../components/Footer/comp.footer';
 import { Dims } from '../../assets/dimensions/Dimemensions';
 import { routes } from '../../assets/helper/helper.routes';
-import { global } from '../../assets/configs/configs';
+// global is a built-in JavaScript global object (like window on web)
 
 NfcManager.start();
 

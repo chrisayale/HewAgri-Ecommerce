@@ -10,7 +10,7 @@ import { onRunExternalRQST } from '../../services/communications';
 import { btnHeader, btnHome, Colors } from '../../assets/styles/Styles';
 import { Layout, Responsive } from '../../assets/tokens/DesignTokens';
 import { useWindowDimensions } from 'react-native';
-import { global } from '../../assets/configs/configs';
+// global is a built-in JavaScript global object (like window on web)
 
 export const HomeScreen = ({ navigation }) => {
 
