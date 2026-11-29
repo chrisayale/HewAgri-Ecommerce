@@ -88,12 +88,45 @@ export const HomeLivreurScreen = ({ navigation }) => {
 
     const RenderItem = React.memo(({ item, index }) => {
 
-        const { transaction, prix_unit, prix_total, qte, currency, payament_phone, state, __tbl_ecom_produit, __tbl_ecom_typelivraison, __tbl_ecom_user, __tbl_ecom_unitesmesure, createdAt } = item;
+        const {
+            transaction,
+            prix_unit,
+            prix_total,
+            qte,
+            currency,
+            payament_phone,
+            state,
+            __tbl_ecom_produit,
+            __tbl_ecom_typelivraison,
+            __tbl_ecom_user,
+            __tbl_ecom_unitesmesure,
+            createdAt
+        } = item;
+
+        // Normalize fields with fallbacks (similar to Detailscommandes.jsx pattern)
+        const normalizedPrixUnit = prix_unit || (prix_total && qte && qte > 0 ? prix_total / qte : 0);
+        const normalizedPrixTotal = prix_total || 0;
+        const normalizedQte = qte || 0;
+        const normalizedCurrency = currency || 'CDF';
+
         const { produit, image, description } = __tbl_ecom_produit || {};
-        const { type, lieux, frais_livraison } = __tbl_ecom_typelivraison || {};
+        // Typelivraison.lieux is a JSON field - handle array/object
+        const { type, lieux, frais_livraison, description: typeDescription } = __tbl_ecom_typelivraison || {};
         const { unity } = __tbl_ecom_unitesmesure || {};
         const { nom, postnom, prenom, phone, email } = __tbl_ecom_user || {};
         const { name: stateName, color } = renderState({ state })
+
+        // Format lieux - it's a JSON field that could be array or object
+        const formatLieux = (lieuxData) => {
+            if (!lieuxData) return '—';
+            if (Array.isArray(lieuxData)) {
+                return lieuxData.map(l => l.nom || l.name || l.lieu || l).filter(Boolean).join(', ') || '—';
+            }
+            if (typeof lieuxData === 'object') {
+                return lieuxData.nom || lieuxData.name || lieuxData.lieu || lieuxData.adresse || lieuxData.address || JSON.stringify(lieuxData);
+            }
+            return String(lieuxData);
+        };
 
         return (
             <TouchableHighlight
@@ -132,15 +165,15 @@ export const HomeLivreurScreen = ({ navigation }) => {
                             </View>
                             <View style={styles.infoRow}>
                                 <Text style={styles.infoLabel}>Prix unitaire: </Text>
-                                <Text style={styles.infoValue}>{prix_unit}{currency}</Text>
+                                <Text style={styles.infoValue}>{normalizedPrixUnit}{normalizedCurrency}</Text>
                             </View>
                             <View style={styles.infoRow}>
                                 <Text style={styles.infoLabel}>Quantité comm.: </Text>
-                                <Text style={styles.infoValue}>{qte}{unity || "—"}</Text>
+                                <Text style={styles.infoValue}>{normalizedQte}{unity || "—"}</Text>
                             </View>
                             <View style={styles.infoRow}>
                                 <Text style={styles.infoLabel}>Prix total: </Text>
-                                <Text style={styles.infoValueTotal}>{`${prix_total}${currency || "--"}`}</Text>
+                                <Text style={styles.infoValueTotal}>{`${normalizedPrixTotal}${normalizedCurrency}`}</Text>
                             </View>
                         </View>
 
@@ -152,7 +185,7 @@ export const HomeLivreurScreen = ({ navigation }) => {
                             </View>
                             <View style={styles.infoRow}>
                                 <Text style={styles.infoLabel}>Lieu livr.: </Text>
-                                <Text style={styles.infoValue} numberOfLines={2} ellipsizeMode="tail">{lieux || "—"}</Text>
+                                <Text style={styles.infoValue} numberOfLines={2} ellipsizeMode="tail">{formatLieux(lieux)}</Text>
                             </View>
                             <View style={styles.infoRow}>
                                 <Text style={styles.infoLabel}>Client: </Text>

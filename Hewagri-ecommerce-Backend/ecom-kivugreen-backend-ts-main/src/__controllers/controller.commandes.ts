@@ -35,7 +35,7 @@ export const __controllerCommandes = {
                 order: [
                     ['id', 'DESC']
                 ],
-                attributes: ['id', 'id_produit', 'type_livraison', 'id_unity', 'createdby', 'id_cooperative', 'transaction', 'qte', 'prix_total', 'currency', 'payament_phone', 'createdAt', 'state'],
+                attributes: ['id', 'id_produit', 'type_livraison', 'id_unity', 'createdby', 'id_cooperative', 'transaction', 'qte', 'prix_total', 'prix_unit', 'currency', 'payament_phone', 'createdAt', 'state'],
                 include: [
                     {
                         model: Produits,
@@ -139,7 +139,7 @@ export const __controllerCommandes = {
                 order: [
                     ['id', 'DESC']
                 ],
-                attributes: ['id', 'id_produit', 'type_livraison', 'id_unity', 'createdby', 'id_cooperative', 'transaction', 'qte', 'prix_total', 'currency', 'payament_phone', 'createdAt', 'state'],
+                attributes: ['id', 'id_produit', 'type_livraison', 'id_unity', 'createdby', 'id_cooperative', 'transaction', 'qte', 'prix_total', 'prix_unit', 'currency', 'payament_phone', 'createdAt', 'state'],
                 include: [
                     {
                         model: Produits,
@@ -214,7 +214,7 @@ export const __controllerCommandes = {
                 order: [
                     ['id', 'DESC']
                 ],
-                attributes: ['id', 'id_produit', 'type_livraison', 'id_unity', 'createdby', 'id_cooperative', 'transaction', 'qte', 'prix_total', 'currency', 'payament_phone', 'createdAt', 'state'],
+                attributes: ['id', 'id_produit', 'type_livraison', 'id_unity', 'createdby', 'id_cooperative', 'transaction', 'qte', 'prix_total', 'prix_unit', 'currency', 'payament_phone', 'createdAt', 'state'],
                 include: [
                     {
                         model: Produits,
@@ -224,7 +224,7 @@ export const __controllerCommandes = {
                     {
                         model: Typelivraisons,
                         required: true,
-                        attributes: ['id', 'type', 'description']
+                        attributes: ['id', 'type', 'description', 'lieux']
                     },
                     {
                         model: Unites,
@@ -263,7 +263,7 @@ export const __controllerCommandes = {
                 order: [
                     ['id', 'DESC']
                 ],
-                attributes: ['id', 'id_produit', 'type_livraison', 'id_unity', 'createdby', 'id_cooperative', 'transaction', 'qte', 'prix_total', 'currency', 'payament_phone', 'createdAt', 'state'],
+                attributes: ['id', 'id_produit', 'type_livraison', 'id_unity', 'createdby', 'id_cooperative', 'transaction', 'qte', 'prix_total', 'prix_unit', 'currency', 'payament_phone', 'createdAt', 'state'],
                 include: [
                     {
                         model: Produits,
@@ -273,7 +273,7 @@ export const __controllerCommandes = {
                     {
                         model: Typelivraisons,
                         required: true,
-                        attributes: ['id', 'type', 'description']
+                        attributes: ['id', 'type', 'description', 'lieux']
                     },
                     {
                         model: Unites,
@@ -314,7 +314,7 @@ export const __controllerCommandes = {
                 order: [
                     ['id', 'DESC']
                 ],
-                attributes: ['id', 'id_produit', 'type_livraison', 'id_unity', 'createdby', 'id_cooperative', 'transaction', 'qte', 'prix_total', 'currency', 'payament_phone', 'createdAt', 'state'],
+                attributes: ['id', 'id_produit', 'type_livraison', 'id_unity', 'createdby', 'id_cooperative', 'transaction', 'qte', 'prix_total', 'prix_unit', 'currency', 'payament_phone', 'createdAt', 'state'],
                 include: [
                     {
                         model: Produits,
@@ -324,7 +324,7 @@ export const __controllerCommandes = {
                     {
                         model: Typelivraisons,
                         required: true,
-                        attributes: ['id', 'type', 'description']
+                        attributes: ['id', 'type', 'description', 'lieux']
                     },
                     {
                         model: Unites,
@@ -367,7 +367,7 @@ export const __controllerCommandes = {
                 order: [
                     ['id', 'DESC']
                 ],
-                attributes: ['id', 'id_produit', 'type_livraison', 'id_unity', 'createdby', 'id_cooperative', 'transaction', 'qte', 'prix_total', 'currency', 'payament_phone', 'createdAt', 'state'],
+                attributes: ['id', 'id_produit', 'type_livraison', 'id_unity', 'createdby', 'id_cooperative', 'transaction', 'qte', 'prix_total', 'prix_unit', 'currency', 'payament_phone', 'createdAt', 'state'],
                 include: [
                     {
                         model: Produits,
@@ -377,7 +377,7 @@ export const __controllerCommandes = {
                     {
                         model: Typelivraisons,
                         required: true,
-                        attributes: ['id', 'type', 'description']
+                        attributes: ['id', 'type', 'description', 'lieux']
                     },
                     {
                         model: Unites,
