@@ -72,4 +72,10 @@ buck-out/
 web-build/
 dist/
 
+# Environment files
+.env
+.env.local
+.env.production
+.env.production.local
+
 # @end expo-cli

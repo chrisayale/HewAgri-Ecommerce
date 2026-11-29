@@ -1,5 +1,12 @@
 /node_modules
 # .env
+.env
+.env.local
+.env.production
+.env.production.local
 # /config
 /src/as_log
 /src/__server/access.log
+dist/
+build/
+*.log

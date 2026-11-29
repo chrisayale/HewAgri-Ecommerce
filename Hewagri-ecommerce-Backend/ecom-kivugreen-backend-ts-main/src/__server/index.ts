@@ -43,10 +43,76 @@ const PORT = APP_PORT || 8012;
 const ___logAccess = fs.createWriteStream(path.join(__dirname, 'access.log'), { flags: 'a' });
 const io = new Server(server, {
     cors: {
-        origin: "*",
+        origin: function (origin, callback) {
+            // Allow requests with no origin (mobile apps, curl, etc.)
+            if (!origin) return callback(null, true);
+
+            // Parse allowed origins from environment variable (comma-separated)
+            const envAllowedOrigins = process.env.CORS_ORIGIN?.split(',').map(o => o.trim()) || [];
+
+            const allowedOrigins = [
+                ...envAllowedOrigins,
+                // Development origins
+                "http://localhost:3000",
+                "http://localhost:3001",
+                "http://localhost:3002",
+                "http://localhost:3003",
+                "http://localhost:4003",
+                "http://localhost:4005",
+                "http://localhost:8081",
+                "http://localhost:8082",
+                "http://localhost:8083",
+                "http://localhost:8084",
+                "http://localhost:8088",
+                "http://localhost:8089",
+                "http://localhost:8092",
+                "http://localhost:8093",
+                "http://localhost:8095",
+                "http://127.0.0.1:3000",
+                "http://127.0.0.1:3001",
+                "http://127.0.0.1:3002",
+                "http://127.0.0.1:3003",
+                "http://127.0.0.1:4003",
+                "http://127.0.0.1:4005",
+                "http://127.0.0.1:8081",
+                "http://127.0.0.1:8082",
+                "http://127.0.0.1:8083",
+                "http://127.0.0.1:8084",
+                "http://127.0.0.1:8088",
+                "http://127.0.0.1:8089",
+                "http://127.0.0.1:8092",
+                "http://127.0.0.1:8093",
+                "http://127.0.0.1:8095",
+            ];
+
+            // Check if origin is in allowed list
+            if (allowedOrigins.includes(origin)) {
+                return callback(null, true);
+            }
+
+            // Allow ngrok domains
+            const ngrokPattern = /^https?:\/\/([a-zA-Z0-9-]+\.)?(ngrok\.io|ngrok-free\.app|ngrok\.app)(:\d+)?$/;
+            if (ngrokPattern.test(origin)) {
+                return callback(null, true);
+            }
+
+            // Allow any localhost with any port
+            const localhostPattern = /^http:\/\/localhost:\d+$/;
+            if (localhostPattern.test(origin)) {
+                return callback(null, true);
+            }
+
+            // Allow any 127.0.0.1 with any port
+            const localhostIpPattern = /^http:\/\/127\.0\.0\.1:\d+$/;
+            if (localhostIpPattern.test(origin)) {
+                return callback(null, true);
+            }
+
+            console.warn('[Socket.io CORS] Blocked origin:', origin);
+            callback(new Error('Not allowed by CORS'));
+        },
         methods: ["GET", "POST"],
-        // allowedHeaders: ["x-ecommerce-kgreen-api"],
-        // credentials: true
+        credentials: true
     }
 })
 
@@ -57,37 +123,42 @@ const corsOptions = {
         // Allow requests with no origin (mobile apps, curl, etc.)
         if (!origin) return callback(null, true);
 
+        // Parse allowed origins from environment variable (comma-separated)
+        const envAllowedOrigins = process.env.CORS_ORIGIN?.split(',').map(o => o.trim()) || [];
+
         const allowedOrigins = [
-            "http://localhost:3000",    // Frontend Client (original)
-            "http://localhost:3001",    // Frontend Client (alt)
-            "http://localhost:3002",    // Backend itself
-            "http://localhost:3003",    // Frontend Client (current)
-            "http://localhost:4003",    // Frontend Admin
-            "http://localhost:4005",    // Mobile POS PWA
-            "http://localhost:8081",    // Expo Web (primary)
-            "http://localhost:8082",    // Expo Web (current POS)
-            "http://localhost:8083",    // Expo Web (current POS - port 8083)
-            "http://localhost:8084",    // Expo Metro Web
-            "http://localhost:8088",    // Expo Metro Web (alt port)
+            ...envAllowedOrigins,
+            // Development origins
+            "http://localhost:3000",
+            "http://localhost:3001",
+            "http://localhost:3002",
+            "http://localhost:3003",
+            "http://localhost:4003",
+            "http://localhost:4005",
+            "http://localhost:8081",
+            "http://localhost:8082",
+            "http://localhost:8083",
+            "http://localhost:8084",
+            "http://localhost:8088",
             "http://localhost:8089",
-            "http://localhost:8092",    // Expo Metro Web
-            "http://localhost:8093",    // Mobile POS Web
-            "http://localhost:8095",    // Mobile POS Web (alt port)
+            "http://localhost:8092",
+            "http://localhost:8093",
+            "http://localhost:8095",
             "http://127.0.0.1:3000",
             "http://127.0.0.1:3001",
             "http://127.0.0.1:3002",
             "http://127.0.0.1:3003",
             "http://127.0.0.1:4003",
             "http://127.0.0.1:4005",
-            "http://127.0.0.1:8081",    // Expo Web (primary)
-            "http://127.0.0.1:8082",    // Expo Web (current POS)
-            "http://127.0.0.1:8083",    // Expo Web (current POS - port 8083)
+            "http://127.0.0.1:8081",
+            "http://127.0.0.1:8082",
+            "http://127.0.0.1:8083",
             "http://127.0.0.1:8084",
             "http://127.0.0.1:8088",
             "http://127.0.0.1:8089",
             "http://127.0.0.1:8092",
-            "http://127.0.0.1:8093",    // Mobile POS Web
-            "http://127.0.0.1:8095",    // Mobile POS Web (alt port)
+            "http://127.0.0.1:8093",
+            "http://127.0.0.1:8095",
         ];
 
         // Check if origin is in allowed list

@@ -1,0 +1,341 @@
+name: Deploy to Production
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: 'Environment to deploy'
+        required: true
+        default: 'production'
+        type: choice
+        options:
+          - production
+          - staging
+
+permissions:
+  contents: read
+
+env:
+  # Server configuration
+  SSH_HOST: ${{ secrets.SSH_HOST }}
+  SSH_PORT: ${{ secrets.SSH_PORT }}
+  SSH_USER: ${{ secrets.SSH_USER }}
+  # Project paths on server
+  SERVER_BASE_PATH: /var/www/kivugreen
+  BACKEND_PATH: /var/www/kivugreen/backend
+  FRONTEND_PATH: /var/www/kivugreen/frontend
+  POS_PATH: /var/www/kivugreen/pos
+  ADMIN_PATH: /var/www/kivugreen/admin
+
+jobs:
+  # ==========================================
+  # BACKEND - Build & Deploy
+  # ==========================================
+  deploy-backend:
+    name: Deploy Backend API
+    runs-on: ubuntu-latest
+    if: github.ref == 'refs/heads/main'
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+          cache-dependency-path: Hewagri-ecommerce-Backend/ecom-kivugreen-backend-ts-main/package-lock.json
+
+      - name: Install Backend Dependencies
+        working-directory: Hewagri-ecommerce-Backend/ecom-kivugreen-backend-ts-main
+        run: npm ci --production=false
+
+      - name: Build Backend (TypeScript)
+        working-directory: Hewagri-ecommerce-Backend/ecom-kivugreen-backend-ts-main
+        run: npm run build
+
+      - name: Deploy Backend via SSH
+        uses: appleboy/ssh-action@v1.0.3
+        with:
+          host: ${{ env.SSH_HOST }}
+          port: ${{ env.SSH_PORT }}
+          username: ${{ env.SSH_USER }}
+          key: ${{ secrets.SSH_PRIVATE_KEY }}
+          script: |
+            set -e
+            echo "=== Backend Deployment Started ==="
+
+            # Create backup of current build
+            if [ -d "${{ env.BACKEND_PATH }}/dist" ]; then
+              mv "${{ env.BACKEND_PATH }}/dist" "${{ env.BACKEND_PATH }}/dist.backup.$(date +%Y%m%d_%H%M%S)"
+            fi
+
+            # Create directories
+            mkdir -p ${{ env.BACKEND_PATH }}
+            mkdir -p ${{ env.SERVER_BASE_PATH }}/logs/pm2
+
+            # Copy new build
+            cp -r ./dist ${{ env.BACKEND_PATH }}/
+            cp ./package*.json ${{ env.BACKEND_PATH }}/
+            cp ./ecosystem.config.js ${{ env.BACKEND_PATH }}/
+
+            # Copy production env if exists
+            if [ -f ".env.production" ]; then
+              cp .env.production ${{ env.BACKEND_PATH }}/.env
+            fi
+
+            # Install production dependencies on server
+            cd ${{ env.BACKEND_PATH }}
+            npm ci --production
+
+            # Reload PM2
+            pm2 reload ecosystem.config.js --env production || pm2 start ecosystem.config.js --env production
+
+            # Save PM2 config
+            pm2 save
+
+            echo "=== Backend Deployment Complete ==="
+
+  # ==========================================
+  # FRONTEND E-COMMERCE - Build & Deploy
+  # ==========================================
+  deploy-frontend-ecommerce:
+    name: Deploy E-commerce Frontend
+    runs-on: ubuntu-latest
+    if: github.ref == 'refs/heads/main'
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+          cache-dependency-path: Hewagri-ecommerce-Frontend/package-lock.json
+
+      - name: Install Frontend Dependencies
+        working-directory: Hewagri-ecommerce-Frontend
+        run: npm ci
+
+      - name: Build Frontend (Next.js Production)
+        working-directory: Hewagri-ecommerce-Frontend
+        env:
+          NEXT_PUBLIC_API_URL: https://api.kivugreen.cd/api
+          NEXT_PUBLIC_BASE_URL: https://api.kivugreen.cd/api
+        run: npm run build
+
+      - name: Deploy Frontend via SSH
+        uses: appleboy/ssh-action@v1.0.3
+        with:
+          host: ${{ env.SSH_HOST }}
+          port: ${{ env.SSH_PORT }}
+          username: ${{ env.SSH_USER }}
+          key: ${{ secrets.SSH_PRIVATE_KEY }}
+          script: |
+            set -e
+            echo "=== E-commerce Frontend Deployment Started ==="
+
+            # Backup current build
+            if [ -d "${{ env.FRONTEND_PATH }}/.next" ]; then
+              mv "${{ env.FRONTEND_PATH }}/.next" "${{ env.FRONTEND_PATH }}/.next.backup.$(date +%Y%m%d_%H%M%S)"
+            fi
+            if [ -d "${{ env.FRONTEND_PATH }}/public" ]; then
+              mv "${{ env.FRONTEND_PATH }}/public" "${{ env.FRONTEND_PATH }}/public.backup.$(date +%Y%m%d_%H%M%S)"
+            fi
+
+            # Create directory
+            mkdir -p ${{ env.FRONTEND_PATH }}
+
+            # Copy new build
+            cp -r ./.next ${{ env.FRONTEND_PATH }}/
+            cp -r ./public ${{ env.FRONTEND_PATH }}/
+            cp ./package*.json ${{ env.FRONTEND_PATH }}/
+            cp ./next.config.mjs ${{ env.FRONTEND_PATH }}/
+
+            # Copy production env
+            if [ -f ".env.production" ]; then
+              cp .env.production ${{ env.FRONTEND_PATH }}/.env.production
+            fi
+
+            # Install production dependencies
+            cd ${{ env.FRONTEND_PATH }}
+            npm ci --production
+
+            echo "=== E-commerce Frontend Deployment Complete ==="
+
+  # ==========================================
+  # FRONTEND POS MOBILE - Build & Deploy
+  # ==========================================
+  deploy-frontend-pos:
+    name: Deploy POS Mobile (Expo Web)
+    runs-on: ubuntu-latest
+    if: github.ref == 'refs/heads/main'
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+          cache-dependency-path: Hewagri-POS-mobile/ecom-kivugreen-pos-main/package-lock.json
+
+      - name: Install POS Dependencies
+        working-directory: Hewagri-POS-mobile/ecom-kivugreen-pos-main
+        run: npm ci
+
+      - name: Build POS (Expo Web Export)
+        working-directory: Hewagri-POS-mobile/ecom-kivugreen-pos-main
+        env:
+          EXPO_PUBLIC_API_ENDPOINT: https://api.kivugreen.cd/api
+        run: npx expo export --platform web --output-dir dist-web
+
+      - name: Deploy POS via SSH
+        uses: appleboy/ssh-action@v1.0.3
+        with:
+          host: ${{ env.SSH_HOST }}
+          port: ${{ env.SSH_PORT }}
+          username: ${{ env.SSH_USER }}
+          key: ${{ secrets.SSH_PRIVATE_KEY }}
+          script: |
+            set -e
+            echo "=== POS Mobile Deployment Started ==="
+
+            # Backup current build
+            if [ -d "${{ env.POS_PATH }}" ]; then
+              mv "${{ env.POS_PATH }}" "${{ env.POS_PATH }}.backup.$(date +%Y%m%d_%H%M%S)"
+            fi
+
+            # Create directory
+            mkdir -p ${{ env.POS_PATH }}
+
+            # Copy Expo web build
+            cp -r ./dist-web/* ${{ env.POS_PATH }}/
+
+            echo "=== POS Mobile Deployment Complete ==="
+
+  # ==========================================
+  # FRONTEND ADMIN - Build & Deploy
+  # ==========================================
+  deploy-frontend-admin:
+    name: Deploy Admin Frontend
+    runs-on: ubuntu-latest
+    if: github.ref == 'refs/heads/main'
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+          cache-dependency-path: Hewagreen-administration-Frontend/package-lock.json
+
+      - name: Install Admin Dependencies
+        working-directory: Hewagreen-administration-Frontend
+        run: npm ci
+
+      - name: Build Admin (Next.js Production)
+        working-directory: Hewagreen-administration-Frontend
+        env:
+          NEXT_PUBLIC_BASE_URL: https://api.kivugreen.cd/api
+          NEXT_PUBLIC_BASE_URL_TEST: https://api.kivugreen.cd/api
+        run: npm run build
+
+      - name: Deploy Admin via SSH
+        uses: appleboy/ssh-action@v1.0.3
+        with:
+          host: ${{ env.SSH_HOST }}
+          port: ${{ env.SSH_PORT }}
+          username: ${{ env.SSH_USER }}
+          key: ${{ secrets.SSH_PRIVATE_KEY }}
+          script: |
+            set -e
+            echo "=== Admin Frontend Deployment Started ==="
+
+            # Backup current build
+            if [ -d "${{ env.ADMIN_PATH }}/.next" ]; then
+              mv "${{ env.ADMIN_PATH }}/.next" "${{ env.ADMIN_PATH }}/.next.backup.$(date +%Y%m%d_%H%M%S)"
+            fi
+            if [ -d "${{ env.ADMIN_PATH }}/public" ]; then
+              mv "${{ env.ADMIN_PATH }}/public" "${{ env.ADMIN_PATH }}/public.backup.$(date +%Y%m%d_%H%M%S)"
+            fi
+
+            # Create directory
+            mkdir -p ${{ env.ADMIN_PATH }}
+
+            # Copy new build
+            cp -r ./.next ${{ env.ADMIN_PATH }}/
+            cp -r ./public ${{ env.ADMIN_PATH }}/
+            cp ./package*.json ${{ env.ADMIN_PATH }}/
+            cp ./next.config.mjs ${{ env.ADMIN_PATH }}/
+
+            # Copy production env
+            if [ -f ".env.production" ]; then
+              cp .env.production ${{ env.ADMIN_PATH }}/.env.production
+            fi
+
+            # Install production dependencies
+            cd ${{ env.ADMIN_PATH }}
+            npm ci --production
+
+            echo "=== Admin Frontend Deployment Complete ==="
+
+  # ==========================================
+  # POST-DEPLOY: Reload Nginx & Verify
+  # ==========================================
+  post-deploy:
+    name: Post-Deploy Verification
+    runs-on: ubuntu-latest
+    if: github.ref == 'refs/heads/main'
+    needs: [deploy-backend, deploy-frontend-ecommerce, deploy-frontend-pos, deploy-frontend-admin]
+    steps:
+      - name: Reload Nginx & Health Checks
+        uses: appleboy/ssh-action@v1.0.3
+        with:
+          host: ${{ env.SSH_HOST }}
+          port: ${{ env.SSH_PORT }}
+          username: ${{ env.SSH_USER }}
+          key: ${{ secrets.SSH_PRIVATE_KEY }}
+          script: |
+            set -e
+            echo "=== Post-Deploy Verification Started ==="
+
+            # Test Nginx config
+            nginx -t
+
+            # Reload Nginx
+            systemctl reload nginx
+
+            # Wait for services to stabilize
+            sleep 5
+
+            # Health checks
+            echo "--- Health Checks ---"
+
+            # Backend API
+            echo "Checking api.kivugreen.cd/health..."
+            curl -sf https://api.kivugreen.cd/health || echo "⚠️ Backend health check failed"
+
+            # E-commerce Frontend
+            echo "Checking kivugreen.cd..."
+            curl -sf https://kivugreen.cd | grep -q "HewAgri\|KivuGreen" && echo "✅ E-commerce OK" || echo "⚠️ E-commerce check failed"
+
+            # POS Mobile
+            echo "Checking pos.kivugreen.cd..."
+            curl -sf https://pos.kivugreen.cd | grep -q "HewAgri\|KivuGreen" && echo "✅ POS OK" || echo "⚠️ POS check failed"
+
+            # Admin
+            echo "Checking admin.kivugreen.cd..."
+            curl -sf https://admin.kivugreen.cd | grep -q "KivuGreen\|Admin" && echo "✅ Admin OK" || echo "⚠️ Admin check failed"
+
+            # PM2 Status
+            echo "--- PM2 Status ---"
+            pm2 status
+
+            echo "=== Post-Deploy Verification Complete ==="
