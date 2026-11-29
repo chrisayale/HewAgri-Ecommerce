@@ -61,6 +61,7 @@ export default function App() {
           <Stack.Screen name={"tabs"} component={TabBottom} />
           {/* <Stack.Screen name={"signin"} component={SigninScreen} /> */}
           <Stack.Screen name={routes['about']} component={AboutScreen} />
+          <Stack.Screen name={routes['aboutapp']} component={AboutScreen} />
           <Stack.Screen name={routes['aboutcoop']} component={AboutcoopScreen} />
           <Stack.Screen name={routes['bonentree']} component={ApprovisionnemtScreen} />
           <Stack.Screen name={routes['bonsortie']} component={ApprovisionnemtOutScreen} />

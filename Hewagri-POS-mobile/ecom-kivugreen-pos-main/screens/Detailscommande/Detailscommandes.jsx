@@ -1,6 +1,6 @@
 import * as React from 'react'
 import { Title } from '../../components/Title/Title'
-import { FlatList, ScrollView, Text, Touchable, View, PermissionsAndroid } from 'react-native';
+import { FlatList, ScrollView, Text, Touchable, View, PermissionsAndroid, Platform } from 'react-native';
 import { Divider } from 'react-native-elements';
 import { Colors } from '../../assets/colors/Colors';
 import { encodeBase64, formatDate, renderState, trucString } from '../../assets/helper/helper.all';
@@ -27,15 +27,15 @@ import {
 
 export const DetailscommandeScreen = ({ navigation, route }) => {
 
-    const { item, group: asgroup, id_transaction } = route['params'];
-    const { __tbl_ecom_user, __tbl_ecom_typelivraison, state, transaction, createdAt } = item;
-    const { nom, postnom, prenom, phone, email, sexe, id } = __tbl_ecom_user; // as customer
-    const { type, frais_livraison } = __tbl_ecom_typelivraison;
+    const { item, group: asgroup } = route['params'] || {};
+    const { __tbl_ecom_user, __tbl_ecom_typelivraison, state, transaction, createdAt, id } = item || {};
+    const { nom, postnom, prenom, phone, email, sexe, id: customerId } = __tbl_ecom_user || {}; // as customer
+    const { type, frais_livraison } = __tbl_ecom_typelivraison || {};
     const { coopec } = global;
     const [isloading, setisloading] = React.useState(false);
     const [asstate, setasstate] = React.useState(state);
     const { name, color } = renderState({ state: asstate });
-    const [group, setgroup] = React.useState([]);
+    const [group, setgroup] = React.useState(asgroup || []);
     const [show, setshow] = React.useState(false);
     const [showc, setshowc] = React.useState(false);
     const [value, setValue] = React.useState('');
@@ -137,6 +137,11 @@ export const DetailscommandeScreen = ({ navigation, route }) => {
     };
 
     const confirmAndPrint = async () => {
+        // Only attempt printing on Android native
+        if (Platform.OS !== 'android') {
+            return Promise.reject(new Error('Printing only supported on Android'));
+        }
+
         return new Promise((resolve, reject) => {
             try {
                 PosPrinter.connectDevice(`ZCSPrint-66:11:22:33:44:55`)
@@ -418,11 +423,17 @@ export const DetailscommandeScreen = ({ navigation, route }) => {
     };
 
     const loadCommandeByTransaction = async () => {
+        // Use transaction from item (id_transaction was undefined in route.params)
+        const txId = transaction || id;
+        if (!txId) {
+            setisloading(false);
+            return;
+        }
+
         setisloading(true)
         onRunExternalRQST({
-            // data
             method: "GET",
-            url: `/commandes/list/bytransaction/${id_transaction}`,
+            url: `/commandes/list/bytransaction/${txId}`,
         }, (err, done) => {
             setisloading(false)
             if (done) {
@@ -430,22 +441,50 @@ export const DetailscommandeScreen = ({ navigation, route }) => {
                 if (status === 200) {
                     const { count, rows } = data
                     console.log('====================================');
-                    console.log(rows);
+                    console.log('API rows:', rows);
                     console.log('====================================');
-                    setgroup(rows)
+                    // Use API data if available, otherwise keep passed group (asgroup)
+                    if (rows && rows.length > 0) {
+                        // Normalize API rows to match renderItem expected structure
+                        const normalizedRows = rows.map(row => {
+                            // Handle different possible API response structures
+                            const produit = row.__tbl_ecom_produit || row.produit || row.__tbl_ecom_produit_id;
+                            const prix_unit = row.prix_unit || row.prix_unitaire || row.pu || 0;
+                            const prix_total = row.prix_total || row.pt || row.prix_total_ttc || 0;
+                            const qte = row.qte || row.quantite || row.quantity || 0;
+                            const currency = row.currency || row.devise || 'CDF';
+                            const __tbl_ecom_unitesmesure = row.__tbl_ecom_unitesmesure || row.unite || { unity: 'kg' };
+
+                            return {
+                                ...row,
+                                // Ensure required nested objects exist
+                                __tbl_ecom_produit: typeof produit === 'object' ? produit : {
+                                    produit: produit || row.designation || row.nom_produit || 'Produit',
+                                    image: row.image,
+                                    description: row.description
+                                },
+                                prix_unit,
+                                prix_total,
+                                qte,
+                                currency,
+                                __tbl_ecom_unitesmesure,
+                                __tbl_ecom_typelivraison: row.__tbl_ecom_typelivraison || item.__tbl_ecom_typelivraison,
+                                __tbl_ecom_user: row.__tbl_ecom_user || item.__tbl_ecom_user,
+                            };
+                        });
+                        setgroup(normalizedRows)
+                    }
                 } else {
                     Snackbar.show({
-                        text: "Une erreur vient de se produit lors du chargement des informations",
+                        text: "Une erreur vient de se produire lors du chargement des informations",
                         backgroundColor: Colors.dangerColor,
-                        // fontFamily: "mons-e",
                         numberOfLines: 4
                     })
                 }
             } else {
                 Snackbar.show({
-                    text: "Une erreur vient de se produit lors du chargement des informations",
+                    text: "Une erreur vient de se produire lors du chargement des informations",
                     backgroundColor: Colors.dangerColor,
-                    // fontFamily: "mons-e",
                     numberOfLines: 4
                 })
             }
@@ -455,15 +494,43 @@ export const DetailscommandeScreen = ({ navigation, route }) => {
     React.useEffect(() => {
         loadCommandeByTransaction()
         // if (asstate === 3 && typeaccount === 2) socketConnection()
-        PosPrinter.init(false)
-            .then((res) => {
-                // console.log('====================================');
-                // console.log(PosPrinter.isDebug(true));
-                // console.log('====================================');
-                // ()
-            })
-            .catch((err) => console.log(err));
+
+        // Initialize PosPrinter only on native platforms (not web/iOS simulator issues)
+        if (Platform.OS !== 'web' && Platform.OS !== 'ios') {
+            PosPrinter.init(false)
+                .then((res) => {
+                    // console.log('====================================');
+                    // console.log(PosPrinter.isDebug(true));
+                    // console.log('====================================');
+                    // ()
+                })
+                .catch((err) => console.log('PosPrinter init error:', err));
+        }
     }, []);
+
+    // Fallback: if group is empty after load, build from item root fields
+    React.useEffect(() => {
+        if (group.length === 0 && item) {
+            const { __tbl_ecom_produit, prix_unit, prix_total, qte, currency, __tbl_ecom_unitesmesure } = item;
+            const { unity } = __tbl_ecom_unitesmesure || {};
+            if (__tbl_ecom_produit) {
+                const fallbackGroup = [{
+                    transaction,
+                    prix_unit,
+                    prix_total,
+                    qte,
+                    currency,
+                    __tbl_ecom_produit,
+                    __tbl_ecom_typelivraison: item.__tbl_ecom_typelivraison,
+                    __tbl_ecom_user: item.__tbl_ecom_user,
+                    __tbl_ecom_unitesmesure,
+                    createdAt: item.createdAt,
+                }];
+                console.log('Using fallback group from item root:', fallbackGroup);
+                setgroup(fallbackGroup);
+            }
+        }
+    }, [group.length, item, transaction]);
 
     return (
         <>

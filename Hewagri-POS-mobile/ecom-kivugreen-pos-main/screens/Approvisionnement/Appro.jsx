@@ -957,7 +957,7 @@ export const ApprovisionnemtScreen = ({ route, navigation }) => {
                             {isSearchingNames ? (
                                 <>
                                     <ActivityIndicator size="small" color={Colors.whiteColor} style={{ marginRight: 8 }} />
-                                    Recherche...
+                                    <Text>Recherche...</Text>
                                 </>
                             ) : 'Rechercher'}
                         </Text>

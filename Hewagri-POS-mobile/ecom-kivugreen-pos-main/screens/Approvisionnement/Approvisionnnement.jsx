@@ -853,7 +853,7 @@ export const ApprovionnementScreen = ({ route, navigation }) => {
 
               {Object.keys(customer).length === 0 && (
                 <View style={[cardStyle, { alignItems: 'center', padding: 32, backgroundColor: '#FFF8E1', borderColor: '#FFD54F' }]}>
-                  <Entypo name='user-add' size={48} color={Colors.warningColor || '#F57F17' } />
+                  <Entypo name='add-user' size={48} color={Colors.warningColor || '#F57F17' } />
                   <Text style={{ fontFamily: 'mons-b', color: Colors.textColor, marginTop: 12, fontSize: 16 }}>Aucun membre sélectionné</Text>
                   <Text style={{ fontFamily: 'mons-e', color: Colors.greyColor, marginTop: 4, textAlign: 'center' }}>
                     Revenez à l\'écran précédent et sélectionnez un membre via QR code, code ou nom.

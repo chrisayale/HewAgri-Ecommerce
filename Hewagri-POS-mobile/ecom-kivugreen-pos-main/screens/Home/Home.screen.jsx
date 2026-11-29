@@ -1,5 +1,5 @@
 import * as React from 'react';
-import { StatusBar, View, Text, Animated, TouchableHighlight, Modal, TextInput, Keyboard, ScrollView, RefreshControl, Platform, Dimensions } from 'react-native';
+import { StatusBar, View, Text, Animated, TouchableHighlight, Modal, TextInput, Keyboard, ScrollView, RefreshControl, Platform, Dimensions, ActivityIndicator } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
 import { Dims } from '../../assets/dimensions/Dimemensions';
 import { AntDesign, Entypo, Ionicons, Feather, MaterialIcons, MaterialCommunityIcons, FontAwesome6 } from '@expo/vector-icons';
@@ -8,9 +8,6 @@ import { routes } from '../../assets/helper/helper.routes';
 import Snackbar from 'react-native-snackbar';
 import { onRunExternalRQST } from '../../services/communications';
 import { btnHeader, btnHome, Colors } from '../../assets/styles/Styles';
-import { StoreAsRegisterComponent } from '../../components/Store/Storeregister';
-import { Tooltip } from 'react-native-elements';
-import Spinner from 'react-native-loading-spinner-overlay';
 import { Layout, Responsive } from '../../assets/tokens/DesignTokens';
 import { useWindowDimensions } from 'react-native';
 
@@ -390,7 +387,7 @@ export const HomeScreen = ({ navigation }) => {
           </View>
           {isloading && (
             <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center', paddingTop: 50 }}>
-              <Spinner color={Colors.primaryColor} size="large" />
+              <ActivityIndicator size="large" color={Colors.primaryColor} />
               <Text style={{ color: Colors.textColor, fontFamily: "mons-e", marginTop: 10 }}>Chargement...</Text>
             </View>
           )}

@@ -273,7 +273,21 @@ export const SigninScreen = ({ navigation, route }) => {
                   break;
                 default:
                   // Handle other status codes (e.g., 401 Unauthorized for role not allowed)
-                  const errorMsgDefault = data?.message || message || "Une erreur inconnue vient de se produire !";
+                  // Also check for error details from the axios error response
+                  const errData = err?.response?.data;
+                  const errStatus = err?.response?.status;
+                  const errUrl = err?.config?.url;
+                  const errorMsgDefault = data?.message
+                    || message
+                    || errData?.message
+                    || errData?.error
+                    || "Une erreur inconnue vient de se produire !";
+                  console.error('[SigninScreen] Auth error (default case):', {
+                    status: errStatus,
+                    data: errData,
+                    url: errUrl,
+                    message: errorMsgDefault,
+                  });
                   setoutput(errorMsgDefault)
                   Snackbar.show({
                     text: errorMsgDefault,
@@ -284,9 +298,23 @@ export const SigninScreen = ({ navigation, route }) => {
               }
             } else {
               setisloading(false)
-              setoutput("Erreur de connexion au serveur. Vérifiez votre connexion internet.")
+              // Extract detailed error from the axios error response
+              const errData = err?.response?.data;
+              const errStatus = err?.response?.status;
+              const errUrl = err?.config?.url;
+              const errMsg = errData?.message
+                || errData?.error
+                || err?.message
+                || "Erreur de connexion au serveur. Vérifiez votre connexion internet.";
+              console.error('[SigninScreen] Auth error details:', {
+                status: errStatus,
+                data: errData,
+                url: errUrl,
+                message: errMsg,
+              });
+              setoutput(errMsg)
               Snackbar.show({
-                text: "Erreur de connexion au serveur. Vérifiez votre connexion internet.",
+                text: errMsg,
                 duration: Snackbar.LENGTH_SHORT,
                 backgroundColor: Colors.dangerColor
               });

@@ -1,66 +1,203 @@
 import * as React from 'react';
 import { HomeScreen } from '../../screens/Home/Home.screen';
-import { AntDesign, Ionicons, MaterialCommunityIcons, Feather, MaterialIcons } from '@expo/vector-icons';
-import { Colors } from '../../assets/colors/Colors';
-import { View, Image, TouchableOpacity, Animated } from 'react-native';
 import { HomeLivreurScreen } from '../../screens/Home/Homelivreur.screen';
+import { Ionicons, MaterialCommunityIcons, MaterialIcons } from '@expo/vector-icons';
+import { Colors } from '../../assets/colors/Colors';
+import { View, TouchableOpacity, Animated, Platform, StyleSheet, Text } from 'react-native';
 import { Dims } from '../../assets/dimensions/Dimemensions';
-import { CurvedBottomBar } from 'react-native-curved-bottom-bar';
-import { styles } from '../../assets/styles/Styles';
 import { routes } from '../../assets/helper/helper.routes';
 import { CommandeslistalleScreen } from '../../screens/Commandes/Commandesall';
+import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
+import { useNavigation } from '@react-navigation/native';
+
+// On mobile, use CurvedBottomBar (imported dynamically to avoid web issues)
+const getCurvedBottomBar = () => {
+  if (Platform.OS !== 'web') {
+    return require('react-native-curved-bottom-bar');
+  }
+  return null;
+};
+
+// Custom screen config component that renders nothing - avoids MenuItemView text node issues on web
+const TabScreenConfig = ({ name, component, position, options }) => null;
+
+// Tab bar icon renderer
+const renderTabIcon = (routeName, selected, size) => {
+  switch (routeName) {
+    case 'Commandes':
+      return (
+        <MaterialCommunityIcons
+          name="cart-arrow-down"
+          size={size}
+          color={selected ? Colors.primaryColor : Colors.inactiveColor}
+        />
+      );
+    case 'Acceuil':
+    default:
+      return (
+        <MaterialIcons
+          name="home"
+          size={size}
+          color={selected ? Colors.primaryColor : Colors.inactiveColor}
+        />
+      );
+  }
+};
+
+// Floating action button (center circle)
+const FloatingActionButton = ({ navigation, onPress }) => (
+  <Animated.View style={styles.btnCircle}>
+    <TouchableOpacity
+      style={{ flex: 1, justifyContent: 'center' }}
+      onPress={onPress}>
+      <Ionicons name={'scan'} color={Colors.whiteColor} size={25} />
+    </TouchableOpacity>
+  </Animated.View>
+);
+
+// Helper: get descriptor safely by route name
+const getDescriptorByName = (descriptors, state, routeName) => {
+  const route = state.routes.find(r => r.name === routeName);
+  return route ? descriptors[route.key] : null;
+};
+
+// Standard tab bar for web (no SVG, no text node issues)
+const WebTabBar = ({ state, descriptors, navigation }) => {
+  const { typeaccount } = global.user || {};
+  const isLivreur = String(typeaccount) === '2';
+
+  // Build tabs dynamically based on mounted routes
+  const tabs = [
+    { name: 'Acceuil', label: 'Acceuil' },
+    { name: 'Commandes', label: 'Commandes' },
+  ];
+
+  return (
+    <View style={styles.webTabBar}>
+      {tabs.map((tab) => {
+        // Safe descriptor lookup by route key
+        const descriptor = getDescriptorByName(descriptors, state, tab.name);
+        if (!descriptor) return null;
+
+        const { options = {} } = descriptor;
+        const focused = state.routes[state.index].name === tab.name;
+        return (
+          <TouchableOpacity
+            key={tab.name}
+            onPress={() => navigation.navigate(tab.name)}
+            style={{
+              flex: 1,
+              alignItems: 'center',
+              justifyContent: 'center',
+              paddingVertical: 8,
+            }}>
+            {renderTabIcon(tab.name, focused, Dims.iconsize + 3)}
+            <Text style={{
+              fontSize: 10,
+              fontFamily: 'mons-e',
+              color: focused ? Colors.primaryColor : Colors.inactiveColor,
+              marginTop: 2,
+            }}>
+              {tab.label}
+            </Text>
+          </TouchableOpacity>
+        );
+      })}
+      {/* Center floating button */}
+      <FloatingActionButton
+        navigation={navigation}
+        onPress={() => navigation.navigate(routes['getcommande'])}
+      />
+    </View>
+  );
+};
+
+// Standard tab bar for mobile (used with CurvedBottomBar)
+const MobileTabBar = ({ state, descriptors, navigation, renderCircle }) => {
+  return (
+    <>
+      <View style={styles.mobileTabBar}>
+        {['Acceuil', 'Commandes'].map((routeName) => {
+          const descriptor = getDescriptorByName(descriptors, state, routeName);
+          if (!descriptor) return null;
+
+          const { options = {} } = descriptor;
+          const focused = state.routes[state.index].name === routeName;
+          return (
+            <TouchableOpacity
+              key={routeName}
+              onPress={() => navigation.navigate(routeName)}
+              style={{
+                flex: 1,
+                alignItems: 'center',
+                justifyContent: 'center',
+              }}>
+              {renderTabIcon(routeName, focused, Dims.iconsize + 3)}
+            </TouchableOpacity>
+          );
+        })}
+      </View>
+      {renderCircle}
+    </>
+  );
+};
 
 export const TabBottom = ({ navigation }) => {
   const { idcooperative, user, token } = global;
   const { typeaccount } = user;
-  const [is, setis] = React.useState(false)
+  const isLivreur = String(typeaccount) === '2';
+  const nav = useNavigation();
 
-  const _renderIcon = (routeName, selectedTab) => {
-    let icon = '';
-    let size = Dims.iconsize + 3;
-    switch (routeName) {
-      case 'Commandes':
-        icon = 'cart-arrow-down';
-        return <MaterialCommunityIcons
-          name={icon}
-          size={size}
-          color={routeName === selectedTab ? Colors.primaryColor : Colors.inactiveColor}
-        />
-        break;
-      case 'Acceuil':
-        icon = 'home';
-        return <MaterialIcons
-          name={icon}
-          size={size}
-          color={routeName === selectedTab ? Colors.primaryColor : Colors.inactiveColor}
-        />
-        break;
-    }
+  const handleFABPress = () => {
+    navigation.navigate(routes['getcommande']);
   };
 
-  const renderTabBar = ({ routeName, selectedTab, navigate }) => {
-    return (
-      <TouchableOpacity
-        onPress={() => navigate(routeName)}
-        style={{
-          flex: 1,
-          alignItems: 'center',
-          justifyContent: 'center',
-        }}>
-        {_renderIcon(routeName, selectedTab)}
-      </TouchableOpacity>
-    );
-  };
+  const renderCircle = (
+    <FloatingActionButton
+      navigation={navigation}
+      onPress={handleFABPress}
+    />
+  );
 
   React.useEffect(() => {
     console.log('====================================');
     console.log("Type account ==> ", typeaccount);
     console.log('====================================');
-  }, [])
+  }, []);
+
+  // On web, use standard @react-navigation/bottom-tabs to avoid CurvedBottomBar SVG text node issues
+  if (Platform.OS === 'web') {
+    const Tab = createBottomTabNavigator();
+
+    return (
+      <Tab.Navigator
+        initialRouteName="Acceuil"
+        screenOptions={{
+          headerShown: false,
+          tabBarStyle: { display: 'none' }, // Hide default tab bar, we use custom WebTabBar
+        }}
+        tabBar={(props) => <WebTabBar {...props} />}
+      >
+        <Tab.Screen
+          name="Acceuil"
+          component={isLivreur ? HomeLivreurScreen : HomeScreen}
+          options={{ tabBarVisible: true }}
+        />
+        <Tab.Screen
+          name="Commandes"
+          component={CommandeslistalleScreen}
+          options={{ tabBarVisible: true }}
+        />
+      </Tab.Navigator>
+    );
+  }
+
+  // On mobile, use CurvedBottomBar
+  const { CurvedBottomBar } = getCurvedBottomBar();
 
   return (
     <CurvedBottomBar.Navigator
-      style={[styles.bottomBar, { display: parseInt(typeaccount) === 2 ? "none" : "flex" }]}
+      style={[styles.bottomBar, { display: isLivreur ? "none" : "flex" }]}
       strokeWidth={0.5}
       height={Dims.tabBottomHeight}
       circleWidth={50}
@@ -70,34 +207,85 @@ export const TabBottom = ({ navigation }) => {
       }}
       initialRouteName="Acceuil"
       borderTopLeftRight
-      renderCircle={(d) => (
-        <Animated.View style={styles.btnCircle}>
-          <TouchableOpacity
-            style={{
-              flex: 1,
-              justifyContent: 'center',
-            }}
-            onPress={() => {
-              navigation.navigate(routes['getcommande'])
-            }}>
-            <Ionicons name={'scan'} color={Colors.whiteColor} size={25} />
-          </TouchableOpacity>
-        </Animated.View>
+      renderCircle={() => renderCircle}
+      tabBar={({ state, descriptors, navigation }) => (
+        <MobileTabBar
+          state={state}
+          descriptors={descriptors}
+          navigation={navigation}
+          renderCircle={renderCircle}
+        />
       )}
-      tabBar={renderTabBar}
     >
-
-      <CurvedBottomBar.Screen
+      <TabScreenConfig
         name="Acceuil"
-        component={() => parseInt(typeaccount) === 2 ? <HomeScreen navigation={navigation} /> : <HomeLivreurScreen navigation={navigation} />}
+        component={isLivreur ? HomeLivreurScreen : HomeScreen}
         position="LEFT"
       />
 
-      <CurvedBottomBar.Screen
+      <TabScreenConfig
         name="Commandes"
         position="RIGHT"
-        component={() => <CommandeslistalleScreen navigation={navigation} />}
+        component={CommandeslistalleScreen}
       />
     </CurvedBottomBar.Navigator>
   );
 };
+
+const styles = StyleSheet.create({
+  bottomBar: {
+    flex: 1,
+  },
+  mobileTabBar: {
+    flexDirection: 'row',
+    height: Dims.tabBottomHeight,
+  },
+  btnCircle: {
+    width: 50,
+    height: 50,
+    borderRadius: 25,
+    backgroundColor: Colors.primaryColor,
+    alignItems: 'center',
+    justifyContent: 'center',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: -2 },
+    shadowOpacity: 0.2,
+    shadowRadius: 4,
+    elevation: 4,
+  },
+  webTabBar: {
+    position: 'absolute',
+    bottom: 0,
+    left: 0,
+    right: 0,
+    flexDirection: 'row',
+    justifyContent: 'space-around',
+    alignItems: 'center',
+    backgroundColor: Colors.pillColor,
+    borderTopWidth: 0.5,
+    borderTopColor: Colors.borderColor,
+    paddingBottom: 10,
+    paddingTop: 5,
+    height: 70,
+    zIndex: 100,
+  },
+  webFloatingButton: {
+    position: 'absolute',
+    top: -25,
+    left: '50%',
+    marginLeft: -25,
+    width: 50,
+    height: 50,
+    borderRadius: 25,
+    backgroundColor: Colors.primaryColor,
+    alignItems: 'center',
+    justifyContent: 'center',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: -2 },
+    shadowOpacity: 0.2,
+    shadowRadius: 4,
+    elevation: 4,
+  },
+});
+
+export default TabBottom;

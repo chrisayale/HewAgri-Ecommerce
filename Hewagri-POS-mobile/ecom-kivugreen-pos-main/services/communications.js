@@ -11,7 +11,10 @@ axios.interceptors.request.use(
         config.headers['x-ecommerce-mobkgreen-api'] = `Bearer ${global.token}`;
         // Add ngrok-skip-browser-warning header when calling ngrok endpoints
         // Use "1" as value (ngrok accepts "true", "1", or any truthy value)
-        if (isNgrokEndpoint()) {
+        // Check both the configured endpoint AND the actual request URL
+        const baseURL = config.baseURL || endpoint;
+        const isNgrok = baseURL?.includes('.ngrok.io') || baseURL?.includes('.ngrok-free.app') || baseURL?.includes('.ngrok.app');
+        if (isNgrok) {
             config.headers['ngrok-skip-browser-warning'] = '1';
         }
         return config;
@@ -161,12 +164,40 @@ export const onRunExternalRQST = async ({ url, data, method, params }, cb) => {
                 return cb(undefined, { ...res['data'] });
             })
             .catch(err => {
-                console.error('[communications] External request error:', err?.message || err);
-                return cb(err, undefined);
+                // Detailed error logging for debugging
+                const errorDetails = {
+                    message: err?.message,
+                    status: err?.response?.status,
+                    statusText: err?.response?.statusText,
+                    data: err?.response?.data,
+                    url: err?.config?.url,
+                    baseURL: err?.config?.baseURL,
+                    method: err?.config?.method,
+                };
+                console.error('[communications] External request error:', errorDetails);
+                // Pass structured error to callback so UI can display details
+                const structuredError = new Error(err?.message || 'Request failed');
+                structuredError.status = err?.response?.status;
+                structuredError.data = err?.response?.data;
+                structuredError.url = err?.config?.url;
+                structuredError.baseURL = err?.config?.baseURL;
+                structuredError.method = err?.config?.method;
+                return cb(structuredError, undefined);
             });
     } catch (error) {
-        console.error('[communications] onRunExternalRQST caught error:', error);
-        return cb(error, undefined);
+        console.error('[communications] onRunExternalRQST caught error:', {
+            message: error?.message,
+            stack: error?.stack,
+            status: error?.response?.status,
+            data: error?.response?.data,
+            url: error?.config?.url,
+        });
+        // Pass structured error to callback
+        const structuredError = new Error(error?.message || 'Request failed');
+        structuredError.status = error?.response?.status;
+        structuredError.data = error?.response?.data;
+        structuredError.url = error?.config?.url;
+        return cb(structuredError, undefined);
     }
 };
 

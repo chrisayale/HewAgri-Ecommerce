@@ -9,7 +9,6 @@ import { Loader } from '../Loader/comp.loader';
 import { MaterialIcons } from '@expo/vector-icons';
 import DialogBox from 'react-native-dialogbox';
 import { btn } from '../../assets/styles/Styles';
-import { Divider } from 'react-native-elements';
 import { EditPriceOnMarketPlace } from './Storeeditprice';
 import { Title } from '../Title/Title';
 
@@ -140,7 +139,7 @@ export const StoreAsRegisterComponent = ({ isloading, zork = false }) => {
                                             </View>
                                             <Text style={{ fontFamily: "mons-e", fontSize: 12 }}>Unité de més.: <Text style={{ fontFamily: "mons-b" }}>{unity}</Text></Text>
                                             <Text style={{ fontFamily: "mons-e", fontSize: 12 }}>Mis à jour: <Text style={{ fontFamily: "mons-b" }}>{d}</Text></Text>
-                                            <Divider style={{ marginVertical: 5 }} />
+                                            <View style={{ borderBottomWidth: 1, borderBottomColor: Colors.borderColor || '#E0E4E8', marginVertical: 5 }} />
                                             <View>
                                                 <Text style={{ fontFamily: "mons-e", fontSize: 12 }}>Prix unitaire</Text>
                                                 <Text style={{ fontFamily: "mons-b", color: Colors.dangerColor, fontSize: 12 }}>{prix_plus_commission} {currency} / {unity}</Text>

@@ -1,5 +1,5 @@
 import * as React from 'react';
-import { StatusBar, View, Text, Animated, TouchableHighlight, Modal, TextInput, Keyboard, RefreshControl, FlatList } from 'react-native';
+import { StatusBar, View, Text, Animated, TouchableHighlight, Modal, TextInput, Keyboard, RefreshControl, FlatList, Platform, StyleSheet, Dimensions } from 'react-native';
 import { Colors } from '../../assets/colors/Colors';
 import { Dims } from '../../assets/dimensions/Dimemensions';
 import { AntDesign, Entypo, Ionicons, Feather, MaterialIcons, MaterialCommunityIcons, FontAwesome6 } from '@expo/vector-icons';
@@ -7,13 +7,21 @@ import DialogBox from 'react-native-dialogbox';
 import { routes } from '../../assets/helper/helper.routes';
 import Snackbar from 'react-native-snackbar';
 import { onRunExternalRQST } from '../../services/communications';
-import Spinner from 'react-native-loading-spinner-overlay';
 import { appname, endpoint } from '../../assets/configs/configs';
-import { now, renderState } from '../../assets/helper/helper.all';
+import { now, renderState, formatDate } from '../../assets/helper/helper.all';
 import { EmptyList } from '../../components/Emptylist/com.emptylist';
-import { Divider } from 'react-native-elements';
 
 const ITEM_HEIGHT = 50;
+const { width: screenWidth } = Dimensions.get('window');
+const isWeb = Platform.OS === 'web';
+
+// Responsive breakpoints
+const MAX_CONTENT_WIDTH = 960;
+const CARD_HORIZONTAL_PADDING = isWeb ? 24 : 16;
+const CONTENT_MAX_WIDTH = isWeb ? MAX_CONTENT_WIDTH : '100%';
+
+// Colors alias for stylesheet (module scope)
+const Consts = Colors;
 
 export const HomeLivreurScreen = ({ navigation }) => {
 
@@ -21,7 +29,6 @@ export const HomeLivreurScreen = ({ navigation }) => {
     const [list, setlist] = React.useState([]);
     const [grps, setgroupes] = React.useState({});
     const [isloading, setisloading] = React.useState(false)
-    const Consts = Colors;
     const [state, setstate] = React.useState(2);
 
     const keyExtractor = React.useCallback(item => item.id, []);
@@ -61,14 +68,32 @@ export const HomeLivreurScreen = ({ navigation }) => {
         })
     }
 
-    const RenderItem = React.memo(({ item }) => {
+    // Format ISO date to readable format
+    const formatDisplayDate = (dateStr) => {
+        if (!dateStr) return '—';
+        try {
+            const date = new Date(dateStr);
+            if (isNaN(date.getTime())) return dateStr;
+            return date.toLocaleDateString('fr-FR', {
+                day: '2-digit',
+                month: '2-digit',
+                year: 'numeric',
+                hour: '2-digit',
+                minute: '2-digit'
+            });
+        } catch {
+            return dateStr;
+        }
+    };
+
+    const RenderItem = React.memo(({ item, index }) => {
 
         const { transaction, prix_unit, prix_total, qte, currency, payament_phone, state, __tbl_ecom_produit, __tbl_ecom_typelivraison, __tbl_ecom_user, __tbl_ecom_unitesmesure, createdAt } = item;
-        const { produit, image, description } = __tbl_ecom_produit;
-        const { type, lieux, frais_livraison } = __tbl_ecom_typelivraison;
-        const { unity } = __tbl_ecom_unitesmesure;
-        const { nom, postnom, prenom, phone, email } = __tbl_ecom_user;
-        const { name, color } = renderState({ state })
+        const { produit, image, description } = __tbl_ecom_produit || {};
+        const { type, lieux, frais_livraison } = __tbl_ecom_typelivraison || {};
+        const { unity } = __tbl_ecom_unitesmesure || {};
+        const { nom, postnom, prenom, phone, email } = __tbl_ecom_user || {};
+        const { name: stateName, color } = renderState({ state })
 
         return (
             <TouchableHighlight
@@ -77,40 +102,70 @@ export const HomeLivreurScreen = ({ navigation }) => {
                     navigation.navigate(routes['detailscommande'], { item, group: grps && grps[transaction] ? grps[transaction] : [] })
                 }}
             >
-                <View style={{ marginTop: 10, backgroundColor: Colors.pillColor }}>
-                    <View style={{ width: "100%", flexDirection: "row", justifyContent: "flex-end", alignContent: "center", alignItems: "center" }}>
-                        <Text style={{ fontFamily: "mons-b", fontSize: 14, color: color }}>
-                            {name}
+                <View style={styles.card}>
+                    {/* Top row: State badge + bookmark icon */}
+                    <View style={styles.cardHeader}>
+                        <Text style={[styles.stateBadge, { backgroundColor: color }]}>
+                            {stateName}
                         </Text>
-                        <Entypo name='bookmark' color={color} size={45} />
+                        <Entypo name='bookmark' color={color} size={32} />
                     </View>
-                    <View style={{ width: "100%", padding: 20, backgroundColor: Colors.pillColor, elevation: 5, marginTop: 2, flexDirection: "row", alignItems: "center" }}>
-                        <View style={{ width: "90%" }}>
-                            <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
-                                <Text style={{ fontFamily: "mons-e", fontSize: 20 }}>ID: <Text style={{ fontFamily: "mons-b", color: Colors.primaryColor }}>{transaction}</Text></Text>
-                                <View>
-                                    <Text style={{ fontFamily: "mons-e", fontSize: 14 }}>Date de commande</Text>
-                                    <Text style={{ fontFamily: "mons-b", fontSize: 14 }}>{createdAt}</Text>
 
-                                </View>
+                    {/* Main content */}
+                    <View style={styles.cardContent}>
+                        {/* Left column: Order details */}
+                        <View style={styles.cardLeft}>
+                            <View style={styles.infoRow}>
+                                <Text style={styles.infoLabel}>ID: </Text>
+                                <Text style={styles.infoValue} numberOfLines={1} ellipsizeMode="tail">{transaction}</Text>
                             </View>
-                            <Divider />
-                            <View style={{ flexDirection: "row", justifyContent: "space-between" }}>
-                                <View style={{ marginTop: 10, width: "50%" }}>
-                                    <Text style={{ fontFamily: "mons-e", fontSize: 12 }}>Produit: <Text style={{ fontFamily: "mons-b" }}>{produit || "---"}</Text></Text>
-                                    <Text style={{ fontFamily: "mons-e", fontSize: 12 }}>Prix unitaire: <Text style={{ fontFamily: "mons-b" }}>{prix_unit}{currency}</Text></Text>
-                                    <Text style={{ fontFamily: "mons-e", fontSize: 12 }}>Quantité comm.: <Text style={{ fontFamily: "mons-b" }}>{qte}{unity || "---"}</Text></Text>
-                                    <Text style={{ fontFamily: "mons-e", fontSize: 12 }}>Prix total: <Text style={{ fontFamily: "mons-b", color: Colors.dangerColor }}>{prix_total}{currency || "---"}</Text></Text>
-                                </View>
-                                <View style={{ marginTop: 10, width: "50%" }}>
-                                    <Text style={{ fontFamily: "mons-e", fontSize: 12 }}>Type livr.: <Text style={{ fontFamily: "mons-b" }}>{type}</Text></Text>
-                                    <Text style={{ fontFamily: "mons-e", fontSize: 12 }}>Lieu livr.: <Text style={{ fontFamily: "mons-b" }}>{lieux || "---"}</Text></Text>
-                                    <Text style={{ fontFamily: "mons-e", fontSize: 12 }}>Client: <Text style={{ fontFamily: "mons-b", color: Colors.primaryColor }}>{nom} {postnom}</Text></Text>
-                                    <Text style={{ fontFamily: "mons-e", fontSize: 12 }}>Contact: <Text style={{ fontFamily: "mons-b", color: Colors.primaryColor }}>{phone}</Text></Text>
-                                </View>
+                            <View style={styles.infoRow}>
+                                <Text style={styles.infoLabel}>Date de commande: </Text>
+                                <Text style={styles.infoValue}>{formatDisplayDate(createdAt)}</Text>
+                            </View>
+
+                            <View style={styles.divider} />
+
+                            <View style={styles.infoRow}>
+                                <Text style={styles.infoLabel}>Produit: </Text>
+                                <Text style={styles.infoValue} numberOfLines={2} ellipsizeMode="tail">{produit || "—"}</Text>
+                            </View>
+                            <View style={styles.infoRow}>
+                                <Text style={styles.infoLabel}>Prix unitaire: </Text>
+                                <Text style={styles.infoValue}>{prix_unit}{currency}</Text>
+                            </View>
+                            <View style={styles.infoRow}>
+                                <Text style={styles.infoLabel}>Quantité comm.: </Text>
+                                <Text style={styles.infoValue}>{qte}{unity || "—"}</Text>
+                            </View>
+                            <View style={styles.infoRow}>
+                                <Text style={styles.infoLabel}>Prix total: </Text>
+                                <Text style={styles.infoValueTotal}>{`${prix_total}${currency || "--"}`}</Text>
                             </View>
                         </View>
-                        <View style={{ width: "10%", alignContent: "center", alignItems: "center", backgroundColor: Colors.pillColor, flexDirection: "column" }}>
+
+                        {/* Right column: Delivery info */}
+                        <View style={styles.cardRight}>
+                            <View style={styles.infoRow}>
+                                <Text style={styles.infoLabel}>Type livr.: </Text>
+                                <Text style={styles.infoValue}>{type}</Text>
+                            </View>
+                            <View style={styles.infoRow}>
+                                <Text style={styles.infoLabel}>Lieu livr.: </Text>
+                                <Text style={styles.infoValue} numberOfLines={2} ellipsizeMode="tail">{lieux || "—"}</Text>
+                            </View>
+                            <View style={styles.infoRow}>
+                                <Text style={styles.infoLabel}>Client: </Text>
+                                <Text style={[styles.infoValue, { color: Colors.primaryColor }]}>{nom} {postnom}</Text>
+                            </View>
+                            <View style={styles.infoRow}>
+                                <Text style={styles.infoLabel}>Contact: </Text>
+                                <Text style={[styles.infoValue, { color: Colors.primaryColor }]}>{phone}</Text>
+                            </View>
+                        </View>
+
+                        {/* Chevron */}
+                        <View style={styles.chevronWrapper}>
                             <Entypo name="chevron-right" size={24} color={Colors.primaryColor} />
                         </View>
                     </View>
@@ -126,100 +181,274 @@ export const HomeLivreurScreen = ({ navigation }) => {
     return (
         <>
             <StatusBar barStyle={"light-content"} backgroundColor={Colors.primaryColor} />
-            <View
-                style={{ paddingBottom: 20, backgroundColor: Consts.primaryColor }}
-            >
-                <View style={{ height: 190, paddingBottom: 5 }}>
-                    <View style={{ flexDirection: "row" }}>
-                        <View style={{ width: "70%", padding: 12, height: "auto" }}>
+            <View style={styles.container}>
+                {/* Fixed Header */}
+                <View style={styles.header}>
+                    <View style={styles.headerTop}>
+                        <View style={styles.headerLeft}>
                             <TouchableHighlight
-                                underlayColor={"transparent"}
+                                underlayColor="transparent"
                                 onPress={() => {
                                     navigation.navigate(routes['profilelivreur'])
                                 }}
                             >
-                                <View style={{ flexDirection: "row", alignContent: "center", alignItems: "center" }}>
-                                    <Text style={{ fontSize: 25, color: Consts.whiteColor, fontFamily: "mons", textTransform: "capitalize" }}>
-                                        {appname} | <Text style={{ fontFamily: "mons-e" }}>Livreur</Text>
+                                <View style={styles.headerTitleRow}>
+                                    <Text style={styles.headerTitle}>
+                                        {appname} | <Text style={styles.headerSubTitle}>Livreur</Text>
                                     </Text>
                                 </View>
                             </TouchableHighlight>
-                            <View style={{ flexDirection: "row", alignItems: "center" }}>
-                                <Ionicons name="calendar" color={Consts.whiteColor} style={{ paddingRight: 7 }} />
-                                <Text style={{ color: Consts.whiteColor, fontFamily: "mons-e", fontSize: 18 }}>{now()}</Text>
-                            </View>
-                            <View style={{ flexDirection: "row", alignItems: "center" }}>
-                                <MaterialIcons name="power-input" color={Consts.whiteColor} style={{ paddingRight: 7 }} />
-                                <Text style={{ color: Consts.whiteColor, fontFamily: "mons-e", fontSize: 18 }}>Compte actif</Text>
+                            <View style={styles.headerInfoRow}>
+                                <View style={styles.headerInfoItem}>
+                                    <Ionicons name="calendar" color={Consts.whiteColor} style={styles.headerIcon} />
+                                    <Text style={styles.headerInfoText}>{now()}</Text>
+                                </View>
+                                <View style={styles.headerInfoItem}>
+                                    <MaterialIcons name="power-input" color={Consts.whiteColor} style={styles.headerIcon} />
+                                    <Text style={styles.headerInfoText}>Compte actif</Text>
+                                </View>
                             </View>
                         </View>
-                        <View style={{ width: "30%", alignContent: "flex-end", alignItems: "flex-end", padding: 8 }}>
+                        <View style={styles.headerRight}>
                             <TouchableHighlight
                                 underlayColor={Consts.primaryColor}
-                                style={{ borderRadius: 12, alignItems: "center", padding: 0, alignContent: "center", justifyContent: "center" }}
+                                style={styles.refreshButton}
                                 onPress={_ => {
                                     __()
                                 }}>
-                                <Ionicons name="refresh-circle" size={62} color={Consts.whiteColor} style={{ padding: 12 }} />
+                                <Ionicons name="refresh-circle" size={52} color={Consts.whiteColor} style={styles.refreshIcon} />
                             </TouchableHighlight>
                         </View>
                     </View>
                     <TouchableHighlight
-                        underlayColor={"transparent"}
+                        underlayColor="transparent"
                         onPress={() => {
                             navigation.navigate(routes['aboutapp'])
                         }}
                     >
-                        <View style={{ width: "95%", alignSelf: "center", borderTopColor: Consts.pillColor, borderTopWidth: .6, flexDirection: "row", justifyContent: "center" }}>
-                            <View style={{ width: "80%", paddingHorizontal: 5, marginTop: 6 }}>
-                                <View style={{ marginTop: 10, alignContent: "center" }}>
-                                    <Text style={{ fontFamily: "mons-e", color: Consts.pillColor, textAlign: "center" }}>Commandes livrables</Text>
-                                    <Text style={{ fontFamily: "mons", color: Consts.pillColor, textAlign: "center", fontSize: 23 }}>{list.length} commande ( s )</Text>
-                                </View>
+                        <View style={styles.headerStats}>
+                            <View style={styles.headerStatItem}>
+                                <Text style={styles.headerStatLabel}>Commandes livrables</Text>
+                                <Text style={styles.headerStatValue}>{list.length} commande{list.length > 1 ? 's' : ''}</Text>
                             </View>
-                            {/* <View style={{ width: "50%", paddingHorizontal: 5, marginTop: 6, borderLeftWidth: .6, borderLeftColor: Consts.pillColor }}>
-                                <View style={{ marginTop: 10 }}>
-                                    <Text style={{ fontFamily: "mons-e", color: Consts.pillColor, textAlign: "center" }}>Toutes les commandes</Text>
-                                    <Text style={{ fontFamily: "mons", color: Consts.whiteColor, textAlign: "center" }}>
-                                        {list.length}
-                                    </Text>
-                                </View>
-                            </View> */}
                         </View>
                     </TouchableHighlight>
                 </View>
-            </View>
-            <View style={{ width: "100%", paddingHorizontal: 10, backgroundColor: Colors.whiteColor, flex: 1 }}>
-                <FlatList
-                    contentContainerStyle={{ paddingBottom: 40 }}
-                    showsVerticalScrollIndicator={false}
-                    ListEmptyComponent={<EmptyList />}
-                    refreshControl={<RefreshControl
-                        colors={[Colors.primaryColor]}
-                        refreshing={isloading}
-                        onRefresh={__}
-                    />}
-                    getItemLayout={getItemLayout}
-                    keyExtractor={keyExtractor}
-                    data={list}
-                    renderItem={({ item }) => <RenderItem item={item} />}
-                />
-            </View>
-            <DialogBox ref={ref} isOverlayClickClose={false} />
-            {/* <Spinner
-                overlayColor='rgba(0,0,0,.9)'
-                visible={isloading}
-                size={100}
-                color={Colors.primaryColor}
-                textContent={<View style={{ flexDirection: "column", alignContent: "center", alignItems: "center" }}>
-                    <Text style={{ fontSize: 25, fontFamily: "mons", color: Colors.primaryColor }}>Traitement en cours</Text>
-                    <Text style={{ fontFamily: "mons-e", color: Colors.primaryColor }}>Envoie de la requête de connexion en cours veuillez pationtez</Text>
-                </View>}
-                textStyle={{
-                    alignSelf: "center",
 
-                }}
-            /> */}
+                {/* Scrollable List Area */}
+                <View style={styles.listContainer}>
+                    <FlatList
+                        ref={ref}
+                        contentContainerStyle={styles.listContent}
+                        showsVerticalScrollIndicator={true}
+                        keyboardShouldPersistTaps="handled"
+                        ListEmptyComponent={<EmptyList />}
+                        refreshControl={<RefreshControl
+                            colors={[Colors.primaryColor]}
+                            refreshing={isloading}
+                            onRefresh={__}
+                        />}
+                        getItemLayout={getItemLayout}
+                        keyExtractor={keyExtractor}
+                        data={list}
+                        renderItem={({ item, index }) => <RenderItem item={item} index={index} />}
+                    />
+                </View>
+                <DialogBox ref={ref} isOverlayClickClose={false} />
+            </View>
         </>
     )
 }
+
+const styles = StyleSheet.create({
+    container: {
+        flex: 1,
+        backgroundColor: Colors.whiteColor,
+        minHeight: 0, // Critical for nested flex scrolling on web
+    },
+    header: {
+        backgroundColor: Consts.primaryColor,
+        paddingBottom: 0,
+        zIndex: 10, // Ensure header stays above scroll content
+    },
+    headerTop: {
+        height: 190,
+        paddingBottom: 5,
+    },
+    headerLeft: {
+        width: "70%",
+        padding: 12,
+        height: "auto",
+    },
+    headerTitleRow: {
+        flexDirection: "row",
+        alignContent: "center",
+        alignItems: "center",
+    },
+    headerTitle: {
+        fontSize: 25,
+        color: Consts.whiteColor,
+        fontFamily: "mons",
+        textTransform: "capitalize",
+    },
+    headerSubTitle: {
+        fontFamily: "mons-e",
+    },
+    headerInfoRow: {
+        flexDirection: "row",
+        alignItems: "center",
+        gap: 16,
+        marginTop: 8,
+        flexWrap: "wrap",
+    },
+    headerInfoItem: {
+        flexDirection: "row",
+        alignItems: "center",
+    },
+    headerIcon: {
+        paddingRight: 7,
+    },
+    headerInfoText: {
+        color: Consts.whiteColor,
+        fontFamily: "mons-e",
+        fontSize: 18,
+    },
+    headerRight: {
+        width: "30%",
+        alignContent: "flex-end",
+        alignItems: "flex-end",
+        padding: 8,
+    },
+    refreshButton: {
+        borderRadius: 12,
+        alignItems: "center",
+        padding: 0,
+        alignContent: "center",
+        justifyContent: "center",
+    },
+    refreshIcon: {
+        padding: 12,
+    },
+    headerStats: {
+        width: "95%",
+        alignSelf: "center",
+        borderTopColor: Consts.pillColor,
+        borderTopWidth: .6,
+        flexDirection: "row",
+        justifyContent: "center",
+    },
+    headerStatItem: {
+        width: "80%",
+        paddingHorizontal: 5,
+        marginTop: 6,
+    },
+    headerStatLabel: {
+        fontFamily: "mons-e",
+        color: Consts.pillColor,
+        textAlign: "center",
+    },
+    headerStatValue: {
+        fontFamily: "mons",
+        color: Consts.pillColor,
+        textAlign: "center",
+        fontSize: 23,
+    },
+    listContainer: {
+        flex: 1,
+        minHeight: 0, // Critical for FlatList to scroll properly
+        backgroundColor: Colors.whiteColor,
+    },
+    listContent: {
+        paddingHorizontal: CARD_HORIZONTAL_PADDING,
+        paddingBottom: isWeb ? 100 : 80, // Extra space for web tab bar + safe area
+        maxWidth: CONTENT_MAX_WIDTH,
+        width: '100%',
+        alignSelf: 'center',
+    },
+    card: {
+        backgroundColor: Colors.pillColor,
+        borderRadius: 12,
+        marginTop: 12,
+        elevation: 3,
+        shadowColor: '#000',
+        shadowOffset: { width: 0, height: 2 },
+        shadowOpacity: 0.1,
+        shadowRadius: 4,
+        overflow: 'hidden',
+    },
+    cardHeader: {
+        flexDirection: "row",
+        justifyContent: "flex-end",
+        alignItems: "center",
+        paddingHorizontal: 16,
+        paddingTop: 12,
+        paddingBottom: 8,
+    },
+    stateBadge: {
+        fontFamily: "mons-b",
+        fontSize: 13,
+        color: Colors.whiteColor,
+        paddingHorizontal: 10,
+        paddingVertical: 4,
+        borderRadius: 20,
+        textTransform: "capitalize",
+    },
+    cardContent: {
+        flexDirection: "row",
+        flexWrap: "wrap",
+        padding: 16,
+        backgroundColor: Colors.pillColor,
+    },
+    cardLeft: {
+        width: "100%",
+        flex: 1,
+        minWidth: 280,
+        marginBottom: 12,
+    },
+    cardRight: {
+        width: "100%",
+        flex: 1,
+        minWidth: 280,
+    },
+    chevronWrapper: {
+        position: 'absolute',
+        right: 16,
+        bottom: 16,
+        width: 10,
+    },
+    infoRow: {
+        flexDirection: "row",
+        flexWrap: "wrap",
+        alignItems: "flex-start",
+        marginBottom: 8,
+        gap: 6,
+    },
+    infoLabel: {
+        fontFamily: "mons-e",
+        fontSize: 13,
+        color: Colors.textColor || '#6B7280',
+        flexShrink: 0,
+    },
+    infoValue: {
+        fontFamily: "mons-b",
+        fontSize: 13,
+        color: Colors.textColor || '#1F2937',
+        flex: 1,
+        flexWrap: "wrap",
+    },
+    infoValueTotal: {
+        fontFamily: "mons-b",
+        fontSize: 13,
+        color: Colors.dangerColor,
+        fontWeight: 'bold',
+        flex: 1,
+        flexWrap: "wrap",
+    },
+    divider: {
+        borderBottomWidth: 1,
+        borderBottomColor: Colors.borderColor || '#E5E7EB',
+        marginVertical: 10,
+    },
+});
+
+export default HomeLivreurScreen;

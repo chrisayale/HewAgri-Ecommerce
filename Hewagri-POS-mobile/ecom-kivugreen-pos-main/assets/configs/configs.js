@@ -1,5 +1,5 @@
 // API Configuration
-// Priority: localStorage > URL param > window.__ENV__ > meta tag > auto-detect ngrok > default localhost > EXPO_PUBLIC_API_ENDPOINT (build-time fallback)
+// Priority: localStorage > URL param > window.__ENV__ > meta tag > EXPO_PUBLIC_BACKEND_URL/EXPO_PUBLIC_API_ENDPOINT (build-time) > auto-detect ngrok > default localhost
 const getApiEndpoint = () => {
   // 0. User-configured override (localStorage - survives reloads, per device)
   if (typeof window !== 'undefined') {
@@ -35,36 +35,54 @@ const getApiEndpoint = () => {
     }
   }
 
-  // 4. Auto-detect when running via ngrok (same tunnel for frontend + backend)
+  // 4. Build-time environment variable for BACKEND URL (EXPO_PUBLIC_BACKEND_URL takes precedence)
+  // This allows setting a dedicated backend ngrok URL different from frontend ngrok
+  if (typeof process !== 'undefined' && process.env?.EXPO_PUBLIC_BACKEND_URL) {
+    const backendUrl = process.env.EXPO_PUBLIC_BACKEND_URL;
+    // Only use if it's not the local dev default (avoids baking localhost into production)
+    if (backendUrl !== "http://localhost:3002" && backendUrl !== "http://127.0.0.1:3002") {
+      console.log('[Config] Using EXPO_PUBLIC_BACKEND_URL (build-time):', backendUrl);
+      return backendUrl;
+    }
+  }
+
+  // 5. Build-time environment variable (Expo/React Native) - EXPO_PUBLIC_API_ENDPOINT as fallback
+  if (typeof process !== 'undefined' && process.env?.EXPO_PUBLIC_API_ENDPOINT) {
+    const buildTimeEndpoint = process.env.EXPO_PUBLIC_API_ENDPOINT;
+    // Use if it's a public URL (ngrok, production domain) or explicitly not localhost
+    // Check for ngrok domains, or any non-localhost/non-private-IP URL
+    const isLocalDev = buildTimeEndpoint === "http://localhost:3002"
+      || buildTimeEndpoint === "http://127.0.0.1:3002"
+      || buildTimeEndpoint.startsWith("http://localhost:")
+      || buildTimeEndpoint.startsWith("http://127.0.0.1:")
+      || buildTimeEndpoint.startsWith("http://0.0.0.0:")
+      || buildTimeEndpoint.startsWith("http://[::1]:");
+    const isPublicNgrok = buildTimeEndpoint.includes('.ngrok.io')
+      || buildTimeEndpoint.includes('.ngrok-free.app')
+      || buildTimeEndpoint.includes('.ngrok.app');
+
+    if (!isLocalDev || isPublicNgrok) {
+      console.log('[Config] Using EXPO_PUBLIC_API_ENDPOINT (build-time):', buildTimeEndpoint);
+      return buildTimeEndpoint;
+    }
+    console.log('[Config] Ignoring EXPO_PUBLIC_API_ENDPOINT (local dev default):', buildTimeEndpoint);
+  }
+
+  // 6. Auto-detect when running via ngrok (same tunnel for frontend + backend) - LAST RESORT
   if (typeof window !== 'undefined') {
     const hostname = window.location.hostname;
     const isNgrok = hostname.endsWith('.ngrok.io') || hostname.endsWith('.ngrok-free.app') || hostname.endsWith('.ngrok.app');
 
     if (isNgrok) {
       // Default: assume backend is on same ngrok domain (shared tunnel with path routing)
-      console.log('[Config] Running on ngrok, using same origin for API:', window.location.origin);
+      console.log('[Config] Running on ngrok, using same origin for API (fallback):', window.location.origin);
       return window.location.origin;
     }
   }
 
-  // 5. Default for local development
+  // 7. Default for local development
   console.log('[Config] Using default localhost:3002');
-  const defaultEndpoint = "http://localhost:3002";
-
-  // 6. Build-time environment variable (Expo/React Native) - only as fallback
-  // This allows production builds to set a default, but runtime config takes precedence
-  if (typeof process !== 'undefined' && process.env?.EXPO_PUBLIC_API_ENDPOINT) {
-    const buildTimeEndpoint = process.env.EXPO_PUBLIC_API_ENDPOINT;
-    // Only use build-time value if it's not the local dev default
-    // (avoids baking localhost into production bundles)
-    if (buildTimeEndpoint !== "http://localhost:3002" && buildTimeEndpoint !== "http://127.0.0.1:3002") {
-      console.log('[Config] Using EXPO_PUBLIC_API_ENDPOINT (build-time):', buildTimeEndpoint);
-      return buildTimeEndpoint;
-    }
-    console.log('[Config] Ignoring EXPO_PUBLIC_API_ENDPOINT (local dev default), using:', defaultEndpoint);
-  }
-
-  return defaultEndpoint;
+  return "http://localhost:3002";
 };
 
 export const endpoint = getApiEndpoint();

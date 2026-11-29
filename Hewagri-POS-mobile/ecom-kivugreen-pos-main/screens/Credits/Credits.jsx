@@ -88,56 +88,55 @@ import DatePicker from "react-native-date-picker";
 import { useWindowDimensions } from "react-native";
 
 // Web-compatible DatePicker fallback
-const WebDatePicker = React.forwardRef(
-  ({ open, date, onConfirm, onCancel, ...props }, ref) => {
-    const [localDate, setLocalDate] = React.useState(date);
-    const inputRef = React.useRef(null);
+const WebDatePicker = ({ open, date, onConfirm, onCancel, ...props }) => {
+  const [localDate, setLocalDate] = React.useState(date);
+  const inputRef = React.useRef(null);
 
-    // Expose focus method to parent
-    React.useImperativeHandle(ref, () => ({
-      focus: () => {
-        inputRef.current?.focus();
-      },
-    }));
+  const handleChange = (e) => {
+    const newDate = new Date(e.target.value);
+    setLocalDate(newDate);
+    onConfirm(newDate);
+  };
 
-    React.useEffect(() => {
-      if (open && inputRef.current) {
-        inputRef.current.focus();
-      }
-    }, [open]);
+  const handleBlur = (e) => {
+    // Don't call onCancel immediately on blur, let the user pick a date
+    // onCancel will be called when the picker closes or user clicks away
+  };
 
-    const handleChange = (e) => {
-      const newDate = new Date(e.target.value);
-      setLocalDate(newDate);
-      onConfirm(newDate);
-    };
-
-    const handleBlur = (e) => {
-      // Don't call onCancel immediately on blur, let the user pick a date
-      // onCancel will be called when the picker closes or user clicks away
-    };
-
-    if (Platform.OS !== "web") {
-      return null;
+  // Focus on mount (only on web when open)
+  React.useEffect(() => {
+    if (Platform.OS === "web" && open && inputRef.current) {
+      inputRef.current.focus();
     }
+  }, [open]);
 
-    return (
-      <View style={styles.webDatePickerContainer}>
-        <input
-          ref={inputRef}
-          type="date"
-          value={localDate ? localDate.toISOString().split("T")[0] : ""}
-          onChange={handleChange}
-          onBlur={handleBlur}
-          style={styles.webDateInput}
-        />
-      </View>
-    );
-  },
-);
+  if (Platform.OS !== "web") {
+    return null;
+  }
 
-WebDatePicker.displayName = "WebDatePicker";
+  // Only render when open to avoid issues with native date picker
+  if (!open) {
+    return null;
+  }
 
+  // Use a safe wrapper to avoid "Unexpected text node" errors on React Native Web
+  // The native <input type="date"> is rendered inside a View (div on web)
+  // Ensure no text nodes can leak by using a proper React element structure
+  return (
+    <View style={styles.webDatePickerContainer} pointerEvents="box-none">
+      <input
+        ref={inputRef}
+        type="date"
+        value={localDate ? localDate.toISOString().split("T")[0] : ""}
+        onChange={handleChange}
+        onBlur={handleBlur}
+        style={styles.webDateInput}
+        // Prevent any text node issues by ensuring proper attributes
+        autoComplete="off"
+      />
+    </View>
+  );
+};
 export const CreditsScreen = ({ route, navigation }) => {
   const { width, height } = useWindowDimensions();
   const isWeb = Platform.OS === "web";
@@ -181,7 +180,6 @@ export const CreditsScreen = ({ route, navigation }) => {
   const [open, setOpen] = React.useState(false);
   const [date, setDate] = React.useState(new Date());
   const ref = React.useRef();
-  const webDatePickerRef = React.useRef();
 
   // Scanner state
   const [showScanner, setShowScanner] = React.useState(false);
@@ -1156,8 +1154,7 @@ export const CreditsScreen = ({ route, navigation }) => {
             ) : codeSearchResults.length > 0 ? (
               <>
                 <Text style={styles.resultsTitle}>
-                  {codeSearchResults.length} correspondance
-                  {codeSearchResults.length > 1 ? "s" : ""} trouvée
+                  {`${codeSearchResults.length} correspondance${codeSearchResults.length > 1 ? "s" : ""} trouvée`}
                 </Text>
                 <View style={styles.resultsListContainer}>
                   {codeSearchResults.map((item, index) => (
@@ -1323,8 +1320,7 @@ export const CreditsScreen = ({ route, navigation }) => {
             ) : nameSearchResults.length > 0 ? (
               <>
                 <Text style={styles.resultsTitle}>
-                  {nameSearchResults.length} membre
-                  {nameSearchResults.length > 1 ? "s" : ""} trouvé
+                  {`${nameSearchResults.length} membre${nameSearchResults.length > 1 ? "s" : ""} trouvé`}
                 </Text>
                 <View style={styles.resultsListContainer}>
                   {nameSearchResults.map((item, index) => (
@@ -1967,7 +1963,6 @@ export const CreditsScreen = ({ route, navigation }) => {
 
                           {/* Web DatePicker fallback */}
                           <WebDatePicker
-                            ref={webDatePickerRef}
                             open={open}
                             date={date}
                             onConfirm={(date) => {
@@ -2018,13 +2013,6 @@ export const CreditsScreen = ({ route, navigation }) => {
                               }}
                               onPress={() => {
                                 setOpen(!open);
-                                // On web, focus the date input to open the native browser date picker
-                                if (
-                                  Platform.OS === "web" &&
-                                  webDatePickerRef.current
-                                ) {
-                                  webDatePickerRef.current.focus();
-                                }
                               }}
                               activeOpacity={0.8}
                             >

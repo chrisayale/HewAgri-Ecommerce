@@ -345,7 +345,7 @@ export const ProfileLivreurScreen = ({ navigation }) => {
                         <TouchableHighlight
                             style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between"  }}
                             underlayColor={Colors.whiteColor}
-                            onPress={() => { navigation.navigate("settings") }}
+                            onPress={() => { navigation.navigate(routes['settings']) }}
                         >
                             <>
                                 <View style={{ flexDirection: "row", alignContent: "center", alignItems: "center" }}>
