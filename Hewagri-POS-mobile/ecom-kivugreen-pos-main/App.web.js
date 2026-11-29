@@ -12,6 +12,7 @@ import Toast from 'react-native-toast-message';
 import { Searchscreen } from './screens/SearchScreen/SearchScreen';
 import { AboutScreen } from './screens/About/AboutScreen';
 import { BarcodereaderScreen } from './screens/Barcodereader/BarcodeReaderScreen';
+import { QrcodeReaderScreen } from './screens/Qrcodereader/QrcodeReaderScreen';
 import { RNPrintExample } from './screens/Print/PrintScreen';
 import { routes } from './assets/helper/helper.routes';
 import { ApprovisionnemtScreen } from './screens/Approvisionnement/Appro';
@@ -60,6 +61,8 @@ import { DetailsCreditScreen } from './screens/Credits/Detailscredit';
 import { ListeCreditsByUserScreen } from './screens/Credits/ListeCreditByUserScreen';
 import { ApprovionnementScreen } from './screens/Approvisionnement/Approvisionnnement';
 import { StoreStateScreen } from './screens/Stock/Storestate';
+import { MemberMiniDashboard } from './screens/MemberDashboard/MemberMiniDashboard';
+import { MemberDetailedStats } from './screens/MemberDashboard/MemberDetailedStats';
 
 const Stack = createNativeStackNavigator();
 
@@ -99,6 +102,7 @@ export default function App() {
           <Stack.Screen name={routes['commandesdone']} component={CommandeslistebystateScreen} />
           <Stack.Screen name={routes['detailscommande']} component={DetailscommandeScreen} />
           <Stack.Screen name={routes['qrcodereader']} component={BarcodereaderScreen} />
+          <Stack.Screen name={routes['qrcodemember']} component={QrcodeReaderScreen} />
           <Stack.Screen name={routes['homelivreur']} component={HomeLivreurScreen} />
           <Stack.Screen name={routes['home']} component={HomeScreen} />
           <Stack.Screen name={routes['profilelivreur']} component={ProfileLivreurScreen} />
@@ -111,6 +115,8 @@ export default function App() {
           <Stack.Screen name={routes['detailscredit']} component={DetailsCreditScreen} />
           <Stack.Screen name={routes['storagemaker']} component={ApprovionnementScreen} />
           <Stack.Screen name={routes['storagestate']} component={StoreStateScreen} />
+          <Stack.Screen name={routes['memberdashboard']} component={MemberMiniDashboard} />
+          <Stack.Screen name={routes['memberdetailedstats']} component={MemberDetailedStats} />
         </Stack.Navigator>
       </NavigationContainer>
       <Toast config={{ position: 'top', visibilityTime: 3000 }} />

@@ -15,6 +15,7 @@ import Spinner from 'react-native-loading-spinner-overlay';
 import DialogBox from 'react-native-dialogbox';
 import { TouchableHighlight } from 'react-native';
 import { Dims } from '../../assets/dimensions/Dimemensions';
+import { routes } from '../../assets/helper/helper.routes';
 
 const ITEM_HEIGHT = 50;
 
@@ -37,20 +38,52 @@ export const Memberslist = ({ route, navigation }) => {
             const { __tbl_ecom_hasmembers, email, id, nom, postnom, phone, prenom } = item || {};
             const { carte, createdAt, date_expiration, date_expiration_unix, id: asid, updatedAt } = __tbl_ecom_hasmembers || {};
 
+            // Prepare member data in the same format as QR code flow
+            const memberData = {
+                id,
+                nom,
+                postnom,
+                prenom,
+                phone,
+                email,
+                __tbl_ecom_hasmember: {
+                    id: asid,
+                    carte,
+                    date_expiration,
+                    date_expiration_unix,
+                    createdAt,
+                    updatedAt,
+                    is_payed: __tbl_ecom_hasmembers?.is_payed,
+                }
+            };
+
+            const handleDetailPress = () => {
+                navigation.navigate(routes['memberdashboard'], { memberData });
+            };
+
             return (
                 <TouchableHighlight
                     underlayColor={"transparent"}
                     onPress={() => {
                         const memberInfo = `ID Membre: ${asid || "---"}\nMembre depuis: ${createdAt || "---"}\nNom: ${nom || "---"}\nPostnom: ${postnom || "---"}\nPrénom: ${prenom || "---"}\nTéléphone: ${phone || "---"}\nEmail: ${trucString({ nomItem: email, longueurMax: 20 }) || "---"}\nDate d'expiration: ${date_expiration || "---"}`;
-                        ref.current.tip({
+                        ref.current.confirm({
                             title: "Informations sur le membre",
                             content: memberInfo,
-                            btn: {
-                                text: 'OK',
+                            ok: {
+                                text: 'Détail',
                                 style: {
-                                    color: Colors.primaryColor,
-                                    fontFamily: 'mons'
-                                }
+                                    fontFamily: 'mons-b',
+                                    color: Colors.primaryColor
+                                },
+                                callback: handleDetailPress
+                            },
+                            cancel: {
+                                text: 'Fermer',
+                                style: {
+                                    fontFamily: 'mons-e',
+                                    color: Colors.greyColor
+                                },
+                                callback: () => {}
                             }
                         });
                     }}

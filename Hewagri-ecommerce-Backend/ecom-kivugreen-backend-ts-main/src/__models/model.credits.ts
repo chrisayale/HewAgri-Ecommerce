@@ -14,7 +14,16 @@ export const Credits = connect.define<Credit>('__tbl_ecom_credits', {
     },
     id_cooperative: DataTypes.INTEGER,
     createdat: DataTypes.DATE,
-    id_user: DataTypes.INTEGER,
+    id_user: {
+        type: DataTypes.INTEGER,
+        allowNull: true,
+        defaultValue: null
+    },
+    type_credit: {
+        type: DataTypes.ENUM('cooperative', 'member'),
+        allowNull: false,
+        defaultValue: 'member'
+    },
     montant: DataTypes.FLOAT,
     currency: DataTypes.STRING,
     motif: DataTypes.STRING,

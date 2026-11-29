@@ -191,8 +191,8 @@ export const __controllersCredits = {
         }
     },
     listbyuser: async (req: Request, res: Response) => {
-        const { id_cooperative:status } = req.params
-        if (!status) return Responder(res, HttpStatusCode.NoContent, "This request must have at least status")
+        const { id_member } = req.params
+        if (!id_member) return Responder(res, HttpStatusCode.NoContent, "This request must have at least id_member")
         try {
             Credits.belongsTo(Users, { foreignKey: "id_user" })
             Credits.belongsTo(Cooperatives, { foreignKey: "id_cooperative" })
@@ -200,7 +200,7 @@ export const __controllersCredits = {
 
             Credits.findAndCountAll({
                 where: {
-                    id_user: status
+                    id_user: id_member
                 },
                 order: [
                     ['id', 'DESC']
@@ -316,8 +316,16 @@ export const __controllersCredits = {
         }
     },
     add: async (req: Request, res: Response,) => {
-        const { id_cooperative, id_member, montant, currency, motif, periode_remboursement } = req.body;
+        const { id_cooperative, id_member, montant, currency, motif, periode_remboursement, type_credit } = req.body;
         if (!id_cooperative || !montant || !currency || !motif || !periode_remboursement) return Responder(res, HttpStatusCode.NotAcceptable, "This request must have at least !id_cooperative  || !montant || !currency || !motif || !periode_remboursement")
+
+        // Determine credit type: 'cooperative' if no member specified, 'member' otherwise
+        // For cooperative credit: id_member must be null, type_credit = 'cooperative'
+        // For member credit: id_member is required, type_credit = 'member'
+        const isCooperativeCredit = !id_member || type_credit === 'cooperative';
+        const creditType = isCooperativeCredit ? 'cooperative' : 'member';
+        const finalIdMember = isCooperativeCredit ? null : parseInt(id_member);
+
         const _ = date()
         try {
             Credits.create({
@@ -325,7 +333,8 @@ export const __controllersCredits = {
                 montant: parseFloat(montant),
                 currency: String(currency).toUpperCase(),
                 motif: capitalizeWords({ text: motif }),
-                id_user: id_member || null,
+                id_user: finalIdMember,
+                type_credit: creditType,
                 periode_remboursement: parseInt(periode_remboursement),
                 status: 0,
                 createdat: _ as any,

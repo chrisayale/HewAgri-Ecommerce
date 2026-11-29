@@ -1,0 +1,206 @@
+import { Request, Response, NextFunction } from 'express';
+import { Hasmembers } from '../__models/model.hasmembers';
+import { Credits } from '../__models/model.credits';
+import { Stocks } from '../__models/model.stocks';
+import { Historiquesmembersstocks } from '../__models/model.histories';
+import { Cooperatives } from '../__models/model.cooperatives';
+import { Responder } from '../__helpers/helper.responseserver';
+import { HttpStatusCode } from '../__enums/enum.httpsstatuscode';
+
+// Map des modèles pour accès dynamique
+const MODEL_MAP: Record<string, any> = {
+  Credits,
+  Stocks,
+  Historiquesmembersstocks,
+  Cooperatives,
+  Hasmembers,
+};
+
+export const cooperativeIsolation = {
+  /**
+   * Middleware pour les ressources ayant un champ id_cooperative direct
+   * (Credits, Stocks, Histories)
+   */
+  resource: (resourceModelName: string, resourceIdField = 'id_cooperative') => {
+    return async (req: Request, res: Response, next: NextFunction) => {
+      const { currentuser } = req as any;
+      const userCoopId = currentuser?.id_cooperative;
+      const userRoles = currentuser?.roles || [];
+
+      // Super admin (rôle 1) : pas de restriction
+      if (userRoles.includes(1)) {
+        return next();
+      }
+
+      // Vérifier que l'utilisateur a une coopérative associée
+      if (!userCoopId) {
+        return Responder(res, HttpStatusCode.Forbidden, "Aucune coopérative associée à votre compte. Contactez l'administrateur.");
+      }
+
+      // Récupérer l'ID de la ressource depuis params, body ou query
+      const resourceId = req.params.id
+        || req.params.idcredit
+        || req.params.idstock
+        || req.params.idhistory
+        || req.body[resourceIdField]
+        || req.query[resourceIdField];
+
+      if (resourceId) {
+        const Model = MODEL_MAP[resourceModelName];
+        if (!Model) {
+          console.error(`[cooperativeIsolation] Modèle inconnu: ${resourceModelName}`);
+          return next(); // Laisser passer si modèle inconnu (fallback)
+        }
+
+        try {
+          const resource = await Model.findOne({
+            where: { id: parseInt(resourceId) },
+            attributes: ['id', resourceIdField]
+          });
+
+          if (resource && resource[resourceIdField] !== userCoopId) {
+            return Responder(res, HttpStatusCode.Forbidden,
+              `Accès refusé : cette ressource appartient à une autre coopérative (${resource[resourceIdField]} vs ${userCoopId})`);
+          }
+        } catch (error) {
+          console.error('[cooperativeIsolation.resource] Erreur:', error);
+          return Responder(res, HttpStatusCode.InternalServerError, "Erreur lors de la vérification d'accès");
+        }
+      }
+
+      next();
+    };
+  },
+
+  /**
+   * Middleware pour les membres (relation via Hasmembers -> Cooperatives)
+   */
+  member: async (req: Request, res: Response, next: NextFunction) => {
+    const { currentuser } = req as any;
+    const userCoopId = currentuser?.id_cooperative;
+    const userRoles = currentuser?.roles || [];
+
+    // Super admin : pas de restriction
+    if (userRoles.includes(1)) {
+      return next();
+    }
+
+    // Vérifier que l'utilisateur a une coopérative associée
+    if (!userCoopId) {
+      return Responder(res, HttpStatusCode.Forbidden, "Aucune coopérative associée à votre compte.");
+    }
+
+    // Récupérer l'identifiant du membre (id ou carte NFC)
+    const memberIdentifier = req.params.idmember
+      || req.params.id
+      || req.body.id_member
+      || req.body.carte
+      || req.query.carte;
+
+    if (memberIdentifier) {
+      try {
+        const where = isNaN(Number(memberIdentifier))
+          ? { carte: memberIdentifier }
+          : { id: parseInt(memberIdentifier) };
+
+        const member = await Hasmembers.findOne({
+          where,
+          attributes: ['id', 'TblEcomCooperativeId', 'carte']
+        });
+
+        if (member && member.TblEcomCooperativeId !== userCoopId) {
+          return Responder(res, HttpStatusCode.Forbidden,
+            `Ce membre n'appartient pas à votre coopérative (coop: ${member.TblEcomCooperativeId}, vous: ${userCoopId})`);
+        }
+      } catch (error) {
+        console.error('[cooperativeIsolation.member] Erreur:', error);
+        return Responder(res, HttpStatusCode.InternalServerError, "Erreur lors de la vérification du membre");
+      }
+    }
+
+    next();
+  },
+
+  /**
+   * Middleware pour injecter automatiquement le filtre coopérative dans les requêtes LIST
+   * À utiliser sur tous les endpoints de liste (GET /list, /history, etc.)
+   */
+  listFilter: (req: Request, res: Response, next: NextFunction) => {
+    const { currentuser } = req as any;
+    const userCoopId = currentuser?.id_cooperative;
+    const userRoles = currentuser?.roles || [];
+
+    // Super admin : pas de filtre (voit tout)
+    if (userRoles.includes(1)) {
+      req.cooperativeFilter = null; // null = pas de filtre
+      return next();
+    }
+
+    // Vérifier que l'utilisateur a une coopérative associée
+    if (!userCoopId) {
+      return Responder(res, HttpStatusCode.Forbidden, "Aucune coopérative associée à votre compte.");
+    }
+
+    // Injecter le filtre pour que les contrôleurs l'utilisent
+    req.cooperativeFilter = { id_cooperative: userCoopId };
+    next();
+  },
+
+  /**
+   * Middleware pour valider le type_credit selon le rôle
+   * Seul un admin/manager (rôles 1,2,3) peut créer/modifier des crédits 'cooperative'
+   */
+  validateCreditType: (req: Request, res: Response, next: NextFunction) => {
+    const { currentuser } = req as any;
+    const { type_credit } = req.body;
+    const userRoles = currentuser?.roles || [];
+
+    // Si type_credit n'est pas fourni, laisser passer (validation ailleurs)
+    if (!type_credit) {
+      return next();
+    }
+
+    // Vérifier les droits pour 'cooperative'
+    if (type_credit === 'cooperative') {
+      const canManageCoopCredits = userRoles.some((r: number) => [1, 2, 3].includes(r));
+      if (!canManageCoopCredits) {
+        return Responder(res, HttpStatusCode.Forbidden,
+          "Seuls les administrateurs et managers de coopérative peuvent créer des crédits de type 'cooperative'");
+      }
+    }
+
+    // Pour 'membre', tout utilisateur authentifié avec coopérative peut créer
+    if (type_credit === 'membre') {
+      if (!currentuser?.id_cooperative && !userRoles.includes(1)) {
+        return Responder(res, HttpStatusCode.Forbidden, "Aucune coopérative associée pour créer un crédit membre");
+      }
+    }
+
+    next();
+  },
+
+  /**
+   * Utilitaire : forcer l'id_cooperative dans le body depuis le token utilisateur
+   * À appeler dans les contrôleurs avant create/update
+   */
+  enforceCooperativeId: (req: Request) => {
+    const { currentuser } = req as any;
+    const userCoopId = currentuser?.id_cooperative;
+    const userRoles = currentuser?.roles || [];
+
+    if (userRoles.includes(1)) {
+      // Super admin : utiliser l'id_cooperative du body s'il est fourni
+      return req.body.id_cooperative;
+    }
+
+    if (!userCoopId) {
+      throw new Error("Aucune coopérative associée à l'utilisateur");
+    }
+
+    // Forcer l'id_cooperative de l'utilisateur (ignorer celui du body)
+    req.body.id_cooperative = userCoopId;
+    return userCoopId;
+  },
+};
+
+export default cooperativeIsolation;

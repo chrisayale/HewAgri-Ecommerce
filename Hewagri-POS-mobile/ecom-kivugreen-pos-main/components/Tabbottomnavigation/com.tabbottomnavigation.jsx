@@ -112,7 +112,7 @@ const WebTabBar = ({ state, descriptors, navigation }) => {
       {/* Center floating button - absolutely positioned via webFloatingButton style */}
       <FloatingActionButton
         navigation={navigation}
-        onPress={() => navigation.navigate(isLivreur ? routes['getcommande'] : routes['nfcreader'])}
+        onPress={() => navigation.navigate(isLivreur ? routes['getcommande'] : routes['qrcodemember'])}
       />
     </View>
   );
@@ -168,12 +168,12 @@ export const TabBottom = ({ navigation }) => {
 
   const handleFABPress = () => {
     // Route based on user type:
-    // - Coop Admin (typeaccount=2): NFC reader for member card scanning
+    // - Coop Admin (typeaccount=2): QR code scanner for member card scanning
     // - Livreur (typeaccount=1): QR scanner for order pickup
     if (isLivreur) {
-      navigation.navigate(routes['getcommande']); // LivreurgotScreen - QR scanner
+      navigation.navigate(routes['getcommande']); // LivreurgotScreen - QR scanner for orders
     } else {
-      navigation.navigate(routes['nfcreader']); // NfcreaderScreen - NFC card reader for Coop Admin
+      navigation.navigate(routes['qrcodemember']); // QrcodeReaderScreen - QR camera scanner for member cards
     }
   };
 

@@ -37,8 +37,11 @@ export const routes = {
     aboutapp: 'app-about-app',
     detailscommande: 'app-detail-commande',
     qrcodereader: 'app-qrcode-reader',
+    qrcodemember: 'app-qrcode-member-reader',
     homelivreur: 'app-home-livreur',
     profilelivreur: 'app-profile-livreur',
     getcommande: 'app-getcommande-livreur',
     nfcreader: 'app-nfc-reader',
+    memberdashboard: 'app-member-mini-dashboard',
+    memberdetailedstats: 'app-member-detailed-stats',
 }

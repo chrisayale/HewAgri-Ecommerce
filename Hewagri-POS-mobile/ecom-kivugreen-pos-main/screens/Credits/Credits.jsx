@@ -123,7 +123,7 @@ const WebDatePicker = ({ open, date, onConfirm, onCancel, ...props }) => {
   // The native <input type="date"> is rendered inside a View (div on web)
   // Ensure no text nodes can leak by using a proper React element structure
   return (
-    <View style={styles.webDatePickerContainer} pointerEvents="box-none">
+    <View style={styles.webDatePickerContainer}>
       <input
         ref={inputRef}
         type="date"
@@ -359,14 +359,35 @@ export const CreditsScreen = ({ route, navigation }) => {
       motif,
       periode_remboursement,
     } = values;
+
+    // Determine if this is a cooperative credit (step 0) or member credit (step 1)
+    const isCooperativeCredit = step === 0;
+
     const data = {
       ...values,
       id_cooperative: idcooperative,
-      id_member: !isNaN(parseInt(customer)) ? parseInt(customer) : undefined,
+      // For cooperative credit: explicitly send null id_member and type_credit='cooperative'
+      // For member credit: send member ID and type_credit='member'
+      id_member: isCooperativeCredit ? null : (!isNaN(parseInt(customer)) ? parseInt(customer) : null),
+      type_credit: isCooperativeCredit ? 'cooperative' : 'member',
       periode_remboursement: parseInt(periode_remboursement),
       montant: parseFloat(montant),
     };
-    if (isNaN(customer)) delete data["id_member"];
+
+    // Ensure id_member is explicitly null for cooperative credits
+    if (isCooperativeCredit) {
+      data.id_member = null;
+    } else if (isNaN(customer)) {
+      // For member credit, member selection is required
+      Snackbar.show({
+        text: "Veuillez sélectionner un membre pour cette demande de crédit",
+        duration: Snackbar.LENGTH_LONG,
+        backgroundColor: Colors.dangerColor,
+      });
+      setisloading(false);
+      return;
+    }
+
     setisloading(true);
     onRunExternalRQST(
       {
@@ -387,6 +408,11 @@ export const CreditsScreen = ({ route, navigation }) => {
               duration: Snackbar.LENGTH_LONG,
               backgroundColor: Colors.successColor,
             });
+            // Reset form on success
+            if (!isCooperativeCredit) {
+              setcustomer({});
+              setrescann(true);
+            }
           } else {
             Snackbar.show({
               text: "Erreur d'enregistrement vient de se produire !, réessayer un peu plus tard; en entrant des informations valides ",
@@ -1784,82 +1810,111 @@ export const CreditsScreen = ({ route, navigation }) => {
                                   maxWidth: 120,
                                 }}
                               >
-                                <SelectDropdown
-                                  data={[{ id: "CDF" }, { id: "USD" }]}
-                                  onSelect={(selectedItem, index) => {
-                                    const { id } = selectedItem;
-                                    handleChange("currency")(`${id}`);
-                                  }}
-                                  renderButton={(selectedItem, isOpened) => {
-                                    return (
-                                      <View
-                                        style={{
-                                          width: "100%",
-                                          height: inputHeight,
-                                          backgroundColor:
-                                            Colors.surface.primary,
-                                          borderWidth: 1,
-                                          borderColor: Colors.border.main,
-                                          borderRadius: BorderRadius.input,
-                                          flexDirection: "row",
-                                          justifyContent: "space-between",
-                                          alignItems: "center",
-                                          paddingHorizontal: Spacing.md,
-                                        }}
-                                      >
-                                        <Text
+                                {isWeb ? (
+                                  // Web-compatible native select to avoid text node issues
+                                  <select
+                                    style={{
+                                      width: "100%",
+                                      height: inputHeight,
+                                      backgroundColor: Colors.surface.primary,
+                                      borderWidth: 1,
+                                      borderColor: Colors.border.main,
+                                      borderRadius: BorderRadius.input,
+                                      paddingHorizontal: Spacing.md,
+                                      fontFamily: "mons-b",
+                                      color: Colors.primary[500],
+                                      fontSize: inputFontSize,
+                                      appearance: "none",
+                                    }}
+                                    value={values.currency || ""}
+                                    onChange={(e) =>
+                                      handleChange("currency")(e.target.value)
+                                    }
+                                  >
+                                    <option value="" disabled>
+                                      Devise
+                                    </option>
+                                    <option value="CDF">CDF</option>
+                                    <option value="USD">USD</option>
+                                  </select>
+                                ) : (
+                                  <SelectDropdown
+                                    data={[{ id: "CDF" }, { id: "USD" }]}
+                                    onSelect={(selectedItem, index) => {
+                                      const { id } = selectedItem;
+                                      handleChange("currency")(`${id}`);
+                                    }}
+                                    renderButton={(selectedItem, isOpened) => {
+                                      return (
+                                        <View
                                           style={{
-                                            fontFamily: "mons-b",
-                                            color: Colors.primary[500],
-                                            fontSize: inputFontSize,
+                                            width: "100%",
+                                            height: inputHeight,
+                                            backgroundColor:
+                                              Colors.surface.primary,
+                                            borderWidth: 1,
+                                            borderColor: Colors.border.main,
+                                            borderRadius: BorderRadius.input,
+                                            flexDirection: "row",
+                                            justifyContent: "space-between",
+                                            alignItems: "center",
+                                            paddingHorizontal: Spacing.md,
                                           }}
                                         >
-                                          {(selectedItem && selectedItem.id) ||
-                                            "Devise"}
-                                        </Text>
-                                        <Entypo
-                                          name={
-                                            isOpened
-                                              ? "chevron-up"
-                                              : "chevron-down"
-                                          }
-                                          size={18}
-                                          color="black"
-                                        />
-                                      </View>
-                                    );
-                                  }}
-                                  renderItem={(item, index, isSelected) => {
-                                    return (
-                                      <View
-                                        style={{
-                                          paddingHorizontal: Spacing.md,
-                                          paddingVertical: Spacing.md,
-                                          ...(isSelected && {
-                                            backgroundColor: "#D2D9DF",
-                                          }),
-                                        }}
-                                      >
-                                        <Text
+                                          <Text
+                                            style={{
+                                              fontFamily: "mons-b",
+                                              color: Colors.primary[500],
+                                              fontSize: inputFontSize,
+                                            }}
+                                          >
+                                            {(selectedItem && selectedItem.id) ||
+                                              "Devise"}
+                                          </Text>
+                                          <Entypo
+                                            name={
+                                              isOpened
+                                                ? "chevron-up"
+                                                : "chevron-down"
+                                            }
+                                            size={18}
+                                            color="black"
+                                          />
+                                        </View>
+                                      );
+                                    }}
+                                    renderItem={(item, index, isSelected) => {
+                                      return (
+                                        <View
                                           style={{
-                                            fontFamily: "mons-e",
-                                            fontSize: inputFontSize,
+                                            paddingHorizontal: Spacing.md,
+                                            paddingVertical: Spacing.md,
+                                            ...(isSelected && {
+                                              backgroundColor: "#D2D9DF",
+                                            }),
                                           }}
                                         >
-                                          {item.id}
-                                        </Text>
-                                      </View>
-                                    );
-                                  }}
-                                  showsVerticalScrollIndicator={false}
-                                  dropdownStyle={{
-                                    backgroundColor: Colors.surface.primary,
-                                    borderRadius: BorderRadius.md,
-                                    borderWidth: 1,
-                                    borderColor: Colors.border.main,
-                                    ...Shadows.shadow.md,
-                                  }}
-                                />
+                                          <Text
+                                            style={{
+                                              fontFamily: "mons-e",
+                                              fontSize: inputFontSize,
+                                            }}
+                                          >
+                                            {item.id}
+                                          </Text>
+                                        </View>
+                                      );
+                                    }}
+                                    showsVerticalScrollIndicator={false}
+                                    dropdownStyle={{
+                                      backgroundColor: Colors.surface.primary,
+                                      borderRadius: BorderRadius.md,
+                                      borderWidth: 1,
+                                      borderColor: Colors.border.main,
+                                      ...Shadows.shadow.md,
+                                    }}
+                                  />
+                                )}
                               </View>
                               <View style={{ flex: 1 }}>
                                 <TextInput
