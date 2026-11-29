@@ -244,7 +244,7 @@ export const HomeLivreurScreen = ({ navigation }) => {
                         </View>
                         <View style={styles.headerRight}>
                             <TouchableHighlight
-                                underlayColor={Consts.primaryColor}
+                                underlayColor="rgba(255,255,255,0.2)"
                                 style={styles.refreshButton}
                                 onPress={_ => {
                                     __()
@@ -305,18 +305,23 @@ const styles = StyleSheet.create({
         zIndex: 10, // Ensure header stays above scroll content
     },
     headerTop: {
-        height: 190,
-        paddingBottom: 5,
+        flexDirection: "row",
+        justifyContent: "space-between",
+        alignItems: "center",
+        paddingHorizontal: 12,
+        paddingVertical: 12,
+        minHeight: 120,
     },
     headerLeft: {
-        width: "70%",
-        padding: 12,
-        height: "auto",
+        flex: 1,
+        minWidth: 0,
+        paddingVertical: 8,
     },
     headerTitleRow: {
         flexDirection: "row",
-        alignContent: "center",
         alignItems: "center",
+        gap: 8,
+        flexWrap: "wrap",
     },
     headerTitle: {
         fontSize: 25,
@@ -326,6 +331,7 @@ const styles = StyleSheet.create({
     },
     headerSubTitle: {
         fontFamily: "mons-e",
+        color: Consts.whiteColor,
     },
     headerInfoRow: {
         flexDirection: "row",
@@ -347,20 +353,19 @@ const styles = StyleSheet.create({
         fontSize: 18,
     },
     headerRight: {
-        width: "30%",
-        alignContent: "flex-end",
-        alignItems: "flex-end",
-        padding: 8,
+        flexShrink: 0,
+        paddingVertical: 8,
+        paddingLeft: 16,
     },
     refreshButton: {
         borderRadius: 12,
         alignItems: "center",
-        padding: 0,
-        alignContent: "center",
         justifyContent: "center",
+        padding: 4,
+        backgroundColor: "rgba(255,255,255,0.15)",
     },
     refreshIcon: {
-        padding: 12,
+        padding: 4,
     },
     headerStats: {
         width: "95%",
