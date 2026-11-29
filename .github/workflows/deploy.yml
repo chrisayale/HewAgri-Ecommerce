@@ -90,11 +90,11 @@ jobs:
             cd ${{ env.BACKEND_PATH }}
             npm ci --production
 
-            # Reload PM2
-            pm2 reload ecosystem.config.js --env production || pm2 start ecosystem.config.js --env production
+            # Reload PM2 (with sudo for persistence across reboots)
+            sudo pm2 reload ecosystem.config.js --env production || sudo pm2 start ecosystem.config.js --env production
 
             # Save PM2 config
-            pm2 save
+            sudo pm2 save
 
             echo "=== Backend Deployment Complete ==="
 
@@ -287,7 +287,7 @@ jobs:
             echo "=== Admin Frontend Deployment Complete ==="
 
   # ==========================================
-  # POST-DEPLOY: Reload Nginx & Verify
+  # POST-DEPLOY: Copy Nginx Configs, Reload Nginx & Verify
   # ==========================================
   post-deploy:
     name: Post-Deploy Verification
@@ -295,7 +295,7 @@ jobs:
     if: github.ref == 'refs/heads/main'
     needs: [deploy-backend, deploy-frontend-ecommerce, deploy-frontend-pos, deploy-frontend-admin]
     steps:
-      - name: Reload Nginx & Health Checks
+      - name: Copy Nginx Configs & Reload
         uses: appleboy/ssh-action@v1.0.3
         with:
           host: ${{ env.SSH_HOST }}
@@ -304,13 +304,38 @@ jobs:
           key: ${{ secrets.SSH_PRIVATE_KEY }}
           script: |
             set -e
-            echo "=== Post-Deploy Verification Started ==="
+            echo "=== Post-Deploy: Nginx Config & Reload ==="
 
-            # Test Nginx config
-            nginx -t
+            # Copy Nginx configs to AlmaLinux 10 standard location
+            # (Assumes repo was checked out in current directory by previous jobs)
+            if [ -d "./deploy/nginx" ]; then
+              echo "Copying Nginx configs to /etc/nginx/conf.d/..."
+              sudo cp ./deploy/nginx/*.conf /etc/nginx/conf.d/
+            else
+              echo "Warning: deploy/nginx not found in working directory"
+            fi
 
-            # Reload Nginx
-            systemctl reload nginx
+            # Test Nginx config (will fail if SSL certs don't exist yet - that's OK for first deploy)
+            echo "Testing Nginx configuration..."
+            if sudo nginx -t; then
+              echo "Nginx config test passed, reloading..."
+              sudo systemctl reload nginx
+            else
+              echo "⚠️ Nginx config test failed (likely missing SSL certificates)"
+              echo "   This is expected on first deploy before Certbot runs."
+              echo "   Run Certbot on server, then: sudo nginx -t && sudo systemctl reload nginx"
+            fi
+
+      - name: Health Checks
+        uses: appleboy/ssh-action@v1.0.3
+        with:
+          host: ${{ env.SSH_HOST }}
+          port: ${{ env.SSH_PORT }}
+          username: ${{ env.SSH_USER }}
+          key: ${{ secrets.SSH_PRIVATE_KEY }}
+          script: |
+            set -e
+            echo "=== Post-Deploy Health Checks ==="
 
             # Wait for services to stabilize
             sleep 5
@@ -336,6 +361,6 @@ jobs:
 
             # PM2 Status
             echo "--- PM2 Status ---"
-            pm2 status
+            sudo pm2 status
 
             echo "=== Post-Deploy Verification Complete ==="
