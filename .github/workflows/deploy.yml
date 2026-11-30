@@ -104,7 +104,8 @@ jobs:
           key: ${{ secrets.SSH_PRIVATE_KEY }}
           source: |
             Hewagri-ecommerce-Backend/ecom-kivugreen-backend-ts-main/dist
-            Hewagri-ecommerce-Backend/ecom-kivugreen-backend-ts-main/package*.json
+            Hewagri-ecommerce-Backend/ecom-kivugreen-backend-ts-main/package.json
+            Hewagri-ecommerce-Backend/ecom-kivugreen-backend-ts-main/package-lock.json
             Hewagri-ecommerce-Backend/ecom-kivugreen-backend-ts-main/ecosystem.config.js
           target: ${{ env.BACKEND_PATH }}
           overwrite: true
