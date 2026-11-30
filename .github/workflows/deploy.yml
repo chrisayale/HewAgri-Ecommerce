@@ -146,6 +146,11 @@ jobs:
           set -e
           echo "=== Transferring backend files via native SCP ==="
 
+          # Verify files exist before transfer
+          echo "--- Pre-transfer verification ---"
+          ls -la Hewagri-ecommerce-Backend/ecom-kivugreen-backend-ts-main/package-lock.json
+          echo "package-lock.json size: $(wc -c < Hewagri-ecommerce-Backend/ecom-kivugreen-backend-ts-main/package-lock.json) bytes"
+
           # Write SSH key to temp file
           echo "$SSH_PRIVATE_KEY" > /tmp/ssh_key
           chmod 600 /tmp/ssh_key
@@ -164,7 +169,7 @@ jobs:
             | ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null \
                 -p "$SSH_PORT" -i /tmp/ssh_key \
                 "$SSH_USER@$SSH_HOST" \
-                "tar xzf - -C '$BACKEND_PATH' --strip-components=1"
+                "tar xzf - -C '$BACKEND_PATH' --strip-components=1 && echo '=== Post-extraction verification ===' && ls -la '$BACKEND_PATH/package-lock.json' && echo 'package-lock.json size:' $(wc -c < '$BACKEND_PATH/package-lock.json') 'bytes'"
 
           # Clean up
           rm /tmp/ssh_key
@@ -198,7 +203,10 @@ jobs:
 
             # Install production dependencies on server
             cd ${{ env.BACKEND_PATH }}
-            npm ci --production
+            pwd
+            ls -la
+            find /var/www -name package-lock.json -maxdepth 4
+            npm ci --omit=dev
 
             # Reload PM2 (with sudo for persistence across reboots)
             sudo pm2 reload ecosystem.config.js --env production || sudo pm2 start ecosystem.config.js --env production
