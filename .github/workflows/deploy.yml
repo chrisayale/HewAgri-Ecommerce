@@ -230,7 +230,8 @@ jobs:
             ls -la
             find /var/www -name package-lock.json -maxdepth 4
             # --no-audit --no-fund speeds up install; --prefer-offline uses cache
-            npm ci --omit=dev --no-audit --no-fund --prefer-offline
+            # --legacy-peer-deps required for rembg-node@2.0.2 (sharp@^0.30.7 vs 0.33.4)
+            npm ci --omit=dev --legacy-peer-deps --no-audit --no-fund --prefer-offline
 
             # Verify .env exists and is not empty (secrets must be on server, not in repo/workflow)
             if [ ! -s .env ]; then
@@ -434,7 +435,8 @@ jobs:
             pwd
             ls -la
             find /var/www -name package-lock.json -maxdepth 4
-            npm ci --omit=dev
+            # --legacy-peer-deps for consistency with build step
+            npm ci --omit=dev --legacy-peer-deps --no-audit --no-fund --prefer-offline
 
             # Verify .env.production exists (renamed from .env.production in transfer step)
             if [ ! -s .env.production ]; then
@@ -747,7 +749,8 @@ jobs:
             pwd
             ls -la
             find /var/www -name package-lock.json -maxdepth 4
-            npm ci --omit=dev
+            # --legacy-peer-deps for consistency with build step
+            npm ci --omit=dev --legacy-peer-deps --no-audit --no-fund --prefer-offline
 
             # Verify .env.production exists
             if [ ! -s .env.production ]; then
