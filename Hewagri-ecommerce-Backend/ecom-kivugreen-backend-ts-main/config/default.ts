@@ -11,12 +11,13 @@
 // };
 
 // // // #### Online configurations BD for production #####
+// Password loaded from DB_PASSWORD env var (see .env.production.example)
 export default {
   "port": 3306,
-  "host": "localhost",
+  "host": "127.0.0.1",
   "dbName": "EcomProd",
   "username": "user_ecomProd",
-  "password": "rLZ4jY6cdvJDA8n0",
+  "password": process.env.DB_PASSWORD || "",
   "dialect": "mysql",
   "logging": false,
   "timeZone": "+02:00",
