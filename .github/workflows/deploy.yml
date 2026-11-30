@@ -68,7 +68,34 @@ jobs:
             echo "⚠️ SSH key format may be invalid - check secret value"
           fi
 
-      - name: Deploy Backend via SSH
+      - name: Copy Backend Build to Server (SCP)
+        uses: appleboy/scp-action@v0.1.7
+        with:
+          host: ${{ env.SSH_HOST }}
+          port: ${{ env.SSH_PORT }}
+          username: ${{ env.SSH_USER }}
+          key: ${{ secrets.SSH_PRIVATE_KEY }}
+          source: |
+            Hewagri-ecommerce-Backend/ecom-kivugreen-backend-ts-main/dist
+            Hewagri-ecommerce-Backend/ecom-kivugreen-backend-ts-main/package*.json
+            Hewagri-ecommerce-Backend/ecom-kivugreen-backend-ts-main/ecosystem.config.js
+          target: ${{ env.BACKEND_PATH }}
+          overwrite: true
+          strip_components: 4
+
+      - name: Copy Backend Env to Server (SCP)
+        if: hashFiles('Hewagri-ecommerce-Backend/ecom-kivugreen-backend-ts-main/.env.production') != ''
+        uses: appleboy/scp-action@v0.1.7
+        with:
+          host: ${{ env.SSH_HOST }}
+          port: ${{ env.SSH_PORT }}
+          username: ${{ env.SSH_USER }}
+          key: ${{ secrets.SSH_PRIVATE_KEY }}
+          source: Hewagri-ecommerce-Backend/ecom-kivugreen-backend-ts-main/.env.production
+          target: ${{ env.BACKEND_PATH }}
+          rename: .env
+
+      - name: Deploy Backend on Server (SSH)
         uses: appleboy/ssh-action@v1.0.3
         with:
           host: ${{ env.SSH_HOST }}
@@ -79,24 +106,9 @@ jobs:
             set -e
             echo "=== Backend Deployment Started ==="
 
-            # Create backup of current build
-            if [ -d "${{ env.BACKEND_PATH }}/dist" ]; then
-              mv "${{ env.BACKEND_PATH }}/dist" "${{ env.BACKEND_PATH }}/dist.backup.$(date +%Y%m%d_%H%M%S)"
-            fi
-
             # Create directories
             mkdir -p ${{ env.BACKEND_PATH }}
             mkdir -p ${{ env.SERVER_BASE_PATH }}/logs/pm2
-
-            # Copy new build (artifact is in backend subdirectory)
-            cp -r ./Hewagri-ecommerce-Backend/ecom-kivugreen-backend-ts-main/dist ${{ env.BACKEND_PATH }}/
-            cp ./Hewagri-ecommerce-Backend/ecom-kivugreen-backend-ts-main/package*.json ${{ env.BACKEND_PATH }}/
-            cp ./Hewagri-ecommerce-Backend/ecom-kivugreen-backend-ts-main/ecosystem.config.js ${{ env.BACKEND_PATH }}/
-
-            # Copy production env if exists
-            if [ -f "./Hewagri-ecommerce-Backend/ecom-kivugreen-backend-ts-main/.env.production" ]; then
-              cp ./Hewagri-ecommerce-Backend/ecom-kivugreen-backend-ts-main/.env.production ${{ env.BACKEND_PATH }}/.env
-            fi
 
             # Install production dependencies on server
             cd ${{ env.BACKEND_PATH }}
@@ -151,7 +163,35 @@ jobs:
             echo "⚠️ SSH key format may be invalid - check secret value"
           fi
 
-      - name: Deploy Frontend via SSH
+      - name: Copy Frontend Build to Server (SCP)
+        uses: appleboy/scp-action@v0.1.7
+        with:
+          host: ${{ env.SSH_HOST }}
+          port: ${{ env.SSH_PORT }}
+          username: ${{ env.SSH_USER }}
+          key: ${{ secrets.SSH_PRIVATE_KEY }}
+          source: |
+            Hewagri-ecommerce-Frontend/.next
+            Hewagri-ecommerce-Frontend/public
+            Hewagri-ecommerce-Frontend/package*.json
+            Hewagri-ecommerce-Frontend/next.config.mjs
+          target: ${{ env.FRONTEND_PATH }}
+          overwrite: true
+          strip_components: 2
+
+      - name: Copy Frontend Env to Server (SCP)
+        if: hashFiles('Hewagri-ecommerce-Frontend/.env.production') != ''
+        uses: appleboy/scp-action@v0.1.7
+        with:
+          host: ${{ env.SSH_HOST }}
+          port: ${{ env.SSH_PORT }}
+          username: ${{ env.SSH_USER }}
+          key: ${{ secrets.SSH_PRIVATE_KEY }}
+          source: Hewagri-ecommerce-Frontend/.env.production
+          target: ${{ env.FRONTEND_PATH }}
+          rename: .env.production
+
+      - name: Deploy Frontend on Server (SSH)
         uses: appleboy/ssh-action@v1.0.3
         with:
           host: ${{ env.SSH_HOST }}
@@ -162,27 +202,8 @@ jobs:
             set -e
             echo "=== E-commerce Frontend Deployment Started ==="
 
-            # Backup current build
-            if [ -d "${{ env.FRONTEND_PATH }}/.next" ]; then
-              mv "${{ env.FRONTEND_PATH }}/.next" "${{ env.FRONTEND_PATH }}/.next.backup.$(date +%Y%m%d_%H%M%S)"
-            fi
-            if [ -d "${{ env.FRONTEND_PATH }}/public" ]; then
-              mv "${{ env.FRONTEND_PATH }}/public" "${{ env.FRONTEND_PATH }}/public.backup.$(date +%Y%m%d_%H%M%S)"
-            fi
-
             # Create directory
             mkdir -p ${{ env.FRONTEND_PATH }}
-
-            # Copy new build (artifact is in frontend subdirectory)
-            cp -r ./Hewagri-ecommerce-Frontend/.next ${{ env.FRONTEND_PATH }}/
-            cp -r ./Hewagri-ecommerce-Frontend/public ${{ env.FRONTEND_PATH }}/
-            cp ./Hewagri-ecommerce-Frontend/package*.json ${{ env.FRONTEND_PATH }}/
-            cp ./Hewagri-ecommerce-Frontend/next.config.mjs ${{ env.FRONTEND_PATH }}/
-
-            # Copy production env
-            if [ -f "./Hewagri-ecommerce-Frontend/.env.production" ]; then
-              cp ./Hewagri-ecommerce-Frontend/.env.production ${{ env.FRONTEND_PATH }}/.env.production
-            fi
 
             # Install production dependencies
             cd ${{ env.FRONTEND_PATH }}
@@ -230,7 +251,20 @@ jobs:
             echo "⚠️ SSH key format may be invalid - check secret value"
           fi
 
-      - name: Deploy POS via SSH
+      - name: Copy POS Build to Server (SCP)
+        uses: appleboy/scp-action@v0.1.7
+        with:
+          host: ${{ env.SSH_HOST }}
+          port: ${{ env.SSH_PORT }}
+          username: ${{ env.SSH_USER }}
+          key: ${{ secrets.SSH_PRIVATE_KEY }}
+          source: |
+            Hewagri-POS-mobile/ecom-kivugreen-pos-main/dist-web
+          target: ${{ env.POS_PATH }}
+          overwrite: true
+          strip_components: 3
+
+      - name: Deploy POS on Server (SSH)
         uses: appleboy/ssh-action@v1.0.3
         with:
           host: ${{ env.SSH_HOST }}
@@ -241,16 +275,8 @@ jobs:
             set -e
             echo "=== POS Mobile Deployment Started ==="
 
-            # Backup current build
-            if [ -d "${{ env.POS_PATH }}" ]; then
-              mv "${{ env.POS_PATH }}" "${{ env.POS_PATH }}.backup.$(date +%Y%m%d_%H%M%S)"
-            fi
-
             # Create directory
             mkdir -p ${{ env.POS_PATH }}
-
-            # Copy Expo web build (artifact is in POS subdirectory)
-            cp -r ./Hewagri-POS-mobile/ecom-kivugreen-pos-main/dist-web/* ${{ env.POS_PATH }}/
 
             echo "=== POS Mobile Deployment Complete ==="
 
@@ -295,7 +321,35 @@ jobs:
             echo "⚠️ SSH key format may be invalid - check secret value"
           fi
 
-      - name: Deploy Admin via SSH
+      - name: Copy Admin Build to Server (SCP)
+        uses: appleboy/scp-action@v0.1.7
+        with:
+          host: ${{ env.SSH_HOST }}
+          port: ${{ env.SSH_PORT }}
+          username: ${{ env.SSH_USER }}
+          key: ${{ secrets.SSH_PRIVATE_KEY }}
+          source: |
+            Hewagreen-administration-Frontend/.next
+            Hewagreen-administration-Frontend/public
+            Hewagreen-administration-Frontend/package*.json
+            Hewagreen-administration-Frontend/next.config.mjs
+          target: ${{ env.ADMIN_PATH }}
+          overwrite: true
+          strip_components: 2
+
+      - name: Copy Admin Env to Server (SCP)
+        if: hashFiles('Hewagreen-administration-Frontend/.env.production') != ''
+        uses: appleboy/scp-action@v0.1.7
+        with:
+          host: ${{ env.SSH_HOST }}
+          port: ${{ env.SSH_PORT }}
+          username: ${{ env.SSH_USER }}
+          key: ${{ secrets.SSH_PRIVATE_KEY }}
+          source: Hewagreen-administration-Frontend/.env.production
+          target: ${{ env.ADMIN_PATH }}
+          rename: .env.production
+
+      - name: Deploy Admin on Server (SSH)
         uses: appleboy/ssh-action@v1.0.3
         with:
           host: ${{ env.SSH_HOST }}
@@ -306,27 +360,8 @@ jobs:
             set -e
             echo "=== Admin Frontend Deployment Started ==="
 
-            # Backup current build
-            if [ -d "${{ env.ADMIN_PATH }}/.next" ]; then
-              mv "${{ env.ADMIN_PATH }}/.next" "${{ env.ADMIN_PATH }}/.next.backup.$(date +%Y%m%d_%H%M%S)"
-            fi
-            if [ -d "${{ env.ADMIN_PATH }}/public" ]; then
-              mv "${{ env.ADMIN_PATH }}/public" "${{ env.ADMIN_PATH }}/public.backup.$(date +%Y%m%d_%H%M%S)"
-            fi
-
             # Create directory
             mkdir -p ${{ env.ADMIN_PATH }}
-
-            # Copy new build (artifact is in admin subdirectory)
-            cp -r ./Hewagreen-administration-Frontend/.next ${{ env.ADMIN_PATH }}/
-            cp -r ./Hewagreen-administration-Frontend/public ${{ env.ADMIN_PATH }}/
-            cp ./Hewagreen-administration-Frontend/package*.json ${{ env.ADMIN_PATH }}/
-            cp ./Hewagreen-administration-Frontend/next.config.mjs ${{ env.ADMIN_PATH }}/
-
-            # Copy production env
-            if [ -f "./Hewagreen-administration-Frontend/.env.production" ]; then
-              cp ./Hewagreen-administration-Frontend/.env.production ${{ env.ADMIN_PATH }}/.env.production
-            fi
 
             # Install production dependencies
             cd ${{ env.ADMIN_PATH }}
@@ -358,6 +393,18 @@ jobs:
             echo "⚠️ SSH key format may be invalid - check secret value"
           fi
 
+      - name: Copy Nginx Configs to Server (SCP)
+        uses: appleboy/scp-action@v0.1.7
+        with:
+          host: ${{ env.SSH_HOST }}
+          port: ${{ env.SSH_PORT }}
+          username: ${{ env.SSH_USER }}
+          key: ${{ secrets.SSH_PRIVATE_KEY }}
+          source: |
+            deploy/nginx/*.conf
+          target: /etc/nginx/conf.d/
+          overwrite: true
+
       - name: Copy Nginx Configs & Reload
         uses: appleboy/ssh-action@v1.0.3
         with:
@@ -368,15 +415,6 @@ jobs:
           script: |
             set -e
             echo "=== Post-Deploy: Nginx Config & Reload ==="
-
-            # Copy Nginx configs to AlmaLinux 10 standard location
-            # (Configs are in deploy/nginx at repo root)
-            if [ -d "./deploy/nginx" ]; then
-              echo "Copying Nginx configs to /etc/nginx/conf.d/..."
-              sudo cp ./deploy/nginx/*.conf /etc/nginx/conf.d/
-            else
-              echo "Warning: deploy/nginx not found in working directory"
-            fi
 
             # Test Nginx config (will fail if SSL certs don't exist yet - that's OK for first deploy)
             echo "Testing Nginx configuration..."
