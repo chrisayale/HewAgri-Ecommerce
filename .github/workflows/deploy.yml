@@ -84,6 +84,29 @@ jobs:
           ls -la Hewagri-ecommerce-Backend/ecom-kivugreen-backend-ts-main/package*.json
           ls -la Hewagri-ecommerce-Backend/ecom-kivugreen-backend-ts-main/ecosystem.config.js
 
+      - name: Verify SCP Source Paths Exist
+        run: |
+          echo "=== Verifying SCP source paths exist at workspace root ==="
+          pwd
+          echo "Checking each path:"
+          for path in \
+            "Hewagri-ecommerce-Backend/ecom-kivugreen-backend-ts-main/dist" \
+            "Hewagri-ecommerce-Backend/ecom-kivugreen-backend-ts-main/package.json" \
+            "Hewagri-ecommerce-Backend/ecom-kivugreen-backend-ts-main/package-lock.json" \
+            "Hewagri-ecommerce-Backend/ecom-kivugreen-backend-ts-main/ecosystem.config.js"; do
+            if [ -e "$path" ]; then
+              echo "✅ EXISTS: $path"
+              if [ -d "$path" ]; then
+                echo "   (directory, $(find "$path" -type f | wc -l) files)"
+              else
+                echo "   (file, $(wc -c < "$path") bytes)"
+              fi
+            else
+              echo "❌ MISSING: $path"
+              exit 1
+            fi
+          done
+
       - name: Verify SSH Key
         run: |
           echo "Verifying SSH key format..."
