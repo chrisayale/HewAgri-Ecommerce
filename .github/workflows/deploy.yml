@@ -285,6 +285,7 @@ jobs:
             Hewagri-ecommerce-Frontend/package.json
             Hewagri-ecommerce-Frontend/package-lock.json
             Hewagri-ecommerce-Frontend/next.config.mjs
+            Hewagri-ecommerce-Frontend/ecosystem.config.js
           target: ${{ env.FRONTEND_PATH }}
           overwrite: true
           strip_components: 2
@@ -314,10 +315,17 @@ jobs:
 
             # Create directory
             mkdir -p ${{ env.FRONTEND_PATH }}
+            mkdir -p ${{ env.SERVER_BASE_PATH }}/logs/pm2
 
             # Install production dependencies
             cd ${{ env.FRONTEND_PATH }}
             npm ci --production
+
+            # Start/Reload frontend under PM2 (port 3000)
+            sudo pm2 reload ecosystem.config.js --env production || sudo pm2 start ecosystem.config.js --env production
+
+            # Save PM2 config
+            sudo pm2 save
 
             echo "=== E-commerce Frontend Deployment Complete ==="
 
@@ -514,6 +522,7 @@ jobs:
             Hewagreen-administration-Frontend/package.json
             Hewagreen-administration-Frontend/package-lock.json
             Hewagreen-administration-Frontend/next.config.mjs
+            Hewagreen-administration-Frontend/ecosystem.config.js
           target: ${{ env.ADMIN_PATH }}
           overwrite: true
           strip_components: 2
@@ -543,10 +552,17 @@ jobs:
 
             # Create directory
             mkdir -p ${{ env.ADMIN_PATH }}
+            mkdir -p ${{ env.SERVER_BASE_PATH }}/logs/pm2
 
             # Install production dependencies
             cd ${{ env.ADMIN_PATH }}
             npm ci --production
+
+            # Start/Reload admin under PM2 (port 4003)
+            sudo pm2 reload ecosystem.config.js --env production || sudo pm2 start ecosystem.config.js --env production
+
+            # Save PM2 config
+            sudo pm2 save
 
             echo "=== Admin Frontend Deployment Complete ==="
 
