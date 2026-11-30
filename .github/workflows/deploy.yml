@@ -119,6 +119,17 @@ jobs:
             echo "⚠️ SSH key format may be invalid - check secret value"
           fi
 
+      - name: Debug - List Backend Dist Before SCP
+        run: |
+          echo "=== DEBUG: Backend dist contents immediately before SCP ==="
+          pwd
+          echo "Workspace root:"
+          ls -la Hewagri-ecommerce-Backend/ecom-kivugreen-backend-ts-main/
+          echo "Dist directory:"
+          ls -la Hewagri-ecommerce-Backend/ecom-kivugreen-backend-ts-main/dist/
+          echo "Dist file count:"
+          find Hewagri-ecommerce-Backend/ecom-kivugreen-backend-ts-main/dist -type f | wc -l
+
       - name: Copy Backend Build to Server (SCP)
         uses: appleboy/scp-action@v0.1.7
         with:
