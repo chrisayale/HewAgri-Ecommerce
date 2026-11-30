@@ -119,9 +119,9 @@ jobs:
             echo "⚠️ SSH key format may be invalid - check secret value"
           fi
 
-      - name: Debug - List Backend Dist Before SCP
+      - name: Debug - List Backend Dist Before Transfer
         run: |
-          echo "=== DEBUG: Backend dist contents immediately before SCP ==="
+          echo "=== DEBUG: Backend dist contents immediately before transfer ==="
           pwd
           echo "Workspace root:"
           ls -la Hewagri-ecommerce-Backend/ecom-kivugreen-backend-ts-main/
@@ -129,36 +129,47 @@ jobs:
           ls -la Hewagri-ecommerce-Backend/ecom-kivugreen-backend-ts-main/dist/
           echo "Dist file count:"
           find Hewagri-ecommerce-Backend/ecom-kivugreen-backend-ts-main/dist -type f | wc -l
+          echo "Config files:"
+          ls -la Hewagri-ecommerce-Backend/ecom-kivugreen-backend-ts-main/package.json
+          ls -la Hewagri-ecommerce-Backend/ecom-kivugreen-backend-ts-main/package-lock.json
+          ls -la Hewagri-ecommerce-Backend/ecom-kivugreen-backend-ts-main/ecosystem.config.js
 
-      - name: Copy Backend Build to Server (SCP)
-        uses: appleboy/scp-action@v0.1.7
-        with:
-          host: ${{ env.SSH_HOST }}
-          port: ${{ env.SSH_PORT }}
-          username: ${{ env.SSH_USER }}
-          key: ${{ secrets.SSH_PRIVATE_KEY }}
-          source: |
-            Hewagri-ecommerce-Backend/ecom-kivugreen-backend-ts-main/dist
-          target: ${{ env.BACKEND_PATH }}
-          overwrite: true
-          strip_components: 2
+      - name: Transfer Backend Files to Server (SCP native)
+        env:
+          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+          SSH_HOST: ${{ env.SSH_HOST }}
+          SSH_PORT: ${{ env.SSH_PORT }}
+          SSH_USER: ${{ env.SSH_USER }}
+          BACKEND_PATH: ${{ env.BACKEND_PATH }}
+          SERVER_BASE_PATH: ${{ env.SERVER_BASE_PATH }}
+        run: |
+          set -e
+          echo "=== Transferring backend files via native SCP ==="
 
-      - name: Copy Backend Config Files to Server (SCP)
-        uses: appleboy/scp-action@v0.1.7
-        with:
-          host: ${{ env.SSH_HOST }}
-          port: ${{ env.SSH_PORT }}
-          username: ${{ env.SSH_USER }}
-          key: ${{ secrets.SSH_PRIVATE_KEY }}
-          source: |
-            Hewagri-ecommerce-Backend/ecom-kivugreen-backend-ts-main/package.json
-            Hewagri-ecommerce-Backend/ecom-kivugreen-backend-ts-main/package-lock.json
-            Hewagri-ecommerce-Backend/ecom-kivugreen-backend-ts-main/ecosystem.config.js
-          target: ${{ env.BACKEND_PATH }}
-          overwrite: true
-          strip_components: 2
+          # Write SSH key to temp file
+          echo "$SSH_PRIVATE_KEY" > /tmp/ssh_key
+          chmod 600 /tmp/ssh_key
 
-      - name: Copy Backend Env to Server (SCP)
+          # Create target directories on server
+          ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null \
+              -p "$SSH_PORT" -i /tmp/ssh_key \
+              "$SSH_USER@$SSH_HOST" \
+              "mkdir -p '$BACKEND_PATH' '$SERVER_BASE_PATH/logs/pm2'"
+
+          # Create tar of backend files and stream via SSH
+          cd "${{ github.workspace }}"
+          tar czf - \
+            -C Hewagri-ecommerce-Backend/ecom-kivugreen-backend-ts-main \
+            dist package.json package-lock.json ecosystem.config.js \
+            | ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null \
+                -p "$SSH_PORT" -i /tmp/ssh_key \
+                "$SSH_USER@$SSH_HOST" \
+                "tar xzf - -C '$BACKEND_PATH' --strip-components=1"
+
+          # Clean up
+          rm /tmp/ssh_key
+
+      - name: Transfer Backend Env to Server (SCP)
         if: hashFiles('Hewagri-ecommerce-Backend/ecom-kivugreen-backend-ts-main/.env.production') != ''
         uses: appleboy/scp-action@v0.1.7
         with:
