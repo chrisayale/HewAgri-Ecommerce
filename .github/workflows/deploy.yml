@@ -36,6 +36,7 @@ jobs:
   deploy-backend:
     name: Deploy Backend API
     runs-on: ubuntu-latest
+    environment: SSH_HOST
     if: github.ref == 'refs/heads/main'
     steps:
       - name: Checkout code
@@ -104,6 +105,7 @@ jobs:
   deploy-frontend-ecommerce:
     name: Deploy E-commerce Frontend
     runs-on: ubuntu-latest
+    environment: SSH_HOST
     if: github.ref == 'refs/heads/main'
     steps:
       - name: Checkout code
@@ -172,6 +174,7 @@ jobs:
   deploy-frontend-pos:
     name: Deploy POS Mobile (Expo Web)
     runs-on: ubuntu-latest
+    environment: SSH_HOST
     if: github.ref == 'refs/heads/main'
     steps:
       - name: Checkout code
@@ -224,6 +227,7 @@ jobs:
   deploy-frontend-admin:
     name: Deploy Admin Frontend
     runs-on: ubuntu-latest
+    environment: SSH_HOST
     if: github.ref == 'refs/heads/main'
     steps:
       - name: Checkout code
@@ -292,9 +296,13 @@ jobs:
   post-deploy:
     name: Post-Deploy Verification
     runs-on: ubuntu-latest
+    environment: SSH_HOST
     if: github.ref == 'refs/heads/main'
     needs: [deploy-backend, deploy-frontend-ecommerce, deploy-frontend-pos, deploy-frontend-admin]
     steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
       - name: Copy Nginx Configs & Reload
         uses: appleboy/ssh-action@v1.0.3
         with:
