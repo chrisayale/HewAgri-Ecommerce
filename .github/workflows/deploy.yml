@@ -199,6 +199,7 @@ jobs:
           port: ${{ env.SSH_PORT }}
           username: ${{ env.SSH_USER }}
           key: ${{ secrets.SSH_PRIVATE_KEY }}
+          timeout: 300s
           script: |
             set -e
             echo "=== Backend Deployment Started ==="
@@ -228,7 +229,8 @@ jobs:
             pwd
             ls -la
             find /var/www -name package-lock.json -maxdepth 4
-            npm ci --omit=dev
+            # --no-audit --no-fund speeds up install; --prefer-offline uses cache
+            npm ci --omit=dev --no-audit --no-fund --prefer-offline
 
             # Verify .env exists and is not empty (secrets must be on server, not in repo/workflow)
             if [ ! -s .env ]; then
