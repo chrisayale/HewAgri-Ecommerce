@@ -145,7 +145,7 @@ jobs:
             Hewagri-ecommerce-Backend/ecom-kivugreen-backend-ts-main/ecosystem.config.js
           target: ${{ env.BACKEND_PATH }}
           overwrite: true
-          strip_components: 3
+          strip_components: 2
 
       - name: Copy Backend Env to Server (SCP)
         if: hashFiles('Hewagri-ecommerce-Backend/ecom-kivugreen-backend-ts-main/.env.production') != ''
@@ -269,10 +269,22 @@ jobs:
           key: ${{ secrets.SSH_PRIVATE_KEY }}
           source: |
             Hewagri-ecommerce-Frontend/.next
+          target: ${{ env.FRONTEND_PATH }}
+          overwrite: true
+          strip_components: 1
+
+      - name: Copy Frontend Public Assets to Server (SCP)
+        uses: appleboy/scp-action@v0.1.7
+        with:
+          host: ${{ env.SSH_HOST }}
+          port: ${{ env.SSH_PORT }}
+          username: ${{ env.SSH_USER }}
+          key: ${{ secrets.SSH_PRIVATE_KEY }}
+          source: |
             Hewagri-ecommerce-Frontend/public
           target: ${{ env.FRONTEND_PATH }}
           overwrite: true
-          strip_components: 2
+          strip_components: 1
 
       - name: Copy Frontend Config Files to Server (SCP)
         uses: appleboy/scp-action@v0.1.7
@@ -288,7 +300,7 @@ jobs:
             Hewagri-ecommerce-Frontend/ecosystem.config.js
           target: ${{ env.FRONTEND_PATH }}
           overwrite: true
-          strip_components: 2
+          strip_components: 1
 
       - name: Copy Frontend Env to Server (SCP)
         if: hashFiles('Hewagri-ecommerce-Frontend/.env.production') != ''
@@ -506,10 +518,22 @@ jobs:
           key: ${{ secrets.SSH_PRIVATE_KEY }}
           source: |
             Hewagreen-administration-Frontend/.next
+          target: ${{ env.ADMIN_PATH }}
+          overwrite: true
+          strip_components: 1
+
+      - name: Copy Admin Public Assets to Server (SCP)
+        uses: appleboy/scp-action@v0.1.7
+        with:
+          host: ${{ env.SSH_HOST }}
+          port: ${{ env.SSH_PORT }}
+          username: ${{ env.SSH_USER }}
+          key: ${{ secrets.SSH_PRIVATE_KEY }}
+          source: |
             Hewagreen-administration-Frontend/public
           target: ${{ env.ADMIN_PATH }}
           overwrite: true
-          strip_components: 2
+          strip_components: 1
 
       - name: Copy Admin Config Files to Server (SCP)
         uses: appleboy/scp-action@v0.1.7
@@ -525,7 +549,7 @@ jobs:
             Hewagreen-administration-Frontend/ecosystem.config.js
           target: ${{ env.ADMIN_PATH }}
           overwrite: true
-          strip_components: 2
+          strip_components: 1
 
       - name: Copy Admin Env to Server (SCP)
         if: hashFiles('Hewagreen-administration-Frontend/.env.production') != ''
