@@ -146,10 +146,13 @@ jobs:
           set -e
           echo "=== Transferring backend files via native SCP ==="
 
+          # Source directory (contains dist, package.json, package-lock.json, ecosystem.config.js)
+          SRC_DIR="Hewagri-ecommerce-Backend/ecom-kivugreen-backend-ts-main"
+
           # Verify files exist before transfer
           echo "--- Pre-transfer verification ---"
-          ls -la Hewagri-ecommerce-Backend/ecom-kivugreen-backend-ts-main/package-lock.json
-          echo "package-lock.json size: $(wc -c < Hewagri-ecommerce-Backend/ecom-kivugreen-backend-ts-main/package-lock.json) bytes"
+          ls -la "$SRC_DIR/package-lock.json"
+          echo "package-lock.json size: $(wc -c < "$SRC_DIR/package-lock.json") bytes"
 
           # Write SSH key to temp file
           echo "$SSH_PRIVATE_KEY" > /tmp/ssh_key
@@ -159,17 +162,20 @@ jobs:
           ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null \
               -p "$SSH_PORT" -i /tmp/ssh_key \
               "$SSH_USER@$SSH_HOST" \
-              "mkdir -p '$BACKEND_PATH' '$SERVER_BASE_PATH/logs/pm2'"
+              "mkdir -p '${BACKEND_PATH}' '${SERVER_BASE_PATH}/logs/pm2'"
 
-          # Create tar of backend files and stream via SSH
+          # Create tar of ENTIRE source directory content and stream via SSH
+          # Using '.' to include all files, excluding node_modules and .git
           cd "${{ github.workspace }}"
           tar czf - \
-            -C Hewagri-ecommerce-Backend/ecom-kivugreen-backend-ts-main \
-            dist package.json package-lock.json ecosystem.config.js \
+            -C "$SRC_DIR" \
+            --exclude=node_modules \
+            --exclude=.git \
+            . \
             | ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null \
                 -p "$SSH_PORT" -i /tmp/ssh_key \
                 "$SSH_USER@$SSH_HOST" \
-                "tar xzf - -C '$BACKEND_PATH' --strip-components=1 && echo '=== Post-extraction verification ===' && ls -la '$BACKEND_PATH/package-lock.json' && echo 'package-lock.json size:' $(wc -c < '$BACKEND_PATH/package-lock.json') 'bytes'"
+                "tar xzf - -C '${BACKEND_PATH}' && echo '=== Post-extraction verification ===' && ls -la '${BACKEND_PATH}/package-lock.json' && echo 'package-lock.json size:' $(wc -c < '${BACKEND_PATH}/package-lock.json') 'bytes'"
 
           # Clean up
           rm /tmp/ssh_key
@@ -290,49 +296,53 @@ jobs:
             echo "⚠️ SSH key format may be invalid - check secret value"
           fi
 
-      - name: Copy Frontend Build to Server (SCP)
-        uses: appleboy/scp-action@v0.1.7
-        with:
-          host: ${{ env.SSH_HOST }}
-          port: ${{ env.SSH_PORT }}
-          username: ${{ env.SSH_USER }}
-          key: ${{ secrets.SSH_PRIVATE_KEY }}
-          source: |
-            Hewagri-ecommerce-Frontend/.next
-          target: ${{ env.FRONTEND_PATH }}
-          overwrite: true
-          strip_components: 1
+      - name: Transfer Frontend Files to Server (SCP native)
+        env:
+          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+          SSH_HOST: ${{ env.SSH_HOST }}
+          SSH_PORT: ${{ env.SSH_PORT }}
+          SSH_USER: ${{ env.SSH_USER }}
+          FRONTEND_PATH: ${{ env.FRONTEND_PATH }}
+          SERVER_BASE_PATH: ${{ env.SERVER_BASE_PATH }}
+        run: |
+          set -e
+          echo "=== Transferring frontend files via native SCP ==="
 
-      - name: Copy Frontend Public Assets to Server (SCP)
-        uses: appleboy/scp-action@v0.1.7
-        with:
-          host: ${{ env.SSH_HOST }}
-          port: ${{ env.SSH_PORT }}
-          username: ${{ env.SSH_USER }}
-          key: ${{ secrets.SSH_PRIVATE_KEY }}
-          source: |
-            Hewagri-ecommerce-Frontend/public
-          target: ${{ env.FRONTEND_PATH }}
-          overwrite: true
-          strip_components: 1
+          # Source directory (contains .next, public, package.json, package-lock.json, next.config.mjs, ecosystem.config.js)
+          SRC_DIR="Hewagri-ecommerce-Frontend"
 
-      - name: Copy Frontend Config Files to Server (SCP)
-        uses: appleboy/scp-action@v0.1.7
-        with:
-          host: ${{ env.SSH_HOST }}
-          port: ${{ env.SSH_PORT }}
-          username: ${{ env.SSH_USER }}
-          key: ${{ secrets.SSH_PRIVATE_KEY }}
-          source: |
-            Hewagri-ecommerce-Frontend/package.json
-            Hewagri-ecommerce-Frontend/package-lock.json
-            Hewagri-ecommerce-Frontend/next.config.mjs
-            Hewagri-ecommerce-Frontend/ecosystem.config.js
-          target: ${{ env.FRONTEND_PATH }}
-          overwrite: true
-          strip_components: 1
+          # Verify files exist before transfer
+          echo "--- Pre-transfer verification ---"
+          ls -la "$SRC_DIR/package-lock.json"
+          echo "package-lock.json size: $(wc -c < "$SRC_DIR/package-lock.json") bytes"
 
-      - name: Copy Frontend Env to Server (SCP)
+          # Write SSH key to temp file
+          echo "$SSH_PRIVATE_KEY" > /tmp/ssh_key
+          chmod 600 /tmp/ssh_key
+
+          # Create target directories on server
+          ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null \
+              -p "$SSH_PORT" -i /tmp/ssh_key \
+              "$SSH_USER@$SSH_HOST" \
+              "mkdir -p '${FRONTEND_PATH}' '${SERVER_BASE_PATH}/logs/pm2'"
+
+          # Create tar of ENTIRE source directory content and stream via SSH
+          cd "${{ github.workspace }}"
+          tar czf - \
+            -C "$SRC_DIR" \
+            --exclude=node_modules \
+            --exclude=.git \
+            --exclude=.next/cache \
+            . \
+            | ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null \
+                -p "$SSH_PORT" -i /tmp/ssh_key \
+                "$SSH_USER@$SSH_HOST" \
+                "tar xzf - -C '${FRONTEND_PATH}' && echo '=== Post-extraction verification ===' && ls -la '${FRONTEND_PATH}/package-lock.json' && echo 'package-lock.json size:' $(wc -c < '${FRONTEND_PATH}/package-lock.json') 'bytes'"
+
+          # Clean up
+          rm /tmp/ssh_key
+
+      - name: Transfer Frontend Env to Server (SCP)
         if: hashFiles('Hewagri-ecommerce-Frontend/.env.production') != ''
         uses: appleboy/scp-action@v0.1.7
         with:
@@ -361,7 +371,10 @@ jobs:
 
             # Install production dependencies
             cd ${{ env.FRONTEND_PATH }}
-            npm ci --production
+            pwd
+            ls -la
+            find /var/www -name package-lock.json -maxdepth 4
+            npm ci --omit=dev
 
             # Start/Reload frontend under PM2 (port 3000)
             sudo pm2 reload ecosystem.config.js --env production || sudo pm2 start ecosystem.config.js --env production
@@ -436,18 +449,49 @@ jobs:
             echo "⚠️ SSH key format may be invalid - check secret value"
           fi
 
-      - name: Copy POS Build to Server (SCP)
-        uses: appleboy/scp-action@v0.1.7
-        with:
-          host: ${{ env.SSH_HOST }}
-          port: ${{ env.SSH_PORT }}
-          username: ${{ env.SSH_USER }}
-          key: ${{ secrets.SSH_PRIVATE_KEY }}
-          source: |
-            Hewagri-POS-mobile/ecom-kivugreen-pos-main/dist-web
-          target: ${{ env.POS_PATH }}
-          overwrite: true
-          strip_components: 2
+      - name: Transfer POS Files to Server (SCP native)
+        env:
+          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+          SSH_HOST: ${{ env.SSH_HOST }}
+          SSH_PORT: ${{ env.SSH_PORT }}
+          SSH_USER: ${{ env.SSH_USER }}
+          POS_PATH: ${{ env.POS_PATH }}
+        run: |
+          set -e
+          echo "=== Transferring POS files via native SCP ==="
+
+          # Source directory (contains dist-web after build)
+          SRC_DIR="Hewagri-POS-mobile/ecom-kivugreen-pos-main"
+
+          # Verify files exist before transfer
+          echo "--- Pre-transfer verification ---"
+          ls -la "$SRC_DIR/dist-web"
+          echo "dist-web file count: $(find "$SRC_DIR/dist-web" -type f | wc -l)"
+
+          # Write SSH key to temp file
+          echo "$SSH_PRIVATE_KEY" > /tmp/ssh_key
+          chmod 600 /tmp/ssh_key
+
+          # Create target directory on server
+          ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null \
+              -p "$SSH_PORT" -i /tmp/ssh_key \
+              "$SSH_USER@$SSH_HOST" \
+              "mkdir -p '${POS_PATH}'"
+
+          # Create tar of dist-web content and stream via SSH
+          cd "${{ github.workspace }}"
+          tar czf - \
+            -C "$SRC_DIR" \
+            --exclude=node_modules \
+            --exclude=.git \
+            dist-web \
+            | ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null \
+                -p "$SSH_PORT" -i /tmp/ssh_key \
+                "$SSH_USER@$SSH_HOST" \
+                "tar xzf - -C '${POS_PATH}' --strip-components=1 && echo '=== Post-extraction verification ===' && ls -la '${POS_PATH}' && echo 'File count:' $(find '${POS_PATH}' -type f | wc -l)"
+
+          # Clean up
+          rm /tmp/ssh_key
 
       - name: Deploy POS on Server (SSH)
         uses: appleboy/ssh-action@v1.0.3
@@ -539,49 +583,53 @@ jobs:
             echo "⚠️ SSH key format may be invalid - check secret value"
           fi
 
-      - name: Copy Admin Build to Server (SCP)
-        uses: appleboy/scp-action@v0.1.7
-        with:
-          host: ${{ env.SSH_HOST }}
-          port: ${{ env.SSH_PORT }}
-          username: ${{ env.SSH_USER }}
-          key: ${{ secrets.SSH_PRIVATE_KEY }}
-          source: |
-            Hewagreen-administration-Frontend/.next
-          target: ${{ env.ADMIN_PATH }}
-          overwrite: true
-          strip_components: 1
+      - name: Transfer Admin Files to Server (SCP native)
+        env:
+          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+          SSH_HOST: ${{ env.SSH_HOST }}
+          SSH_PORT: ${{ env.SSH_PORT }}
+          SSH_USER: ${{ env.SSH_USER }}
+          ADMIN_PATH: ${{ env.ADMIN_PATH }}
+          SERVER_BASE_PATH: ${{ env.SERVER_BASE_PATH }}
+        run: |
+          set -e
+          echo "=== Transferring admin files via native SCP ==="
 
-      - name: Copy Admin Public Assets to Server (SCP)
-        uses: appleboy/scp-action@v0.1.7
-        with:
-          host: ${{ env.SSH_HOST }}
-          port: ${{ env.SSH_PORT }}
-          username: ${{ env.SSH_USER }}
-          key: ${{ secrets.SSH_PRIVATE_KEY }}
-          source: |
-            Hewagreen-administration-Frontend/public
-          target: ${{ env.ADMIN_PATH }}
-          overwrite: true
-          strip_components: 1
+          # Source directory (contains .next, public, package.json, package-lock.json, next.config.mjs, ecosystem.config.js)
+          SRC_DIR="Hewagreen-administration-Frontend"
 
-      - name: Copy Admin Config Files to Server (SCP)
-        uses: appleboy/scp-action@v0.1.7
-        with:
-          host: ${{ env.SSH_HOST }}
-          port: ${{ env.SSH_PORT }}
-          username: ${{ env.SSH_USER }}
-          key: ${{ secrets.SSH_PRIVATE_KEY }}
-          source: |
-            Hewagreen-administration-Frontend/package.json
-            Hewagreen-administration-Frontend/package-lock.json
-            Hewagreen-administration-Frontend/next.config.mjs
-            Hewagreen-administration-Frontend/ecosystem.config.js
-          target: ${{ env.ADMIN_PATH }}
-          overwrite: true
-          strip_components: 1
+          # Verify files exist before transfer
+          echo "--- Pre-transfer verification ---"
+          ls -la "$SRC_DIR/package-lock.json"
+          echo "package-lock.json size: $(wc -c < "$SRC_DIR/package-lock.json") bytes"
 
-      - name: Copy Admin Env to Server (SCP)
+          # Write SSH key to temp file
+          echo "$SSH_PRIVATE_KEY" > /tmp/ssh_key
+          chmod 600 /tmp/ssh_key
+
+          # Create target directories on server
+          ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null \
+              -p "$SSH_PORT" -i /tmp/ssh_key \
+              "$SSH_USER@$SSH_HOST" \
+              "mkdir -p '${ADMIN_PATH}' '${SERVER_BASE_PATH}/logs/pm2'"
+
+          # Create tar of ENTIRE source directory content and stream via SSH
+          cd "${{ github.workspace }}"
+          tar czf - \
+            -C "$SRC_DIR" \
+            --exclude=node_modules \
+            --exclude=.git \
+            --exclude=.next/cache \
+            . \
+            | ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null \
+                -p "$SSH_PORT" -i /tmp/ssh_key \
+                "$SSH_USER@$SSH_HOST" \
+                "tar xzf - -C '${ADMIN_PATH}' && echo '=== Post-extraction verification ===' && ls -la '${ADMIN_PATH}/package-lock.json' && echo 'package-lock.json size:' $(wc -c < '${ADMIN_PATH}/package-lock.json') 'bytes'"
+
+          # Clean up
+          rm /tmp/ssh_key
+
+      - name: Transfer Admin Env to Server (SCP)
         if: hashFiles('Hewagreen-administration-Frontend/.env.production') != ''
         uses: appleboy/scp-action@v0.1.7
         with:
@@ -610,7 +658,10 @@ jobs:
 
             # Install production dependencies
             cd ${{ env.ADMIN_PATH }}
-            npm ci --production
+            pwd
+            ls -la
+            find /var/www -name package-lock.json -maxdepth 4
+            npm ci --omit=dev
 
             # Start/Reload admin under PM2 (port 4003)
             sudo pm2 reload ecosystem.config.js --env production || sudo pm2 start ecosystem.config.js --env production
