@@ -229,6 +229,17 @@ jobs:
             pwd
             ls -la
             find /var/www -name package-lock.json -maxdepth 4
+
+            # Check node_modules ownership (prevents EACCES if owned by root from previous runs)
+            if [ -d node_modules ] && [ "$(stat -c %U node_modules 2>/dev/null || stat -f %Su node_modules 2>/dev/null)" != "$(whoami)" ]; then
+              NODE_MODULES_OWNER=$(stat -c %U node_modules 2>/dev/null || stat -f %Su node_modules 2>/dev/null)
+              echo "❌ ERROR: node_modules directory is owned by '$NODE_MODULES_OWNER', but deployment runs as '$(whoami)'"
+              echo "   This causes EACCES when npm ci tries to remove/recreate node_modules"
+              echo "   Fix on server (run as root): chown -R $(whoami):$(whoami) ${{ env.BACKEND_PATH }}/node_modules"
+              echo "   Or remove it first: rm -rf ${{ env.BACKEND_PATH }}/node_modules"
+              exit 1
+            fi
+
             # --no-audit --no-fund speeds up install; --prefer-offline uses cache
             # --legacy-peer-deps required for rembg-node@2.0.2 (sharp@^0.30.7 vs 0.33.4)
             npm ci --omit=dev --legacy-peer-deps --no-audit --no-fund --prefer-offline
