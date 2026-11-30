@@ -233,13 +233,22 @@ jobs:
             # Verify .env exists and is not empty (secrets must be on server, not in repo/workflow)
             if [ ! -s .env ]; then
               echo "❌ ERROR: .env file is missing or empty at ${{ env.BACKEND_PATH }}/.env"
-              echo "   Create it on the server with required secrets (DB credentials, JWT secret, etc.)"
+              echo "   File size: $(wc -c < .env 2>/dev/null || echo 0) bytes"
+              echo "   Fix: cp .env.production.example .env && edit .env with production secrets"
+              echo "   Required variables (see .env.production.example):"
+              echo "     - JWT_SECRET (min 32 chars)"
+              echo "     - APP_APAPPACCESKEY"
+              echo "     - API_SMS_TOKEN"
+              echo "     - API_ACCESS_KEY (bcrypt hash)"
+              echo "     - API_KEY_ACCESS"
+              echo "     - CORS_ORIGIN (production domains)"
+              echo "     - Database config (via config/production.ts)"
               exit 1
             fi
-            echo "✅ .env file present and non-empty"
+            echo "✅ .env file present and non-empty ($(wc -c < .env) bytes)"
 
             # Check for existing PM2 processes (debug potential EADDRINUSE from old root-owned processes)
-            echo "--- Current PM2 processes ---"
+            echo "--- Current PM2 processes (before deploy) ---"
             pm2 list || true
 
             # Reload/Start PM2 WITHOUT sudo (run as deployment user)
@@ -248,6 +257,12 @@ jobs:
 
             # Save PM2 config (no sudo - saves to user's PM2 home)
             pm2 save
+
+            # Post-deploy PM2 verification
+            echo "--- PM2 processes (after deploy) ---"
+            pm2 list
+            echo "--- PM2 logs (last 30 lines, no stream) ---"
+            pm2 logs --lines 30 --nostream || true
 
             echo "=== Backend Deployment Complete ==="
 
