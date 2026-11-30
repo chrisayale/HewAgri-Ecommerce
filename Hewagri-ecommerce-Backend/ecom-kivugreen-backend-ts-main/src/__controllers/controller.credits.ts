@@ -333,7 +333,7 @@ export const __controllersCredits = {
                 montant: parseFloat(montant),
                 currency: String(currency).toUpperCase(),
                 motif: capitalizeWords({ text: motif }),
-                id_user: finalIdMember,
+                id_user: finalIdMember ?? undefined,
                 type_credit: creditType,
                 periode_remboursement: parseInt(periode_remboursement),
                 status: 0,

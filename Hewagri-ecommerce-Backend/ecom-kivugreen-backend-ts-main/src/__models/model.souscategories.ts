@@ -2,7 +2,7 @@ import { DataTypes, Model } from 'sequelize'
 import { connect } from '../__databases/connecte'
 import { ICategorie, IProvinces, IRoles, ISCategorie, IUsers } from '../__enums/enum.interfacemodels';
 
-export interface Souscategory extends Model<ISCategorie>, ICategorie { }
+export interface Souscategory extends Model<ISCategorie>, ISCategorie { }
 
 export const Souscategories = connect.define<Souscategory>('__tbl_ecom_souscategories', {
     id: {

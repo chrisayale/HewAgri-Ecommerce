@@ -18,7 +18,7 @@ export interface IUsers extends globalInterface {
     idprovince?: number;
     idterritoire?: number;
     idvillage?: number;
-    hectare_cultive?: number;
+    hectare_cultive?: string | number;
     isvalidated?: number;
     uuid?: string,
     password?: string
@@ -132,7 +132,8 @@ export interface IConfigs extends globalInterface {
 
 export interface ICredits extends globalInterface {
     id_cooperative: number,
-    id_user?: number,
+    id_user?: number | null,
+    type_credit?: 'cooperative' | 'member',
     validated_by_bank?: number,
     montant: number,
     currency: string,

@@ -157,7 +157,7 @@ interface SeedSupplyConfig {
 interface SeedDeliveryTypeConfig {
     type: string;
     description: string;
-    lieux: string[]; // locations/areas
+    lieux: string[]; // locations/areas - stored as JSON
     quantite: number;
     frais_livraison: number;
 }
@@ -1034,40 +1034,40 @@ async function seedBankAccounts(): Promise<void> {
             email: 'rawbank@kivugreen.cd',
             phone: formatPhoneForStorage('+243810000501'),
             description: 'Rawbank - Banque principale RDC',
-            id_responsable: users[0]?.id || null,
-            createdby: users[0]?.id || null,
+            id_responsable: users[0]?.id ?? 1,
+            createdby: users[0]?.id,
         },
         {
             bank: 'Banque Commerciale du Congo (BCDC)',
             email: 'bcdc@kivugreen.cd',
             phone: formatPhoneForStorage('+243810000502'),
             description: 'BCDC - Grande banque commerciale',
-            id_responsable: users[1]?.id || null,
-            createdby: users[1]?.id || null,
+            id_responsable: users[1]?.id ?? 1,
+            createdby: users[1]?.id,
         },
         {
             bank: 'Equity Bank Congo',
             email: 'equity@kivugreen.cd',
             phone: formatPhoneForStorage('+243810000503'),
             description: 'Equity Bank - Services bancaires inclusifs',
-            id_responsable: users[2]?.id || null,
-            createdby: users[2]?.id || null,
+            id_responsable: users[2]?.id ?? 1,
+            createdby: users[2]?.id,
         },
         {
             bank: 'Standard Bank RDC',
             email: 'standard@kivugreen.cd',
             phone: formatPhoneForStorage('+243810000504'),
             description: 'Standard Bank - Banque internationale',
-            id_responsable: users[3]?.id || null,
-            createdby: users[3]?.id || null,
+            id_responsable: users[3]?.id ?? 1,
+            createdby: users[3]?.id,
         },
         {
             bank: 'Banque Postale du Congo',
             email: 'postale@kivugreen.cd',
             phone: formatPhoneForStorage('+243810000505'),
             description: 'Banque Postale - Services postaux et bancaires',
-            id_responsable: users[4]?.id || null,
-            createdby: users[4]?.id || null,
+            id_responsable: users[4]?.id ?? 1,
+            createdby: users[4]?.id,
         },
         // Pending verification banks
         {
@@ -1075,16 +1075,16 @@ async function seedBankAccounts(): Promise<void> {
             email: 'afriland@kivugreen.cd',
             phone: formatPhoneForStorage('+243810000506'),
             description: 'AfriLand First Bank - En attente validation',
-            id_responsable: users[0]?.id || null,
-            createdby: users[0]?.id || null,
+            id_responsable: users[0]?.id ?? 1,
+            createdby: users[0]?.id,
         },
         {
             bank: 'Banque de l\'Habitat du Congo (BHC)',
             email: 'bhc@kivugreen.cd',
             phone: formatPhoneForStorage('+243810000507'),
             description: 'BHC - Banque habitat, pending',
-            id_responsable: users[1]?.id || null,
-            createdby: users[1]?.id || null,
+            id_responsable: users[1]?.id ?? 1,
+            createdby: users[1]?.id,
         },
         // Suspended/Inactive banks
         {
@@ -1092,16 +1092,16 @@ async function seedBankAccounts(): Promise<void> {
             email: 'bcc-test@kivugreen.cd',
             phone: formatPhoneForStorage('+243810000508'),
             description: 'BCC Test - Suspendu pour tests',
-            id_responsable: users[2]?.id || null,
-            createdby: users[2]?.id || null,
+            id_responsable: users[2]?.id ?? 1,
+            createdby: users[2]?.id,
         },
         {
             bank: 'Citibank RDC - Legacy',
             email: 'citi-legacy@kivugreen.cd',
             phone: formatPhoneForStorage('+243810000509'),
             description: 'Citibank Legacy - Compte inactif',
-            id_responsable: users[3]?.id || null,
-            createdby: users[3]?.id || null,
+            id_responsable: users[3]?.id ?? 1,
+            createdby: users[3]?.id,
         },
         // Another active bank
         {
@@ -1109,8 +1109,8 @@ async function seedBankAccounts(): Promise<void> {
             email: 'sogec@kivugreen.cd',
             phone: formatPhoneForStorage('+243810000510'),
             description: 'Société Générale - Banque active',
-            id_responsable: users[4]?.id || null,
-            createdby: users[4]?.id || null,
+            id_responsable: users[4]?.id ?? 1,
+            createdby: users[4]?.id,
         },
     ];
 
@@ -1219,7 +1219,7 @@ async function seedDeliveryTypes(): Promise<void> {
             defaults: {
                 type: dtData.type,
                 description: dtData.description,
-                lieux: dtData.lieux,
+                lieux: dtData.lieux as any,
                 quantite: dtData.quantite,
                 frais_livraison: dtData.frais_livraison,
             },
@@ -2230,13 +2230,13 @@ async function seedSuppliesProductions(isDevelopment: boolean = false): Promise<
     const memberCoopMap = new Map<number, number>();
     for (const member of members) {
         const hasmember = (member as any).memberships?.[0];
-        if (hasmember) {
+        if (hasmember && member.id !== undefined) {
             memberCoopMap.set(member.id, hasmember.TblEcomCooperativeId);
         }
     }
 
     // Filter members that belong to cooperatives
-    const validMembers = members.filter(m => memberCoopMap.has(m.id));
+    const validMembers = members.filter(m => m.id !== undefined && memberCoopMap.has(m.id));
 
     // Helper: deterministic reference for idempotency
     const makeRef = (coopSigle: string, productName: string, memberId: number, date: Date): string => {
@@ -2298,19 +2298,25 @@ async function seedSuppliesProductions(isDevelopment: boolean = false): Promise<
         attributes: ['id'],
     });
 
-    const createdById = platformAdmin?.id || 1;
+    const createdById = platformAdmin?.id ?? 1;
 
     for (const config of supplyConfigs) {
         if (config.cooperativeIndex >= cooperatives.length) continue;
 
         const coop = cooperatives[config.cooperativeIndex];
-        const coopMembers = validMembers.filter(m => memberCoopMap.get(m.id) === coop.id).slice(0, config.memberCount);
+        const coopId = coop.id;
+        const coopSigle = coop.sigle;
+        if (coopId === undefined || coopSigle === undefined) continue;
+
+        const coopMembers = validMembers.filter(m => m.id !== undefined && memberCoopMap.get(m.id) === coopId).slice(0, config.memberCount);
         const coopProducts = products.slice(0, config.productCount);
 
         if (coopMembers.length === 0 || coopProducts.length === 0) continue;
 
         for (let memberIdx = 0; memberIdx < coopMembers.length; memberIdx++) {
             const member = coopMembers[memberIdx];
+            const memberId = member.id;
+            if (memberId === undefined) continue;
 
             for (let prodIdx = 0; prodIdx < coopProducts.length; prodIdx++) {
                 const product = coopProducts[prodIdx];
@@ -2350,11 +2356,11 @@ async function seedSuppliesProductions(isDevelopment: boolean = false): Promise<
                     const expirationDateStr = expirationDate.toISOString().split('T')[0];
 
                     // Reference codes for idempotency
-                    const transactionRef = makeTransaction(coop.sigle, product.produit, supplyDate);
-                    const supplyRef = makeRef(coop.sigle, product.produit, member.id, supplyDate);
+                    const transactionRef = makeTransaction(coopSigle, product.produit, supplyDate);
+                    const supplyRef = makeRef(coopSigle, product.produit, memberId, supplyDate);
 
                     // Description
-                    const description = `Approvisionnement ${product.produit} - ${coop.sigle} - Membre ${member.id}`;
+                    const description = `Approvisionnement ${product.produit} - ${coopSigle} - Membre ${memberId}`;
 
                     // Currency
                     const currency = 'CDF';
@@ -2370,7 +2376,7 @@ async function seedSuppliesProductions(isDevelopment: boolean = false): Promise<
                         where: { transaction: transactionRef },
                         defaults: {
                             transaction: transactionRef,
-                            id_cooperative: coop.id,
+                            id_cooperative: coopId,
                             date_production: supplyDateStr,
                             date_expiration: expirationDateStr,
                             description,
@@ -2381,26 +2387,33 @@ async function seedSuppliesProductions(isDevelopment: boolean = false): Promise<
                     if (stockCreated) totalStocksCreated++;
                     else totalStocksExisting++;
 
+                    const stockId = stock.id;
+                    if (stockId === undefined) continue;
+
                     // 2. Create Hasproducts entry (stock update) - idempotent on unique combination (TblEcomCooperativeId, TblEcomProduitId)
                     // Note: Hasproducts uses id_membre (JSON) not TblEcomUserId
+                    const productIdForKey = product.id;
+                    if (productIdForKey === undefined) continue;
+
                     const hasProductKey = {
-                        TblEcomCooperativeId: coop.id,
-                        TblEcomProduitId: product.id,
+                        TblEcomCooperativeId: coopId,
+                        TblEcomProduitId: productIdForKey,
                     };
 
                     const [hasProduct, hpCreated] = await Hasproducts.findOrCreate({
                         where: hasProductKey,
                         defaults: {
                             ...hasProductKey,
-                            TblEcomStockId: stock.id,
-                            id_membre: member.id,
-                            TblEcomCategoryId: product.id_category,
-                            TblEcomUnitesmesureId: product.id_unity,
+                            TblEcomStockId: stockId,
+                            id_membre: [memberId], // JSON array of member IDs
+                            TblEcomCategoryId: product.id_category ?? 0,
+                            TblEcomUnitesmesureId: product.id_unity ?? 0,
                             qte: quantity,
                             prix_unitaire: unitPrice,
                             prix_plus_commission: priceWithCommission,
                             currency,
                             date_production: supplyDateStr,
+                            tva: product.tva ?? 0.16,
                         },
                     });
 
@@ -2409,13 +2422,17 @@ async function seedSuppliesProductions(isDevelopment: boolean = false): Promise<
 
                     // 3. Create Historiquesmembersstocks entry (member history) - idempotent on available fields
                     // Using available fields: TblEcomCooperativeId, TblEcomUserId, TblEcomProduitId, qte, date_production, TblEcomCategoryId, TblEcomUnitesmesureId, TblEcomStockId
+
+                    const productId = product.id;
+                    if (productId === undefined) continue;
+
                     const historyKey = {
-                        TblEcomCooperativeId: coop.id,
-                        TblEcomUserId: member.id,
-                        TblEcomProduitId: product.id,
-                        TblEcomCategoryId: product.id_category,
-                        TblEcomUnitesmesureId: product.id_unity,
-                        TblEcomStockId: stock.id,
+                        TblEcomCooperativeId: coopId,
+                        TblEcomUserId: memberId,
+                        TblEcomProduitId: productId,
+                        TblEcomCategoryId: product.id_category ?? 0,
+                        TblEcomUnitesmesureId: product.id_unity ?? 0,
+                        TblEcomStockId: stockId,
                         date_production: supplyDateStr,
                     };
 
@@ -2552,7 +2569,7 @@ async function seedSales(): Promise<void> {
         where: { email: 'platform-admin@kivugreen.cd' },
         attributes: ['id'],
     });
-    const createdById = platformAdmin?.id || 1;
+    const createdById = platformAdmin?.id ?? 1;
 
     // Debug: log counts
     console.log(`[Sales Seed] Debug: cooperatives=${cooperatives.length}, clients=${clients.length}, drivers=${drivers.length}, hasProducts=${hasProducts.length}, deliveryTypes=${deliveryTypes.length}`);
@@ -2649,11 +2666,15 @@ async function seedSales(): Promise<void> {
         if (config.cooperativeIndex >= cooperatives.length) continue;
 
         const coop = cooperatives[config.cooperativeIndex];
-        const coopProducts = productByCoop.get(coop.id) || [];
+        const coopId = coop.id;
+        const coopSigle = coop.sigle;
+        if (coopId === undefined || coopSigle === undefined) continue;
+
+        const coopProducts = productByCoop.get(coopId) || [];
 
         if (coopProducts.length === 0) {
             // Fallback: use any products if this cooperative has no Hasproducts entries
-            console.log(`[Sales Seed] Cooperative ${coop.sigle} has no Hasproducts, using fallback products`);
+            console.log(`[Sales Seed] Cooperative ${coopSigle} has no Hasproducts, using fallback products`);
             continue;
         }
 
@@ -2706,14 +2727,22 @@ async function seedSales(): Promise<void> {
 
             // Client phone (for payment)
             const paymentPhone = client.phone;
+            const clientId = client.id;
+            if (clientId === undefined) continue;
 
             // Description
-            const description = `Vente ${produit.produit} - ${coop.sigle} - Client ${client.id}`;
+            const description = `Vente ${produit.produit} - ${coopSigle} - Client ${clientId}`;
 
             // Deterministic references
-            const transactionRef = makeTransactionRef(coop.sigle, produit.produit, client.id, saleDate);
+            const transactionRef = makeTransactionRef(coopSigle, produit.produit, clientId, saleDate);
             const paymentRef = makePaymentRef(transactionRef);
             const deliveryCode = makeDeliveryCode(transactionRef);
+
+            const productId = produit.id;
+            const productUnityId = produit.id_unity;
+            const deliveryTypeId = deliveryType.id;
+            const driverId = driver.id;
+            if (productId === undefined || productUnityId === undefined || deliveryTypeId === undefined || driverId === undefined) continue;
 
             // 1. Create Commande (order) - idempotent on transaction
             const [commande, cmdCreated] = await Commandes.findOrCreate({
@@ -2721,21 +2750,21 @@ async function seedSales(): Promise<void> {
                 defaults: {
                     transaction: transactionRef,
                     real_transaction: transactionRef,
-                    id_produit: produit.id,
+                    id_produit: productId,
                     qte: quantity,
                     prix_total: finalTotalPrice,
                     prix_unit: unitPrice,
                     currency,
                     payament_phone: paymentPhone,
-                    type_livraison: deliveryType.id,
-                    id_unity: produit.id_unity,
-                    id_cooperative: coop.id,
+                    type_livraison: deliveryTypeId,
+                    id_unity: productUnityId,
+                    id_cooperative: coopId,
                     state,
                     createdby: createdById,
-                    updatedby: state === 4 ? driver.id : 0,
+                    updatedby: state === 4 ? driverId : 0,
                     description,
                     is_pending: state === 0 ? 1 : 0,
-                    shipped_to: client.adresse || 'Adresse non spécifiée',
+                    shipped_to: coop.adresse || 'Adresse non spécifiée',
                 },
             });
 
@@ -2880,17 +2909,18 @@ async function seedCredits(): Promise<void> {
     const memberCoopMap = new Map<number, number>();
     for (const member of members) {
         const hasmember = (member as any).memberships?.[0];
-        if (hasmember) {
+        if (hasmember && member.id !== undefined) {
             memberCoopMap.set(member.id, hasmember.TblEcomCooperativeId);
         }
     }
 
     // Filter members that belong to cooperatives
-    const validMembers = members.filter(m => memberCoopMap.has(m.id));
+    const validMembers = members.filter(m => m.id !== undefined && memberCoopMap.has(m.id));
 
     // Group members by cooperative
     const membersByCoop = new Map<number, typeof validMembers>();
     for (const member of validMembers) {
+        if (member.id === undefined) continue;
         const coopId = memberCoopMap.get(member.id)!;
         if (!membersByCoop.has(coopId)) {
             membersByCoop.set(coopId, []);
@@ -2965,7 +2995,7 @@ async function seedCredits(): Promise<void> {
     let totalCoopCredits = 0;
     let totalMemberCredits = 0;
 
-    const createdById = platformAdmin?.id || 1;
+    const createdById = platformAdmin?.id ?? 1;
 
     // Status labels for logging
     const statusLabels = ['en attente', 'validée', 'en examen', 'rejetée'];
@@ -2974,11 +3004,15 @@ async function seedCredits(): Promise<void> {
         if (config.cooperativeIndex >= cooperatives.length) continue;
 
         const coop = cooperatives[config.cooperativeIndex];
-        const coopMembers = (membersByCoop.get(coop.id) || []).slice(0, config.membersPerCoop);
+        const coopId = coop.id;
+        const coopSigle = coop.sigle;
+        if (coopId === undefined || coopSigle === undefined) continue;
+
+        const coopMembers = (membersByCoop.get(coopId) || []).slice(0, config.membersPerCoop);
         const isFormelle = coop.isformel === 1;
         const coopCategory = categoryMap.get(coop.id_category) || 'Inconnue';
 
-        console.log(`[Credit Seed] Processing ${coop.sigle} (${isFormelle ? 'Formelle' : 'Informelle'}, ${coopCategory}) - ${config.coopLevelCredits} coop + ${config.memberLevelCredits} member credits`);
+        console.log(`[Credit Seed] Processing ${coopSigle} (${isFormelle ? 'Formelle' : 'Informelle'}, ${coopCategory}) - ${config.coopLevelCredits} coop + ${config.memberLevelCredits} member credits`);
 
         // --- Cooperative-level credits ---
         for (let i = 0; i < config.coopLevelCredits; i++) {
@@ -3000,39 +3034,41 @@ async function seedCredits(): Promise<void> {
             // Deterministic motif with unique code for idempotency
             const motifIndex = (i + config.cooperativeIndex * 3) % creditMotifs.cooperative.length;
             const baseMotif = creditMotifs.cooperative[motifIndex];
-            const uniqueCode = makeCreditCode(coop.sigle, null, creditDate, true, i);
+            const uniqueCode = makeCreditCode(coopSigle, null, creditDate, true, i);
             const motif = `${uniqueCode} | ${baseMotif}`;
 
             // Deterministic repayment period (6-36 months for cooperatives)
             const periode_remboursement = 6 + ((i * 7 + config.cooperativeIndex * 5) % 30);
 
             // Create credit request - idempotent on unique motif code
+            const creditDateStr = creditDate.toISOString().slice(0, 19).replace('T', ' '); // YYYY-MM-DD HH:MM:SS
+
             const [credit, creditCreated] = await Credits.findOrCreate({
                 where: {
-                    id_cooperative: coop.id,
+                    id_cooperative: coopId,
                     id_user: createdById,
                     motif: motif, // Unique motif with embedded code ensures idempotency
                 },
                 defaults: {
-                    id_cooperative: coop.id,
+                    id_cooperative: coopId,
                     id_user: createdById,
                     montant,
                     currency,
                     motif,
                     status,
                     periode_remboursement,
-                    createdat: creditDate,
-                    created_at: creditDate,
+                    createdat: creditDateStr,
+                    created_at: creditDateStr,
                 },
             });
 
             if (creditCreated) {
                 totalCreditsCreated++;
                 totalCoopCredits++;
-                console.log(`  ✓ Created coop credit: ${coop.sigle} - ${montant} ${currency} - ${statusLabels[status]} - ${motif.substring(0, 50)}...`);
+                console.log(`  ✓ Created coop credit: ${coopSigle} - ${montant} ${currency} - ${statusLabels[status]} - ${motif.substring(0, 50)}...`);
             } else {
                 totalCreditsExisting++;
-                console.log(`  ⊙ Existing coop credit: ${coop.sigle} - ${motif.substring(0, 50)}...`);
+                console.log(`  ⊙ Existing coop credit: ${coopSigle} - ${motif.substring(0, 50)}...`);
             }
         }
 
@@ -3042,6 +3078,8 @@ async function seedCredits(): Promise<void> {
 
             // Pick member (cycle through available members)
             const member = coopMembers[i % coopMembers.length];
+            const memberId = member.id;
+            if (memberId === undefined) continue;
 
             // Deterministic date
             const daysRange = Math.floor((config.dateRange.end.getTime() - config.dateRange.start.getTime()) / (1000 * 60 * 60 * 24));
@@ -3061,39 +3099,41 @@ async function seedCredits(): Promise<void> {
             // Deterministic motif with unique code for idempotency
             const motifIndex = (i + config.cooperativeIndex * 5 + 7) % creditMotifs.member.length;
             const baseMotif = creditMotifs.member[motifIndex];
-            const uniqueCode = makeCreditCode(coop.sigle, member.id, creditDate, false, i);
+            const uniqueCode = makeCreditCode(coopSigle, memberId, creditDate, false, i);
             const motif = `${uniqueCode} | ${baseMotif}`;
 
             // Deterministic repayment period (3-24 months for members)
             const periode_remboursement = 3 + ((i * 11 + config.cooperativeIndex * 7) % 21);
 
             // Create credit request - idempotent on unique motif code
+            const creditDateStr = creditDate.toISOString().slice(0, 19).replace('T', ' '); // YYYY-MM-DD HH:MM:SS
+
             const [credit, creditCreated] = await Credits.findOrCreate({
                 where: {
-                    id_cooperative: coop.id,
-                    id_user: member.id, // Member creates the request
+                    id_cooperative: coopId,
+                    id_user: memberId, // Member creates the request
                     motif: motif, // Unique motif with embedded code ensures idempotency
                 },
                 defaults: {
-                    id_cooperative: coop.id,
-                    id_user: member.id,
+                    id_cooperative: coopId,
+                    id_user: memberId,
                     montant,
                     currency,
                     motif,
                     status,
                     periode_remboursement,
-                    createdat: creditDate,
-                    created_at: creditDate,
+                    createdat: creditDateStr,
+                    created_at: creditDateStr,
                 },
             });
 
             if (creditCreated) {
                 totalCreditsCreated++;
                 totalMemberCredits++;
-                console.log(`  ✓ Created member credit: ${coop.sigle} - Membre ${member.id} - ${montant} ${currency} - ${statusLabels[status]} - ${motif.substring(0, 50)}...`);
+                console.log(`  ✓ Created member credit: ${coopSigle} - Membre ${memberId} - ${montant} ${currency} - ${statusLabels[status]} - ${motif.substring(0, 50)}...`);
             } else {
                 totalCreditsExisting++;
-                console.log(`  ⊙ Existing member credit: ${coop.sigle} - Membre ${member.id} - ${motif.substring(0, 50)}...`);
+                console.log(`  ⊙ Existing member credit: ${coopSigle} - Membre ${memberId} - ${motif.substring(0, 50)}...`);
             }
         }
     }

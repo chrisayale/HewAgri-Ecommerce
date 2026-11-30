@@ -16,6 +16,7 @@ async function seedCredits(): Promise<void> {
     const { Hasmembers } = await import('../__models/model.hasmembers');
     const { Cooperatives } = await import('../__models/model.cooperatives');
     const { Categoriescooperatives } = await import('../__models/model.categscooperatives');
+    const { Credits } = await import('../__models/model.credits');
 
     // Fetch all required data
     const cooperatives = await Cooperatives.findAll({
@@ -68,17 +69,18 @@ async function seedCredits(): Promise<void> {
     const memberCoopMap = new Map<number, number>();
     for (const member of members) {
         const hasmember = (member as any).memberships?.[0];
-        if (hasmember) {
+        if (hasmember && member.id !== undefined) {
             memberCoopMap.set(member.id, hasmember.TblEcomCooperativeId);
         }
     }
 
     // Filter members that belong to cooperatives
-    const validMembers = members.filter(m => memberCoopMap.has(m.id));
+    const validMembers = members.filter(m => m.id !== undefined && memberCoopMap.has(m.id));
 
     // Group members by cooperative
     const membersByCoop = new Map<number, typeof validMembers>();
     for (const member of validMembers) {
+        if (member.id === undefined) continue;
         const coopId = memberCoopMap.get(member.id)!;
         if (!membersByCoop.has(coopId)) {
             membersByCoop.set(coopId, []);
@@ -153,7 +155,7 @@ async function seedCredits(): Promise<void> {
     let totalCoopCredits = 0;
     let totalMemberCredits = 0;
 
-    const createdById = platformAdmin?.id || 1;
+    const createdById = platformAdmin?.id ?? 1;
 
     // Status labels for logging
     const statusLabels = ['en attente', 'validée', 'en examen', 'rejetée'];
@@ -162,11 +164,15 @@ async function seedCredits(): Promise<void> {
         if (config.cooperativeIndex >= cooperatives.length) continue;
 
         const coop = cooperatives[config.cooperativeIndex];
-        const coopMembers = (membersByCoop.get(coop.id) || []).slice(0, config.membersPerCoop);
+        const coopId = coop.id;
+        const coopSigle = coop.sigle;
+        if (coopId === undefined || coopSigle === undefined) continue;
+
+        const coopMembers = (membersByCoop.get(coopId) || []).slice(0, config.membersPerCoop);
         const isFormelle = coop.isformel === 1;
         const coopCategory = (coop as any).Categoriecooperative?.category || 'Inconnue';
 
-        console.log(`[Credit Seed] Processing ${coop.sigle} (${isFormelle ? 'Formelle' : 'Informelle'}, ${coopCategory}) - ${config.coopLevelCredits} coop + ${config.memberLevelCredits} member credits`);
+        console.log(`[Credit Seed] Processing ${coopSigle} (${isFormelle ? 'Formelle' : 'Informelle'}, ${coopCategory}) - ${config.coopLevelCredits} coop + ${config.memberLevelCredits} member credits`);
 
         // --- Cooperative-level credits ---
         for (let i = 0; i < config.coopLevelCredits; i++) {
@@ -188,29 +194,31 @@ async function seedCredits(): Promise<void> {
             // Deterministic motif with unique code for idempotency
             const motifIndex = (i + config.cooperativeIndex * 3) % creditMotifs.cooperative.length;
             const baseMotif = creditMotifs.cooperative[motifIndex];
-            const uniqueCode = makeCreditCode(coop.sigle, null, creditDate, true, i);
+            const uniqueCode = makeCreditCode(coopSigle, null, creditDate, true, i);
             const motif = `${uniqueCode} | ${baseMotif}`;
 
             // Deterministic repayment period (6-36 months for cooperatives)
             const periode_remboursement = 6 + ((i * 7 + config.cooperativeIndex * 5) % 30);
 
+            const creditDateStr = creditDate.toISOString().slice(0, 19).replace('T', ' '); // YYYY-MM-DD HH:MM:SS
+
             // Create credit request - idempotent on unique motif code
             const [credit, creditCreated] = await Credits.findOrCreate({
                 where: {
-                    id_cooperative: coop.id,
+                    id_cooperative: coopId,
                     id_user: createdById,
                     motif: motif, // Unique motif with embedded code ensures idempotency
                 },
                 defaults: {
-                    id_cooperative: coop.id,
+                    id_cooperative: coopId,
                     id_user: createdById,
                     montant,
                     currency,
                     motif,
                     status,
                     periode_remboursement,
-                    createdat: creditDate,
-                    created_at: creditDate,
+                    createdat: creditDateStr,
+                    created_at: creditDateStr,
                 },
             });
 
@@ -230,6 +238,8 @@ async function seedCredits(): Promise<void> {
 
             // Pick member (cycle through available members)
             const member = coopMembers[i % coopMembers.length];
+            const memberId = member.id;
+            if (memberId === undefined) continue;
 
             // Deterministic date
             const daysRange = Math.floor((config.dateRange.end.getTime() - config.dateRange.start.getTime()) / (1000 * 60 * 60 * 24));
@@ -249,39 +259,41 @@ async function seedCredits(): Promise<void> {
             // Deterministic motif with unique code for idempotency
             const motifIndex = (i + config.cooperativeIndex * 5 + 7) % creditMotifs.member.length;
             const baseMotif = creditMotifs.member[motifIndex];
-            const uniqueCode = makeCreditCode(coop.sigle, member.id, creditDate, false, i);
+            const uniqueCode = makeCreditCode(coopSigle, memberId, creditDate, false, i);
             const motif = `${uniqueCode} | ${baseMotif}`;
 
             // Deterministic repayment period (3-24 months for members)
             const periode_remboursement = 3 + ((i * 11 + config.cooperativeIndex * 7) % 21);
 
+            const creditDateStr = creditDate.toISOString().slice(0, 19).replace('T', ' '); // YYYY-MM-DD HH:MM:SS
+
             // Create credit request - idempotent on unique motif code
             const [credit, creditCreated] = await Credits.findOrCreate({
                 where: {
-                    id_cooperative: coop.id,
-                    id_user: member.id, // Member creates the request
+                    id_cooperative: coopId,
+                    id_user: memberId, // Member creates the request
                     motif: motif, // Unique motif with embedded code ensures idempotency
                 },
                 defaults: {
-                    id_cooperative: coop.id,
-                    id_user: member.id,
+                    id_cooperative: coopId,
+                    id_user: memberId,
                     montant,
                     currency,
                     motif,
                     status,
                     periode_remboursement,
-                    createdat: creditDate,
-                    created_at: creditDate,
+                    createdat: creditDateStr,
+                    created_at: creditDateStr,
                 },
             });
 
             if (creditCreated) {
                 totalCreditsCreated++;
                 totalMemberCredits++;
-                console.log(`  ✓ Created member credit: ${coop.sigle} - Membre ${member.id} - ${montant} ${currency} - ${statusLabels[status]} - ${motif.substring(0, 50)}...`);
+                console.log(`  ✓ Created member credit: ${coop.sigle} - Membre ${memberId} - ${montant} ${currency} - ${statusLabels[status]} - ${motif.substring(0, 50)}...`);
             } else {
                 totalCreditsExisting++;
-                console.log(`  ⊙ Existing member credit: ${coop.sigle} - Membre ${member.id} - ${motif.substring(0, 50)}...`);
+                console.log(`  ⊙ Existing member credit: ${coop.sigle} - Membre ${memberId} - ${motif.substring(0, 50)}...`);
             }
         }
     }

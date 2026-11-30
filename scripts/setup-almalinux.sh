@@ -108,15 +108,14 @@ log "Installing system packages..."
 # Update system
 dnf update -y
 
-# Install EPEL and Remi repositories
+# Install EPEL repository
 dnf install -y epel-release
-dnf install -y https://rpms.remirepo.net/enterprise/remi-release-10.rpm
 
-# Enable Node.js 20
-dnf module reset nodejs -y
-dnf module enable nodejs:20 -y
+# Install Node.js 22.x via NodeSource (recommended for AlmaLinux 10 / DNF5)
+log "Installing Node.js 22.x from NodeSource..."
+curl -fsSL https://rpm.nodesource.com/setup_22.x | bash -
 
-# Install packages
+# Install packages (nodejs includes npm)
 dnf install -y nodejs nginx certbot python3-certbot-nginx
 
 # Verify installations
