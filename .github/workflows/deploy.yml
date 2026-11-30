@@ -214,11 +214,12 @@ jobs:
             find /var/www -name package-lock.json -maxdepth 4
             npm ci --omit=dev
 
-            # Reload PM2 (with sudo for persistence across reboots)
-            sudo pm2 reload ecosystem.config.js --env production || sudo pm2 start ecosystem.config.js --env production
+            # Reload/Start PM2 WITHOUT sudo (run as deployment user)
+            # sudo in non-interactive SSH often fails (no TTY, no password)
+            pm2 reload ecosystem.config.js --env production || pm2 start ecosystem.config.js --env production
 
-            # Save PM2 config
-            sudo pm2 save
+            # Save PM2 config (no sudo - saves to user's PM2 home)
+            pm2 save
 
             echo "=== Backend Deployment Complete ==="
 
@@ -376,11 +377,11 @@ jobs:
             find /var/www -name package-lock.json -maxdepth 4
             npm ci --omit=dev
 
-            # Start/Reload frontend under PM2 (port 3000)
-            sudo pm2 reload ecosystem.config.js --env production || sudo pm2 start ecosystem.config.js --env production
+            # Start/Reload frontend under PM2 (port 3000) - NO sudo
+            pm2 reload ecosystem.config.js --env production || pm2 start ecosystem.config.js --env production
 
-            # Save PM2 config
-            sudo pm2 save
+            # Save PM2 config (no sudo)
+            pm2 save
 
             echo "=== E-commerce Frontend Deployment Complete ==="
 
@@ -663,11 +664,11 @@ jobs:
             find /var/www -name package-lock.json -maxdepth 4
             npm ci --omit=dev
 
-            # Start/Reload admin under PM2 (port 4003)
-            sudo pm2 reload ecosystem.config.js --env production || sudo pm2 start ecosystem.config.js --env production
+            # Start/Reload admin under PM2 (port 4003) - NO sudo
+            pm2 reload ecosystem.config.js --env production || pm2 start ecosystem.config.js --env production
 
-            # Save PM2 config
-            sudo pm2 save
+            # Save PM2 config (no sudo)
+            pm2 save
 
             echo "=== Admin Frontend Deployment Complete ==="
 
