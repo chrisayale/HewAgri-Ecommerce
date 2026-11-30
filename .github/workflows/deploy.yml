@@ -81,7 +81,8 @@ jobs:
           echo "=== Backend build artifacts from workspace root ==="
           pwd
           ls -la Hewagri-ecommerce-Backend/ecom-kivugreen-backend-ts-main/dist/
-          ls -la Hewagri-ecommerce-Backend/ecom-kivugreen-backend-ts-main/package*.json
+          ls -la Hewagri-ecommerce-Backend/ecom-kivugreen-backend-ts-main/package.json
+          ls -la Hewagri-ecommerce-Backend/ecom-kivugreen-backend-ts-main/package-lock.json
           ls -la Hewagri-ecommerce-Backend/ecom-kivugreen-backend-ts-main/ecosystem.config.js
 
       - name: Verify SCP Source Paths Exist
@@ -132,7 +133,7 @@ jobs:
             Hewagri-ecommerce-Backend/ecom-kivugreen-backend-ts-main/ecosystem.config.js
           target: ${{ env.BACKEND_PATH }}
           overwrite: true
-          strip_components: 2
+          strip_components: 3
 
       - name: Copy Backend Env to Server (SCP)
         if: hashFiles('Hewagri-ecommerce-Backend/ecom-kivugreen-backend-ts-main/.env.production') != ''
@@ -208,8 +209,33 @@ jobs:
           echo "=== Frontend build artifacts ==="
           ls -la Hewagri-ecommerce-Frontend/.next/
           ls -la Hewagri-ecommerce-Frontend/public/
-          ls -la Hewagri-ecommerce-Frontend/package*.json
+          ls -la Hewagri-ecommerce-Frontend/package.json
+          ls -la Hewagri-ecommerce-Frontend/package-lock.json
           ls -la Hewagri-ecommerce-Frontend/next.config.mjs
+
+      - name: Verify Frontend SCP Source Paths Exist
+        run: |
+          echo "=== Verifying Frontend SCP source paths exist at workspace root ==="
+          pwd
+          echo "Checking each path:"
+          for path in \
+            "Hewagri-ecommerce-Frontend/.next" \
+            "Hewagri-ecommerce-Frontend/public" \
+            "Hewagri-ecommerce-Frontend/package.json" \
+            "Hewagri-ecommerce-Frontend/package-lock.json" \
+            "Hewagri-ecommerce-Frontend/next.config.mjs"; do
+            if [ -e "$path" ]; then
+              echo "✅ EXISTS: $path"
+              if [ -d "$path" ]; then
+                echo "   (directory, $(find "$path" -type f | wc -l) files)"
+              else
+                echo "   (file, $(wc -c < "$path") bytes)"
+              fi
+            else
+              echo "❌ MISSING: $path"
+              exit 1
+            fi
+          done
 
       - name: Verify SSH Key
         run: |
@@ -232,7 +258,8 @@ jobs:
           source: |
             Hewagri-ecommerce-Frontend/.next
             Hewagri-ecommerce-Frontend/public
-            Hewagri-ecommerce-Frontend/package*.json
+            Hewagri-ecommerce-Frontend/package.json
+            Hewagri-ecommerce-Frontend/package-lock.json
             Hewagri-ecommerce-Frontend/next.config.mjs
           target: ${{ env.FRONTEND_PATH }}
           overwrite: true
@@ -304,6 +331,26 @@ jobs:
           echo "=== POS build artifacts ==="
           ls -la Hewagri-POS-mobile/ecom-kivugreen-pos-main/dist-web/
 
+      - name: Verify POS SCP Source Paths Exist
+        run: |
+          echo "=== Verifying POS SCP source paths exist at workspace root ==="
+          pwd
+          echo "Checking each path:"
+          for path in \
+            "Hewagri-POS-mobile/ecom-kivugreen-pos-main/dist-web"; do
+            if [ -e "$path" ]; then
+              echo "✅ EXISTS: $path"
+              if [ -d "$path" ]; then
+                echo "   (directory, $(find "$path" -type f | wc -l) files)"
+              else
+                echo "   (file, $(wc -c < "$path") bytes)"
+              fi
+            else
+              echo "❌ MISSING: $path"
+              exit 1
+            fi
+          done
+
       - name: Verify SSH Key
         run: |
           echo "Verifying SSH key format..."
@@ -326,7 +373,7 @@ jobs:
             Hewagri-POS-mobile/ecom-kivugreen-pos-main/dist-web
           target: ${{ env.POS_PATH }}
           overwrite: true
-          strip_components: 3
+          strip_components: 2
 
       - name: Deploy POS on Server (SSH)
         uses: appleboy/ssh-action@v1.0.3
@@ -379,8 +426,33 @@ jobs:
           echo "=== Admin build artifacts ==="
           ls -la Hewagreen-administration-Frontend/.next/
           ls -la Hewagreen-administration-Frontend/public/
-          ls -la Hewagreen-administration-Frontend/package*.json
+          ls -la Hewagreen-administration-Frontend/package.json
+          ls -la Hewagreen-administration-Frontend/package-lock.json
           ls -la Hewagreen-administration-Frontend/next.config.mjs
+
+      - name: Verify Admin SCP Source Paths Exist
+        run: |
+          echo "=== Verifying Admin SCP source paths exist at workspace root ==="
+          pwd
+          echo "Checking each path:"
+          for path in \
+            "Hewagreen-administration-Frontend/.next" \
+            "Hewagreen-administration-Frontend/public" \
+            "Hewagreen-administration-Frontend/package.json" \
+            "Hewagreen-administration-Frontend/package-lock.json" \
+            "Hewagreen-administration-Frontend/next.config.mjs"; do
+            if [ -e "$path" ]; then
+              echo "✅ EXISTS: $path"
+              if [ -d "$path" ]; then
+                echo "   (directory, $(find "$path" -type f | wc -l) files)"
+              else
+                echo "   (file, $(wc -c < "$path") bytes)"
+              fi
+            else
+              echo "❌ MISSING: $path"
+              exit 1
+            fi
+          done
 
       - name: Verify SSH Key
         run: |
@@ -403,7 +475,8 @@ jobs:
           source: |
             Hewagreen-administration-Frontend/.next
             Hewagreen-administration-Frontend/public
-            Hewagreen-administration-Frontend/package*.json
+            Hewagreen-administration-Frontend/package.json
+            Hewagreen-administration-Frontend/package-lock.json
             Hewagreen-administration-Frontend/next.config.mjs
           target: ${{ env.ADMIN_PATH }}
           overwrite: true
@@ -465,6 +538,25 @@ jobs:
             echo "⚠️ SSH key format may be invalid - check secret value"
           fi
 
+      - name: Verify Nginx Configs Exist
+        run: |
+          echo "=== Verifying Nginx configs exist at workspace root ==="
+          pwd
+          echo "Checking each path:"
+          for path in \
+            "deploy/nginx/admin.kivugreen.cd.conf" \
+            "deploy/nginx/api.kivugreen.cd.conf" \
+            "deploy/nginx/kivugreen.cd.conf" \
+            "deploy/nginx/pos.kivugreen.cd.conf"; do
+            if [ -e "$path" ]; then
+              echo "✅ EXISTS: $path"
+              echo "   (file, $(wc -c < "$path") bytes)"
+            else
+              echo "❌ MISSING: $path"
+              exit 1
+            fi
+          done
+
       - name: Copy Nginx Configs to Server (SCP)
         uses: appleboy/scp-action@v0.1.7
         with:
@@ -473,7 +565,10 @@ jobs:
           username: ${{ env.SSH_USER }}
           key: ${{ secrets.SSH_PRIVATE_KEY }}
           source: |
-            deploy/nginx/*.conf
+            deploy/nginx/admin.kivugreen.cd.conf
+            deploy/nginx/api.kivugreen.cd.conf
+            deploy/nginx/kivugreen.cd.conf
+            deploy/nginx/pos.kivugreen.cd.conf
           target: /etc/nginx/conf.d/
           overwrite: true
 
