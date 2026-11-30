@@ -57,6 +57,13 @@ jobs:
         working-directory: Hewagri-ecommerce-Backend/ecom-kivugreen-backend-ts-main
         run: npm run build
 
+      - name: List Backend Build Artifacts
+        run: |
+          echo "=== Backend build artifacts ==="
+          ls -la Hewagri-ecommerce-Backend/ecom-kivugreen-backend-ts-main/dist/
+          ls -la Hewagri-ecommerce-Backend/ecom-kivugreen-backend-ts-main/package*.json
+          ls -la Hewagri-ecommerce-Backend/ecom-kivugreen-backend-ts-main/ecosystem.config.js
+
       - name: Verify SSH Key
         run: |
           echo "Verifying SSH key format..."
@@ -81,7 +88,7 @@ jobs:
             Hewagri-ecommerce-Backend/ecom-kivugreen-backend-ts-main/ecosystem.config.js
           target: ${{ env.BACKEND_PATH }}
           overwrite: true
-          strip_components: 4
+          strip_components: 3
 
       - name: Copy Backend Env to Server (SCP)
         if: hashFiles('Hewagri-ecommerce-Backend/ecom-kivugreen-backend-ts-main/.env.production') != ''
@@ -151,6 +158,14 @@ jobs:
           NEXT_PUBLIC_API_URL: https://api.kivugreen.cd/api
           NEXT_PUBLIC_BASE_URL: https://api.kivugreen.cd/api
         run: npm run build
+
+      - name: List Frontend Build Artifacts
+        run: |
+          echo "=== Frontend build artifacts ==="
+          ls -la Hewagri-ecommerce-Frontend/.next/
+          ls -la Hewagri-ecommerce-Frontend/public/
+          ls -la Hewagri-ecommerce-Frontend/package*.json
+          ls -la Hewagri-ecommerce-Frontend/next.config.mjs
 
       - name: Verify SSH Key
         run: |
@@ -240,6 +255,11 @@ jobs:
           EXPO_PUBLIC_API_ENDPOINT: https://api.kivugreen.cd/api
         run: npx expo export --platform web --output-dir dist-web
 
+      - name: List POS Build Artifacts
+        run: |
+          echo "=== POS build artifacts ==="
+          ls -la Hewagri-POS-mobile/ecom-kivugreen-pos-main/dist-web/
+
       - name: Verify SSH Key
         run: |
           echo "Verifying SSH key format..."
@@ -309,6 +329,14 @@ jobs:
           NEXT_PUBLIC_BASE_URL: https://api.kivugreen.cd/api
           NEXT_PUBLIC_BASE_URL_TEST: https://api.kivugreen.cd/api
         run: npm run build
+
+      - name: List Admin Build Artifacts
+        run: |
+          echo "=== Admin build artifacts ==="
+          ls -la Hewagreen-administration-Frontend/.next/
+          ls -la Hewagreen-administration-Frontend/public/
+          ls -la Hewagreen-administration-Frontend/package*.json
+          ls -la Hewagreen-administration-Frontend/next.config.mjs
 
       - name: Verify SSH Key
         run: |
