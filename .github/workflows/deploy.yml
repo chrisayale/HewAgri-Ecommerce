@@ -128,6 +128,18 @@ jobs:
           key: ${{ secrets.SSH_PRIVATE_KEY }}
           source: |
             Hewagri-ecommerce-Backend/ecom-kivugreen-backend-ts-main/dist
+          target: ${{ env.BACKEND_PATH }}
+          overwrite: true
+          strip_components: 2
+
+      - name: Copy Backend Config Files to Server (SCP)
+        uses: appleboy/scp-action@v0.1.7
+        with:
+          host: ${{ env.SSH_HOST }}
+          port: ${{ env.SSH_PORT }}
+          username: ${{ env.SSH_USER }}
+          key: ${{ secrets.SSH_PRIVATE_KEY }}
+          source: |
             Hewagri-ecommerce-Backend/ecom-kivugreen-backend-ts-main/package.json
             Hewagri-ecommerce-Backend/ecom-kivugreen-backend-ts-main/package-lock.json
             Hewagri-ecommerce-Backend/ecom-kivugreen-backend-ts-main/ecosystem.config.js
@@ -258,6 +270,18 @@ jobs:
           source: |
             Hewagri-ecommerce-Frontend/.next
             Hewagri-ecommerce-Frontend/public
+          target: ${{ env.FRONTEND_PATH }}
+          overwrite: true
+          strip_components: 2
+
+      - name: Copy Frontend Config Files to Server (SCP)
+        uses: appleboy/scp-action@v0.1.7
+        with:
+          host: ${{ env.SSH_HOST }}
+          port: ${{ env.SSH_PORT }}
+          username: ${{ env.SSH_USER }}
+          key: ${{ secrets.SSH_PRIVATE_KEY }}
+          source: |
             Hewagri-ecommerce-Frontend/package.json
             Hewagri-ecommerce-Frontend/package-lock.json
             Hewagri-ecommerce-Frontend/next.config.mjs
@@ -475,6 +499,18 @@ jobs:
           source: |
             Hewagreen-administration-Frontend/.next
             Hewagreen-administration-Frontend/public
+          target: ${{ env.ADMIN_PATH }}
+          overwrite: true
+          strip_components: 2
+
+      - name: Copy Admin Config Files to Server (SCP)
+        uses: appleboy/scp-action@v0.1.7
+        with:
+          host: ${{ env.SSH_HOST }}
+          port: ${{ env.SSH_PORT }}
+          username: ${{ env.SSH_USER }}
+          key: ${{ secrets.SSH_PRIVATE_KEY }}
+          source: |
             Hewagreen-administration-Frontend/package.json
             Hewagreen-administration-Frontend/package-lock.json
             Hewagreen-administration-Frontend/next.config.mjs
