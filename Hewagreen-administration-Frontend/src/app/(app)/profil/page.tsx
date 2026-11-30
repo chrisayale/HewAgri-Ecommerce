@@ -1242,7 +1242,7 @@ const Home = () => {
               </Row>
               <Button
                 type="submit"
-                onClick={() => updateInfosUser(idUser)}
+                onClick={() => { if (idUser !== undefined) updateInfosUser(idUser); }}
               // loading={isLoadingUpdateInfos}
               >
                 Mettre à jour les informations
