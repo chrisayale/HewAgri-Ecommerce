@@ -51,7 +51,7 @@ jobs:
 
       - name: Install Backend Dependencies
         working-directory: Hewagri-ecommerce-Backend/ecom-kivugreen-backend-ts-main
-        run: npm ci --production=false
+        run: npm ci --production=false --legacy-peer-deps
 
       - name: Build Backend (TypeScript)
         working-directory: Hewagri-ecommerce-Backend/ecom-kivugreen-backend-ts-main
@@ -120,7 +120,7 @@ jobs:
 
       - name: Install Frontend Dependencies
         working-directory: Hewagri-ecommerce-Frontend
-        run: npm ci
+        run: npm ci --legacy-peer-deps
 
       - name: Build Frontend (Next.js Production)
         working-directory: Hewagri-ecommerce-Frontend
@@ -189,7 +189,7 @@ jobs:
 
       - name: Install POS Dependencies
         working-directory: Hewagri-POS-mobile/ecom-kivugreen-pos-main
-        run: npm ci
+        run: npm ci --legacy-peer-deps
 
       - name: Build POS (Expo Web Export)
         working-directory: Hewagri-POS-mobile/ecom-kivugreen-pos-main
@@ -242,7 +242,7 @@ jobs:
 
       - name: Install Admin Dependencies
         working-directory: Hewagreen-administration-Frontend
-        run: npm ci
+        run: npm ci --legacy-peer-deps
 
       - name: Build Admin (Next.js Production)
         working-directory: Hewagreen-administration-Frontend
