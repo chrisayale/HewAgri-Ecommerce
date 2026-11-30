@@ -88,7 +88,7 @@ jobs:
             Hewagri-ecommerce-Backend/ecom-kivugreen-backend-ts-main/ecosystem.config.js
           target: ${{ env.BACKEND_PATH }}
           overwrite: true
-          strip_components: 3
+          strip_components: 2
 
       - name: Copy Backend Env to Server (SCP)
         if: hashFiles('Hewagri-ecommerce-Backend/ecom-kivugreen-backend-ts-main/.env.production') != ''
