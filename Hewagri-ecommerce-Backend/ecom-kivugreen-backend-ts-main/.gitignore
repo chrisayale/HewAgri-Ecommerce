@@ -10,3 +10,31 @@
 dist/
 build/
 *.log
+
+# Cookie files (session data, not for repo)
+cookies.txt
+cookies_client.txt
+cookies_member.txt
+
+# One-off admin/seed scripts (run manually, not deployed)
+add-coop-admins.js
+add-type-credit-column.js
+fix-superadmin.js
+fix-superadmin2.js
+seed-backend-users.js
+seed-cooperative-credits.js
+seed-cooperatives-livreurs.js
+seed-data.js
+seed-final-users.js
+seed-finished-stocks.js
+seed-pos-seller.js
+seed-remaining-users.js
+seed-task-users.js
+seed.js
+seed.ts
+
+# Log files (local only)
+backend.log
+server.log
+yarn-error.log
+yarn.lock

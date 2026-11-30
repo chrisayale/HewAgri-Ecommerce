@@ -203,6 +203,22 @@ jobs:
             set -e
             echo "=== Backend Deployment Started ==="
 
+            # Load nvm/PATH for node/npm/pm2 (deployment user's environment)
+            export NVM_DIR="$HOME/.nvm"
+            [ -s "$NVM_DIR/nvm.sh" ] && \. "$NVM_DIR/nvm.sh"
+            [ -s "$NVM_DIR/bash_completion" ] && \. "$NVM_DIR/bash_completion"
+            # Fallback: add common npm global paths
+            export PATH="$HOME/.nvm/versions/node/$(node -v 2>/dev/null || echo 'v20')/bin:$HOME/.npm-global/bin:/usr/local/bin:$PATH"
+
+            # Debug: verify tool availability
+            echo "--- Tool verification ---"
+            which node
+            which npm
+            which pm2
+            node -v
+            npm -v
+            pm2 -v
+
             # Create directories
             mkdir -p ${{ env.BACKEND_PATH }}
             mkdir -p ${{ env.SERVER_BASE_PATH }}/logs/pm2
@@ -213,6 +229,18 @@ jobs:
             ls -la
             find /var/www -name package-lock.json -maxdepth 4
             npm ci --omit=dev
+
+            # Verify .env exists and is not empty (secrets must be on server, not in repo/workflow)
+            if [ ! -s .env ]; then
+              echo "❌ ERROR: .env file is missing or empty at ${{ env.BACKEND_PATH }}/.env"
+              echo "   Create it on the server with required secrets (DB credentials, JWT secret, etc.)"
+              exit 1
+            fi
+            echo "✅ .env file present and non-empty"
+
+            # Check for existing PM2 processes (debug potential EADDRINUSE from old root-owned processes)
+            echo "--- Current PM2 processes ---"
+            pm2 list || true
 
             # Reload/Start PM2 WITHOUT sudo (run as deployment user)
             # sudo in non-interactive SSH often fails (no TTY, no password)
@@ -366,6 +394,20 @@ jobs:
             set -e
             echo "=== E-commerce Frontend Deployment Started ==="
 
+            # Load nvm/PATH for node/npm/pm2
+            export NVM_DIR="$HOME/.nvm"
+            [ -s "$NVM_DIR/nvm.sh" ] && \. "$NVM_DIR/nvm.sh"
+            export PATH="$HOME/.nvm/versions/node/$(node -v 2>/dev/null || echo 'v20')/bin:$HOME/.npm-global/bin:/usr/local/bin:$PATH"
+
+            # Debug: verify tool availability
+            echo "--- Tool verification ---"
+            which node
+            which npm
+            which pm2
+            node -v
+            npm -v
+            pm2 -v
+
             # Create directory
             mkdir -p ${{ env.FRONTEND_PATH }}
             mkdir -p ${{ env.SERVER_BASE_PATH }}/logs/pm2
@@ -376,6 +418,18 @@ jobs:
             ls -la
             find /var/www -name package-lock.json -maxdepth 4
             npm ci --omit=dev
+
+            # Verify .env.production exists (renamed from .env.production in transfer step)
+            if [ ! -s .env.production ]; then
+              echo "⚠️ WARNING: .env.production file is missing or empty at ${{ env.FRONTEND_PATH }}/.env.production"
+              echo "   Frontend may not work correctly without environment variables"
+            else
+              echo "✅ .env.production file present"
+            fi
+
+            # Check for existing PM2 processes
+            echo "--- Current PM2 processes ---"
+            pm2 list || true
 
             # Start/Reload frontend under PM2 (port 3000) - NO sudo
             pm2 reload ecosystem.config.js --env production || pm2 start ecosystem.config.js --env production
@@ -653,6 +707,20 @@ jobs:
             set -e
             echo "=== Admin Frontend Deployment Started ==="
 
+            # Load nvm/PATH for node/npm/pm2
+            export NVM_DIR="$HOME/.nvm"
+            [ -s "$NVM_DIR/nvm.sh" ] && \. "$NVM_DIR/nvm.sh"
+            export PATH="$HOME/.nvm/versions/node/$(node -v 2>/dev/null || echo 'v20')/bin:$HOME/.npm-global/bin:/usr/local/bin:$PATH"
+
+            # Debug: verify tool availability
+            echo "--- Tool verification ---"
+            which node
+            which npm
+            which pm2
+            node -v
+            npm -v
+            pm2 -v
+
             # Create directory
             mkdir -p ${{ env.ADMIN_PATH }}
             mkdir -p ${{ env.SERVER_BASE_PATH }}/logs/pm2
@@ -663,6 +731,18 @@ jobs:
             ls -la
             find /var/www -name package-lock.json -maxdepth 4
             npm ci --omit=dev
+
+            # Verify .env.production exists
+            if [ ! -s .env.production ]; then
+              echo "⚠️ WARNING: .env.production file is missing or empty at ${{ env.ADMIN_PATH }}/.env.production"
+              echo "   Admin frontend may not work correctly without environment variables"
+            else
+              echo "✅ .env.production file present"
+            fi
+
+            # Check for existing PM2 processes
+            echo "--- Current PM2 processes ---"
+            pm2 list || true
 
             # Start/Reload admin under PM2 (port 4003) - NO sudo
             pm2 reload ecosystem.config.js --env production || pm2 start ecosystem.config.js --env production
