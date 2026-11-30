@@ -733,8 +733,10 @@ const Home = () => {
   }
 
   const { data: dataProfil, refetch } = useQuery("auth-profil", () =>
-    _profil(token!, idUser)
-  );
+    _profil(token!, String(idUser))
+  , {
+    enabled: Boolean(token && idUser),
+  });
   const { data: dataRole } = useQuery("data-role", () => _roles(token!));
   const [credentials, setCredentials] = useState<profileCredentials>({
     nom: "",
