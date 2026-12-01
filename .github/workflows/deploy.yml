@@ -307,8 +307,8 @@ jobs:
       - name: Build Frontend (Next.js Production)
         working-directory: Hewagri-ecommerce-Frontend
         env:
-          NEXT_PUBLIC_API_URL: https://api.kivugreen.cd/api
-          NEXT_PUBLIC_BASE_URL: https://api.kivugreen.cd/api
+          NEXT_PUBLIC_API_URL: https://api.kivugreen.cd
+          NEXT_PUBLIC_BASE_URL: https://api.kivugreen.cd
         run: npm run build
 
       - name: List Frontend Build Artifacts
@@ -496,7 +496,7 @@ jobs:
       - name: Build POS (Expo Web Export)
         working-directory: Hewagri-POS-mobile/ecom-kivugreen-pos-main
         env:
-          EXPO_PUBLIC_API_ENDPOINT: https://api.kivugreen.cd/api
+          EXPO_PUBLIC_API_ENDPOINT: https://api.kivugreen.cd
         run: npx expo export --platform web --output-dir dist-web
 
       - name: List POS Build Artifacts
@@ -621,8 +621,8 @@ jobs:
       - name: Build Admin (Next.js Production)
         working-directory: Hewagreen-administration-Frontend
         env:
-          NEXT_PUBLIC_BASE_URL: https://api.kivugreen.cd/api
-          NEXT_PUBLIC_BASE_URL_TEST: https://api.kivugreen.cd/api
+          NEXT_PUBLIC_BASE_URL: https://api.kivugreen.cd
+          NEXT_PUBLIC_BASE_URL_TEST: https://api.kivugreen.cd
         run: npm run build
 
       - name: List Admin Build Artifacts
