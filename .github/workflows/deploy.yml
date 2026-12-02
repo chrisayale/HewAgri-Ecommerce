@@ -165,12 +165,15 @@ jobs:
               "mkdir -p '${BACKEND_PATH}' '${SERVER_BASE_PATH}/logs/pm2'"
 
           # Create tar of ENTIRE source directory content and stream via SSH
-          # Using '.' to include all files, excluding node_modules and .git
+          # Using '.' to include all files, excluding node_modules, .git, and seed scripts
           cd "${{ github.workspace }}"
           tar czf - \
             -C "$SRC_DIR" \
             --exclude=node_modules \
             --exclude=.git \
+            --exclude=seed-*.js \
+            --exclude=fix-*.js \
+            --exclude=add-*.js \
             . \
             | ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null \
                 -p "$SSH_PORT" -i /tmp/ssh_key \

@@ -1,0 +1,50 @@
+{
+  "cooperatives": [
+    {
+      "index": 1,
+      "code": "COOP-001",
+      "name": "COOPERATIVE EXAMPLE 1",
+      "email": "coop.example1@kivugreen.cd",
+      "territory": "Rutshuru",
+      "province": "Nord-Kivu",
+      "location": "Village Example",
+      "products": "Haricot, Maïs",
+      "volume_kg_jan_oct_2026": 1000000,
+      "president": {
+        "full_name": "Jean Dupont",
+        "phone": "+243 890 000 001",
+        "email": "jean.dupont@kivugreen.cd"
+      }
+    },
+    {
+      "index": 2,
+      "code": "COOP-002",
+      "name": "COOPERATIVE EXAMPLE 2",
+      "email": "coop.example2@kivugreen.cd",
+      "territory": "Lubero",
+      "province": "Nord-Kivu",
+      "location": "Village Example 2",
+      "products": "Riz, Haricot",
+      "volume_kg_jan_oct_2026": 2000000,
+      "president": {
+        "full_name": "Marie Martin",
+        "phone": "+243 890 000 002",
+        "email": "marie.martin@kivugreen.cd"
+      }
+    }
+  ],
+  "additionalUsers": [
+    {
+      "full_name": "Super Admin Example",
+      "email": "admin@kivugreen.cd",
+      "phone": "",
+      "role": "SUPER_ADMIN"
+    },
+    {
+      "full_name": "Technical Director Example",
+      "email": "cto@kivugreen.cd",
+      "phone": "",
+      "role": "TECH_ADMIN"
+    }
+  ]
+}

@@ -1,0 +1,606 @@
+{
+  "cooperatives": [
+    {
+      "index": 1,
+      "code": "COOP-001",
+      "name": "CEEC/TO",
+      "email": "ceec.to@kivugreen.cd",
+      "territory": "Rutshuru",
+      "province": "Nord-Kivu",
+      "location": "Village Tongo",
+      "products": "Haricot, Maïs, Banane, Manioc",
+      "volume_kg_jan_oct_2026": 40591000,
+      "president": {
+        "full_name": "Muhindo Pulenda",
+        "phone": "+243 898 896 244",
+        "email": "muhindo.pulenda@kivugreen.cd"
+      }
+    },
+    {
+      "index": 2,
+      "code": "COOP-002",
+      "name": "LAPBD",
+      "email": "lapbd@kivugreen.cd",
+      "territory": "Rutshuru",
+      "province": "Nord-Kivu",
+      "location": "Groupement Jomba",
+      "products": "Riz, Haricot, Maïs, Légumes",
+      "volume_kg_jan_oct_2026": 26689000,
+      "president": {
+        "full_name": "Mandela Ngarambe",
+        "phone": "+243 976 724 980",
+        "email": "mandela.ngarambe@kivugreen.cd"
+      }
+    },
+    {
+      "index": 3,
+      "code": "COOP-003",
+      "name": "COOP/KANYUNDO",
+      "email": "coop.kanyundo@kivugreen.cd",
+      "territory": "Rutshuru",
+      "province": "Nord-Kivu",
+      "location": "Village Kanyundu",
+      "products": "Banane, Manioc, Haricot, Soja",
+      "volume_kg_jan_oct_2026": 37644000,
+      "president": {
+        "full_name": "Yvone Mahirwa",
+        "phone": "+243 998 926 610",
+        "email": "yvone.mahirwa@kivugreen.cd"
+      }
+    },
+    {
+      "index": 4,
+      "code": "COOP-004",
+      "name": "TUUNGANE (TOUNGANE)",
+      "email": "tuungane.toungane@kivugreen.cd",
+      "territory": "Rutshuru",
+      "province": "Nord-Kivu",
+      "location": "—",
+      "products": "Maïs, Haricot, Pomme de terre, Légumes",
+      "volume_kg_jan_oct_2026": 44423000,
+      "president": {
+        "full_name": "Wendera Etienne",
+        "phone": "+243 978 121 020",
+        "email": "wendera.etienne@kivugreen.cd"
+      }
+    },
+    {
+      "index": 5,
+      "code": "COOP-005",
+      "name": "COOMSAK",
+      "email": "coomsak@kivugreen.cd",
+      "territory": "Lubero",
+      "province": "Nord-Kivu",
+      "location": "Village Katondi",
+      "products": "Pomme de terre, Haricot, Légumes, Maïs",
+      "volume_kg_jan_oct_2026": 42306000,
+      "president": {
+        "full_name": "Kambere Syaminya",
+        "phone": "+243 971 686 102",
+        "email": "kambere.syaminya@kivugreen.cd"
+      }
+    },
+    {
+      "index": 6,
+      "code": "COOP-006",
+      "name": "COOPROAGRI",
+      "email": "cooproagri@kivugreen.cd",
+      "territory": "Lubero",
+      "province": "Nord-Kivu",
+      "location": "Village Mighobwe",
+      "products": "Haricot, Pomme de terre, Soja, Maïs",
+      "volume_kg_jan_oct_2026": 34365000,
+      "president": {
+        "full_name": "Muhindo Tafuteni",
+        "phone": "+243 994 007 473",
+        "email": "muhindo.tafuteni@kivugreen.cd"
+      }
+    },
+    {
+      "index": 7,
+      "code": "COOP-007",
+      "name": "COOPUF",
+      "email": "coopuf@kivugreen.cd",
+      "territory": "Lubero",
+      "province": "Nord-Kivu",
+      "location": "Village Lotwa",
+      "products": "Pomme de terre, Légumes, Haricot",
+      "volume_kg_jan_oct_2026": 36859000,
+      "president": {
+        "full_name": "Kahindo Kibangula",
+        "phone": "+243 973 538 185",
+        "email": "kahindo.kibangula@kivugreen.cd"
+      }
+    },
+    {
+      "index": 8,
+      "code": "COOP-008",
+      "name": "COPROAK",
+      "email": "coproak@kivugreen.cd",
+      "territory": "Lubero",
+      "province": "Nord-Kivu",
+      "location": "Village Kayna",
+      "products": "Maïs, Haricot, Pomme de terre, Soja",
+      "volume_kg_jan_oct_2026": 50982000,
+      "president": {
+        "full_name": "Mbusa Kisuba",
+        "phone": "+243 991 059 548",
+        "email": "mbusa.kisuba@kivugreen.cd"
+      }
+    },
+    {
+      "index": 9,
+      "code": "COOP-009",
+      "name": "COOPDL",
+      "email": "coopdl@kivugreen.cd",
+      "territory": "Lubero",
+      "province": "Nord-Kivu",
+      "location": "Village Kanyabayonga",
+      "products": "Pomme de terre, Haricot, Légumes, Maïs",
+      "volume_kg_jan_oct_2026": 36023000,
+      "president": {
+        "full_name": "Muhindo Ombeni",
+        "phone": "+243 991 322 165",
+        "email": "muhindo.ombeni@kivugreen.cd"
+      }
+    },
+    {
+      "index": 10,
+      "code": "COOP-010",
+      "name": "COPALU",
+      "email": "copalu@kivugreen.cd",
+      "territory": "Lubero",
+      "province": "Nord-Kivu",
+      "location": "Village Luhofu",
+      "products": "Haricot, Pomme de terre, Soja, Maïs",
+      "volume_kg_jan_oct_2026": 45685000,
+      "president": {
+        "full_name": "Kambale Mbuhuvi",
+        "phone": "+243 993 325 383",
+        "email": "kambale.mbuhuvi@kivugreen.cd"
+      }
+    },
+    {
+      "index": 11,
+      "code": "COOP-011",
+      "name": "COPAL",
+      "email": "copal@kivugreen.cd",
+      "territory": "Lubero",
+      "province": "Nord-Kivu",
+      "location": "Village Kirumba",
+      "products": "Pomme de terre, Légumes, Haricot",
+      "volume_kg_jan_oct_2026": 34143000,
+      "president": {
+        "full_name": "Muhindo Saambili",
+        "phone": "+243 972 421 990",
+        "email": "muhindo.saambili@kivugreen.cd"
+      }
+    },
+    {
+      "index": 12,
+      "code": "COOP-012",
+      "name": "COOPEPABI",
+      "email": "coopepabi@kivugreen.cd",
+      "territory": "Lubero",
+      "province": "Nord-Kivu",
+      "location": "Village Bikara",
+      "products": "Maïs, Haricot, Pomme de terre, Soja",
+      "volume_kg_jan_oct_2026": 26689000,
+      "president": {
+        "full_name": "Kahambu Saruti",
+        "phone": "+243 999 146 636",
+        "email": "kahambu.saruti@kivugreen.cd"
+      }
+    },
+    {
+      "index": 13,
+      "code": "COOP-013",
+      "name": "COOAMA",
+      "email": "cooama@kivugreen.cd",
+      "territory": "Lubero",
+      "province": "Nord-Kivu",
+      "location": "Village Masereka",
+      "products": "Pomme de terre, Haricot, Légumes, Maïs",
+      "volume_kg_jan_oct_2026": 35303000,
+      "president": {
+        "full_name": "Mumbere Masingiti",
+        "phone": "+243 992 848 484",
+        "email": "mumbere.masingiti@kivugreen.cd"
+      }
+    },
+    {
+      "index": 14,
+      "code": "COOP-014",
+      "name": "COOAPMU",
+      "email": "cooapmu@kivugreen.cd",
+      "territory": "Lubero",
+      "province": "Nord-Kivu",
+      "location": "Village Munyakamponyi",
+      "products": "Haricot, Pomme de terre, Soja, Maïs",
+      "volume_kg_jan_oct_2026": 38088000,
+      "president": {
+        "full_name": "Kasereka Kahongya",
+        "phone": "+243 997 036 828",
+        "email": "kasereka.kahongya@kivugreen.cd"
+      }
+    },
+    {
+      "index": 15,
+      "code": "COOP-015",
+      "name": "COOEPAPKI / COOPAKI",
+      "email": "cooepapki.coopaki@kivugreen.cd",
+      "territory": "Lubero",
+      "province": "Nord-Kivu",
+      "location": "Village Kipese",
+      "products": "Pomme de terre, Légumes, Haricot",
+      "volume_kg_jan_oct_2026": 44964000,
+      "president": {
+        "full_name": "Kambale Kimyali",
+        "phone": "+243 993 738 474",
+        "email": "kambale.kimyali@kivugreen.cd"
+      }
+    },
+    {
+      "index": 16,
+      "code": "COOP-016",
+      "name": "NPD / NYAMITABA",
+      "email": "npd.nyamitaba@kivugreen.cd",
+      "territory": "Masisi",
+      "province": "Nord-Kivu",
+      "location": "Village Nyamitaba",
+      "products": "Haricot, Pomme de terre, Banane, Légumes",
+      "volume_kg_jan_oct_2026": 63434000,
+      "president": {
+        "full_name": "Hamuli",
+        "phone": "+243 894 044 785",
+        "email": "hamuli@kivugreen.cd"
+      }
+    },
+    {
+      "index": 17,
+      "code": "COOP-017",
+      "name": "NPD / BURUNGU",
+      "email": "npd.burungu@kivugreen.cd",
+      "territory": "Masisi",
+      "province": "Nord-Kivu",
+      "location": "Village Burungu",
+      "products": "Pomme de terre, Haricot, Maïs, Légumes",
+      "volume_kg_jan_oct_2026": 32680000,
+      "president": {
+        "full_name": "Kissa Kissa",
+        "phone": "+243 896 093 943",
+        "email": "kissa.kissa@kivugreen.cd"
+      }
+    },
+    {
+      "index": 18,
+      "code": "COOP-018",
+      "name": "CEVOO",
+      "email": "cevoo@kivugreen.cd",
+      "territory": "Nyiragongo",
+      "province": "Nord-Kivu",
+      "location": "Cheff. Bukumu, Gr. Buhumba, Village Kabuye",
+      "products": "Légumes, Pomme de terre, Maïs, Haricot",
+      "volume_kg_jan_oct_2026": 41916000,
+      "president": {
+        "full_name": "Lumoo Kubuya David",
+        "phone": "+243 990 663 522",
+        "email": "lumoo.kubuya.david@kivugreen.cd"
+      }
+    },
+    {
+      "index": 19,
+      "code": "COOP-019",
+      "name": "VIJANA MAENDELEO KWETU (VMK)",
+      "email": "vijana.maendeleo.kwetu.vmk@kivugreen.cd",
+      "territory": "Nyiragongo",
+      "province": "Nord-Kivu",
+      "location": "Cheff. Bukumu, Gr. Buhumba, Village Kabuye",
+      "products": "Haricot, Légumes, Banane, Manioc",
+      "volume_kg_jan_oct_2026": 62251000,
+      "president": {
+        "full_name": "Kapalata Bushi",
+        "phone": "+243 975 759 089",
+        "email": "kapalata.bushi@kivugreen.cd"
+      }
+    },
+    {
+      "index": 20,
+      "code": "COOP-020",
+      "name": "ADLCVBG",
+      "email": "adlcvbg@kivugreen.cd",
+      "territory": "Nyiragongo",
+      "province": "Nord-Kivu",
+      "location": "Cheff. Bukumu, Gr. Buhumba, Village Kabuye",
+      "products": "Pomme de terre, Haricot, Légumes, Maïs",
+      "volume_kg_jan_oct_2026": 50524000,
+      "president": {
+        "full_name": "Musafiri Mbabazi R.",
+        "phone": "+243 997 788 852",
+        "email": "musafiri.mbabazi.r@kivugreen.cd"
+      }
+    },
+    {
+      "index": 21,
+      "code": "COOP-021",
+      "name": "VABDBU (ex-CODEN)",
+      "email": "vabdbu.ex.coden@kivugreen.cd",
+      "territory": "Nyiragongo",
+      "province": "Nord-Kivu",
+      "location": "Cheff. Bukumu, Gr. Buhumba, Village Kabuye",
+      "products": "Pomme de terre, Légumes, Haricot",
+      "volume_kg_jan_oct_2026": 43169000,
+      "president": {
+        "full_name": "Bateranya Mushobora",
+        "phone": "+243 995 651 876",
+        "email": "bateranya.mushobora@kivugreen.cd"
+      }
+    },
+    {
+      "index": 22,
+      "code": "COOP-022",
+      "name": "UMOJA NI NGUVU",
+      "email": "umoja.ni.nguvu@kivugreen.cd",
+      "territory": "Nyiragongo",
+      "province": "Nord-Kivu",
+      "location": "Cheff. Bukumu, Gr. Rusayo",
+      "products": "Légumes, Pomme de terre, Maïs, Haricot",
+      "volume_kg_jan_oct_2026": 54224000,
+      "president": {
+        "full_name": "Ishara Batachoka",
+        "phone": "+243 970 769 717",
+        "email": "ishara.batachoka@kivugreen.cd"
+      }
+    },
+    {
+      "index": 23,
+      "code": "COOP-023",
+      "name": "AURDA",
+      "email": "aurda@kivugreen.cd",
+      "territory": "Nyiragongo",
+      "province": "Nord-Kivu",
+      "location": "Cheff. Bukumu, Gr. Rusayo",
+      "products": "Haricot, Légumes, Banane, Manioc",
+      "volume_kg_jan_oct_2026": 47550000,
+      "president": {
+        "full_name": "Zawadi Dunia Françoise",
+        "phone": "+243 890 368 188",
+        "email": "zawadi.dunia.francoise@kivugreen.cd"
+      }
+    },
+    {
+      "index": 24,
+      "code": "COOP-024",
+      "name": "MWANGAZA 2",
+      "email": "mwangaza.2@kivugreen.cd",
+      "territory": "Nyiragongo",
+      "province": "Nord-Kivu",
+      "location": "Cheff. Bukumu, Gr. Rusayo",
+      "products": "Pomme de terre, Haricot, Légumes, Maïs",
+      "volume_kg_jan_oct_2026": 29613000,
+      "president": {
+        "full_name": "Tumusifu Ndegeya F.",
+        "phone": "+243 893 251 708",
+        "email": "tumusifu.ndegeya.f@kivugreen.cd"
+      }
+    },
+    {
+      "index": 25,
+      "code": "COOP-025",
+      "name": "APECOR",
+      "email": "apecor@kivugreen.cd",
+      "territory": "Nyiragongo",
+      "province": "Nord-Kivu",
+      "location": "Cheff. Bukumu, Gr. Rusayo",
+      "products": "Pomme de terre, Légumes, Haricot",
+      "volume_kg_jan_oct_2026": 37528000,
+      "president": {
+        "full_name": "Aline Mutungulu",
+        "phone": "+243 999 765 972",
+        "email": "aline.mutungulu@kivugreen.cd"
+      }
+    },
+    {
+      "index": 26,
+      "code": "COOP-026",
+      "name": "AIVDD",
+      "email": "aivdd@kivugreen.cd",
+      "territory": "Nyiragongo",
+      "province": "Nord-Kivu",
+      "location": "Cheff. Bukumu, Gr. Rusayo",
+      "products": "Légumes, Pomme de terre, Maïs, Haricot",
+      "volume_kg_jan_oct_2026": 50957000,
+      "president": {
+        "full_name": "Byiringiro Lubondo",
+        "phone": "+243 893 233 911",
+        "email": "byiringiro.lubondo@kivugreen.cd"
+      }
+    },
+    {
+      "index": 27,
+      "code": "COOP-027",
+      "name": "WAMAMA TUTAISHI",
+      "email": "wamama.tutaishi@kivugreen.cd",
+      "territory": "Nyiragongo",
+      "province": "Nord-Kivu",
+      "location": "Cheff. Bukumu, Gr. Rusayo",
+      "products": "Haricot, Légumes, Banane, Manioc",
+      "volume_kg_jan_oct_2026": 52662000,
+      "president": {
+        "full_name": "Bwira Nyashege",
+        "phone": "+243 978 023 591",
+        "email": "bwira.nyashege@kivugreen.cd"
+      }
+    },
+    {
+      "index": 28,
+      "code": "COOP-028",
+      "name": "UFESOR",
+      "email": "ufesor@kivugreen.cd",
+      "territory": "Nyiragongo",
+      "province": "Nord-Kivu",
+      "location": "Cheff. Bukumu, Gr. Rusayo",
+      "products": "Pomme de terre, Haricot, Légumes, Maïs",
+      "volume_kg_jan_oct_2026": 43436000,
+      "president": {
+        "full_name": "Rehema Mapendo",
+        "phone": "+243 978 887 536",
+        "email": "rehema.mapendo@kivugreen.cd"
+      }
+    },
+    {
+      "index": 29,
+      "code": "COOP-029",
+      "name": "TUTSIRANE",
+      "email": "tutsirane@kivugreen.cd",
+      "territory": "Nyiragongo",
+      "province": "Nord-Kivu",
+      "location": "Cheff. Bukumu, Gr. Rusayo",
+      "products": "Pomme de terre, Légumes, Haricot",
+      "volume_kg_jan_oct_2026": 37135000,
+      "president": {
+        "full_name": "Mapinduzi Murefu",
+        "phone": "+243 994 328 827",
+        "email": "mapinduzi.murefu@kivugreen.cd"
+      }
+    },
+    {
+      "index": 30,
+      "code": "COOP-030",
+      "name": "AFDD",
+      "email": "afdd@kivugreen.cd",
+      "territory": "Nyiragongo",
+      "province": "Nord-Kivu",
+      "location": "Cheff. Bukumu, Gr. Rusayo",
+      "products": "Légumes, Pomme de terre, Maïs, Haricot",
+      "volume_kg_jan_oct_2026": 41897000,
+      "president": {
+        "full_name": "Nyirahabineza Wema S.",
+        "phone": "+243 894 581 889",
+        "email": "nyirahabineza.wema.s@kivugreen.cd"
+      }
+    },
+    {
+      "index": 31,
+      "code": "COOP-031",
+      "name": "ACAVELEP",
+      "email": "acavelep@kivugreen.cd",
+      "territory": "Kalehe",
+      "province": "Sud-Kivu",
+      "location": "Cheff. de Buhavu, Village Minova",
+      "products": "Pomme de terre, Haricot, Légumes",
+      "volume_kg_jan_oct_2026": 49438000,
+      "president": {
+        "full_name": "Karhije Mudasi",
+        "phone": "+243 997 769 676",
+        "email": "karhije.mudasi@kivugreen.cd"
+      }
+    },
+    {
+      "index": 32,
+      "code": "COOP-032",
+      "name": "ACODERP",
+      "email": "acoderp@kivugreen.cd",
+      "territory": "Kalehe",
+      "province": "Sud-Kivu",
+      "location": "Cheff. de Buhavu, Groupement Mbinga-Nord",
+      "products": "Banane, Manioc, Maïs, Haricot",
+      "volume_kg_jan_oct_2026": 40136000,
+      "president": {
+        "full_name": "Elie Zabimana",
+        "phone": "+243 990 476 426",
+        "email": "elie.zabimana@kivugreen.cd"
+      }
+    },
+    {
+      "index": 33,
+      "code": "COOP-033",
+      "name": "ADSE",
+      "email": "adse@kivugreen.cd",
+      "territory": "Kalehe",
+      "province": "Sud-Kivu",
+      "location": "Cheff. de Buloho, Village Bunyakiri",
+      "products": "Haricot, Maïs, Manioc, Banane",
+      "volume_kg_jan_oct_2026": 39225000,
+      "president": {
+        "full_name": "Kobaahoze Chihiza",
+        "phone": "+243 974 169 338",
+        "email": "kobaahoze.chihiza@kivugreen.cd"
+      }
+    },
+    {
+      "index": 34,
+      "code": "COOP-034",
+      "name": "APUDEA",
+      "email": "apudea@kivugreen.cd",
+      "territory": "Kalehe",
+      "province": "Sud-Kivu",
+      "location": "Cheff. de Buhavu, Groupement Ziralo",
+      "products": "Riz, Haricot, Soja, Maïs",
+      "volume_kg_jan_oct_2026": 42081000,
+      "president": {
+        "full_name": "Pasteur Bernard",
+        "phone": "+243 973 193 003",
+        "email": "pasteur.bernard@kivugreen.cd"
+      }
+    },
+    {
+      "index": 35,
+      "code": "COOP-035",
+      "name": "AMADEJO",
+      "email": "amadejo@kivugreen.cd",
+      "territory": "Kalehe",
+      "province": "Sud-Kivu",
+      "location": "Cheff. de Buloho, Village Bitale",
+      "products": "Pomme de terre, Haricot, Légumes",
+      "volume_kg_jan_oct_2026": 34339000,
+      "president": {
+        "full_name": "Uwimana Clémentine",
+        "phone": "+243 990 388 556",
+        "email": "uwimana.clementine@kivugreen.cd"
+      }
+    },
+    {
+      "index": 36,
+      "code": "COOP-036",
+      "name": "AMADEKA",
+      "email": "amadeka@kivugreen.cd",
+      "territory": "Kalehe",
+      "province": "Sud-Kivu",
+      "location": "Cheff. de Buhavu, Village Nyabibwe",
+      "products": "Banane, Manioc, Maïs, Haricot",
+      "volume_kg_jan_oct_2026": 51861000,
+      "president": {
+        "full_name": "Xaverine",
+        "phone": "+243 995 615 554",
+        "email": "xaverine@kivugreen.cd"
+      }
+    }
+  ],
+  "additionalUsers": [
+    {
+      "full_name": "Super Admin KivuGreen",
+      "email": "admin@kivugreen.cd",
+      "phone": "",
+      "role": "SUPER_ADMIN"
+    },
+    {
+      "full_name": "Directeur Technique KivuGreen",
+      "email": "cto@kivugreen.cd",
+      "phone": "",
+      "role": "TECH_ADMIN"
+    },
+    {
+      "full_name": "Directrice des Opérations KivuGreen",
+      "email": "operations@kivugreen.cd",
+      "phone": "",
+      "role": "OPS_ADMIN"
+    },
+    {
+      "full_name": "Support & Gestion Hewagri",
+      "email": "hewagri@kivugreen.cd",
+      "phone": "",
+      "role": "PLATFORM_ADMIN"
+    }
+  ]
+}
