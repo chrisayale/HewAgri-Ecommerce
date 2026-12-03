@@ -1,5 +1,5 @@
 import * as React from 'react'
-import { View, Text, TouchableOpacity, StyleSheet, Platform, ActivityIndicator } from 'react-native'
+import { View, Text, TouchableOpacity, StyleSheet, Platform, ActivityIndicator, TextInput } from 'react-native'
 import { SelectDropdown } from 'react-native-select-dropdown'
 import { Entypo, Ionicons } from '@expo/vector-icons'
 import {
@@ -79,7 +79,7 @@ export const AdminLocationPicker = ({
         }
       })
     } catch (e) {
-      setLoading(prev => ({ ...prev, pays: false })
+      setLoading(prev => ({ ...prev, pays: false }))
       setError('Erreur réseau')
     }
   }, [])
