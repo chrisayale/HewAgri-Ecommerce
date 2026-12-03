@@ -8,6 +8,7 @@ import { Banks } from './model.banks';
 import { Cooperatives } from './model.cooperatives';
 import { Extras } from './model.extras';
 import { Hasmembers } from './model.hasmembers';
+import { Parcelles } from './model.parcelles';
 
 // Définition unique des associations au démarrage de l'application
 export function initAssociations() {
@@ -50,6 +51,22 @@ export function initAssociations() {
     // Users -> Hasmembers
     Users.hasMany(Hasmembers, { foreignKey: 'TblEcomUserId', as: 'memberships' });
     Hasmembers.belongsTo(Users, { foreignKey: 'TblEcomUserId' });
+
+    // Users -> Parcelles (One-to-Many)
+    Users.hasMany(Parcelles, { foreignKey: 'id_user', as: 'parcelles' });
+    Parcelles.belongsTo(Users, { foreignKey: 'id_user', as: 'user' });
+
+    // Parcelles -> Provinces
+    Parcelles.belongsTo(Provinces, { foreignKey: 'idprovince', as: 'province' });
+    Provinces.hasMany(Parcelles, { foreignKey: 'idprovince' });
+
+    // Parcelles -> Territoires
+    Parcelles.belongsTo(Territoires, { foreignKey: 'idterritoire', as: 'territoire' });
+    Territoires.hasMany(Parcelles, { foreignKey: 'idterritoire' });
+
+    // Parcelles -> Villages
+    Parcelles.belongsTo(Villages, { foreignKey: 'idvillage', as: 'village' });
+    Villages.hasMany(Parcelles, { foreignKey: 'idvillage' });
 
     console.log('✅ Associations initialized');
 }

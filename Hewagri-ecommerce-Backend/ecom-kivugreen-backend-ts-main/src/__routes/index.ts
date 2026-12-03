@@ -22,6 +22,7 @@ import { __routesCategcoope } from "./routes.categcooperatives";
 import { __routesMembers } from "./routes.memebers";
 import { __routesPayements } from "./routes.payements";
 import { __routesStatistiques } from "./routes.statistiques";
+import { __routesParcelles } from "./routes.parcelles";
 import { log } from "console";
 
 export const routes = express.Router();
@@ -48,6 +49,7 @@ routes.use('/coopeccategs', __routesCategcoope)
 routes.use('/members', __routesMembers)
 routes.use('/payements', __routesPayements)
 routes.use('/statistiques', __routesStatistiques)
+routes.use('/parcelles', __routesParcelles)
 
 routes.use("/", __routesAssets)
 

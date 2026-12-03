@@ -17,22 +17,23 @@ export const Extras = connect.define<Extra>('__tbl_ecom_extras', { // as carte m
         autoIncrement: true,
         allowNull: true
     },
-    // carte: {
-    //     type: DataTypes.STRING,
-    //     allowNull: true,
-    //     unique: true,
-    //     defaultValue: randomLongNumber({ length: 19 })
-    // },
-    // date_expiration: {
-    //     type: DataTypes.STRING,
-    //     allowNull: true,
-    //     defaultValue: APP_ESCAPESTRING
-    // },
-    // date_expiration_unix: {
-    //     type: DataTypes.STRING,
-    //     allowNull: true,
-    //     defaultValue: APP_ESCAPESTRING
-    // },
+    // Member card fields
+    carte: {
+        type: DataTypes.STRING,
+        allowNull: true,
+        unique: true,
+        defaultValue: randomLongNumber({ length: 19 })
+    },
+    date_expiration: {
+        type: DataTypes.STRING,
+        allowNull: true,
+        defaultValue: APP_ESCAPESTRING
+    },
+    date_expiration_unix: {
+        type: DataTypes.STRING,
+        allowNull: true,
+        defaultValue: APP_ESCAPESTRING
+    },
     id_user: {
         type: DataTypes.INTEGER,
         allowNull: false,
@@ -49,6 +50,53 @@ export const Extras = connect.define<Extra>('__tbl_ecom_extras', { // as carte m
         defaultValue: APP_ESCAPESTRING
     },
 
+    // === KYC Document Fields ===
+    // Photo/avatar path (can be different from user avatar - this is KYC photo)
+    photo_kyc: {
+        type: DataTypes.STRING,
+        allowNull: true,
+    },
+    // Identity document scan (recto)
+    piece_identite_recto: {
+        type: DataTypes.STRING,
+        allowNull: true,
+    },
+    // Identity document scan (verso)
+    piece_identite_verso: {
+        type: DataTypes.STRING,
+        allowNull: true,
+    },
+    // Selfie with ID document
+    selfie_avec_piece: {
+        type: DataTypes.STRING,
+        allowNull: true,
+    },
+    // Proof of address
+    justificatif_domicile: {
+        type: DataTypes.STRING,
+        allowNull: true,
+    },
+    // Document verification status
+    documents_verifies: {
+        type: DataTypes.BOOLEAN,
+        allowNull: true,
+        defaultValue: false
+    },
+    // Document verification date
+    date_verification_documents: {
+        type: DataTypes.DATE,
+        allowNull: true,
+    },
+    // Document verified by
+    verifie_documents_par: {
+        type: DataTypes.INTEGER,
+        allowNull: true,
+    },
+    // Notes on KYC
+    notes_kyc: {
+        type: DataTypes.TEXT,
+        allowNull: true,
+    },
 }, { paranoid: true, timestamps: true });
 
 // Extras.sync({ alter: true })
