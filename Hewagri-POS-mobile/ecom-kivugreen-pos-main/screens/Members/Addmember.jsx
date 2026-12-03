@@ -65,6 +65,11 @@ import { handleSearch } from 'dm-handlesearch';
 import { Loader } from '../../components/Loader/comp.loader';
 import { useWindowDimensions } from 'react-native';
 
+// Nouveaux composants
+import { KYCPhotoPicker } from '../../components/KYCPhotoPicker/KYCPhotoPicker';
+import { AdminLocationPicker } from '../../components/AdminLocationPicker/AdminLocationPicker';
+import { ParcellesManager } from '../../components/ParcellesManager/ParcellesManager';
+
 export const AddmemberScreen = ({ route, navigation }) => {
 
   const { width, height } = useWindowDimensions();
@@ -115,6 +120,39 @@ export const AddmemberScreen = ({ route, navigation }) => {
   const [showCustomCropInput, setShowCustomCropInput] = React.useState(false);
   const [customCropValue, setCustomCropValue] = React.useState('');
 
+  // Fonction pour créer une parcelle vide
+  const createEmptyParcelle = React.useCallback((index) => ({
+    id: `parcelle_${Date.now()}_${index}`,
+    code_parcelle: `PAR-${String(index + 1).padStart(3, '0')}`,
+    superficie_ha: '',
+    adresse: '',
+    culture: '',
+    culture_libre: '',
+    gps_latitude: '',
+    gps_longitude: '',
+    type_agriculture: '',
+    rendement_observe: '',
+    unite_rendement: 'kg/ha',
+    tenure_fonciere: '',
+    campagne: '',
+    annee: new Date().getFullYear().toString(),
+    statut: 'active',
+    observations: '',
+  }), []);
+
+  // Nouveaux états pour KYC
+  const [photoKyc, setPhotoKyc] = React.useState(null);
+  const [parcelles, setParcelles] = React.useState(() => [createEmptyParcelle(0)]);
+
+  // États pour localisation administrative
+  const [idpays, setIdpays] = React.useState('');
+  const [idprovince, setIdprovince] = React.useState('');
+  const [idterritoire, setIdterritoire] = React.useState('');
+  const [idchefferie, setIdchefferie] = React.useState('');
+  const [idgroupement, setIdgroupement] = React.useState('');
+  const [idvillage, setIdvillage] = React.useState('');
+  const [adresse_lieu_dit, setAdresseLieuDit] = React.useState('');
+
   // Staple crops list for multi-selection
   const STAPLE_CROPS = [
     'Maïs',
@@ -159,7 +197,6 @@ export const AddmemberScreen = ({ route, navigation }) => {
       }
       return value;
     }),
-    // currency: Yup.string().required('Sélectionner la dévise'),
     date_production_d: Yup.number().positive().min(1).max(31).required('Entrer le jour de naissance').transform((value, originalValue) => {
       if (typeof originalValue === 'string' && originalValue.trim() !== '') {
         return parseInt(originalValue, 10);
@@ -187,16 +224,98 @@ export const AddmemberScreen = ({ route, navigation }) => {
       return value;
     }),
     typeAgriculture: Yup.array().of(Yup.string()),
+    // Nouveaux champs KYC
+    etat_civil: Yup.string(),
+    taille_menage: Yup.number().integer().min(1).max(50),
+    type_piece_identite: Yup.string(),
+    numero_piece_identite: Yup.string(),
+    telephone_mobile_money: Yup.string(),
+    operateur_mobile_money: Yup.string(),
+    anciennete_cooperative: Yup.number().integer().min(0),
+    cotisations_cooperative: Yup.number().min(0),
+    // Localisation
+    idpays: Yup.string(),
+    idprovince: Yup.string(),
+    idterritoire: Yup.string(),
+    idchefferie: Yup.string(),
+    idgroupement: Yup.string(),
+    idvillage: Yup.string(),
+    adresse_lieu_dit: Yup.string(),
   });
 
   const __handleSubmit = async (values, { resetForm }) => {
     const { password, nom, postnom, date_production_d, date_production_m, date_production_y } = values;
+
+    // Préparer les données des parcelles pour l'envoi
+    const parcellesData = parcelles
+      .filter(p => p.superficie_ha && p.culture) // Seulement les parcelles avec données minimales
+      .map((p, index) => ({
+        code_parcelle: p.code_parcelle || `PAR-${String(index + 1).padStart(3, '0')}`,
+        superficie_ha: parseFloat(p.superficie_ha) || 0,
+        adresse: p.adresse || '',
+        culture: p.culture || '',
+        culture_libre: p.culture_libre || '',
+        gps_latitude: p.gps_latitude ? parseFloat(p.gps_latitude) : null,
+        gps_longitude: p.gps_longitude ? parseFloat(p.gps_longitude) : null,
+        type_agriculture: p.type_agriculture || '',
+        rendement_observe: p.rendement_observe ? parseFloat(p.rendement_observe) : null,
+        unite_rendement: p.unite_rendement || 'kg/ha',
+        tenure_fonciere: p.tenure_fonciere || '',
+        campagne: p.campagne || '',
+        annee: p.annee ? parseInt(p.annee) : new Date().getFullYear(),
+        statut: p.statut || 'active',
+        observations: p.observations || '',
+        id_cooperative: idcooperative,
+      }));
+
+    // Fonction locale pour créer une parcelle vide (utilisée dans le reset)
+    const createEmptyParcelleLocal = (index) => ({
+      id: `parcelle_${Date.now()}_${index}`,
+      code_parcelle: `PAR-${String(index + 1).padStart(3, '0')}`,
+      superficie_ha: '',
+      adresse: '',
+      culture: '',
+      culture_libre: '',
+      gps_latitude: '',
+      gps_longitude: '',
+      type_agriculture: '',
+      rendement_observe: '',
+      unite_rendement: 'kg/ha',
+      tenure_fonciere: '',
+      campagne: '',
+      annee: new Date().getFullYear().toString(),
+      statut: 'active',
+      observations: '',
+    });
+
     const data = {
       ...values,
       idroles: [4, 5],
       password,//String(password).concat(String(nom).substring(0, 1).toUpperCase()).concat(String(postnom).substring(0, 1).toLocaleLowerCase()),
-      date_naiss: String(date_production_d).padStart(2, '0').concat('/').concat(String(date_production_m).padStart(2, '0')).concat('/').concat(String(date_production_y))
+      date_naiss: String(date_production_d).padStart(2, '0').concat('/').concat(String(date_production_m).padStart(2, '0')).concat('/').concat(String(date_production_y)),
+      // Champs KYC étendus
+      etat_civil: values.etatCivil,
+      taille_menage: values.nombreEnfants ? parseInt(values.nombreEnfants) + 1 : 1, // +1 pour le membre lui-même
+      type_piece_identite: values.type_piece_identite,
+      numero_piece_identite: values.numero_piece_identite,
+      telephone_mobile_money: values.telephone_mobile_money,
+      operateur_mobile_money: values.operateur_mobile_money,
+      anciennete_cooperative: values.anciennete_cooperative,
+      cotisations_cooperative: values.cotisations_cooperative,
+      // Localisation administrative structurée
+      idpays,
+      idprovince,
+      idterritoire,
+      idchefferie,
+      idgroupement,
+      idvillage,
+      adresse_lieu_dit,
+      // Parcelles
+      parcelles: parcellesData,
+      // Photo KYC
+      photo_kyc: photoKyc,
     }
+
     setisloading(true)
     onRunExternalRQST({
       url: '/users/user/register',
@@ -216,16 +335,26 @@ export const AddmemberScreen = ({ route, navigation }) => {
             backgroundColor: Colors.successColor
           });
           resetForm()
+          // Reset local state
+          setPhotoKyc(null)
+          setParcelles([createEmptyParcelleLocal(0)])
+          setIdpays('')
+          setIdprovince('')
+          setIdterritoire('')
+          setIdchefferie('')
+          setIdgroupement('')
+          setIdvillage('')
+          setAdresseLieuDit('')
         } else {
           Snackbar.show({
-            text: "Erreur d'enregistrement vient de se produire !, réessayer un peu plus tard; en entrant des informations valides ",
+            text: message || "Erreur d'enregistrement, réessayez plus tard",
             duration: Snackbar.LENGTH_LONG,
             backgroundColor: Colors.dangerColor
           });
         }
       } else {
         Snackbar.show({
-          text: "Erreur d'enregistrement vient de se produire !, réessayer un peu plus tard",
+          text: "Erreur d'enregistrement, réessayez plus tard",
           duration: Snackbar.LENGTH_LONG,
           backgroundColor: Colors.dangerColor
         });
@@ -403,7 +532,7 @@ export const AddmemberScreen = ({ route, navigation }) => {
 
   return (
     <View style={{ flex: 1, backgroundColor: Colors.background.primary }}>
-      <Title navigation={navigation} title={"Ajout membre"} subtitle={"Formulaire d'ajout d'un membre"} />
+      <Title navigation={navigation} title={"Ajout membre"} subtitle={"Formulaire d'ajout d'un membre avec KYC complet"} />
 
       {/* Tab Bar */}
       <View style={{ width: formMaxWidth, alignSelf: "center", marginTop: isWeb ? Spacing.md : Spacing['2xl'], paddingHorizontal: formPadding }}>
@@ -472,11 +601,20 @@ export const AddmemberScreen = ({ route, navigation }) => {
               etatCivil: '',
               nombreEnfants: '',
               typeAgriculture: [],
+              // Nouveaux champs KYC
+              etat_civil: '',
+              taille_menage: 1,
+              type_piece_identite: '',
+              numero_piece_identite: '',
+              telephone_mobile_money: '',
+              operateur_mobile_money: '',
+              anciennete_cooperative: 0,
+              cotisations_cooperative: 0,
             }}
             validationSchema={memberSchemas}
             onSubmit={__handleSubmit}
           >
-            {({ handleChange, handleBlur, handleSubmit, values, errors }) => {
+            {({ handleChange, handleBlur, handleSubmit, values, errors, setFieldValue }) => {
               return (
                 <>
                   <KeyboardAvoidingView
@@ -497,6 +635,40 @@ export const AddmemberScreen = ({ route, navigation }) => {
                       />}
                     >
                       <View style={{ width: formMaxWidth, alignSelf: 'center', marginTop: isWeb ? Spacing.md : Spacing.lg, flex: 1, minWidth: 0 }}>
+
+                        {/* Section: Photo KYC */}
+                        <View style={section}>
+                          <Text style={[sectionTitle, { fontSize: titleFontSize }]}>Photo KYC</Text>
+                          <Text style={sectionSubtitle}>Photo d'identité de l'agriculteur (obligatoire pour le dossier KYC)</Text>
+
+                          <View style={{ alignItems: 'center' }}>
+                            <KYCPhotoPicker
+                              photoUri={photoKyc}
+                              onPhotoChange={setPhotoKyc}
+                              onPhotoRemove={() => setPhotoKyc(null)}
+                              disabled={isloading}
+                              label="Photo de l'agriculteur"
+                              placeholder="Appuyez pour prendre une photo ou choisir depuis la galerie"
+                              maxWidth={isMobile ? '100%' : 200}
+                              maxHeight={isMobile ? 200 : 250}
+                              allowCamera={true}
+                              allowGallery={true}
+                              aspectRatio={[3, 4]}
+                              quality={0.85}
+                            />
+                          </View>
+                          {!photoKyc && (
+                            <Text style={{
+                              marginTop: Spacing.sm,
+                              fontSize: Typography.fontSize.xs,
+                              color: Colors.danger.main,
+                              textAlign: 'center',
+                              fontFamily: Typography.fontFamily.medium
+                            }}>
+                              ⚠ La photo KYC est obligatoire pour compléter le dossier
+                            </Text>
+                          )}
+                        </View>
 
                         {/* Section: Informations personnelles */}
                         <View style={section}>
@@ -552,6 +724,115 @@ export const AddmemberScreen = ({ route, navigation }) => {
                           {errors.prenom && <Text style={[inputErrorText, { fontSize: Typography.fontSize.xs, marginTop: Spacing.xs }]}>{errors.prenom}</Text>}
                         </View>
 
+                        {/* Section: Identité & État civil KYC */}
+                        <View style={section}>
+                          <Text style={[sectionTitle, { fontSize: titleFontSize }]}>Identité & État civil (KYC)</Text>
+                          <Text style={sectionSubtitle}>Informations pour le dossier de connaissance client</Text>
+
+                          <ResponsiveFieldRow>
+                            <FieldRowItem>
+                              <View style={fieldGroup}>
+                                <Text style={[inputLabel, { fontSize: labelFontSize }]}>Type pièce d'identité</Text>
+                                <View style={inputGroup.container}>
+                                  <View style={[inputGroup.inputcontainer, { width: "100%" }]}>
+                                    <SelectDropdown
+                                      data={[
+                                        { id: 'CNI', label: 'Carte Nationale d\'Identité (CNI)' },
+                                        { id: 'PASSEPORT', label: 'Passeport' },
+                                        { id: 'PERMIS', label: 'Permis de conduire' },
+                                        { id: 'AUTRE', label: 'Autre' },
+                                      ]}
+                                      onSelect={(selectedItem) => {
+                                        handleChange('type_piece_identite')(`${selectedItem.id}`)
+                                      }}
+                                      renderButton={(selectedItem, isOpened) => (
+                                        <View style={{ ...dropdown.dropdownButtonStyle, width: "100%", backgroundColor: Colors.whiteColor, height: inputHeight }}>
+                                          <Text style={{ ...dropdown.dropdownButtonTxtStyle, fontFamily: Typography.fontFamily.bold, color: Colors.primary[500], fontSize: inputFontSize }}>
+                                            {(selectedItem && selectedItem.label) || 'Sélectionner le type de pièce'}
+                                          </Text>
+                                          <Entypo name={isOpened ? 'chevron-up' : 'chevron-down'} size={18} color="black" />
+                                        </View>
+                                      )}
+                                      renderItem={(item, index, isSelected) => (
+                                        <View style={{ ...dropdown.dropdownItemStyle, ...(isSelected && { backgroundColor: '#D2D9DF' }) }}>
+                                          <Text style={{ ...dropdown.dropdownItemTxtStyle, fontFamily: Typography.fontFamily.medium, fontSize: inputFontSize }}>{item.label}</Text>
+                                        </View>
+                                      )}
+                                      showsVerticalScrollIndicator={false}
+                                      dropdownStyle={dropdown.dropdownMenuStyle}
+                                      defaultValue={values.type_piece_identite}
+                                    />
+                                  </View>
+                                </View>
+                              </View>
+                            </FieldRowItem>
+
+                            <FieldRowItem>
+                              <View style={fieldGroup}>
+                                <Text style={[inputLabel, { fontSize: labelFontSize }]}>Numéro pièce d'identité</Text>
+                                <TextInput
+                                  value={values.numero_piece_identite}
+                                  placeholder='Ex: 123456789'
+                                  maxLength={50}
+                                  keyboardType={"default"}
+                                  autoCapitalize="characters"
+                                  onChangeText={(t) => handleChange('numero_piece_identite')(`${t}`)}
+                                  style={[input, { fontFamily: Typography.fontFamily.regular, width: "100%", height: inputHeight, fontSize: inputFontSize }]}
+                                />
+                              </View>
+                            </FieldRowItem>
+                          </ResponsiveFieldRow>
+
+                          <ResponsiveFieldRow>
+                            <FieldRowItem>
+                              <View style={fieldGroup}>
+                                <Text style={[inputLabel, { fontSize: labelFontSize }]}>État civil</Text>
+                                <View style={inputGroup.container}>
+                                  <View style={[inputGroup.inputcontainer, { width: "100%" }]}>
+                                    <SelectDropdown
+                                      data={[...MARITAL_STATUSES]}
+                                      onSelect={(selectedItem) => {
+                                        handleChange('etat_civil')(`${selectedItem.id}`)
+                                        handleChange('etatCivil')(`${selectedItem.id}`)
+                                      }}
+                                      renderButton={(selectedItem, isOpened) => (
+                                        <View style={{ ...dropdown.dropdownButtonStyle, width: "100%", backgroundColor: Colors.whiteColor, height: inputHeight }}>
+                                          <Text style={{ ...dropdown.dropdownButtonTxtStyle, fontFamily: Typography.fontFamily.bold, color: Colors.primary[500], fontSize: inputFontSize }}>
+                                            {(selectedItem && selectedItem.label) || 'Sélectionner l\'état civil'}
+                                          </Text>
+                                          <Entypo name={isOpened ? 'chevron-up' : 'chevron-down'} size={18} color="black" />
+                                        </View>
+                                      )}
+                                      renderItem={(item, index, isSelected) => (
+                                        <View style={{ ...dropdown.dropdownItemStyle, ...(isSelected && { backgroundColor: '#D2D9DF' }) }}>
+                                          <Text style={{ ...dropdown.dropdownItemTxtStyle, fontFamily: Typography.fontFamily.medium, fontSize: inputFontSize }}>{item.label}</Text>
+                                        </View>
+                                      )}
+                                      showsVerticalScrollIndicator={false}
+                                      dropdownStyle={dropdown.dropdownMenuStyle}
+                                      defaultValue={values.etat_civil || values.etatCivil}
+                                    />
+                                  </View>
+                                </View>
+                              </View>
+                            </FieldRowItem>
+
+                            <FieldRowItem>
+                              <View style={fieldGroup}>
+                                <Text style={[inputLabel, { fontSize: labelFontSize }]}>Taille du ménage</Text>
+                                <TextInput
+                                  value={values.taille_menage}
+                                  placeholder='1'
+                                  maxLength={2}
+                                  keyboardType={"numeric"}
+                                  onChangeText={(t) => handleChange('taille_menage')(`${t}`)}
+                                  style={[input, { fontFamily: Typography.fontFamily.regular, width: "100%", height: inputHeight, fontSize: inputFontSize }]}
+                                />
+                              </View>
+                            </FieldRowItem>
+                          </ResponsiveFieldRow>
+                        </View>
+
                         {/* Section: Contact */}
                         <View style={section}>
                           <Text style={[sectionTitle, { fontSize: titleFontSize }]}>Contact</Text>
@@ -589,6 +870,92 @@ export const AddmemberScreen = ({ route, navigation }) => {
                               {errors.email && <Text style={[inputErrorText, { fontSize: Typography.fontSize.xs, marginTop: Spacing.xs }]}>{errors.email}</Text>}
                             </FieldRowItem>
                           </ResponsiveFieldRow>
+
+                          {/* Mobile Money */}
+                          <View style={fieldGroup}>
+                            <Text style={[inputLabel, { fontSize: labelFontSize }]}>Mobile Money <Text style={{ color: Colors.text.tertiary, fontWeight: 'normal' }}> (optionnel)</Text></Text>
+                            <ResponsiveFieldRow>
+                              <FieldRowItem>
+                                <View style={fieldGroup}>
+                                  <Text style={[inputLabel, { fontSize: labelFontSize }]}>Téléphone Mobile Money</Text>
+                                  <TextInput
+                                    value={values.telephone_mobile_money}
+                                    placeholder='+243 81 23 45 67'
+                                    maxLength={50}
+                                    keyboardType={"number-pad"}
+                                    onChangeText={(t) => handleChange('telephone_mobile_money')(`${t}`)}
+                                    style={[input, { fontFamily: Typography.fontFamily.regular, width: "100%", height: inputHeight, fontSize: inputFontSize }]}
+                                  />
+                                </View>
+                              </FieldRowItem>
+                              <FieldRowItem>
+                                <View style={fieldGroup}>
+                                  <Text style={[inputLabel, { fontSize: labelFontSize }]}>Opérateur</Text>
+                                  <View style={inputGroup.container}>
+                                    <View style={[inputGroup.inputcontainer, { width: "100%" }]}>
+                                      <SelectDropdown
+                                        data={[
+                                          { id: 'MPESA', label: 'M-Pesa' },
+                                          { id: 'AIRTEL', label: 'Airtel Money' },
+                                          { id: 'ORANGE', label: 'Orange Money' },
+                                          { id: 'AFRIMONEY', label: 'Afrimoney' },
+                                        ]}
+                                        onSelect={(selectedItem) => {
+                                          handleChange('operateur_mobile_money')(`${selectedItem.id}`)
+                                        }}
+                                        renderButton={(selectedItem, isOpened) => (
+                                          <View style={{ ...dropdown.dropdownButtonStyle, width: "100%", backgroundColor: Colors.whiteColor, height: inputHeight }}>
+                                            <Text style={{ ...dropdown.dropdownButtonTxtStyle, fontFamily: Typography.fontFamily.bold, color: Colors.primary[500], fontSize: inputFontSize }}>
+                                              {(selectedItem && selectedItem.label) || 'Sélectionner l\'opérateur'}
+                                            </Text>
+                                            <Entypo name={isOpened ? 'chevron-up' : 'chevron-down'} size={18} color="black" />
+                                          </View>
+                                        )}
+                                        renderItem={(item, index, isSelected) => (
+                                          <View style={{ ...dropdown.dropdownItemStyle, ...(isSelected && { backgroundColor: '#D2D9DF' }) }}>
+                                            <Text style={{ ...dropdown.dropdownItemTxtStyle, fontFamily: Typography.fontFamily.medium, fontSize: inputFontSize }}>{item.label}</Text>
+                                          </View>
+                                        )}
+                                        showsVerticalScrollIndicator={false}
+                                        dropdownStyle={dropdown.dropdownMenuStyle}
+                                        defaultValue={values.operateur_mobile_money}
+                                      />
+                                    </View>
+                                  </View>
+                                </View>
+                              </FieldRowItem>
+                            </ResponsiveFieldRow>
+                          </View>
+                        </View>
+
+                        {/* Section: Localisation administrative structurée */}
+                        <View style={section}>
+                          <Text style={[sectionTitle, { fontSize: titleFontSize }]}>Localisation administrative</Text>
+                          <Text style={sectionSubtitle}>Adresse structurée : Pays → Province → Territoire → Chefferie/Groupement → Village</Text>
+
+                          <AdminLocationPicker
+                            idpays={idpays}
+                            idprovince={idprovince}
+                            idterritoire={idterritoire}
+                            idchefferie={idchefferie}
+                            idgroupement={idgroupement}
+                            idvillage={idvillage}
+                            adresse_lieu_dit={adresse_lieu_dit}
+                            onPaysChange={setIdpays}
+                            onProvinceChange={setIdprovince}
+                            onTerritoireChange={setIdterritoire}
+                            onChefferieChange={setIdchefferie}
+                            onGroupementChange={setIdgroupement}
+                            onVillageChange={setIdvillage}
+                            onAdresseChange={setAdresseLieuDit}
+                            disabled={isloading}
+                            required={true}
+                            showPays={true}
+                            showChefferieGroupement={true}
+                            inputHeight={inputHeight}
+                            labelFontSize={labelFontSize}
+                            inputFontSize={inputFontSize}
+                          />
                         </View>
 
                         {/* Section: Détails agricoles */}
@@ -596,7 +963,7 @@ export const AddmemberScreen = ({ route, navigation }) => {
                           <Text style={[sectionTitle, { fontSize: titleFontSize }]}>Détails agricoles</Text>
 
                           <View style={fieldGroup}>
-                            <Text style={[inputLabel, { fontSize: labelFontSize }]}>Hectare cultivé</Text>
+                            <Text style={[inputLabel, { fontSize: labelFontSize }]}>Hectare cultivé total</Text>
                             <TextInput
                               value={values.hectare_cultive}
                               placeholder='1.5'
@@ -770,9 +1137,58 @@ export const AddmemberScreen = ({ route, navigation }) => {
                           </View>
                         </View>
 
-                        {/* Section: Sexe et Village */}
+                        {/* Section: Ancienneté & Cotisations coopérative */}
                         <View style={section}>
-                          <Text style={[sectionTitle, { fontSize: titleFontSize }]}>Profil</Text>
+                          <Text style={[sectionTitle, { fontSize: titleFontSize }]}>Parcours coopératif</Text>
+                          <Text style={sectionSubtitle}>Ancienneté et contributions au sein de la coopérative</Text>
+
+                          <ResponsiveFieldRow>
+                            <FieldRowItem>
+                              <View style={fieldGroup}>
+                                <Text style={[inputLabel, { fontSize: labelFontSize }]}>Ancienneté (années)</Text>
+                                <TextInput
+                                  value={values.anciennete_cooperative}
+                                  placeholder='0'
+                                  maxLength={3}
+                                  keyboardType={"numeric"}
+                                  onChangeText={(t) => handleChange('anciennete_cooperative')(`${t}`)}
+                                  style={[input, { fontFamily: Typography.fontFamily.regular, width: "100%", height: inputHeight, fontSize: inputFontSize }]}
+                                />
+                              </View>
+                            </FieldRowItem>
+
+                            <FieldRowItem>
+                              <View style={fieldGroup}>
+                                <Text style={[inputLabel, { fontSize: labelFontSize }]}>Cotisations totales (CDF)</Text>
+                                <TextInput
+                                  value={values.cotisations_cooperative}
+                                  placeholder='0'
+                                  maxLength={15}
+                                  keyboardType={"numeric"}
+                                  onChangeText={(t) => handleChange('cotisations_cooperative')(`${t}`)}
+                                  style={[input, { fontFamily: Typography.fontFamily.regular, width: "100%", height: inputHeight, fontSize: inputFontSize }]}
+                                />
+                              </View>
+                            </FieldRowItem>
+                          </ResponsiveFieldRow>
+                        </View>
+
+                        {/* Section: Parcelles agricoles */}
+                        <View style={section}>
+                          <Text style={[sectionTitle, { fontSize: titleFontSize }]}>Parcelles agricoles</Text>
+                          <Text style={sectionSubtitle}>Ajoutez une ou plusieurs parcelles (champs) cultivées par l'agriculteur</Text>
+
+                          <ParcellesManager
+                            parcelles={parcelles}
+                            onParcellesChange={setParcelles}
+                            disabled={isloading}
+                            maxParcelles={10}
+                          />
+                        </View>
+
+                        {/* Section: Sexe et Village (Legacy - conservé pour compatibilité) */}
+                        <View style={section}>
+                          <Text style={[sectionTitle, { fontSize: titleFontSize }]}>Profil (compatibilité)</Text>
 
                           <ResponsiveFieldRow>
                             <FieldRowItem>
@@ -782,7 +1198,7 @@ export const AddmemberScreen = ({ route, navigation }) => {
                                   <View style={[inputGroup.inputcontainer, { width: "100%" }]}>
                                     <SelectDropdown
                                       data={[...genders]}
-                                      onSelect={(selectedItem, index) => {
+                                      onSelect={(selectedItem) => {
                                         const { id } = selectedItem
                                         handleChange('genre')(`${id}`)
                                       }}
@@ -815,13 +1231,13 @@ export const AddmemberScreen = ({ route, navigation }) => {
 
                             <FieldRowItem>
                               <View style={fieldGroup}>
-                                <Text style={[inputLabel, { fontSize: labelFontSize }]}>Village <Text style={{ color: Colors.danger.main }}>*</Text></Text>
+                                <Text style={[inputLabel, { fontSize: labelFontSize }]}>Village (legacy)</Text>
                                 <View style={inputGroup.container}>
                                   <View style={[inputGroup.inputcontainer, { width: "100%" }]}>
                                     <SelectDropdown
                                       search
                                       data={[...villages]}
-                                      onSelect={(selectedItem, index) => {
+                                      onSelect={(selectedItem) => {
                                         const { id } = selectedItem
                                         handleChange('idvillage')(`${id}`)
                                       }}
@@ -848,18 +1264,17 @@ export const AddmemberScreen = ({ route, navigation }) => {
                                     />
                                   </View>
                                 </View>
-                                {errors.idvillage && <Text style={[inputErrorText, { fontSize: Typography.fontSize.xs, marginTop: Spacing.xs }]}>{errors.idvillage}</Text>}
                               </View>
                             </FieldRowItem>
 
                             <FieldRowItem>
                               <View style={fieldGroup}>
-                                <Text style={[inputLabel, { fontSize: labelFontSize }]}>État civil</Text>
+                                <Text style={[inputLabel, { fontSize: labelFontSize }]}>État civil (legacy)</Text>
                                 <View style={inputGroup.container}>
                                   <View style={[inputGroup.inputcontainer, { width: "100%" }]}>
                                     <SelectDropdown
                                       data={[...MARITAL_STATUSES]}
-                                      onSelect={(selectedItem, index) => {
+                                      onSelect={(selectedItem) => {
                                         const { id } = selectedItem
                                         handleChange('etatCivil')(`${id}`)
                                       }}
@@ -886,13 +1301,12 @@ export const AddmemberScreen = ({ route, navigation }) => {
                                     />
                                   </View>
                                 </View>
-                                {errors.etatCivil && <Text style={[inputErrorText, { fontSize: Typography.fontSize.xs, marginTop: Spacing.xs }]}>{errors.etatCivil}</Text>}
                               </View>
                             </FieldRowItem>
 
                             <FieldRowItem>
                               <View style={fieldGroup}>
-                                <Text style={[inputLabel, { fontSize: labelFontSize }]}>Nombre d'enfant</Text>
+                                <Text style={[inputLabel, { fontSize: labelFontSize }]}>Nombre d'enfant (legacy)</Text>
                                 <TextInput
                                   value={values.nombreEnfants}
                                   placeholder='0'
@@ -968,7 +1382,7 @@ export const AddmemberScreen = ({ route, navigation }) => {
                               ?
                               <Loader />
                               :
-                              <Text style={{ color: Colors.whiteColor, fontFamily: Typography.fontFamily.medium, fontSize: inputFontSize, fontWeight: '600' }}>Enregistrer</Text>
+                              <Text style={{ color: Colors.whiteColor, fontFamily: Typography.fontFamily.medium, fontSize: inputFontSize, fontWeight: '600' }}>Enregistrer le membre</Text>
                           }
                           </TouchableHighlight>
                           {output && (
