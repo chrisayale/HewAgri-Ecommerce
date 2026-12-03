@@ -142,6 +142,7 @@ export const AddmemberScreen = ({ route, navigation }) => {
 
   // Nouveaux états pour KYC
   const [photoKyc, setPhotoKyc] = React.useState(null);
+  const [photoCarteIdentite, setPhotoCarteIdentite] = React.useState(null);
   const [parcelles, setParcelles] = React.useState(() => [createEmptyParcelle(0)]);
 
   // États pour localisation administrative
@@ -241,6 +242,8 @@ export const AddmemberScreen = ({ route, navigation }) => {
     idgroupement: Yup.string(),
     idvillage: Yup.string(),
     adresse_lieu_dit: Yup.string(),
+    // Photo carte d'identité (optionnelle)
+    photo_carte_identite: Yup.string().notRequired(),
   });
 
   const __handleSubmit = async (values, { resetForm }) => {
@@ -314,6 +317,8 @@ export const AddmemberScreen = ({ route, navigation }) => {
       parcelles: parcellesData,
       // Photo KYC
       photo_kyc: photoKyc,
+      // Photo carte d'identité (optionnelle)
+      photo_carte_identite: photoCarteIdentite,
     }
 
     setisloading(true)
@@ -337,6 +342,7 @@ export const AddmemberScreen = ({ route, navigation }) => {
           resetForm()
           // Reset local state
           setPhotoKyc(null)
+          setPhotoCarteIdentite(null)
           setParcelles([createEmptyParcelleLocal(0)])
           setIdpays('')
           setIdprovince('')
@@ -782,6 +788,29 @@ export const AddmemberScreen = ({ route, navigation }) => {
                               </View>
                             </FieldRowItem>
                           </ResponsiveFieldRow>
+
+                          {/* Section: Photo carte d'identité (optionnelle) */}
+                          <View style={section}>
+                            <Text style={[sectionTitle, { fontSize: titleFontSize }]}>Photo de la carte d'identité</Text>
+                            <Text style={sectionSubtitle}>Photo recto/verso de la pièce d'identité (optionnel)</Text>
+
+                            <View style={{ alignItems: 'center' }}>
+                              <KYCPhotoPicker
+                                photoUri={photoCarteIdentite}
+                                onPhotoChange={setPhotoCarteIdentite}
+                                onPhotoRemove={() => setPhotoCarteIdentite(null)}
+                                disabled={isloading}
+                                label="Photo de la carte d'identité"
+                                placeholder="Appuyez pour prendre une photo ou choisir depuis la galerie"
+                                maxWidth={isMobile ? '100%' : 200}
+                                maxHeight={isMobile ? 200 : 250}
+                                allowCamera={true}
+                                allowGallery={true}
+                                aspectRatio={[1, 1]}
+                                quality={0.85}
+                              />
+                            </View>
+                          </View>
 
                           <ResponsiveFieldRow>
                             <FieldRowItem>
