@@ -153,6 +153,33 @@ const safeParseISO = (dateString: string | undefined | null): Date | null => {
   }
 };
 
+/**
+ * Safe number formatting - replaces Intl.NumberFormat narrow spaces (U+202F, U+00A0)
+ * with regular spaces to fix PDF encoding issues.
+ */
+const safeNumberFormat = (num: number, options?: Intl.NumberFormatOptions): string => {
+  return new Intl.NumberFormat('fr-FR', options).format(num).replace(/ | /g, ' ');
+};
+
+/**
+ * Format currency without narrow spaces for PDF compatibility
+ */
+const formatCurrencySafe = (amount: number, currency: string = 'CDF'): string => {
+  return safeNumberFormat(amount, {
+    style: 'currency',
+    currency: currency === 'USD' ? 'USD' : 'CDF',
+    minimumFractionDigits: 0,
+    maximumFractionDigits: 0,
+  });
+};
+
+/**
+ * Format plain number without narrow spaces for PDF compatibility
+ */
+const formatNumberSafe = (num: number): string => {
+  return safeNumberFormat(num);
+};
+
 const periodLabels: Record<PeriodPreset, string> = {
   week: 'Cette semaine',
   month: 'Ce mois',
@@ -164,10 +191,36 @@ const periodLabels: Record<PeriodPreset, string> = {
   custom: 'Période personnalisée',
 };
 
+// KYC data interface for the banking dossier
+export interface MemberKYCData {
+  // Identity
+  nom: string;
+  postnom: string;
+  prenom: string;
+  date_naiss: string;
+  sexe: string;
+  // Contact
+  phone: string;
+  email: string;
+  // Cooperative
+  cooperative?: string;
+  cooperative_sigle?: string;
+  cooperative_phone?: string;
+  cooperative_email?: string;
+  // Location
+  province?: string;
+  territoire?: string;
+  village?: string;
+  // Cooperative registration
+  num_enregistrement?: string;
+  isformel?: number;
+}
+
 export interface MemberHistoryDrawerProps {
   memberId: string;
   memberName: string;
   memberAvatar?: string;
+  memberKYC?: MemberKYCData; // Optional KYC data for banking dossier
   isOpen: boolean;
   onClose: () => void;
 }
@@ -176,6 +229,7 @@ const MemberHistoryDrawer: React.FC<MemberHistoryDrawerProps> = ({
   memberId,
   memberName,
   memberAvatar,
+  memberKYC,
   isOpen,
   onClose,
 }) => {
@@ -485,16 +539,16 @@ const MemberHistoryDrawer: React.FC<MemberHistoryDrawerProps> = ({
     XLSX.utils.book_append_sheet(wb, creditWs, 'Détail Crédits');
 
     const kpiRows = [
-      { 'Indicateur': 'Chiffre d\'affaires total', 'Valeur': kpiData.totalSalesRevenue.toLocaleString('fr-FR'), 'Devise': 'CDF' },
-      { 'Indicateur': 'CA CDF', 'Valeur': kpiData.totalSalesRevenueCDF.toLocaleString('fr-FR'), 'Devise': 'CDF' },
-      { 'Indicateur': 'CA USD', 'Valeur': kpiData.totalSalesRevenueUSD.toLocaleString('fr-FR'), 'Devise': 'USD' },
-      { 'Indicateur': 'Taux de change (1 USD = CDF)', 'Valeur': kpiData.exchangeRate.toLocaleString('fr-FR'), 'Devise': 'CDF' },
+      { 'Indicateur': 'Chiffre d\'affaires total', 'Valeur': formatNumberSafe(kpiData.totalSalesRevenue), 'Devise': 'CDF' },
+      { 'Indicateur': 'CA CDF', 'Valeur': formatNumberSafe(kpiData.totalSalesRevenueCDF), 'Devise': 'CDF' },
+      { 'Indicateur': 'CA USD', 'Valeur': formatNumberSafe(kpiData.totalSalesRevenueUSD), 'Devise': 'USD' },
+      { 'Indicateur': 'Taux de change (1 USD = CDF)', 'Valeur': formatNumberSafe(kpiData.exchangeRate), 'Devise': 'CDF' },
       { 'Indicateur': 'Nombre de ventes', 'Valeur': kpiData.salesCount },
-      { 'Indicateur': 'Volume production (total)', 'Valeur': kpiData.productionVolume.toLocaleString('fr-FR') },
-      { 'Indicateur': 'Panier moyen', 'Valeur': kpiData.averageBasket.toLocaleString('fr-FR'), 'Devise': 'CDF' },
-      { 'Indicateur': 'Total Crédits CDF', 'Valeur': kpiData.totalCreditsCDF.toLocaleString('fr-FR'), 'Devise': 'CDF' },
-      { 'Indicateur': 'Total Crédits USD', 'Valeur': kpiData.totalCreditsUSD.toLocaleString('fr-FR'), 'Devise': 'USD' },
-      { 'Indicateur': 'Total Crédits (comb.)', 'Valeur': kpiData.totalCreditsAmount.toLocaleString('fr-FR'), 'Devise': 'CDF' },
+      { 'Indicateur': 'Volume production (total)', 'Valeur': formatNumberSafe(kpiData.productionVolume) },
+      { 'Indicateur': 'Panier moyen', 'Valeur': formatNumberSafe(kpiData.averageBasket), 'Devise': 'CDF' },
+      { 'Indicateur': 'Total Crédits CDF', 'Valeur': formatNumberSafe(kpiData.totalCreditsCDF), 'Devise': 'CDF' },
+      { 'Indicateur': 'Total Crédits USD', 'Valeur': formatNumberSafe(kpiData.totalCreditsUSD), 'Devise': 'USD' },
+      { 'Indicateur': 'Total Crédits (comb.)', 'Valeur': formatNumberSafe(kpiData.totalCreditsAmount), 'Devise': 'CDF' },
       { 'Indicateur': 'Nombre de crédits', 'Valeur': kpiData.creditsCount },
       { 'Indicateur': 'Ratio Crédit / CA (%)', 'Valeur': kpiData.revenueToCreditRatio.toFixed(2) },
       { 'Indicateur': 'Niveau de risque', 'Valeur': kpiData.creditRiskAssessment?.riskLevel || 'Non calculable' },
@@ -505,244 +559,496 @@ const MemberHistoryDrawer: React.FC<MemberHistoryDrawerProps> = ({
     const kpiWs = XLSX.utils.json_to_sheet(kpiRows);
     XLSX.utils.book_append_sheet(wb, kpiWs, 'KPIs');
 
-    const displayName = memberName && memberName !== 'undefined' ? memberName : 'Membre_inconnu';
+    // Clean member name for filename - remove "Platform Admin " prefix and "undefined"
+    const cleanName = memberName?.replace('Platform Admin ', '').replace('undefined', '').trim();
+    const displayName = cleanName || 'Membre_inconnu';
     XLSX.writeFile(wb, `historique_${displayName.replace(/\s+/g, '_')}_${format(new Date(), 'yyyyMMdd')}.xlsx`);
     sonnerToast.success('Export Excel effectué avec succès');
   };
 
   const exportToPDF = () => {
-    const doc = new jsPDF('landscape');
+    const doc = new jsPDF('portrait');
     const pageWidth = doc.internal.pageSize.getWidth();
+    const pageHeight = doc.internal.pageSize.getHeight();
+    const margin = 14;
+    const contentWidth = pageWidth - margin * 2;
+    let currentY = margin;
 
-    // KYC Header - Institutional branding
-    doc.setFontSize(16);
-    doc.setTextColor(30, 70, 33);
+    // Helper to add page number footer
+    const addPageFooter = (pageNum: number, totalPages: number) => {
+      doc.setFontSize(8);
+      doc.setTextColor(150);
+      doc.setFont('helvetica', 'normal');
+      doc.text(`Page ${pageNum} / ${totalPages}`, pageWidth / 2, pageHeight - 8, { align: 'center' });
+      doc.text('KIVUGREEN CORPORATION - HEWAGRI - Confidentiel', margin, pageHeight - 8);
+      doc.text(`Exporté le ${format(new Date(), 'dd/MM/yyyy HH:mm', { locale: fr })}`, pageWidth - margin, pageHeight - 8, { align: 'right' });
+    };
+
+    // Helper to check if we need a new page
+    const checkNewPage = (neededHeight: number) => {
+      if (currentY + neededHeight > pageHeight - 25) {
+        doc.addPage();
+        currentY = margin;
+        return true;
+      }
+      return false;
+    };
+
+    // ========================================================================
+    // PAGE 1: KYC HEADER & DOSSIER IDENTIFICATION
+    // ========================================================================
+
+    // Institutional branding header
+    doc.setFillColor(30, 70, 33);
+    doc.rect(0, 0, pageWidth, 28, 'F');
+    doc.setTextColor(255, 255, 255);
+    doc.setFontSize(18);
     doc.setFont('helvetica', 'bold');
-    doc.text('KIVUGREEN CORPORATION', 14, 16);
+    doc.text('KIVUGREEN CORPORATION', pageWidth / 2, 11, { align: 'center' });
     doc.setFontSize(10);
     doc.setFont('helvetica', 'normal');
-    doc.setTextColor(100);
-    doc.text('HEWAGRI - Gestion des Crédits Agricoles', 14, 22);
+    doc.text('HEWAGRI - Gestion des Crédits Agricoles | Dossier Bancaire KYC', pageWidth / 2, 18, { align: 'center' });
+    doc.setFontSize(8);
+    doc.text('Confidentiel - À usage interne bancaire uniquement', pageWidth / 2, 25, { align: 'center' });
 
-    const displayName = memberName && memberName !== 'undefined' ? memberName : 'Membre inconnu';
+    currentY = 35;
 
+    // Dossier reference & date
+    const dossierRef = `KYC-${memberId}-${format(new Date(), 'yyyyMMdd')}-${Math.random().toString(36).substring(2, 8).toUpperCase()}`;
+    doc.setFontSize(9);
+    doc.setTextColor(80);
+    doc.setFont('helvetica', 'normal');
+    doc.text(`Référence dossier: ${dossierRef}`, margin, currentY);
+    doc.text(`Date d'édition: ${format(new Date(), 'dd/MM/yyyy HH:mm', { locale: fr })}`, pageWidth - margin, currentY, { align: 'right' });
+    currentY += 6;
+    doc.text(`Taux de change appliqué: 1 USD = ${formatNumberSafe(kpiData.exchangeRate)} CDF`, margin, currentY);
+    doc.text(`Période couverte: ${dateRange.start ? format(dateRange.start, 'dd/MM/yyyy', { locale: fr }) + ' - ' + format(dateRange.end || new Date(), 'dd/MM/yyyy', { locale: fr }) : 'Tout l\'historique'}`, pageWidth - margin, currentY, { align: 'right' });
+    currentY += 10;
+
+    // Clean member name
+    const cleanName = memberName?.replace('Platform Admin ', '').replace('undefined', '').trim() || 'Membre inconnu';
+    const displayName = cleanName;
+
+    // Member name banner
+    doc.setFillColor(232, 245, 233);
+    doc.rect(margin, currentY, contentWidth, 12, 'F');
     doc.setFontSize(14);
     doc.setTextColor(30, 70, 33);
     doc.setFont('helvetica', 'bold');
-    doc.text(`Historique de ${displayName}`, 14, 32);
+    doc.text(`DOSSIER MEMBRE: ${displayName.toUpperCase()}`, margin + 4, currentY + 8);
+    currentY += 18;
 
-    doc.setFontSize(9);
-    doc.setTextColor(100);
-    doc.setFont('helvetica', 'normal');
-    doc.text(`Exporté le ${format(new Date(), 'dd/MM/yyyy HH:mm', { locale: fr })}`, 14, 39);
-    doc.text(`Période: ${dateRange.start ? format(dateRange.start, 'dd/MM/yyyy', { locale: fr }) + ' - ' + format(dateRange.end || new Date(), 'dd/MM/yyyy', { locale: fr }) : 'Tout l\'historique'}`, 14, 45);
-    doc.text(`Filtre devise: ${currencyFilter === 'all' ? 'Toutes' : currencyFilter}`, 14, 51);
+    // ========================================================================
+    // KYC GRID: IDENTITY / CONTACT + COOPERATIVE / LOCATION
+    // ========================================================================
+    if (memberKYC) {
+      doc.setFontSize(11);
+      doc.setTextColor(30, 70, 33);
+      doc.setFont('helvetica', 'bold');
+      doc.text('IDENTIFICATION & KYC (Know Your Customer)', margin, currentY);
+      currentY += 8;
 
-    // Exchange rate info
-    doc.setFontSize(9);
-    doc.setTextColor(30, 70, 33);
-    doc.text(`Taux de change: 1 USD = ${kpiData.exchangeRate.toLocaleString('fr-FR')} CDF`, 14, 57);
+      // Two-column grid layout
+      const col1X = margin;
+      const col2X = margin + contentWidth / 2 + 2;
+      const colWidth = contentWidth / 2 - 4;
+      let gridY = currentY;
 
-    // KPIs Section
+      // Column 1: IDENTITY & CONTACT
+      doc.setFillColor(240, 248, 240);
+      doc.rect(col1X, gridY, colWidth, 52, 'F');
+      doc.setDrawColor(200, 220, 200);
+      doc.rect(col1X, gridY, colWidth, 52);
+
+      doc.setFontSize(9);
+      doc.setTextColor(30, 70, 33);
+      doc.setFont('helvetica', 'bold');
+      doc.text('IDENTITÉ & CONTACT', col1X + 3, gridY + 5);
+
+      let rowY = gridY + 11;
+      const rowHeight = 6;
+      const kycIdentityRows = [
+        ['Nom complet', `${memberKYC.nom || ''} ${memberKYC.postnom || ''} ${memberKYC.prenom || ''}`.trim()],
+        ['Date de naissance', memberKYC.date_naiss ? format(parseISO(memberKYC.date_naiss), 'dd/MM/yyyy', { locale: fr }) : '—'],
+        ['Sexe', memberKYC.sexe || '—'],
+        ['Téléphone', memberKYC.phone || '—'],
+        ['Email', memberKYC.email || '—'],
+      ];
+
+      kycIdentityRows.forEach(([label, value]) => {
+        doc.setFont('helvetica', 'normal');
+        doc.setTextColor(100);
+        doc.setFontSize(8);
+        doc.text(label, col1X + 3, rowY);
+        doc.setFont('helvetica', 'bold');
+        doc.setTextColor(30);
+        doc.text(value, col1X + 3, rowY + 3.5);
+        rowY += rowHeight;
+      });
+
+      // Column 2: COOPERATIVE & LOCATION
+      doc.setFillColor(240, 248, 240);
+      doc.rect(col2X, gridY, colWidth, 52, 'F');
+      doc.setDrawColor(200, 220, 200);
+      doc.rect(col2X, gridY, colWidth, 52);
+
+      doc.setFontSize(9);
+      doc.setTextColor(30, 70, 33);
+      doc.setFont('helvetica', 'bold');
+      doc.text('COOPÉRATIVE & LOCALISATION', col2X + 3, gridY + 5);
+
+      rowY = gridY + 11;
+      const kycCoopRows = [
+        ['Coopérative', memberKYC.cooperative || '—'],
+        ['Sigle', memberKYC.cooperative_sigle || '—'],
+        ['Province', memberKYC.province || '—'],
+        ['Territoire', memberKYC.territoire || '—'],
+        ['Village', memberKYC.village || '—'],
+        ['N° Enregistrement', memberKYC.num_enregistrement ? `N° ${memberKYC.num_enregistrement}` : '—'],
+        ['Statut', memberKYC.isformel === 1 ? 'Formel (Enregistré)' : 'Informel'],
+      ];
+
+      kycCoopRows.forEach(([label, value]) => {
+        doc.setFont('helvetica', 'normal');
+        doc.setTextColor(100);
+        doc.setFontSize(8);
+        doc.text(label, col2X + 3, rowY);
+        doc.setFont('helvetica', 'bold');
+        doc.setTextColor(30);
+        doc.text(value, col2X + 3, rowY + 3.5);
+        rowY += rowHeight;
+      });
+
+      currentY = gridY + 58;
+    }
+
+    // ========================================================================
+    // KPI DASHBOARD - BANKER VIEW
+    // ========================================================================
+    checkNewPage(70);
     doc.setFontSize(11);
     doc.setTextColor(30, 70, 33);
     doc.setFont('helvetica', 'bold');
-    doc.text('Indicateurs Clés (KPIs)', 14, 66);
+    doc.text('TABLEAU DE BORD KPI - VUE BANQUIER', margin, currentY);
+    currentY += 8;
 
-    doc.setFontSize(8);
-    doc.setTextColor(50);
-    doc.setFont('helvetica', 'normal');
-    const kpiDataRows = [
-      ['Chiffre d\'affaires total', kpiData.totalSalesRevenue.toLocaleString('fr-FR') + ' CDF'],
-      ['  - CA CDF', kpiData.totalSalesRevenueCDF.toLocaleString('fr-FR') + ' CDF'],
-      ['  - CA USD', kpiData.totalSalesRevenueUSD.toLocaleString('fr-FR') + ' USD'],
-      ['Taux de change (1 USD = CDF)', kpiData.exchangeRate.toLocaleString('fr-FR')],
-      ['Nombre de ventes', kpiData.salesCount.toString()],
-      ['Volume production', kpiData.productionVolume.toLocaleString('fr-FR')],
-      ['Panier moyen', kpiData.averageBasket.toLocaleString('fr-FR') + ' CDF'],
-      ['Total Crédits CDF', kpiData.totalCreditsCDF.toLocaleString('fr-FR') + ' CDF'],
-      ['Total Crédits USD', kpiData.totalCreditsUSD.toLocaleString('fr-FR') + ' USD'],
-      ['Total Crédits (comb.)', kpiData.totalCreditsAmount.toLocaleString('fr-FR') + ' CDF'],
-      ['Nombre de crédits', kpiData.creditsCount.toString()],
-      ['Ratio Crédit / CA (%)', kpiData.revenueToCreditRatio.toFixed(2)],
-    ];
+    // Calculate validated vs pending credits
+    const validatedCredits = creditsData.filter(c => c.status === 1);
+    const pendingCredits = creditsData.filter(c => c.status === 0);
+    const rejectedCredits = creditsData.filter(c => c.status === 2);
+    const ongoingCredits = creditsData.filter(c => c.status === 3);
 
-    (doc as any).autoTable({
-      startY: 69,
-      head: [['Indicateur', 'Valeur']],
-      body: kpiDataRows,
-      theme: 'grid',
-      headStyles: { fillColor: [30, 70, 33], fontSize: 8 },
-      styles: { fontSize: 8 },
-      columnStyles: { 0: { cellWidth: 80 }, 1: { cellWidth: 60, halign: 'right' } },
-    });
+    const validatedCDF = validatedCredits.filter(c => c.currency === 'CDF').reduce((s, c) => s + (c.montant || 0), 0);
+    const validatedUSD = validatedCredits.filter(c => c.currency === 'USD').reduce((s, c) => s + (c.montant || 0), 0);
+    const validatedConsolidated = validatedCDF + (validatedUSD * kpiData.exchangeRate);
 
-    // Risk Assessment / Decision Section
-    const finalY = (doc as any).lastAutoTable.finalY + 8;
-    doc.setFontSize(11);
-    doc.setTextColor(30, 70, 33);
-    doc.setFont('helvetica', 'bold');
-    doc.text('Évaluation du Risque de Crédit & Décision', 14, finalY);
+    const pendingCDF = pendingCredits.filter(c => c.currency === 'CDF').reduce((s, c) => s + (c.montant || 0), 0);
+    const pendingUSD = pendingCredits.filter(c => c.currency === 'USD').reduce((s, c) => s + (c.montant || 0), 0);
+    const pendingConsolidated = pendingCDF + (pendingUSD * kpiData.exchangeRate);
 
-    doc.setFontSize(8);
-    doc.setFont('helvetica', 'normal');
+    const totalCDF = kpiData.totalCreditsCDF;
+    const totalUSD = kpiData.totalCreditsUSD;
+    const totalConsolidated = kpiData.totalCreditsAmount;
+
+    const salesCDF = kpiData.totalSalesRevenueCDF;
+    const salesUSD = kpiData.totalSalesRevenueUSD;
+    const salesConsolidated = kpiData.totalSalesRevenue;
+
+    // Ratio calculations
+    const ratioTotal = salesConsolidated > 0 ? (totalConsolidated / salesConsolidated) * 100 : 0;
+    const ratioValidated = salesConsolidated > 0 ? (validatedConsolidated / salesConsolidated) * 100 : 0;
+    const ratioPending = salesConsolidated > 0 ? (pendingConsolidated / salesConsolidated) * 100 : 0;
+
+    // Risk assessment
     const riskAssessment = kpiData.creditRiskAssessment;
     const riskLevel = riskAssessment?.riskLevel || 'Non calculable';
     const riskLabel = riskAssessment?.label || 'Non calculable';
     const riskColor = riskAssessment?.color || '#9CA3AF';
-
-    // Determine risk badge color
-    let riskBadgeRgb: [number, number, number] = [156, 163, 175]; // gray default
+    let riskBadgeRgb: [number, number, number] = [156, 163, 175];
     if (riskAssessment) {
       if (riskAssessment.badgeColor === 'success') riskBadgeRgb = [34, 197, 94];
       else if (riskAssessment.badgeColor === 'warning') riskBadgeRgb = [234, 179, 8];
       else if (riskAssessment.badgeColor === 'danger') riskBadgeRgb = [239, 68, 68];
-      else riskBadgeRgb = [156, 163, 175];
     }
 
-    const riskRows = [
-      ['Ratio Crédit / CA', kpiData.revenueToCreditRatio.toFixed(2) + '%'],
-      ['Niveau de risque', riskLevel],
-      ['Appréciation', riskLabel],
+    // KPI Table with 4 columns: Indicateur | CDF | USD | Consolidé (CDF)
+    const kpiTableData = [
+      ['CHIFFRE D\'AFFAIRES (CA)', '', '', ''],
+      ['  CA CDF', formatCurrencySafe(salesCDF, 'CDF'), '', formatCurrencySafe(salesCDF, 'CDF')],
+      ['  CA USD', '', formatCurrencySafe(salesUSD, 'USD'), formatCurrencySafe(salesUSD * kpiData.exchangeRate, 'CDF')],
+      ['  CA Consolidé (CDF)', '', '', formatCurrencySafe(salesConsolidated, 'CDF')],
+      ['', '', '', ''],
+      ['CRÉDITS - TOTAL', '', '', ''],
+      ['  Total CDF', formatCurrencySafe(totalCDF, 'CDF'), '', formatCurrencySafe(totalCDF, 'CDF')],
+      ['  Total USD', '', formatCurrencySafe(totalUSD, 'USD'), formatCurrencySafe(totalUSD * kpiData.exchangeRate, 'CDF')],
+      ['  Total Consolidé (CDF)', '', '', formatCurrencySafe(totalConsolidated, 'CDF')],
+      ['', '', '', ''],
+      ['CRÉDITS - VALIDÉS (Statut=1)', '', '', ''],
+      ['  Validés CDF', formatCurrencySafe(validatedCDF, 'CDF'), '', formatCurrencySafe(validatedCDF, 'CDF')],
+      ['  Validés USD', '', formatCurrencySafe(validatedUSD, 'USD'), formatCurrencySafe(validatedUSD * kpiData.exchangeRate, 'CDF')],
+      ['  Validés Consolidé (CDF)', '', '', formatCurrencySafe(validatedConsolidated, 'CDF')],
+      ['', '', '', ''],
+      ['CRÉDITS - EN ATTENTE (Statut=0)', '', '', ''],
+      ['  En attente CDF', formatCurrencySafe(pendingCDF, 'CDF'), '', formatCurrencySafe(pendingCDF, 'CDF')],
+      ['  En attente USD', '', formatCurrencySafe(pendingUSD, 'USD'), formatCurrencySafe(pendingUSD * kpiData.exchangeRate, 'CDF')],
+      ['  En attente Consolidé (CDF)', '', '', formatCurrencySafe(pendingConsolidated, 'CDF')],
+      ['', '', '', ''],
+      ['RATIOS CLÉS (Crédit / CA * 100)', '', '', ''],
+      ['  Ratio Total', '', '', `${ratioTotal.toFixed(2)}%`],
+      ['  Ratio Validés', '', '', `${ratioValidated.toFixed(2)}%`],
+      ['  Ratio En attente', '', '', `${ratioPending.toFixed(2)}%`],
     ];
 
     (doc as any).autoTable({
-      startY: finalY + 3,
-      head: [['Critère', 'Résultat']],
-      body: riskRows,
-      theme: 'grid',
-      headStyles: { fillColor: [30, 70, 33], fontSize: 8 },
-      styles: { fontSize: 8 },
-      columnStyles: { 0: { cellWidth: 80 }, 1: { cellWidth: 60, halign: 'right' } },
-      didDrawCell: (data: any) => {
-        if (data.row.index === 1 && data.column.index === 1 && riskAssessment) {
-          // Draw risk badge as a pill
-          const cellRect = data.cell;
-          const badgeWidth = 50;
-          const badgeHeight = cellRect.height - 4;
-          const badgeX = cellRect.x + cellRect.width - badgeWidth - 4;
-          const badgeY = cellRect.y + 2;
-
-          doc.setFillColor(...riskBadgeRgb);
-          // Draw rounded rectangle (pill)
-          doc.roundedRect(badgeX, badgeY, badgeWidth, badgeHeight, 3, 3, 'F');
-          doc.setTextColor(255, 255, 255);
-          doc.setFontSize(7);
-          doc.setFont('helvetica', 'bold');
-          doc.text(riskLevel, badgeX + badgeWidth / 2, badgeY + badgeHeight / 2 + 1, { align: 'center' });
+      startY: currentY,
+      head: [['Indicateur', 'CDF', 'USD', 'Consolidé (CDF)']],
+      body: kpiTableData,
+      theme: 'striped',
+      headStyles: { fillColor: [30, 70, 33], fontSize: 8, fontStyle: 'bold' },
+      styles: { fontSize: 7, cellPadding: 2 },
+      columnStyles: {
+        0: { cellWidth: 70, fontStyle: 'normal' },
+        1: { cellWidth: 40, halign: 'right' },
+        2: { cellWidth: 40, halign: 'right' },
+        3: { cellWidth: 40, halign: 'right', fontStyle: 'bold' },
+      },
+      didParseCell: (data: any) => {
+        if (data.row.index < 4 || (data.row.index >= 5 && data.row.index < 9) || (data.row.index >= 10 && data.row.index < 14) || (data.row.index >= 15 && data.row.index < 19) || data.row.index >= 20) {
+          if (data.column.index === 0 && data.cell.raw && !data.cell.raw.startsWith('  ')) {
+            data.cell.styles.fontStyle = 'bold';
+            data.cell.styles.fillColor = [240, 248, 240];
+          }
         }
       },
     });
 
-    // Sales History Section
-    const finalY2 = (doc as any).lastAutoTable.finalY + 12;
-    if (finalY2 > 170) {
-      doc.addPage();
+    currentY = (doc as any).lastAutoTable.finalY + 6;
+
+    // Risk Badge & Committee Opinion
+    checkNewPage(50);
+    doc.setFillColor(riskBadgeRgb[0], riskBadgeRgb[1], riskBadgeRgb[2]);
+    doc.roundedRect(margin, currentY, contentWidth, 28, 3, 3, 'F');
+    doc.setTextColor(255, 255, 255);
+    doc.setFontSize(12);
+    doc.setFont('helvetica', 'bold');
+    doc.text(`NIVEAU DE RISQUE: ${riskLevel}`, margin + 5, currentY + 8);
+    doc.setFontSize(9);
+    doc.setFont('helvetica', 'normal');
+    doc.text(riskLabel, margin + 5, currentY + 15);
+    doc.text(`Ratio Crédit/CA Total: ${ratioTotal.toFixed(2)}% | Ratio Validés: ${ratioValidated.toFixed(2)}% | Ratio En attente: ${ratioPending.toFixed(2)}%`, margin + 5, currentY + 22);
+    currentY += 35;
+
+    // Committee Opinion Paragraph
+    doc.setFontSize(10);
+    doc.setTextColor(30, 70, 33);
+    doc.setFont('helvetica', 'bold');
+    doc.text('AVIS DU COMITÉ DE CRÉDIT', margin, currentY);
+    currentY += 6;
+
+    let committeeOpinion = '';
+    if (ratioTotal < 30) {
+      committeeOpinion = `FAVORABLE. Le dossier présente un risque FAIBLE (${ratioTotal.toFixed(1)}% < 30%). Le poids du crédit sur le chiffre d'affaires est maîtrisé. Le membre dispose d'une capacité de remboursement confortable. Recommandation: Accord selon conditions standards.`;
+    } else if (ratioTotal <= 50) {
+      committeeOpinion = `CONDITIONNEL. Le dossier présente un risque ACCEPTABLE (30% ≤ ${ratioTotal.toFixed(1)}% ≤ 50%). L'équilibre est fragile : le remboursement du crédit absorbe une part significative des recettes. Recommandation: Accord sous réserve de garanties complémentaires (caution solidaire, nantissement récolte) et suivi trimestriel.`;
+    } else if (ratioTotal > 50) {
+      committeeOpinion = `DÉFAVORABLE / RESTRUCTURATION REQUISE. Le dossier présente un risque ÉLEVÉ (${ratioTotal.toFixed(1)}% > 50%). Plus de la moitié du CA est absorbée par le service de la dette. Risque de défaut élevé. Recommandation: Restructuration (allongement durée, réduction montant), apport garanties réelles, ou refus pur et simple.`;
+    } else {
+      committeeOpinion = `NON CALCULABLE. Chiffre d'affaires nul ou insuffisant pour établir un ratio fiable. Demander justificatifs de revenus complémentaires avant toute décision.`;
     }
+
+    doc.setFontSize(8);
+    doc.setTextColor(40);
+    doc.setFont('helvetica', 'normal');
+    const splitOpinion = doc.splitTextToSize(committeeOpinion, contentWidth - 4);
+    doc.text(splitOpinion, margin + 2, currentY);
+    currentY += splitOpinion.length * 4 + 6;
+
+    // ========================================================================
+    // DÉTAIL DES CRÉDITS TABLE with per-currency footers
+    // ========================================================================
+    checkNewPage(80);
     doc.setFontSize(11);
     doc.setTextColor(30, 70, 33);
     doc.setFont('helvetica', 'bold');
-    const salesForExport = filteredSalesByCurrency;
-    doc.text(`Historique des Ventes (${salesForExport.length} entrées)`, 14, finalY2 > 170 ? 20 : finalY2);
+    doc.text('DÉTAIL DES CRÉDITS PAR STATUT & DEVISE', margin, currentY);
+    currentY += 8;
 
-    const salesRows = salesForExport.slice(0, 50).map((item, index) => [
+    // Prepare all credits for table, sorted by status then date
+    const allCreditsForTable = [...creditsData].sort((a, b) => a.status - b.status || new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+
+    const creditTableBody = allCreditsForTable.map((item, index) => [
       (index + 1).toString(),
-      safeFormatDate(item.createdAt, 'dd/MM/yyyy HH:mm'),
-      item.transaction,
-      item.__tbl_ecom_produit?.produit || '',
-      item.qte.toString(),
-      item.__tbl_ecom_unitesmesure?.unity || '',
-      item.__tbl_ecom_typelivraison?.type || '',
-      item.prix_total.toLocaleString('fr-FR'),
+      safeFormatDate(item.createdAt, 'dd/MM/yyyy'),
+      item.motif || '—',
+      formatCurrencySafe(item.montant, item.currency),
       item.currency,
-    ]);
-
-    (doc as any).autoTable({
-      startY: finalY2 > 170 ? 24 : finalY2 + 4,
-      head: [['N°', 'Date', 'Transaction', 'Produit', 'Qté', 'Unité', 'Livraison', 'Total', 'Devise']],
-      body: salesRows,
-      theme: 'grid',
-      headStyles: { fillColor: [30, 70, 33], fontSize: 7 },
-      styles: { fontSize: 7 },
-      columnStyles: { 2: { cellWidth: 30 }, 3: { cellWidth: 25 } },
-    });
-
-    // Productions History Section
-    const finalY3 = (doc as any).lastAutoTable.finalY + 12;
-    if (finalY3 > 170) {
-      doc.addPage();
-    }
-    doc.setFontSize(11);
-    doc.setTextColor(30, 70, 33);
-    doc.setFont('helvetica', 'bold');
-    doc.text(`Historique des Productions (${filteredProductions.length} entrées)`, 14, finalY3 > 170 ? 20 : finalY3);
-
-    const prodRows = filteredProductions.slice(0, 50).map((item, index) => [
-      (index + 1).toString(),
-      safeFormatDate(item.date_production, 'dd/MM/yyyy'),
-      item.__tbl_ecom_cooperative?.cooperative || '',
-      item.__tbl_ecom_produit?.produit || '',
-      item.__tbl_ecom_category?.category || '',
-      item.qte.toString(),
-      item.__tbl_ecom_unitesmesure?.unity || '',
-      item.__tbl_ecom_unitesmesure?.equival_kgs ? (item.qte * item.__tbl_ecom_unitesmesure.equival_kgs).toFixed(2) + ' kg' : '',
-    ]);
-
-    (doc as any).autoTable({
-      startY: finalY3 > 170 ? 24 : finalY3 + 4,
-      head: [['N°', 'Date', 'Coopérative', 'Produit', 'Catégorie', 'Qté', 'Unité', 'Éq. (kg)']],
-      body: prodRows,
-      theme: 'grid',
-      headStyles: { fillColor: [30, 70, 33], fontSize: 7 },
-      styles: { fontSize: 7 },
-    });
-
-    // Credits Detail Section
-    const finalY4 = (doc as any).lastAutoTable.finalY + 12;
-    if (finalY4 > 170) {
-      doc.addPage();
-    }
-    doc.setFontSize(11);
-    doc.setTextColor(30, 70, 33);
-    doc.setFont('helvetica', 'bold');
-    const creditsForExport = filteredCreditsByCurrency;
-    doc.text(`Détail des Crédits (${creditsForExport.length} entrées)`, 14, finalY4 > 170 ? 20 : finalY4);
-
-    const creditRows = creditsForExport.slice(0, 50).map((item, index) => [
-      (index + 1).toString(),
-      safeFormatDate(item.createdAt, 'dd/MM/yyyy HH:mm'),
-      item.montant.toLocaleString('fr-FR'),
-      item.currency,
-      item.motif,
       item.status === 0 ? 'En attente' : item.status === 1 ? 'Validé' : item.status === 2 ? 'Rejeté' : 'En cours',
-      item.periode_remboursement.toString() + ' mois',
-      item.__tbl_ecom_bank?.bank || '',
+      `${item.periode_remboursement || 0} mois`,
+      item.__tbl_ecom_bank?.bank || 'N/A',
     ]);
 
     (doc as any).autoTable({
-      startY: finalY4 > 170 ? 24 : finalY4 + 4,
-      head: [['N°', 'Date', 'Montant', 'Devise', 'Motif', 'Statut', 'Période Remb.', 'Banque']],
-      body: creditRows,
+      startY: currentY,
+      head: [['N°', 'Date', 'Motif', 'Montant', 'Devise', 'Statut', 'Durée', 'Banque']],
+      body: creditTableBody,
       theme: 'grid',
-      headStyles: { fillColor: [30, 70, 33], fontSize: 7 },
-      styles: { fontSize: 7 },
+      headStyles: { fillColor: [30, 70, 33], fontSize: 7, fontStyle: 'bold' },
+      styles: { fontSize: 7, cellPadding: 1.5 },
+      columnStyles: {
+        0: { cellWidth: 12, halign: 'center' },
+        1: { cellWidth: 22, halign: 'center' },
+        2: { cellWidth: 35 },
+        3: { cellWidth: 28, halign: 'right' },
+        4: { cellWidth: 15, halign: 'center' },
+        5: { cellWidth: 22, halign: 'center' },
+        6: { cellWidth: 18, halign: 'center' },
+        7: { cellWidth: 28 },
+      },
+      didDrawPage: (data: any) => {
+        // Add page footer on each page of this table
+        if (data.pageNumber > 1) {
+          addPageFooter(data.pageNumber, doc.getNumberOfPages());
+        }
+      },
+      footStyles: { fontStyle: 'bold', fillColor: [232, 245, 233] },
+      footer: [
+        [
+          '',
+          '',
+          'TOTAUX PAR DEVISE',
+          formatCurrencySafe(totalCDF, 'CDF'),
+          'CDF',
+          '',
+          '',
+          '',
+        ],
+        [
+          '',
+          '',
+          '',
+          formatCurrencySafe(totalUSD, 'USD'),
+          'USD',
+          '',
+          '',
+          '',
+        ],
+        [
+          '',
+          '',
+          'TOTAL CONSOLIDÉ (CDF)',
+          formatCurrencySafe(totalConsolidated, 'CDF'),
+          '',
+          '',
+          '',
+          '',
+        ],
+      ],
     });
 
-    doc.save(`historique_${displayName.replace(/\s+/g, '_')}_${format(new Date(), 'yyyyMMdd')}.pdf`);
-    sonnerToast.success('Export PDF effectué avec succès');
+    currentY = (doc as any).lastAutoTable.finalY + 8;
+
+    // ========================================================================
+    // VENTES & PRODUCTIONS SUMMARY (compact)
+    // ========================================================================
+    checkNewPage(50);
+    doc.setFontSize(11);
+    doc.setTextColor(30, 70, 33);
+    doc.setFont('helvetica', 'bold');
+    doc.text('RÉSUMÉ ACTIVITÉS COMMERCIALES & PRODUCTION', margin, currentY);
+    currentY += 8;
+
+    const salesCDFFiltered = filteredSalesByCurrency.filter(s => s.currency === 'CDF').reduce((s, i) => s + (i.prix_total || 0), 0);
+    const salesUSDFiltered = filteredSalesByCurrency.filter(s => s.currency === 'USD').reduce((s, i) => s + (i.prix_total || 0), 0);
+    const salesConsolidatedFiltered = salesCDFFiltered + (salesUSDFiltered * kpiData.exchangeRate);
+
+    const activityTableData = [
+      ['Ventes (période filtrée)', '', '', ''],
+      ['  Nombre de transactions', filteredSalesByCurrency.length.toString(), '', ''],
+      ['  CA CDF', formatCurrencySafe(salesCDFFiltered, 'CDF'), '', formatCurrencySafe(salesCDFFiltered, 'CDF')],
+      ['  CA USD', '', formatCurrencySafe(salesUSDFiltered, 'USD'), formatCurrencySafe(salesUSDFiltered * kpiData.exchangeRate, 'CDF')],
+      ['  CA Consolidé (CDF)', '', '', formatCurrencySafe(salesConsolidatedFiltered, 'CDF')],
+      ['', '', '', ''],
+      ['Productions (période filtrée)', '', '', ''],
+      ['  Nombre d\'enregistrements', filteredProductions.length.toString(), '', ''],
+      ['  Volume total', formatNumberSafe(kpiData.productionVolume), '', ''],
+      ['  Équivalent kg', filteredProductions.reduce((s, i) => s + (i.__tbl_ecom_unitesmesure?.equival_kgs ? i.qte * i.__tbl_ecom_unitesmesure.equival_kgs : 0), 0).toFixed(2) + ' kg', '', ''],
+    ];
+
+    (doc as any).autoTable({
+      startY: currentY,
+      head: [['Indicateur', 'CDF', 'USD', 'Consolidé (CDF)']],
+      body: activityTableData,
+      theme: 'striped',
+      headStyles: { fillColor: [30, 70, 33], fontSize: 8 },
+      styles: { fontSize: 7, cellPadding: 2 },
+      columnStyles: {
+        0: { cellWidth: 70 },
+        1: { cellWidth: 40, halign: 'right' },
+        2: { cellWidth: 40, halign: 'right' },
+        3: { cellWidth: 40, halign: 'right', fontStyle: 'bold' },
+      },
+    });
+
+    currentY = (doc as any).lastAutoTable.finalY + 10;
+
+    // ========================================================================
+    // SIGNATURE BLOCK
+    // ========================================================================
+    checkNewPage(50);
+    doc.setDrawColor(30, 70, 33);
+    doc.setLineWidth(0.5);
+    doc.line(margin, currentY, pageWidth - margin, currentY);
+    currentY += 8;
+
+    doc.setFontSize(10);
+    doc.setTextColor(30, 70, 33);
+    doc.setFont('helvetica', 'bold');
+    doc.text('SIGNATURES & VALIDATION', margin, currentY);
+    currentY += 10;
+
+    const signatureFields = [
+      { label: 'Analyste Crédit', line: 'Nom: ____________________________  Signature: ____________________________  Date: ____/____/________' },
+      { label: 'Responsable Comité', line: 'Nom: ____________________________  Signature: ____________________________  Date: ____/____/________' },
+      { label: 'Directeur Général / Représentant Légal', line: 'Nom: ____________________________  Signature: ____________________________  Date: ____/____/________' },
+    ];
+
+    signatureFields.forEach((field, idx) => {
+      doc.setFontSize(9);
+      doc.setFont('helvetica', 'bold');
+      doc.setTextColor(30, 70, 33);
+      doc.text(field.label, margin, currentY);
+      currentY += 5;
+      doc.setFont('helvetica', 'normal');
+      doc.setTextColor(100);
+      doc.text(field.line, margin, currentY);
+      currentY += 12;
+    });
+
+    currentY += 5;
+    doc.setFontSize(7);
+    doc.setTextColor(150);
+    doc.setFont('helvetica', 'italic');
+    doc.text('Ce document est généré automatiquement par le système HEWAGRI. Toute modification manuelle invalide sa valeur probante.', margin, currentY);
+    doc.text(`Référence: ${dossierRef} | Généré le ${format(new Date(), 'dd/MM/yyyy HH:mm', { locale: fr })} | Système KIVUGREEN CORPORATION`, pageWidth - margin, currentY, { align: 'right' });
+
+    // Add page footers to all pages
+    const totalPages = doc.getNumberOfPages();
+    for (let i = 1; i <= totalPages; i++) {
+      doc.setPage(i);
+      addPageFooter(i, totalPages);
+    }
+
+    // Save with clean filename
+    doc.save(`Dossier_KYC_${displayName.replace(/\s+/g, '_')}_${format(new Date(), 'yyyyMMdd')}.pdf`);
+    sonnerToast.success('Export PDF (Dossier Bancaire KYC) effectué avec succès');
   };
 
   const formatCurrency = (amount: number, currency: string = 'CDF') => {
-    return new Intl.NumberFormat('fr-FR', {
-      style: 'currency',
-      currency: currency === 'USD' ? 'USD' : 'CDF',
-      minimumFractionDigits: 0,
-      maximumFractionDigits: 0,
-    }).format(amount);
+    return formatCurrencySafe(amount, currency);
   };
 
   const formatNumber = (num: number) => {
-    return new Intl.NumberFormat('fr-FR').format(num);
+    return formatNumberSafe(num);
   };
 
   if (!isOpenState) return null;

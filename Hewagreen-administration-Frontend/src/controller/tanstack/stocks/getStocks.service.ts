@@ -11,9 +11,16 @@ export const _stocks = async (itemToke: string): Promise<ResponseStock | undefin
       endpoint: `${auth?.getStock()}`,
       token: itemToke,
     });
+    // Handle 401 returned as controlled response (not thrown)
+    if (response && response.status === 401) {
+      return undefined;
+    }
     return response?.data;
   } catch (error) {
     if (axios.isAxiosError(error)) {
+      if (error.response?.status === 401) {
+        return undefined; // Auth handled by interceptor
+      }
       if (error.response) {
         throw new Error(
           error.response.data.message || "Erreur lors de l'authentification"
@@ -35,9 +42,15 @@ export const _stocksByCoop = async (itemToke: string, id: string): Promise<Respo
       endpoint: `${auth?.gestStockByCoop(id)}`,
       token: itemToke,
     });
+    if (response && response.status === 401) {
+      return undefined;
+    }
     return response?.data;
   } catch (error) {
     if (axios.isAxiosError(error)) {
+      if (error.response?.status === 401) {
+        return undefined;
+      }
       if (error.response) {
         throw new Error(
           error.response.data.message || "Erreur lors du chargement"
@@ -60,9 +73,15 @@ export const _historystocks= async (itemToke: string, id: string): Promise<Respo
       endpoint: `${auth?.getHistoryStock(id)}`,
       token: itemToke,
     });
+    if (response && response.status === 401) {
+      return undefined;
+    }
     return response?.data;
   } catch (error) {
     if (axios.isAxiosError(error)) {
+      if (error.response?.status === 401) {
+        return undefined;
+      }
       if (error.response) {
         throw new Error(
           error.response.data.message || "Erreur lors du chargement"
@@ -89,9 +108,15 @@ export const _addStocks = async (
       data: itemData,
       token: itemToke,
     });
+    if (response && response.status === 401) {
+      return undefined as any;
+    }
     return response?.data;
   } catch (error) {
     if (axios.isAxiosError(error)) {
+      if (error.response?.status === 401) {
+        return undefined as any;
+      }
       if (error.response) {
         throw new Error(
           error.response.data.message || "Erreur lors de l'enregistrement"
@@ -113,9 +138,16 @@ export const _stocksByUser= async (itemToke: string, id: number): Promise<Respon
       endpoint: `${stocks?.stockUser(id)}`,
       token: itemToke,
     });
+    // Handle 401 returned as controlled response (not thrown)
+    if (response && response.status === 401) {
+      return undefined;
+    }
     return response?.data;
   } catch (error) {
     if (axios.isAxiosError(error)) {
+      if (error.response?.status === 401) {
+        return undefined; // Auth handled by interceptor
+      }
       if (error.response) {
         throw new Error(
           error.response.data.message || "Erreur lors du chargement"
@@ -138,9 +170,15 @@ export const _historByIdCooperative = async (itemToke: string, idCoop: number): 
       endpoint: `${historiqueStock?.historiByIdCoop(idCoop)}`,
       token: itemToke,
     });
+    if (response && response.status === 401) {
+      return undefined;
+    }
     return response?.data;
   } catch (error) {
     if (axios.isAxiosError(error)) {
+      if (error.response?.status === 401) {
+        return undefined;
+      }
       if (error.response) {
         throw new Error(
           error.response.data.message || "Erreur lors de l'authentification"
@@ -162,9 +200,15 @@ export const _historByIdUser = async (itemToke: string, idUser: number): Promise
       endpoint: `${historiqueStock?.historiByIdUser(idUser)}`,
       token: itemToke,
     });
+    if (response && response.status === 401) {
+      return undefined;
+    }
     return response?.data;
   } catch (error) {
     if (axios.isAxiosError(error)) {
+      if (error.response?.status === 401) {
+        return undefined;
+      }
       if (error.response) {
         throw new Error(
           error.response.data.message || "Erreur lors de l'authentification"

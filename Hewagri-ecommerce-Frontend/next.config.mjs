@@ -13,7 +13,9 @@ const nextConfig = {
       defaultLanguage: "fr",
     }),
   },
+  // Disable image optimization in development to avoid Unsplash rate limiting/blocking
   images: {
+    unoptimized: process.env.NODE_ENV === 'development',
     remotePatterns: [
       {
         protocol: "https",

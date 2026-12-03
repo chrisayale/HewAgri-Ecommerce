@@ -47,7 +47,7 @@ const CreditByMember = () => {
     const [file, setFile] = useState('');
     const [title, setTitle] = useState("");
     // Member History Drawer state
-    const [historyMember, setHistoryMember] = useState<{id: string, name: string, avatar?: string} | null>(null);
+    const [historyMember, setHistoryMember] = useState<{id: string, name: string, avatar?: string, kyc?: any} | null>(null);
     const [isHistoryDrawerOpen, setIsHistoryDrawerOpen] = useState(false);
 
     const { data: dataCooperativeSelect, isLoading: isLoadingCooperative } = useQuery(
@@ -187,8 +187,8 @@ const CreditByMember = () => {
         setTitle(item)
     }
 
-    const handleOpenHistory = (memberId: string, memberName: string, memberAvatar?: string) => {
-        setHistoryMember({ id: memberId, name: memberName, avatar: memberAvatar });
+    const handleOpenHistory = (memberId: string, memberName: string, memberAvatar?: string, memberKYC?: any) => {
+        setHistoryMember({ id: memberId, name: memberName, avatar: memberAvatar, kyc: memberKYC });
         setIsHistoryDrawerOpen(true);
     }
 
@@ -688,10 +688,35 @@ const CreditByMember = () => {
                                                         size="sm"
                                                         className="text-blue-700 hover:bg-blue-50 border-blue-300 hover:border-blue-500"
                                                         onClick={() => {
+                                                          const user = item?.__tbl_ecom_user;
+                                                          const coop = item?.__tbl_ecom_cooperative;
+                                                          const memberName = `${user?.nom || ''} ${user?.postnom || ''} ${user?.prenom || ''}`.trim();
+                                                          // Resolve province and territoire names from the fetched data
+                                                          const provinceName = dataProvince?.data?.rows?.find((p: any) => p.id === coop?.id_province)?.province || '';
+                                                          const territoireName = dataTerritoire?.data?.rows?.find((t: any) => t.id === coop?.id_territoire)?.territoire || '';
+                                                          const memberKYC = {
+                                                            nom: user?.nom || '',
+                                                            postnom: user?.postnom || '',
+                                                            prenom: user?.prenom || '',
+                                                            date_naiss: user?.date_naiss || '',
+                                                            sexe: user?.sexe || '',
+                                                            phone: user?.phone || '',
+                                                            email: user?.email || '',
+                                                            cooperative: coop?.cooperative || '',
+                                                            cooperative_sigle: coop?.sigle || '',
+                                                            cooperative_phone: coop?.phone || '',
+                                                            cooperative_email: coop?.email || '',
+                                                            province: provinceName,
+                                                            territoire: territoireName,
+                                                            village: '', // Not directly available
+                                                            num_enregistrement: coop?.num_enregistrement || '',
+                                                            isformel: coop?.isformel || 0,
+                                                          };
                                                           handleOpenHistory(
-                                                            item?.__tbl_ecom_user?.id?.toString() ?? '',
-                                                            `${item?.__tbl_ecom_user?.nom || ''} ${item?.__tbl_ecom_user?.postnom || ''} ${item?.__tbl_ecom_user?.prenom || ''}`.trim(),
-                                                            item?.__tbl_ecom_user?.avatar
+                                                            user?.id?.toString() ?? '',
+                                                            memberName,
+                                                            user?.avatar,
+                                                            memberKYC
                                                           );
                                                         }}
                                                         aria-label="Voir l'historique du membre"
@@ -719,6 +744,7 @@ const CreditByMember = () => {
             memberId={historyMember?.id ?? ''}
             memberName={historyMember?.name ?? ''}
             memberAvatar={historyMember?.avatar}
+            memberKYC={historyMember?.kyc}
             isOpen={isHistoryDrawerOpen}
             onClose={handleCloseHistory}
         />

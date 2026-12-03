@@ -791,7 +791,7 @@ export const __controllerUsers = {
                     {
                         model: Banks,
                         as: 'bank',
-                        required: true,
+                        required: false,
                     },
                     {
                         model: Roles,

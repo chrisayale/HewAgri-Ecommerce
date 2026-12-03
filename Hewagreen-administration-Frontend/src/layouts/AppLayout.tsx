@@ -138,7 +138,8 @@ const AppLayout = ({
               src={logo}
               width={150}
               height={140}
-              alt="log"
+              alt="HewAgrii Logo"
+              priority
               style={{ width: 'auto', height: 'auto' }}
             />
             {/* <p className=" text-xl font-bold text-green-700">

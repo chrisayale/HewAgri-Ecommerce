@@ -6,13 +6,50 @@ import { createTheme } from "@mui/material/styles";
 import { StyledEngineProvider } from "@mui/styled-engine-sc";
 import { Toaster } from "@/components/ui/toaster";
 import NextTopLoader from "nextjs-toploader";
-import { useState } from "react";
+import { useState, useEffect, Component, ErrorInfo, ReactNode } from "react";
 
 const theme = createTheme({
   typography: {
     fontFamily: "Montserrat, sans-serif",
   },
 });
+
+// Error Boundary to catch rendering errors
+interface ErrorBoundaryState {
+  hasError: boolean;
+  error?: Error;
+}
+
+class ErrorBoundary extends Component<{ children: ReactNode }, ErrorBoundaryState> {
+  constructor(props: { children: ReactNode }) {
+    super(props);
+    this.state = { hasError: false };
+  }
+
+  static getDerivedStateFromError(error: Error): ErrorBoundaryState {
+    return { hasError: true, error };
+  }
+
+  componentDidCatch(error: Error, errorInfo: ErrorInfo) {
+    console.error("ErrorBoundary caught an error:", error, errorInfo);
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div style={{ padding: "20px", color: "red" }}>
+          <h2>Une erreur est survenue</h2>
+          <pre style={{ whiteSpace: "pre-wrap" }}>{this.state.error?.message}</pre>
+          <button onClick={() => this.setState({ hasError: false, error: undefined })}>
+            Réessayer
+          </button>
+        </div>
+      );
+    }
+
+    return this.props.children;
+  }
+}
 
 // Providers isolés pour éviter les re-renders inutiles
 function Providers({ children }: { children: React.ReactNode }) {
@@ -41,8 +78,10 @@ function Providers({ children }: { children: React.ReactNode }) {
           shadow="0 0 10px #16A34A,0 0 5px #16A34A"
         />
         <QueryClientProvider client={queryClient}>
-          {children}
-          <Toaster />
+          <ErrorBoundary>
+            {children}
+            <Toaster />
+          </ErrorBoundary>
         </QueryClientProvider>
       </ThemeProvider>
     </StyledEngineProvider>

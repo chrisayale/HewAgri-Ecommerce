@@ -2,20 +2,20 @@
 import Image from "next/image";
 import { useState, useEffect } from "react";
 import { EyeOutlined, EyeInvisibleOutlined } from "@ant-design/icons";
-import { useLogin, useLoginBanque } from "@/controller/tanstack/auth/useAuthCredential";
+import { useLogin } from "@/controller/tanstack/auth/useAuthCredential";
+import { useLoginBanque } from "@/controller/tanstack/auth/useAuthCredential";
 import Loader from "@/components/global/loader/Loader";
 import { LoginCredentials } from "@/types";
-import { Tabs, Tab } from "@nextui-org/react";
 
 export default function Home() {
   const [showPassword, setShowPassword] = useState(false);
-  const [selected, setSelected] = useState("admin");
   const [credentials, setCredentials] = useState<LoginCredentials>({
     phone: "",
     password: "",
   });
+  const [activeTab, setActiveTab] = useState<"admin" | "banque">("admin");
 
-  const { mutateAsync: login, isLoading: isLoadingAdmin, error } = useLogin();
+  const { mutateAsync: login, isLoading: isLoadingAdmin } = useLogin();
   const { mutateAsync: loginBanque, isLoading: isLoadingBanque } = useLoginBanque();
 
   const togglePasswordVisibility = () => {
@@ -33,35 +33,17 @@ export default function Home() {
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     try {
-      await login(credentials);
-      console.log("Login réussi");
+      if (activeTab === "admin") {
+        await login(credentials);
+        console.log("Admin login réussi");
+      } else {
+        await loginBanque(credentials);
+        console.log("Banque login réussi");
+      }
     } catch (error) {
       console.error("Erreur lors de la tentative de login:", error);
     }
   };
-
-  const handleSubmitBangk = async (e: React.FormEvent<HTMLFormElement>) => {
-    e.preventDefault();
-    try {
-      await loginBanque(credentials);
-      console.log("Login réussi");
-    } catch (error) {
-      console.error("Erreur lors de la tentative de login:", error);
-    }
-  };
-
-  // Reset credentials when the selected tab changes
-  useEffect(() => {
-    setCredentials({ phone: "", password: "" });
-  }, [selected]);
-
-  // Stocker la valeur de selected dans localStorage chaque fois qu'elle change
-  useEffect(() => {
-    if (typeof window !== "undefined") {
-      localStorage.setItem("rolebylogin", selected);
-    }
-    
-  }, [selected]);
 
   return (
     <section className="bg-gray-50 dark:bg-background">
@@ -85,151 +67,92 @@ export default function Home() {
               Connexion
             </h1>
 
-            <Tabs
-              fullWidth
-              size="md"
-              aria-label="Tabs form"
-              selectedKey={selected}
-              onSelectionChange={(key) => setSelected(key as string)}
+            {/* Tab selector */}
+            <div className="flex gap-2 mb-4">
+              <button
+                type="button"
+                onClick={() => setActiveTab("admin")}
+                className={`flex-1 py-2 px-4 rounded-lg text-sm font-medium transition-colors ${
+                  activeTab === "admin"
+                    ? "bg-green-600 text-white"
+                    : "bg-gray-100 text-gray-700 hover:bg-gray-200 dark:bg-gray-700 dark:text-gray-300 dark:hover:bg-gray-600"
+                }`}
+              >
+                Admin
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveTab("banque")}
+                className={`flex-1 py-2 px-4 rounded-lg text-sm font-medium transition-colors ${
+                  activeTab === "banque"
+                    ? "bg-blue-600 text-white"
+                    : "bg-gray-100 text-gray-700 hover:bg-gray-200 dark:bg-gray-700 dark:text-gray-300 dark:hover:bg-gray-600"
+                }`}
+              >
+                Banque
+              </button>
+            </div>
+
+            <form
+              className="space-y-6 md:space-y-6"
+              onSubmit={handleSubmit}
             >
-              <Tab
-                key="admin"
-                title={
-                  <div className={`flex justify-center items-center w-full px-4 py-2 rounded-lg transition-all duration-300 
-                    ${selected === "admin" ? "bg-green-600 text-white font-bold shadow-lg" : "bg-white text-gray-900 hover:bg-gray-200 hover:shadow-md"}`}>
-                    Administrateur
-                  </div>
-                }>
-                <form
-                  className="space-y-6 md:space-y-6"
-                  onSubmit={handleSubmit}
+              <div>
+                <label
+                  htmlFor="email"
+                  className="block mb-2 text-sm font-medium text-gray-900 dark:text-white"
                 >
-                  <div>
-                    <label
-                      htmlFor="email"
-                      className="block mb-2 text-sm font-medium text-gray-900 dark:text-white"
-                    >
-                      Téléphone ou email
-                    </label>
-                    <input
-                      type="text"
-                      name="phone"
-                      id="email"
-                      className="bg-gray-50 border border-gray-300 text-gray-900 sm:text-sm rounded-lg focus:ring-primary-600 focus:border-primary-600 block w-full p-2.5 dark:bg-gray-700 dark:border-gray-600 dark:placeholder-gray-400 dark:text-white dark:focus:ring-blue-500 dark:focus:border-blue-500"
-                      placeholder="Téléphone ou email"
-                      value={credentials.phone}
-                      onChange={handleChange}
-                    />
-                  </div>
-                  <div>
-                    <label
-                      htmlFor="password"
-                      className="block mb-2 text-sm font-medium text-gray-900 dark:text-white"
-                    >
-                      Password
-                    </label>
-                    <div className="relative">
-                      <input
-                        type={showPassword ? "text" : "password"}
-                        name="password"
-                        id="password"
-                        placeholder="••••••••"
-                        className="bg-gray-50 border border-gray-300 text-gray-900 sm:text-sm rounded-lg focus:ring-primary-600 focus:border-primary-600 block w-full p-2.5 dark:bg-gray-700 dark:border-gray-600 dark:placeholder-gray-400 dark:text-white dark:focus:ring-blue-500 dark:focus:border-blue-500"
-                        value={credentials.password}
-                        onChange={handleChange}
-                      />
-                      <button
-                        type="button"
-                        onClick={togglePasswordVisibility}
-                        className="absolute inset-y-0 right-0 pr-3 flex items-center text-sm leading-5"
-                      >
-                        {showPassword ? (
-                          <EyeOutlined />
-                        ) : (
-                          <EyeInvisibleOutlined />
-                        )}
-                      </button>
-                    </div>
-                  </div>
-
-                  <button
-                    type="submit"
-                    className="w-full text-white bg-green-600 hover:bg-green-500 focus:ring-4 focus:outline-none focus:ring-primary-300 font-medium rounded-lg text-sm px-5 py-2.5 text-center dark:bg-primary-600 dark:hover:bg-primary-700 dark:focus:ring-primary-800"
-                  >
-                    {isLoadingAdmin ? <Loader /> : " Connexion"}
-                  </button>
-                </form>
-              </Tab>
-
-              <Tab
-                key="banque"
-                title={
-                  <div className={`flex justify-center items-center w-full px-4 py-2 rounded-lg transition-all duration-300 
-                    ${selected === "banque" ? "bg-green-600 text-white font-bold shadow-lg" : "bg-white text-gray-900 hover:bg-gray-200 hover:shadow-md"}`}>
-                    Banque
-                  </div>
-                }>
-                <form
-                  className="space-y-6 md:space-y-6"
-                  onSubmit={handleSubmitBangk}
+                  Téléphone ou email
+                </label>
+                <input
+                  type="text"
+                  name="phone"
+                  id="email"
+                  className="bg-gray-50 border border-gray-300 text-gray-900 sm:text-sm rounded-lg focus:ring-primary-600 focus:border-primary-600 block w-full p-2.5 dark:bg-gray-700 dark:border-gray-600 dark:placeholder-gray-400 dark:text-white dark:focus:ring-blue-500 dark:focus:border-blue-500"
+                  placeholder="Téléphone ou email"
+                  value={credentials.phone}
+                  onChange={handleChange}
+                />
+              </div>
+              <div>
+                <label
+                  htmlFor="password"
+                  className="block mb-2 text-sm font-medium text-gray-900 dark:text-white"
                 >
-                  <div>
-                    <label
-                      htmlFor="email-banque"
-                      className="block mb-2 text-sm font-medium text-gray-900 dark:text-white"
-                    >
-                      Téléphone ou email
-                    </label>
-                    <input
-                      type="text"
-                      name="phone"
-                      id="email-banque"
-                      className="bg-gray-50 border border-gray-300 text-gray-900 sm:text-sm rounded-lg focus:ring-primary-600 focus:border-primary-600 block w-full p-2.5 dark:bg-gray-700 dark:border-gray-600 dark:placeholder-gray-400 dark:text-white dark:focus:ring-blue-500 dark:focus:border-blue-500"
-                      placeholder="Téléphone ou email"
-                      value={credentials.phone}
-                      onChange={handleChange}
-                    />
-                  </div>
-                  <div>
-                    <label
-                      htmlFor="password-banque"
-                      className="block mb-2 text-sm font-medium text-gray-900 dark:text-white"
-                    >
-                      Password
-                    </label>
-                    <div className="relative">
-                      <input
-                        type={showPassword ? "text" : "password"}
-                        name="password"
-                        id="password-banque"
-                        placeholder="••••••••"
-                        className="bg-gray-50 border border-gray-300 text-gray-900 sm:text-sm rounded-lg focus:ring-primary-600 focus:border-primary-600 block w-full p-2.5 dark:bg-gray-700 dark:border-gray-600 dark:placeholder-gray-400 dark:text-white dark:focus:ring-blue-500 dark:focus:border-blue-500"
-                        value={credentials.password}
-                        onChange={handleChange}
-                      />
-                      <button
-                        type="button"
-                        onClick={togglePasswordVisibility}
-                        className="absolute inset-y-0 right-0 pr-3 flex items-center text-sm leading-5"
-                      >
-                        {showPassword ? (
-                          <EyeOutlined />
-                        ) : (
-                          <EyeInvisibleOutlined />
-                        )}
-                      </button>
-                    </div>
-                  </div>
-
+                  Password
+                </label>
+                <div className="relative">
+                  <input
+                    type={showPassword ? "text" : "password"}
+                    name="password"
+                    id="password"
+                    placeholder="••••••••"
+                    className="bg-gray-50 border border-gray-300 text-gray-900 sm:text-sm rounded-lg focus:ring-primary-600 focus:border-primary-600 block w-full p-2.5 dark:bg-gray-700 dark:border-gray-600 dark:placeholder-gray-400 dark:text-white dark:focus:ring-blue-500 dark:focus:border-blue-500"
+                    value={credentials.password}
+                    onChange={handleChange}
+                  />
                   <button
-                    type="submit"
-                    className="w-full text-white bg-green-600 hover:bg-green-500 focus:ring-4 focus:outline-none focus:ring-primary-300 font-medium rounded-lg text-sm px-5 py-2.5 text-center dark:bg-primary-600 dark:hover:bg-primary-700 dark:focus:ring-primary-800"
+                    type="button"
+                    onClick={togglePasswordVisibility}
+                    className="absolute inset-y-0 right-0 pr-3 flex items-center text-sm leading-5"
                   >
-                    {isLoadingBanque ? <Loader /> : " Connexion"}
+                    {showPassword ? (
+                      <EyeOutlined />
+                    ) : (
+                      <EyeInvisibleOutlined />
+                    )}
                   </button>
-                </form>
-              </Tab>
-            </Tabs>
+                </div>
+              </div>
+
+              <button
+                type="submit"
+                disabled={activeTab === "admin" ? isLoadingAdmin : isLoadingBanque}
+                className="w-full text-white bg-green-600 hover:bg-green-500 focus:ring-4 focus:outline-none focus:ring-primary-300 font-medium rounded-lg text-sm px-5 py-2.5 text-center dark:bg-primary-600 dark:hover:bg-primary-700 dark:focus:ring-primary-800 disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                {activeTab === "admin" ? (isLoadingAdmin ? <Loader /> : " Connexion Admin") : (isLoadingBanque ? <Loader /> : " Connexion Banque")}
+              </button>
+            </form>
 
           </div>
         </div>

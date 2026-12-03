@@ -143,8 +143,8 @@ const VenteParCooperative = () => {
         .map(([produit, commandes]) => ({
             produit,
             commandes,
-            createdAt: commandes[0].createdAt.split("T")[0], // Extraction de la date YYYY-MM-DD
-            state: commandes[0].state,
+            createdAt: commandes[0]?.createdAt?.split("T")?.[0] || '', // Extraction de la date YYYY-MM-DD
+            state: commandes[0]?.state,
         }))
         .filter((item) => {
             const matchesSearch =

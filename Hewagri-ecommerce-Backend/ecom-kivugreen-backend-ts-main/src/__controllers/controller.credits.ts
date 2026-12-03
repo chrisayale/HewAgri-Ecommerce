@@ -28,7 +28,7 @@ export const __controllersCredits = {
                 include: [
                     {
                         model: Cooperatives,
-                        required: true
+                        required: false
                     },
                     {
                         model: Banks,
@@ -72,7 +72,7 @@ export const __controllersCredits = {
                 include: [
                     {
                         model: Cooperatives,
-                        required: true
+                        required: false
                     },
                     {
                         model: Banks,
@@ -157,7 +157,7 @@ export const __controllersCredits = {
                 include: [
                     {
                         model: Cooperatives,
-                        required: true
+                        required: false
                     },
                     {
                         model: Banks,
@@ -208,7 +208,7 @@ export const __controllersCredits = {
                 include: [
                     {
                         model: Cooperatives,
-                        required: true
+                        required: false
                     },
                     {
                         model: Banks,
@@ -292,7 +292,7 @@ export const __controllersCredits = {
                 include: [
                     {
                         model: Cooperatives,
-                        required: true
+                        required: false
                     },
                     {
                         model: Banks,

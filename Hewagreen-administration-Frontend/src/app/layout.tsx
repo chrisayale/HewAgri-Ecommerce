@@ -38,6 +38,7 @@ export const metadata: Metadata = {
     capable: true,
     statusBarStyle: "default",
     title: siteConfig.name,
+    startupImage: [],
   },
   formatDetection: {
     telephone: false,

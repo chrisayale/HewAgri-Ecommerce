@@ -78,16 +78,31 @@ const apiRequest = async <T>({
     if (axios.isAxiosError(error) && error.response?.status === 401) {
       // Token expiré ou invalide - nettoyer le storage côté client
       if (typeof window !== 'undefined') {
+        const wasAuthenticated = !!localStorage.getItem('authToken');
         localStorage.removeItem('authToken');
         localStorage.removeItem('user-session');
         document.cookie.split(";").forEach(c => {
           document.cookie = c.replace(/^ +/, "").replace(/=.*/, "=;expires=" + new Date().toUTCString() + ";path=/");
         });
-        // Redirection vers login si pas déjà sur la page de login
-        if (!window.location.pathname.includes('/login')) {
-          window.location.href = '/login';
+        // Émettre un événement pour que l'app puisse réagir (ex: afficher page de login)
+        if (wasAuthenticated) {
+          window.dispatchEvent(new CustomEvent('auth:logout', { detail: { reason: 'unauthorized' } }));
+        }
+        // Redirection vers la page d'accueil (login) si pas déjà sur la page de login
+        // et si on n'est pas déjà en train de se logger
+        if (window.location.pathname !== '/' && !window.location.pathname.includes('/login')) {
+          window.location.href = '/';
         }
       }
+      // Ne pas throw pour éviter les retries React Query - retourner une réponse d'erreur contrôlée
+      return {
+        data: undefined,
+        status: 401,
+        statusText: 'Unauthorized',
+        headers: {},
+        config,
+        request: error.request,
+      } as ApiResponse<T>;
     }
     throw error;
   }

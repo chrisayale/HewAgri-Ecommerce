@@ -13,9 +13,16 @@ export const _categorieCooperative = async (
       endpoint: `${auth?.getCategCooperative()}`,
       token: itemToke,
     });
+    // Handle 401 returned as controlled response (not thrown)
+    if (response && response.status === 401) {
+      return undefined;
+    }
     return response?.data;
   } catch (error) {
     if (axios.isAxiosError(error)) {
+      if (error.response?.status === 401) {
+        return undefined; // Auth handled by interceptor
+      }
       if (error.response) {
         throw new Error(
           error.response.data.message || "Erreur des chargements"
