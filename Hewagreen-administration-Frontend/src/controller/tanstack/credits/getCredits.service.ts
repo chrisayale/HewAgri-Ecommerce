@@ -13,9 +13,16 @@ export const _credits = async (
       endpoint: `${auth?.getCredits()}`,
       token: itemToke,
     });
+    // Handle 401 returned as controlled response (not thrown)
+    if (response && response.status === 401) {
+      return undefined;
+    }
     return response?.data;
   } catch (error) {
     if (axios.isAxiosError(error)) {
+      if (error.response?.status === 401) {
+        return undefined; // Auth handled by interceptor
+      }
       if (error.response) {
         throw new Error(
           error.response.data.message || "Erreur lors de l'authentification"
@@ -40,9 +47,15 @@ export const _deleteCredit = async (
       endpoint: `${credits?.deleteCredit(itemId)}`,
       token: itemToke,
     });
+    if (response && response.status === 401) {
+      return undefined;
+    }
     return response?.data;
   } catch (error) {
     if (axios.isAxiosError(error)) {
+      if (error.response?.status === 401) {
+        return undefined;
+      }
       if (error.response) {
         throw new Error(
           error.response.data.message || "Erreur lors de l'enregistrement"
@@ -69,9 +82,15 @@ export const _validateCredit = async (
       token: itemToke,
       data: itemData,
     });
+    if (response && response.status === 401) {
+      return undefined;
+    }
     return response?.data;
   } catch (error) {
     if (axios.isAxiosError(error)) {
+      if (error.response?.status === 401) {
+        return undefined;
+      }
       if (error.response) {
         throw new Error(
           error.response.data.message || "Erreur lors de la validation"

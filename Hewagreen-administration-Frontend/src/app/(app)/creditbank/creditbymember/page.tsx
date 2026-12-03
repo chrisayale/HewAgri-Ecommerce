@@ -6,7 +6,7 @@ import { _loadCreditByMemberAndStatus } from '@/controller/tanstack/credibank/ge
 import LayoutCompWithTable from '@/view/model/LayoutCompWithTable';
 import React, { useEffect, useState } from 'react'
 import { useQuery } from 'react-query';
-import { Avatar, Input, List, Table, Tag, Select } from "antd";
+import { Avatar, Input, List, Table, Tag, Select, Tooltip } from "antd";
 import { Button } from '@/components/ui/button';
 import useValidateCredit from '@/controller/tanstack/credits/useValidateCredit';
 import { _province } from '@/controller/tanstack/province/getProvince.service';
@@ -27,7 +27,6 @@ import { baseURL } from '@/controller/api/config/baseUrl';
 import CreditStatusButtons from '../component/CreditStatusButton';
 import { generateCreditsPdf } from '@/components/docs/creditspdf';
 import { FiPrinter } from 'react-icons/fi';
-import { EyeIcon } from 'lucide-react';
 import MemberHistoryDrawer from './components/MemberHistoryDrawer';
 
 const { Option } = Select;
@@ -425,275 +424,282 @@ const CreditByMember = () => {
                                                 key: "datail",
                                                 align: "center",
                                                 render: (_, item, index) => (
-                                                    <>
-                                                        <div className="flex items-center justify-center gap-2">
-                                                            <Sheet>
-                                                                <SheetTrigger>
-                                                                    <Tag color="green" className=" p-2">
-                                                                        <ListCollapse size={16} />
-                                                                    </Tag>
-                                                                </SheetTrigger>
-                                                            <SheetContent className="w-[900px] md:w-full md:max-w-2xl lg:max-w-3xl">
-                                                                <SheetHeader>
-                                                                    <SheetTitle>Détail du crédit</SheetTitle>
-                                                                    <SheetDescription asChild>
-                                                                        <div className=" w-full py-6 px-2 flex flex-col gap-8">
-                                                                            <div className=" w-full flex justify-center">
-                                                                                <Avatar
-                                                                                    src={`${baseURL}/${item?.__tbl_ecom_user?.avatar}`}
-                                                                                    className=" w-20 h-20"
-                                                                                />
-                                                                            </div>
-                                                                            <div>
-                                                                                {/* <Popconfirm
-                                                                                    placement="bottom"
-                                                                                    title="Validation Crédits"
-                                                                                    description="Voulez-vous vraiment valider ce Crédit ?"
-                                                                                    okText="Validé le Crédit"
-                                                                                    cancelText="Abandonner"
-                                                                                    onConfirm={() => handleValidateCredit(item?.id)}
-                                                                                >
-                                                                                    <Button disabled={item?.status !== 0}>
-                                                                                        Validation du crédit
-                                                                                    </Button>
-                                                                                </Popconfirm> */}
-                                                                                {/* <Button disabled={item?.status !== 0}
-                                                                                    onClick={() => handleValidateCredit(item?.id)}
-                                                                                >
-                                                                                    {dataCreditsLoad ? (
-                                                                                        <Loader />
-                                                                                    ) : (
-                                                                                        "Validation du crédit"
-                                                                                    )}
-    
-                                                                                </Button> */}
+                                                    <Sheet>
+                                                        <SheetTrigger>
+                                                            <Tag color="green" className=" p-2">
+                                                                <ListCollapse size={16} />
+                                                            </Tag>
+                                                        </SheetTrigger>
+                                                        <SheetContent className="w-[900px] md:w-full md:max-w-2xl lg:max-w-3xl">
+                                                            <SheetHeader>
+                                                                <SheetTitle>Détail du crédit</SheetTitle>
+                                                                <SheetDescription asChild>
+                                                                    <div className=" w-full py-6 px-2 flex flex-col gap-8">
+                                                                        <div className=" w-full flex justify-center">
+                                                                            <Avatar
+                                                                                src={`${baseURL}/${item?.__tbl_ecom_user?.avatar}`}
+                                                                                className=" w-20 h-20"
+                                                                            />
+                                                                        </div>
+                                                                        <div>
+                                                                            {/* <Popconfirm
+                                                                                placement="bottom"
+                                                                                title="Validation Crédits"
+                                                                                description="Voulez-vous vraiment valider ce Crédit ?"
+                                                                                okText="Validé le Crédit"
+                                                                                cancelText="Abandonner"
+                                                                                onConfirm={() => handleValidateCredit(item?.id)}
+                                                                            >
+                                                                            <Button disabled={item?.status !== 0}>
+                                                                                Validation du crédit
+                                                                            </Button>
+                                                                            </Popconfirm> */}
+                                                                            {/* <Button disabled={item?.status !== 0}
+                                                                                onClick={() => handleValidateCredit(item?.id)}
+                                                                            >
+                                                                            {dataCreditsLoad ? (
+                                                                                <Loader />
+                                                                            ) : (
+                                                                                "Validation du crédit"
+                                                                            )}
 
-                                                                                <CreditStatusButtons
-                                                                                    item={{ id: item?.id, status: credentials.state }}  // Crédit en attente avec l'ID 123
-                                                                                    dataCreditsLoad={dataCreditsLoad}  // Passer l'indicateur de chargement
-                                                                                    handleUpdateStatus={handleUpdateStatus}  // Fonction de changement de statut
-                                                                                />
+                                                                            </Button> */}
 
-                                                                            </div>
-                                                                            <div>
-                                                                                <div className="h-[60vh] overflow-auto ">
-                                                                                    <div className="border-t h-full border-gray-200  py-5 sm:p-0 ">
-                                                                                        <dl className="sm:divide-y sm:divide-gray-200">
-                                                                                            <div className="py-3 sm:py-2 sm:grid sm:grid-cols-3 sm:gap-4 ">
-                                                                                                <dt className="text-sm font-medium text-gray-500">
-                                                                                                    Membre
-                                                                                                </dt>
-                                                                                                <dd className="mt-1 text-sm text-gray-900 sm:mt-0 sm:col-span-2">
-                                                                                                    <strong>
-                                                                                                        {`${item?.__tbl_ecom_user?.nom} ${item?.__tbl_ecom_user?.postnom} ${item?.__tbl_ecom_user?.prenom}`}
-                                                                                                    </strong>
-                                                                                                </dd>
-                                                                                            </div>
+                                                                            <CreditStatusButtons
+                                                                                item={{ id: item?.id, status: credentials.state }}  // Crédit en attente avec l'ID 123
+                                                                                dataCreditsLoad={dataCreditsLoad}  // Passer l'indicateur de chargement
+                                                                                handleUpdateStatus={handleUpdateStatus}  // Fonction de changement de statut
+                                                                            />
 
-                                                                                            <div className="py-3 sm:py-2 sm:grid sm:grid-cols-3 sm:gap-4 ">
-                                                                                                <dt className="text-sm font-medium text-gray-500">
-                                                                                                    Téléphone
-                                                                                                </dt>
-                                                                                                <dd className="mt-1 text-sm text-gray-900 sm:mt-0 sm:col-span-2">
-                                                                                                    {item?.__tbl_ecom_user?.phone}
-                                                                                                </dd>
-                                                                                            </div>
+                                                                        </div>
+                                                                        <div>
+                                                                            <div className="h-[60vh] overflow-auto ">
+                                                                                <div className="border-t h-full border-gray-200  py-5 sm:p-0 ">
+                                                                                    <dl className="sm:divide-y sm:divide-gray-200">
+                                                                                        <div className="py-3 sm:py-2 sm:grid sm:grid-cols-3 sm:gap-4 ">
+                                                                                            <dt className="text-sm font-medium text-gray-500">
+                                                                                                Membre
+                                                                                            </dt>
+                                                                                            <dd className="mt-1 text-sm text-gray-900 sm:mt-0 sm:col-span-2">
+                                                                                                <strong>
+                                                                                                    {`${item?.__tbl_ecom_user?.nom} ${item?.__tbl_ecom_user?.postnom} ${item?.__tbl_ecom_user?.prenom}`}
+                                                                                                </strong>
+                                                                                            </dd>
+                                                                                        </div>
 
-                                                                                            <div className="py-3 sm:py-2 sm:grid sm:grid-cols-3 sm:gap-4 ">
-                                                                                                <dt className="text-sm font-medium text-gray-500">
-                                                                                                    Email
-                                                                                                </dt>
-                                                                                                <dd className="mt-1 text-sm text-gray-900 sm:mt-0 sm:col-span-2">
-                                                                                                    {item?.__tbl_ecom_user?.email}
-                                                                                                </dd>
-                                                                                            </div>
+                                                                                        <div className="py-3 sm:py-2 sm:grid sm:grid-cols-3 sm:gap-4 ">
+                                                                                            <dt className="text-sm font-medium text-gray-500">
+                                                                                                Téléphone
+                                                                                            </dt>
+                                                                                            <dd className="mt-1 text-sm text-gray-900 sm:mt-0 sm:col-span-2">
+                                                                                                {item?.__tbl_ecom_user?.phone}
+                                                                                            </dd>
+                                                                                        </div>
 
-                                                                                            <div className="py-3 sm:py-2 sm:grid sm:grid-cols-3 sm:gap-4 ">
-                                                                                                <dt className="text-sm font-medium text-gray-500">
-                                                                                                    Genre
-                                                                                                </dt>
-                                                                                                <dd className="mt-1 text-sm text-gray-900 sm:mt-0 sm:col-span-2">
-                                                                                                    {item?.__tbl_ecom_user?.sexe}
-                                                                                                </dd>
-                                                                                            </div>
+                                                                                        <div className="py-3 sm:py-2 sm:grid sm:grid-cols-3 sm:gap-4 ">
+                                                                                            <dt className="text-sm font-medium text-gray-500">
+                                                                                                Email
+                                                                                            </dt>
+                                                                                            <dd className="mt-1 text-sm text-gray-900 sm:mt-0 sm:col-span-2">
+                                                                                                {item?.__tbl_ecom_user?.email}
+                                                                                            </dd>
+                                                                                        </div>
 
-                                                                                            <div className="py-3 sm:py-2 sm:grid sm:grid-cols-3 sm:gap-4 ">
-                                                                                                <dt className="text-sm font-medium text-gray-500">
-                                                                                                    Date Naissance
-                                                                                                </dt>
-                                                                                                <dd className="mt-1 text-sm text-gray-900 sm:mt-0 sm:col-span-2">
-                                                                                                    {item?.__tbl_ecom_user?.date_naiss}
-                                                                                                </dd>
-                                                                                            </div>
+                                                                                        <div className="py-3 sm:py-2 sm:grid sm:grid-cols-3 sm:gap-4 ">
+                                                                                            <dt className="text-sm font-medium text-gray-500">
+                                                                                                Genre
+                                                                                            </dt>
+                                                                                            <dd className="mt-1 text-sm text-gray-900 sm:mt-0 sm:col-span-2">
+                                                                                                {item?.__tbl_ecom_user?.sexe}
+                                                                                            </dd>
+                                                                                        </div>
 
-                                                                                            <div className="py-3 sm:py-2 sm:grid sm:grid-cols-3 sm:gap-4 ">
-                                                                                                <dt className="text-sm font-medium text-gray-500">
-                                                                                                    hectare Cultiver
-                                                                                                </dt>
-                                                                                                <dd className="mt-1 text-sm text-gray-900 sm:mt-0 sm:col-span-2">
-                                                                                                    {item?.__tbl_ecom_user?.hectare_cultive}
-                                                                                                </dd>
-                                                                                            </div>
+                                                                                        <div className="py-3 sm:py-2 sm:grid sm:grid-cols-3 sm:gap-4 ">
+                                                                                            <dt className="text-sm font-medium text-gray-500">
+                                                                                                Date Naissance
+                                                                                            </dt>
+                                                                                            <dd className="mt-1 text-sm text-gray-900 sm:mt-0 sm:col-span-2">
+                                                                                                {item?.__tbl_ecom_user?.date_naiss}
+                                                                                            </dd>
+                                                                                        </div>
 
-                                                                                            <div className="py-3 sm:py-2 sm:grid sm:grid-cols-3 sm:gap-4 ">
-                                                                                                <dt className="text-sm font-medium text-gray-500">
-                                                                                                    Crédit
-                                                                                                </dt>
-                                                                                                <dd className="mt-1 text-sm text-gray-900 sm:mt-0 sm:col-span-2">
-                                                                                                    <strong>
-                                                                                                        {`${item?.montant}  ${item?.currency}`}
-                                                                                                    </strong>
-                                                                                                </dd>
-                                                                                            </div>
+                                                                                        <div className="py-3 sm:py-2 sm:grid sm:grid-cols-3 sm:gap-4 ">
+                                                                                            <dt className="text-sm font-medium text-gray-500">
+                                                                                                hectare Cultiver
+                                                                                            </dt>
+                                                                                            <dd className="mt-1 text-sm text-gray-900 sm:mt-0 sm:col-span-2">
+                                                                                                {item?.__tbl_ecom_user?.hectare_cultive}
+                                                                                            </dd>
+                                                                                        </div>
 
-                                                                                            <div className="py-3 sm:py-2 sm:grid sm:grid-cols-3 sm:gap-4 ">
-                                                                                                <dt className="text-sm font-medium text-gray-500">
-                                                                                                    Motif
-                                                                                                </dt>
-                                                                                                <dd className="mt-1 text-sm text-gray-900 sm:mt-0 sm:col-span-2">
-                                                                                                    {item?.motif}
-                                                                                                </dd>
-                                                                                            </div>
-                                                                                            <div className="py-3 sm:py-2 sm:grid sm:grid-cols-3 sm:gap-4 ">
-                                                                                                <dt className="text-sm font-medium text-gray-500">
-                                                                                                    Periode Remb.
-                                                                                                </dt>
-                                                                                                <dd className="mt-1 text-sm text-gray-900 sm:mt-0 sm:col-span-2">
-                                                                                                    {item?.periode_remboursement} mois
-                                                                                                </dd>
-                                                                                            </div>
-                                                                                            <div className="py-3 sm:py-2 sm:grid sm:grid-cols-3 sm:gap-4 ">
-                                                                                                <dt className="text-sm font-medium text-gray-500">
-                                                                                                    Status
-                                                                                                </dt>
-                                                                                                <dd className="mt-1 text-sm text-gray-900 sm:mt-0 sm:col-span-2">
-                                                                                                    <Tag color="green" className=" p-1">
-                                                                                                        {item?.status == 0 ? 'Est en attente' : 'Validé'}
-                                                                                                    </Tag>
-                                                                                                </dd>
-                                                                                            </div>
+                                                                                        <div className="py-3 sm:py-2 sm:grid sm:grid-cols-3 sm:gap-4 ">
+                                                                                            <dt className="text-sm font-medium text-gray-500">
+                                                                                                Crédit
+                                                                                            </dt>
+                                                                                            <dd className="mt-1 text-sm text-gray-900 sm:mt-0 sm:col-span-2">
+                                                                                                <strong>
+                                                                                                    {`${item?.montant}  ${item?.currency}`}
+                                                                                                </strong>
+                                                                                            </dd>
+                                                                                        </div>
 
-                                                                                            <div className="py-3 sm:py-2 sm:grid sm:grid-cols-3 sm:gap-4 ">
-                                                                                                <dt className="text-sm font-medium text-gray-500">
-                                                                                                    Coopérative
-                                                                                                </dt>
-                                                                                                <dd className="mt-1 text-sm text-gray-900 sm:mt-0 sm:col-span-2">
-                                                                                                    <strong>
-                                                                                                        {item?.__tbl_ecom_cooperative?.cooperative}
-                                                                                                    </strong>
-                                                                                                </dd>
-                                                                                            </div>
-                                                                                            <div className="py-3 sm:py-2 sm:grid sm:grid-cols-3 sm:gap-4 ">
-                                                                                                <dt className="text-sm font-medium text-gray-500">
-                                                                                                    Téléphone
-                                                                                                </dt>
-                                                                                                <dd className="mt-1 text-sm text-gray-900 sm:mt-0 sm:col-span-2">
-                                                                                                    {item?.__tbl_ecom_cooperative?.phone}
-                                                                                                </dd>
-                                                                                            </div>
-                                                                                            <div className="py-3 sm:py-2 sm:grid sm:grid-cols-3 sm:gap-4 ">
-                                                                                                <dt className="text-sm font-medium text-gray-500">
-                                                                                                    Email
-                                                                                                </dt>
-                                                                                                <dd className="mt-1 text-sm text-gray-900 sm:mt-0 sm:col-span-2">
-                                                                                                    {item?.__tbl_ecom_cooperative?.email}
-                                                                                                </dd>
-                                                                                            </div>
-                                                                                            <div className="py-3 sm:py-2 sm:grid sm:grid-cols-3 sm:gap-4 ">
-                                                                                                <dt className="text-sm font-medium text-gray-500">
-                                                                                                    Formalisation
-                                                                                                </dt>
-                                                                                                <dd className="mt-1 text-sm text-gray-900 sm:mt-0 sm:col-span-2">
-                                                                                                    {item?.__tbl_ecom_cooperative?.isformel == 1 ? "Formel" : "Nom Formel"}
-                                                                                                </dd>
-                                                                                            </div>
-                                                                                            {
-                                                                                                item?.__tbl_ecom_cooperative?.isformel === 1 && (
-                                                                                                    <div className="py-3 sm:py-2 sm:grid sm:grid-cols-3 sm:gap-4">
-                                                                                                        <dt className="text-sm font-medium text-gray-500">Document</dt>
-                                                                                                        <dd
-                                                                                                            onClick={() => handleOpenFile(item?.__tbl_ecom_cooperative?.file, item?.__tbl_ecom_cooperative?.cooperative)}
-                                                                                                            className="mt-1 text-sm text-gray-900 sm:mt-0 sm:col-span-2 cursor-pointer"
-                                                                                                        >
-                                                                                                            <Tag color="green" className="p-1 w-[50%] flex justify-center">
-                                                                                                                Fichier PDF
-                                                                                                            </Tag>
-                                                                                                        </dd>
-                                                                                                    </div>
-                                                                                                )
-                                                                                            }
+                                                                                        <div className="py-3 sm:py-2 sm:grid sm:grid-cols-3 sm:gap-4 ">
+                                                                                            <dt className="text-sm font-medium text-gray-500">
+                                                                                                Motif
+                                                                                            </dt>
+                                                                                            <dd className="mt-1 text-sm text-gray-900 sm:mt-0 sm:col-span-2">
+                                                                                                {item?.motif}
+                                                                                            </dd>
+                                                                                        </div>
+                                                                                        <div className="py-3 sm:py-2 sm:grid sm:grid-cols-3 sm:gap-4 ">
+                                                                                            <dt className="text-sm font-medium text-gray-500">
+                                                                                                Periode Remb.
+                                                                                            </dt>
+                                                                                            <dd className="mt-1 text-sm text-gray-900 sm:mt-0 sm:col-span-2">
+                                                                                                {item?.periode_remboursement} mois
+                                                                                            </dd>
+                                                                                        </div>
+                                                                                        <div className="py-3 sm:py-2 sm:grid sm:grid-cols-3 sm:gap-4 ">
+                                                                                            <dt className="text-sm font-medium text-gray-500">
+                                                                                                Status
+                                                                                            </dt>
+                                                                                            <dd className="mt-1 text-sm text-gray-900 sm:mt-0 sm:col-span-2">
+                                                                                                <Tag color="green" className=" p-1">
+                                                                                                    {item?.status == 0 ? 'Est en attente' : 'Validé'}
+                                                                                                </Tag>
+                                                                                            </dd>
+                                                                                        </div>
+
+                                                                                        <div className="py-3 sm:py-2 sm:grid sm:grid-cols-3 sm:gap-4 ">
+                                                                                            <dt className="text-sm font-medium text-gray-500">
+                                                                                                Coopérative
+                                                                                            </dt>
+                                                                                            <dd className="mt-1 text-sm text-gray-900 sm:mt-0 sm:col-span-2">
+                                                                                                <strong>
+                                                                                                    {item?.__tbl_ecom_cooperative?.cooperative}
+                                                                                                </strong>
+                                                                                            </dd>
+                                                                                        </div>
+                                                                                        <div className="py-3 sm:py-2 sm:grid sm:grid-cols-3 sm:gap-4 ">
+                                                                                            <dt className="text-sm font-medium text-gray-500">
+                                                                                                Téléphone
+                                                                                            </dt>
+                                                                                            <dd className="mt-1 text-sm text-gray-900 sm:mt-0 sm:col-span-2">
+                                                                                                {item?.__tbl_ecom_cooperative?.phone}
+                                                                                            </dd>
+                                                                                        </div>
+                                                                                        <div className="py-3 sm:py-2 sm:grid sm:grid-cols-3 sm:gap-4 ">
+                                                                                            <dt className="text-sm font-medium text-gray-500">
+                                                                                                Email
+                                                                                            </dt>
+                                                                                            <dd className="mt-1 text-sm text-gray-900 sm:mt-0 sm:col-span-2">
+                                                                                                {item?.__tbl_ecom_cooperative?.email}
+                                                                                            </dd>
+                                                                                        </div>
+                                                                                        <div className="py-3 sm:py-2 sm:grid sm:grid-cols-3 sm:gap-4 ">
+                                                                                            <dt className="text-sm font-medium text-gray-500">
+                                                                                                Formalisation
+                                                                                            </dt>
+                                                                                            <dd className="mt-1 text-sm text-gray-900 sm:mt-0 sm:col-span-2">
+                                                                                                {item?.__tbl_ecom_cooperative?.isformel == 1 ? "Formel" : "Nom Formel"}
+                                                                                            </dd>
+                                                                                        </div>
+                                                                                        {
+                                                                                            item?.__tbl_ecom_cooperative?.isformel === 1 && (
+                                                                                                <div className="py-3 sm:py-2 sm:grid sm:grid-cols-3 sm:gap-4">
+                                                                                                    <dt className="text-sm font-medium text-gray-500">Document</dt>
+                                                                                                    <dd
+                                                                                                        onClick={() => handleOpenFile(item?.__tbl_ecom_cooperative?.file, item?.__tbl_ecom_cooperative?.cooperative)}
+                                                                                                        className="mt-1 text-sm text-gray-900 sm:mt-0 sm:col-span-2 cursor-pointer"
+                                                                                                    >
+                                                                                                        <Tag color="green" className="p-1 w-[50%] flex justify-center">
+                                                                                                            Fichier PDF
+                                                                                                        </Tag>
+                                                                                                    </dd>
+                                                                                                </div>
+                                                                                            )
+                                                                                        }
 
 
-                                                                                            <div className="py-3 sm:py-2 sm:grid sm:grid-cols-3 sm:gap-4 ">
-                                                                                                <dt className="text-sm font-medium text-gray-500">
-                                                                                                    Province
-                                                                                                </dt>
-                                                                                                <dd className="mt-1 text-sm text-gray-900 sm:mt-0 sm:col-span-2">
-                                                                                                    {dataProvince?.data?.rows?.find((el) => el.id = item?.__tbl_ecom_cooperative?.id_province)?.province}
-                                                                                                </dd>
-                                                                                            </div>
-                                                                                            <div className="py-3 sm:py-2 sm:grid sm:grid-cols-3 sm:gap-4 ">
-                                                                                                <dt className="text-sm font-medium text-gray-500">
-                                                                                                    Territoire
-                                                                                                </dt>
-                                                                                                <dd className="mt-1 text-sm text-gray-900 sm:mt-0 sm:col-span-2">
-                                                                                                    {dataTerritoire?.data?.rows?.find((el) => el.id = item?.__tbl_ecom_cooperative?.id_territoire)?.territoire}
-                                                                                                </dd>
-                                                                                            </div>
+                                                                                        <div className="py-3 sm:py-2 sm:grid sm:grid-cols-3 sm:gap-4 ">
+                                                                                            <dt className="text-sm font-medium text-gray-500">
+                                                                                                Province
+                                                                                            </dt>
+                                                                                            <dd className="mt-1 text-sm text-gray-900 sm:mt-0 sm:col-span-2">
+                                                                                                {dataProvince?.data?.rows?.find((el) => el.id = item?.__tbl_ecom_cooperative?.id_province)?.province}
+                                                                                            </dd>
+                                                                                        </div>
+                                                                                        <div className="py-3 sm:py-2 sm:grid sm:grid-cols-3 sm:gap-4 ">
+                                                                                            <dt className="text-sm font-medium text-gray-500">
+                                                                                                Territoire
+                                                                                            </dt>
+                                                                                            <dd className="mt-1 text-sm text-gray-900 sm:mt-0 sm:col-span-2">
+                                                                                                {dataTerritoire?.data?.rows?.find((el) => el.id = item?.__tbl_ecom_cooperative?.id_territoire)?.territoire}
+                                                                                            </dd>
+                                                                                        </div>
 
-                                                                                            {/* <div className="py-3 sm:py-2 sm:grid sm:grid-cols-3 sm:gap-4 ">
-                                                                                                <dt className="text-sm font-medium text-gray-500">
-                                                                                                    Responsable
-                                                                                                </dt>
-                                                                                                <dd className="mt-1 text-sm text-gray-900 sm:mt-0 sm:col-span-2">
-                                                                                                    {rows?.find((el) => el.id = item?.__tbl_ecom_cooperative?.id_responsable)?.nom}<br />
-                                                                                                    {rows?.find((el) => el.id = item?.__tbl_ecom_cooperative?.id_responsable)?.phone}
-                                                                                                </dd>
-                                                                                            </div>
-                                                                                            <div className="py-3 sm:py-2 sm:grid sm:grid-cols-3 sm:gap-4 ">
-                                                                                                <dt className="text-sm font-medium text-gray-500">
-                                                                                                    Adjoint
-                                                                                                </dt>
-                                                                                                <dd className="mt-1 text-sm text-gray-900 sm:mt-0 sm:col-span-2">
-                                                                                                    {rows?.find((el) => el.id = item?.__tbl_ecom_cooperative?.id_adjoint)?.nom}<br />
-                                                                                                    {rows?.find((el) => el.id = item?.__tbl_ecom_cooperative?.id_adjoint)?.phone}
-                                                                                                </dd>
-                                                                                            </div> */}
-                                                                                            <div className="py-3 sm:py-2 sm:grid sm:grid-cols-3 sm:gap-4 ">
-                                                                                                <dt className="text-sm font-medium text-gray-500">
-                                                                                                    Catégorie
-                                                                                                </dt>
-                                                                                                <dd className="mt-1 text-sm text-gray-900 sm:mt-0 sm:col-span-2">
-                                                                                                    {dataCategCooperative?.data?.rows?.find((el) => el.id = item?.__tbl_ecom_cooperative?.id_category)?.category}
-                                                                                                </dd>
-                                                                                            </div>
+                                                                                        {/* <div className="py-3 sm:py-2 sm:grid sm:grid-cols-3 sm:gap-4 ">
+                                                                                            <dt className="text-sm font-medium text-gray-500">
+                                                                                                Responsable
+                                                                                            </dt>
+                                                                                            <dd className="mt-1 text-sm text-gray-900 sm:mt-0 sm:col-span-2">
+                                                                                                {rows?.find((el) => el.id = item?.__tbl_ecom_cooperative?.id_responsable)?.nom}<br />
+                                                                                                {rows?.find((el) => el.id = item?.__tbl_ecom_cooperative?.id_responsable)?.phone}
+                                                                                            </dd>
+                                                                                        </div>
+                                                                                        <div className="py-3 sm:py-2 sm:grid sm:grid-cols-3 sm:gap-4 ">
+                                                                                            <dt className="text-sm font-medium text-gray-500">
+                                                                                                Adjoint
+                                                                                            </dt>
+                                                                                            <dd className="mt-1 text-sm text-gray-900 sm:mt-0 sm:col-span-2">
+                                                                                                {rows?.find((el) => el.id = item?.__tbl_ecom_cooperative?.id_adjoint)?.nom}<br />
+                                                                                                {rows?.find((el) => el.id = item?.__tbl_ecom_cooperative?.id_adjoint)?.phone}
+                                                                                            </dd>
+                                                                                        </div> */}
+                                                                                        <div className="py-3 sm:py-2 sm:grid sm:grid-cols-3 sm:gap-4 ">
+                                                                                            <dt className="text-sm font-medium text-gray-500">
+                                                                                                Catégorie
+                                                                                            </dt>
+                                                                                            <dd className="mt-1 text-sm text-gray-900 sm:mt-0 sm:col-span-2">
+                                                                                                {dataCategCooperative?.data?.rows?.find((el) => el.id = item?.__tbl_ecom_cooperative?.id_category)?.category}
+                                                                                            </dd>
+                                                                                        </div>
 
 
-                                                                                        </dl>
-                                                                                    </div>
+                                                                                    </dl>
                                                                                 </div>
                                                                             </div>
                                                                         </div>
-                                                                    </SheetDescription>
-                                                                </SheetHeader>
-                                                            </SheetContent>
-                                                        </Sheet>
-                                                            <Button
-                                                                variant="outline"
-                                                                size="icon"
-                                                                onClick={() => handleOpenHistory(
-                                                                    item?.__tbl_ecom_user?.id?.toString() || '',
-                                                                    `${item?.__tbl_ecom_user?.nom || ''} ${item?.__tbl_ecom_user?.postnom || ''} ${item?.__tbl_ecom_user?.prenom || ''}`.trim(),
-                                                                    item?.__tbl_ecom_user?.avatar
-                                                                )}
-                                                                className="h-8 w-8 text-green-700 hover:bg-green-50 hover:text-green-900"
-                                                                aria-label="Voir l'historique"
-                                                            >
-                                                                <EyeIcon size={16} />
-                                                            </Button>
-                                                        </div>
-                                                    </>
+                                                                    </div>
+                                                                </SheetDescription>
+                                                            </SheetHeader>
+                                                        </SheetContent>
+                                                    </Sheet>
                                                 ),
+                                            },
+                                            {
+                                                title: "Historique",
+                                                key: "historique",
+                                                align: "center",
+                                                render: (_, item) => (
+                                                    <Tooltip title="Voir l'historique des crédits du membre">
+                                                      <Button
+                                                        variant="outline"
+                                                        size="sm"
+                                                        className="text-blue-700 hover:bg-blue-50 border-blue-300 hover:border-blue-500"
+                                                        onClick={() => {
+                                                          handleOpenHistory(
+                                                            item?.__tbl_ecom_user?.id?.toString() ?? '',
+                                                            `${item?.__tbl_ecom_user?.nom || ''} ${item?.__tbl_ecom_user?.postnom || ''} ${item?.__tbl_ecom_user?.prenom || ''}`.trim(),
+                                                            item?.__tbl_ecom_user?.avatar
+                                                          );
+                                                        }}
+                                                        aria-label="Voir l'historique du membre"
+                                                      >
+                                                        Voir
+                                                      </Button>
+                                                    </Tooltip>
+                                                  ),
                                             },
 
                                         ]}
@@ -710,8 +716,8 @@ const CreditByMember = () => {
 
         {/* Member History Drawer */}
         <MemberHistoryDrawer
-            memberId={historyMember?.id || ''}
-            memberName={historyMember?.name || ''}
+            memberId={historyMember?.id ?? ''}
+            memberName={historyMember?.name ?? ''}
             memberAvatar={historyMember?.avatar}
             isOpen={isHistoryDrawerOpen}
             onClose={handleCloseHistory}

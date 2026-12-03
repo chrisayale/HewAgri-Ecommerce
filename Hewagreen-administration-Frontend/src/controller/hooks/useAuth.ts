@@ -1,6 +1,7 @@
 "use client";
 import { useQuery, useMutation, useQueryClient } from "react-query";
 import Cookies from "js-cookie";
+import { useEffect, useState } from "react";
 
 // Helper sécurisé pour parser le JSON
 const safeJsonParse = <T>(value: string | null | undefined): T | null => {
@@ -12,16 +13,7 @@ const safeJsonParse = <T>(value: string | null | undefined): T | null => {
   }
 };
 
-const useAuth = () => {
-  const queryClient = useQueryClient();
-
-  // Fetch user session either from localStorage or cookies
-  const fetchSession = () => {
-    return safeJsonParse(localStorage.getItem("user-session")) ||
-           safeJsonParse(Cookies.get("user-session"));
-  };
-
-  interface UserSession {
+interface UserSession {
   data?: {
     user?: {
       id?: number;
@@ -31,8 +23,25 @@ const useAuth = () => {
   };
 }
 
-  const token = localStorage.getItem("authToken");
-  const User = safeJsonParse<UserSession>(localStorage.getItem("user-session"));
+const useAuth = () => {
+  const queryClient = useQueryClient();
+  const [isClient, setIsClient] = useState(false);
+
+  // Guard against SSR - only access localStorage/cookies on client side
+  useEffect(() => {
+    setIsClient(true);
+  }, []);
+
+  // Fetch user session either from localStorage or cookies
+  const fetchSession = () => {
+    if (!isClient) return null;
+    return safeJsonParse(localStorage.getItem("user-session")) ||
+           safeJsonParse(Cookies.get("user-session"));
+  };
+
+  // Only read localStorage on client side
+  const token = isClient ? localStorage.getItem("authToken") : null;
+  const User = isClient ? safeJsonParse<UserSession>(localStorage.getItem("user-session")) : null;
 
   // React Query to manage session state
   const idUser = User?.data?.user?.id;
@@ -46,16 +55,19 @@ const useAuth = () => {
   } = useQuery(["user-session"], fetchSession, {
     staleTime: Infinity,
     cacheTime: Infinity,
-    enabled: !Cookies.get("user-session"),
+    enabled: isClient && !Cookies.get("user-session"),
   });
 
   const { mutate: logoutUser } = useMutation(
     () => {
       return new Promise((resolve) => {
         setTimeout(() => {
-          localStorage.removeItem("user-session");
-          localStorage.removeItem("authToken");
-          Cookies.remove("user-session");
+          if (typeof window !== "undefined") {
+            localStorage.removeItem("user-session");
+            localStorage.removeItem("authToken");
+            Cookies.remove("user-session");
+          }
+          resolve(undefined);
         }, 500);
       });
     },
