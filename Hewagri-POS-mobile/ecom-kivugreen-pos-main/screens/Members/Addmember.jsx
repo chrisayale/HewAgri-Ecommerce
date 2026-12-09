@@ -102,10 +102,11 @@ const MOBILE_MONEY_OPERATORS = [
   { id: 'AFRIMONEY', label: 'Afrimoney' },
 ];
 
-// Année d'adhésion options (de 1990 à l'année en cours)
+// Année d'adhésion options (de 2015 à l'année en cours)
 const currentYear = new Date().getFullYear();
-const anneeAdhesionOptions = Array.from({ length: currentYear - 1989 }, (_, i) => {
-  const year = 1990 + i;
+const START_YEAR = 2015; // Historique coopérative - peut être ajusté à 2018 si besoin
+const anneeAdhesionOptions = Array.from({ length: currentYear - START_YEAR + 1 }, (_, i) => {
+  const year = START_YEAR + i;
   return { value: year, label: year.toString() };
 }).reverse(); // Années les plus récentes en premier
 
@@ -269,7 +270,7 @@ export const AddmemberScreen = ({ route, navigation }) => {
     adresse_lieu_dit: Yup.string(),
     annee_adhesion: Yup.number()
       .integer()
-      .min(1990, 'L\'année d\'adhésion doit être supérieure ou égale à 1990')
+      .min(START_YEAR, `L\'année d\'adhésion doit être supérieure ou égale à ${START_YEAR}`)
       .max(currentYear, `L\'année d\'adhésion ne peut pas être supérieure à ${currentYear}`)
       .required('L\'année d\'adhésion est requise'),
   });
