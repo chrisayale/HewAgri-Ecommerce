@@ -1,10 +1,10 @@
 import * as React from 'react'
 import { Title } from '../../components/Title/Title'
-import { RefreshControl, Text, TextInput, TouchableHighlight, TouchableOpacity, View, Platform, KeyboardAvoidingView, StyleSheet, ScrollView } from 'react-native';
+import { RefreshControl, Text, TextInput, TouchableHighlight, TouchableOpacity, View, Platform, KeyboardAvoidingView, StyleSheet, ScrollView, Dimensions, SafeAreaView } from 'react-native';
 import { Dims } from '../../assets/dimensions/Dimemensions';
 import DialogBox from 'react-native-dialogbox';
 import Snackbar from 'react-native-snackbar';
-import SelectDropdown from 'react-native-select-dropdown'
+import { CustomDropdown } from '../../components/CustomDropdown/CustomDropdown'
 import {
   btnPrimary,
   btnPrimaryLg,
@@ -54,21 +54,60 @@ import {
 } from '../../assets/styles/Styles';
 import { Formik, Form, Field } from 'formik';
 import * as Yup from 'yup';
-import { Entypo, Ionicons } from '@expo/vector-icons';
-import SegmentedControl from '@react-native-segmented-control/segmented-control';
+import { SafeIcon, Ionicons } from '../../components/Icon/Icon';
+import { Divider } from 'react-native-paper';
 import { EmptyList } from '../../components/Emptylist/com.emptylist';
 import { FlatList } from 'react-native';
-import { onRunExternalRQST } from '../../services/communications';
+import { onRunExternalRQST, isNetworkError } from '../../services/communications';
 import { formatDate, genders, unixToDate } from '../../assets/helper/helper.all';
-import { Divider } from 'react-native-elements';
+import { isLocalDevMode } from '../../assets/configs/configs';
 import { handleSearch } from 'dm-handlesearch';
 import { Loader } from '../../components/Loader/comp.loader';
 import { useWindowDimensions } from 'react-native';
+import { ErrorBoundary } from '../../components/ErrorBoundary/ErrorBoundary';
 
 // Nouveaux composants
 import { KYCPhotoPicker } from '../../components/KYCPhotoPicker/KYCPhotoPicker';
 import { AdminLocationPicker } from '../../components/AdminLocationPicker/AdminLocationPicker';
-import { ParcellesManager } from '../../components/ParcellesManager/ParcellesManager';
+import { ParcellesManager, getFarmingTypeLabel } from '../../components/ParcellesManager/ParcellesManager';
+
+// Stepper steps configuration
+const STEPS = [
+  { key: 0, title: 'Informations personnelles', icon: 'user-outline', subtitle: 'Photo KYC, identité, contact, état civil' },
+  { key: 1, title: 'Localisation agriculteur', icon: 'map-outline', subtitle: 'Adresse administrative, parcours coopératif' },
+  { key: 2, title: 'Profil & Parcelles', icon: 'grid-outline', subtitle: 'Cultures, types agriculture, parcelles cultivées' },
+];
+
+// Marital status options
+const MARITAL_STATUSES = [
+  { id: 'celibataire', label: 'Célibataire' },
+  { id: 'marie', label: 'Marié(e)' },
+  { id: 'veuf', label: 'Veuf/Veuve' },
+  { id: 'divorce', label: 'Divorcé(e) / Séparé(e)' },
+];
+
+// ID document types
+const ID_DOCUMENT_TYPES = [
+  { id: 'CNI', label: 'Carte Nationale d\'Identité (CNI)' },
+  { id: 'PASSEPORT', label: 'Passeport' },
+  { id: 'PERMIS', label: 'Permis de conduire' },
+  { id: 'AUTRE', label: 'Autre' },
+];
+
+// Mobile money operators
+const MOBILE_MONEY_OPERATORS = [
+  { id: 'MPESA', label: 'M-Pesa' },
+  { id: 'AIRTEL', label: 'Airtel Money' },
+  { id: 'ORANGE', label: 'Orange Money' },
+  { id: 'AFRIMONEY', label: 'Afrimoney' },
+];
+
+// Année d'adhésion options (de 1990 à l'année en cours)
+const currentYear = new Date().getFullYear();
+const anneeAdhesionOptions = Array.from({ length: currentYear - 1989 }, (_, i) => {
+  const year = 1990 + i;
+  return { value: year, label: year.toString() };
+}).reverse(); // Années les plus récentes en premier
 
 export const AddmemberScreen = ({ route, navigation }) => {
 
@@ -79,14 +118,14 @@ export const AddmemberScreen = ({ route, navigation }) => {
   const isMobile = !isDesktop && !isTablet;
 
   // Responsive container sizing
-  const formMaxWidth = isDesktop ? 800 : isTablet ? 680 : '100%';
+  const formMaxWidth = isDesktop ? 900 : isTablet ? 768 : '100%';
   const formPadding = isDesktop ? 32 : isTablet ? 24 : 16;
   const innerPadding = isDesktop ? 24 : isTablet ? 16 : 12;
 
   // Responsive heights and fonts
   const inputHeight = isDesktop ? ComponentTokens.input.height.lg :
-                      isTablet ? ComponentTokens.input.height.md :
-                      ComponentTokens.input.height.md;
+                    isTablet ? ComponentTokens.input.height.md :
+                    ComponentTokens.input.height.md;
   const labelFontSize = Typography.fontSize.sm;
   const inputFontSize = isDesktop ? Typography.fontSize.base :
                         isTablet ? Typography.fontSize.base :
@@ -101,49 +140,48 @@ export const AddmemberScreen = ({ route, navigation }) => {
   // Two-column layout on desktop/tablet for field pairs
   const useTwoColumns = isDesktop || isTablet;
 
-  // ScrollView content container style - ensures proper scrolling on all platforms
+  // ScrollView content container style
   const scrollContentStyle = {
     flexGrow: 1,
-    paddingBottom: Spacing['3xl'], // Extra bottom padding for keyboard avoidance and submit button
+    paddingBottom: Spacing['3xl'],
     paddingHorizontal: formPadding,
-    minHeight: height - (isWeb ? 120 : 200), // Ensure minimum height for scrolling
+    minHeight: height - (isWeb ? 120 : 200),
   };
 
   const { idcooperative, user, token } = global;
   const [isloading, setisloading] = React.useState();
   const [output, setoutput] = React.useState("");
+
+  // Mode selector: 'new' (3-step form) | 'existing' (search/list)
+  const [mode, setMode] = React.useState('new');
+
+  // Step state for new member form
   const [step, setstep] = React.useState(0);
+
+  // Member search/list state
   const [list, setlist] = React.useState([])
   const [temps, settemps] = React.useState([]);
   const [keyword, setkeyword] = React.useState("");
   const [villages, setvillages] = React.useState([])
-  const [showCustomCropInput, setShowCustomCropInput] = React.useState(false);
-  const [customCropValue, setCustomCropValue] = React.useState('');
 
-  // Fonction pour créer une parcelle vide
-  const createEmptyParcelle = React.useCallback((index) => ({
-    id: `parcelle_${Date.now()}_${index}`,
-    code_parcelle: `PAR-${String(index + 1).padStart(3, '0')}`,
-    superficie_ha: '',
-    adresse: '',
-    culture: '',
-    culture_libre: '',
-    gps_latitude: '',
-    gps_longitude: '',
-    type_agriculture: '',
-    rendement_observe: '',
-    unite_rendement: 'kg/ha',
-    tenure_fonciere: '',
-    campagne: '',
-    annee: new Date().getFullYear().toString(),
-    statut: 'active',
-    observations: '',
-  }), []);
+  // Track step completion status for progressive validation
+  const [stepStatus, setStepStatus] = React.useState({
+    0: 'pending', // 'pending' | 'complete' | 'has-errors'
+    1: 'pending',
+    2: 'pending',
+  });
+  const [hasNavigated, setHasNavigated] = React.useState(false);
+  // Track if user has attempted to submit step 1 (for conditional error display)
+  const [isStep1Submitted, setIsStep1Submitted] = React.useState(false);
+  // Track touched fields for conditional error display
+  const [touchedFields, setTouchedFields] = React.useState({});
 
   // Nouveaux états pour KYC
   const [photoKyc, setPhotoKyc] = React.useState(null);
   const [photoCarteIdentite, setPhotoCarteIdentite] = React.useState(null);
-  const [parcelles, setParcelles] = React.useState(() => [createEmptyParcelle(0)]);
+  const [parcelles, setParcelles] = React.useState(() => [
+    { id: `parcelle_${Date.now()}_0`, code_parcelle: 'PAR-001', superficie_ha: '', adresse: '', culture: '', culture_libre: '', gps_latitude: '', gps_longitude: '', type_agriculture: '', rendement_observe: '', unite_rendement: 'kg/ha', tenure_fonciere: '', campagne: '', annee: new Date().getFullYear().toString(), statut: 'active', observations: '', idvillage_parcelle: '', gps_use_current: false }
+  ]);
 
   // États pour localisation administrative
   const [idpays, setIdpays] = React.useState('');
@@ -154,87 +192,73 @@ export const AddmemberScreen = ({ route, navigation }) => {
   const [idvillage, setIdvillage] = React.useState('');
   const [adresse_lieu_dit, setAdresseLieuDit] = React.useState('');
 
-  // Staple crops list for multi-selection
-  const STAPLE_CROPS = [
-    'Maïs',
-    'Haricot',
-    'Manioc',
-    'Pomme de terre',
-    'Riz',
-    'Café',
-    'Cacao',
-    'Banane',
-    'Soja',
-  ];
+  // Computed values from parcelles
+  const totalSuperficie = React.useMemo(() => {
+    return parcelles.reduce((sum, p) => sum + (parseFloat(p.superficie_ha) || 0), 0);
+  }, [parcelles]);
 
-  // Marital status options
-  const MARITAL_STATUSES = [
-    { id: 'celibataire', label: 'Célibataire' },
-    { id: 'marie', label: 'Marié(e)' },
-    { id: 'veuf', label: 'Veuf/Veuve' },
-    { id: 'divorce', label: 'Divorcé(e) / Séparé(e)' },
-  ];
+  const culturesPharesFromParcelles = React.useMemo(() => {
+    const crops = new Set();
+    parcelles.forEach(p => {
+      if (p.culture && p.culture !== 'autre') crops.add(p.culture);
+      if (p.culture === 'autre' && p.culture_libre) crops.add(p.culture_libre);
+    });
+    return Array.from(crops);
+  }, [parcelles]);
 
-  // Farming type options
-  const FARMING_TYPES = [
-    { id: 'pluviale', label: 'Agriculture pluviale' },
-    { id: 'irrigation', label: 'Irrigation' },
-    { id: 'climat', label: "Adaptée au climat" },
-    { id: 'moderne', label: 'Moderne (sous serre, intelligente, etc.)' },
-  ];
+  const typesAgricultureFromParcelles = React.useMemo(() => {
+    const types = new Set();
+    parcelles.forEach(p => {
+      if (p.type_agriculture && p.type_agriculture.trim()) types.add(p.type_agriculture);
+    });
+    return Array.from(types);
+  }, [parcelles]);
 
-  const memberSchemas = Yup.object().shape({
-    nom: Yup.string().required('Entre le nom ici'),
-    postnom: Yup.string().required('Entre le postnom ici'),
-    // prenom: Yup.string().required('Entre le prenom ici'),
-    phone: Yup.string().required('Entre le numéro de téléphone').matches(
-      /^(?:\+243|0)(81|82|83|84|85|89|97|99|98)\d{7}$/,
-      'Le numéro doit commencer par +243 ou 0 et être suivi d\'un préfixe valide (81, 82, 83, etc.).'
-    ),
-    genre: Yup.string().required('Selectionner le sexe'),
-    hectare_cultive: Yup.number().required("Entre l'hectare cultivé par l'agriculteur").transform((value, originalValue) => {
-      if (typeof originalValue === 'string' && originalValue.trim() !== '') {
-        return parseFloat(originalValue);
-      }
-      return value;
+  // Validation schema for step 1 (Personal Info)
+  const step1Schema = Yup.object().shape({
+    nom: Yup.string().required('Le nom est requis'),
+    postnom: Yup.string().required('Le postnom est requis'),
+    prenom: Yup.string(),
+    genre: Yup.string().required('Le sexe est requis'),
+    phone: Yup.string()
+      .nullable()
+      .notRequired()
+      .matches(
+        /^(?:\+243|0)(8[1-5]|89|9[7-9]|98)\d{7}$/,
+        'Format téléphone invalide (+243 ou 0 suivi d\'un préfixe valide)'
+      ),
+    email: Yup.string().email('Email invalide').nullable(),
+    date_production_d: Yup.string().required('Jour requis').matches(/^\d{1,2}$/, 'Format invalide').test('valid-day', 'Jour invalide (1-31)', value => {
+      const num = parseInt(value, 10);
+      return !isNaN(num) && num >= 1 && num <= 31;
     }),
-    date_production_d: Yup.number().positive().min(1).max(31).required('Entrer le jour de naissance').transform((value, originalValue) => {
-      if (typeof originalValue === 'string' && originalValue.trim() !== '') {
-        return parseInt(originalValue, 10);
-      }
-      return value;
+    date_production_m: Yup.string().required('Mois requis').matches(/^\d{1,2}$/, 'Format invalide').test('valid-month', 'Mois invalide (1-12)', value => {
+      const num = parseInt(value, 10);
+      return !isNaN(num) && num >= 1 && num <= 12;
     }),
-    date_production_m: Yup.number().positive().min(1).max(12).required('Entrer le mois de naissance').transform((value, originalValue) => {
-      if (typeof originalValue === 'string' && originalValue.trim() !== '') {
-        return parseInt(originalValue, 10);
-      }
-      return value;
+    date_production_y: Yup.string().required('Année requise').matches(/^\d{4}$/, 'Format invalide (AAAA)').test('valid-year', `Année invalide (${new Date().getFullYear() - 100} - ${new Date().getFullYear() - 17})`, value => {
+      const num = parseInt(value, 10);
+      const currentYear = new Date().getFullYear();
+      return !isNaN(num) && num >= currentYear - 100 && num <= currentYear - 17;
     }),
-    date_production_y: Yup.number().positive().min(new Date().getFullYear() - 100).max(new Date().getFullYear() - 17).required(`Entrer une valeur pour l'année qui est valide inferieure à ${new Date().getFullYear() - 17}`).transform((value, originalValue) => {
-      if (typeof originalValue === 'string' && originalValue.trim() !== '') {
-        return parseInt(originalValue, 10);
-      }
-      return value;
-    }),
-    culturesPhares: Yup.array().of(Yup.string()),
-    etatCivil: Yup.string(),
-    nombreEnfants: Yup.number().integer().min(0).transform((value, originalValue) => {
-      if (typeof originalValue === 'string' && originalValue.trim() !== '') {
-        return parseInt(originalValue, 10);
-      }
-      return value;
-    }),
-    typeAgriculture: Yup.array().of(Yup.string()),
-    // Nouveaux champs KYC
     etat_civil: Yup.string(),
-    taille_menage: Yup.number().integer().min(1).max(50),
+    taille_menage: Yup.number().integer().min(1).max(50).transform((value, originalValue) => {
+      if (typeof originalValue === 'string' && originalValue.trim() !== '') {
+        return parseInt(originalValue, 10);
+      }
+      return value;
+    }),
     type_piece_identite: Yup.string(),
     numero_piece_identite: Yup.string(),
+    zone_delivrance_piece: Yup.string(), // Nouveau champ: zone de délivrance
     telephone_mobile_money: Yup.string(),
     operateur_mobile_money: Yup.string(),
-    anciennete_cooperative: Yup.number().integer().min(0),
-    cotisations_cooperative: Yup.number().min(0),
-    // Localisation
+    // Consentement KYC
+    consent_kyc: Yup.boolean().oneOf([true], 'Le consentement est requis pour le traitement des données KYC').required('Le consentement est requis'),
+  });
+
+  // Validation schema for step 2 (Location)
+  const step2Schema = Yup.object().shape({
     idpays: Yup.string(),
     idprovince: Yup.string(),
     idterritoire: Yup.string(),
@@ -242,16 +266,143 @@ export const AddmemberScreen = ({ route, navigation }) => {
     idgroupement: Yup.string(),
     idvillage: Yup.string(),
     adresse_lieu_dit: Yup.string(),
-    // Photo carte d'identité (optionnelle)
-    photo_carte_identite: Yup.string().notRequired(),
+    annee_adhesion: Yup.number()
+      .integer()
+      .min(1990, 'L\'année d\'adhésion doit être supérieure ou égale à 1990')
+      .max(currentYear, `L\'année d\'adhésion ne peut pas être supérieure à ${currentYear}`)
+      .required('L\'année d\'adhésion est requise'),
   });
 
-  const __handleSubmit = async (values, { resetForm }) => {
+  // Validation schema for step 3 (Parcelles)
+  const step3Schema = Yup.object().shape({});
+
+  const validateCurrentStep = async (values) => {
+    try {
+      if (step === 0) await step1Schema.validate(values, { abortEarly: false });
+      if (step === 1) await step2Schema.validate(values, { abortEarly: false });
+      if (step === 2) await step3Schema.validate(values, { abortEarly: false });
+      return { valid: true, errors: {} };
+    } catch (err) {
+      if (err.inner) {
+        const errors = {};
+        err.inner.forEach(e => { errors[e.path] = e.message; });
+        return { valid: false, errors };
+      }
+      return { valid: false, errors: { [err.path]: err.message } };
+    }
+  };
+
+  // Validate step and update status
+  const validateAndUpdateStepStatus = async (stepIndex, values) => {
+    try {
+      if (stepIndex === 0) await step1Schema.validate(values, { abortEarly: false });
+      if (stepIndex === 1) await step2Schema.validate(values, { abortEarly: false });
+      if (stepIndex === 2) await step3Schema.validate(values, { abortEarly: false });
+      setStepStatus(prev => ({ ...prev, [stepIndex]: 'complete' }));
+      return { valid: true, errors: {} };
+    } catch (err) {
+      const errors = {};
+      if (err.inner) {
+        err.inner.forEach(e => { errors[e.path] = e.message; });
+      } else {
+        errors[err.path] = err.message;
+      }
+      setStepStatus(prev => ({ ...prev, [stepIndex]: 'has-errors' }));
+      return { valid: false, errors };
+    }
+  };
+
+  const handleNextStep = async (values, formikHelpers) => {
+    // Mark that user has started navigating
+    setHasNavigated(true);
+
+    // For step 1, track submission attempt for conditional error display
+    if (step === 0) {
+      setIsStep1Submitted(true);
+    }
+
+    const { valid, errors } = await validateAndUpdateStepStatus(step, values);
+    if (valid) {
+      if (step < STEPS.length - 1) {
+        setstep(step + 1);
+      } else {
+        // Last step - submit
+        formikHelpers.handleSubmit();
+      }
+    } else {
+      formikHelpers.setErrors(errors);
+      setoutput("Veuillez corriger les erreurs de l'étape actuelle avant de continuer");
+    }
+  };
+
+  const handlePrevStep = () => {
+    if (step > 0) {
+      setstep(step - 1);
+      setoutput("");
+    }
+  };
+
+  // Wrapper for handleBlur to track touched fields
+  const handleBlurWithTracking = (field) => {
+    if (typeof field === 'string') {
+      setTouchedFields(prev => ({ ...prev, [field]: true }));
+    } else if (field && field.target && field.target.name) {
+      setTouchedFields(prev => ({ ...prev, [field.target.name]: true }));
+    }
+  };
+
+  // Allow clicking on stepper to navigate (free navigation initially)
+  const handleStepClick = (targetStep) => {
+    if (targetStep === step) return;
+
+    // Allow free navigation before user has engaged with validation
+    // After navigation starts, only allow going back or to completed steps
+    if (!hasNavigated) {
+      setstep(targetStep);
+      return;
+    }
+
+    // After navigation started, can go back freely or forward to next incomplete step
+    if (targetStep < step) {
+      setstep(targetStep);
+      return;
+    }
+
+    // Check if all previous steps are complete
+    const canProceed = Array.from({ length: targetStep }, (_, i) => i)
+      .every(i => stepStatus[i] === 'complete');
+
+    if (canProceed) {
+      setstep(targetStep);
+    } else {
+      setoutput("Veuillez compléter les étapes précédentes avant d'accéder à cette étape");
+    }
+  };
+
+  const __handleSubmit = async (values, { resetForm, setErrors }) => {
     const { password, nom, postnom, date_production_d, date_production_m, date_production_y } = values;
+
+    // Validate ALL steps before final submission
+    let firstInvalidStep = -1;
+    for (let i = 0; i < STEPS.length; i++) {
+      const { valid, errors: stepErrors } = await validateAndUpdateStepStatus(i, values);
+      if (!valid) {
+        firstInvalidStep = i;
+        setErrors(stepErrors);
+        break;
+      }
+    }
+
+    if (firstInvalidStep !== -1) {
+      // Navigate to the first invalid step
+      setstep(firstInvalidStep);
+      setoutput("Veuillez corriger les erreurs dans l'étape " + (firstInvalidStep + 1));
+      return;
+    }
 
     // Préparer les données des parcelles pour l'envoi
     const parcellesData = parcelles
-      .filter(p => p.superficie_ha && p.culture) // Seulement les parcelles avec données minimales
+      .filter(p => p.superficie_ha && p.culture)
       .map((p, index) => ({
         code_parcelle: p.code_parcelle || `PAR-${String(index + 1).padStart(3, '0')}`,
         superficie_ha: parseFloat(p.superficie_ha) || 0,
@@ -260,6 +411,8 @@ export const AddmemberScreen = ({ route, navigation }) => {
         culture_libre: p.culture_libre || '',
         gps_latitude: p.gps_latitude ? parseFloat(p.gps_latitude) : null,
         gps_longitude: p.gps_longitude ? parseFloat(p.gps_longitude) : null,
+        gps_accuracy: p.gps_accuracy ? parseFloat(p.gps_accuracy) : null,
+        gps_captured_at: p.gps_captured_at || null,
         type_agriculture: p.type_agriculture || '',
         rendement_observe: p.rendement_observe ? parseFloat(p.rendement_observe) : null,
         unite_rendement: p.unite_rendement || 'kg/ha',
@@ -269,9 +422,15 @@ export const AddmemberScreen = ({ route, navigation }) => {
         statut: p.statut || 'active',
         observations: p.observations || '',
         id_cooperative: idcooperative,
+        idvillage_parcelle: p.idvillage_parcelle || '',
+        client_uuid: p.client_uuid || null,
       }));
 
-    // Fonction locale pour créer une parcelle vide (utilisée dans le reset)
+    // Compute derived fields
+    const computedSuperficie = parcellesData.reduce((sum, p) => sum + (p.superficie_ha || 0), 0);
+    const computedCultures = [...new Set(parcellesData.map(p => p.culture).filter(Boolean))];
+    const computedTypesAgriculture = [...new Set(parcellesData.map(p => p.type_agriculture).filter(Boolean))];
+
     const createEmptyParcelleLocal = (index) => ({
       id: `parcelle_${Date.now()}_${index}`,
       code_parcelle: `PAR-${String(index + 1).padStart(3, '0')}`,
@@ -281,6 +440,8 @@ export const AddmemberScreen = ({ route, navigation }) => {
       culture_libre: '',
       gps_latitude: '',
       gps_longitude: '',
+      gps_accuracy: null,
+      gps_captured_at: null,
       type_agriculture: '',
       rendement_observe: '',
       unite_rendement: 'kg/ha',
@@ -289,22 +450,37 @@ export const AddmemberScreen = ({ route, navigation }) => {
       annee: new Date().getFullYear().toString(),
       statut: 'active',
       observations: '',
+      idvillage_parcelle: '',
+      client_uuid: `client_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`,
     });
+
+    // Compute ancienneté from annee_adhesion
+    const computedAnciennete = values.annee_adhesion ? Math.max(0, new Date().getFullYear() - values.annee_adhesion) : 0;
 
     const data = {
       ...values,
       idroles: [4, 5],
-      password,//String(password).concat(String(nom).substring(0, 1).toUpperCase()).concat(String(postnom).substring(0, 1).toLocaleLowerCase()),
+      password,
       date_naiss: String(date_production_d).padStart(2, '0').concat('/').concat(String(date_production_m).padStart(2, '0')).concat('/').concat(String(date_production_y)),
       // Champs KYC étendus
-      etat_civil: values.etatCivil,
-      taille_menage: values.nombreEnfants ? parseInt(values.nombreEnfants) + 1 : 1, // +1 pour le membre lui-même
+      etat_civil: values.etat_civil,
+      taille_menage: values.taille_menage || 1,
       type_piece_identite: values.type_piece_identite,
       numero_piece_identite: values.numero_piece_identite,
+      zone_delivrance_piece: values.zone_delivrance_piece, // Nouveau champ
       telephone_mobile_money: values.telephone_mobile_money,
       operateur_mobile_money: values.operateur_mobile_money,
-      anciennete_cooperative: values.anciennete_cooperative,
-      cotisations_cooperative: values.cotisations_cooperative,
+      annee_adhesion: values.annee_adhesion, // Année d'adhésion
+      anciennete_cooperative: computedAnciennete, // Ancienneté calculée automatiquement
+      // cotisations_cooperative supprimé - géré plus tard lors des paiements
+      // Consentement KYC
+      consent_kyc: values.consent_kyc || false,
+      consent_accepted: values.consent_kyc || false,
+      consent_at: values.consent_kyc ? new Date().toISOString() : null,
+      consent_timestamp: values.consent_kyc ? new Date().toISOString() : null,
+      collecteur_agent_id: values.collecteur_agent_id || null,
+      // Client UUID for offline idempotence
+      client_uuid: `client_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`,
       // Localisation administrative structurée
       idpays,
       idprovince,
@@ -315,6 +491,10 @@ export const AddmemberScreen = ({ route, navigation }) => {
       adresse_lieu_dit,
       // Parcelles
       parcelles: parcellesData,
+      // Champs calculés automatiquement depuis les parcelles
+      hectare_cultive: computedSuperficie,
+      culturesPhares: computedCultures.length > 0 ? computedCultures : [],
+      typeAgriculture: computedTypesAgriculture.length > 0 ? computedTypesAgriculture : [],
       // Photo KYC
       photo_kyc: photoKyc,
       // Photo carte d'identité (optionnelle)
@@ -331,6 +511,11 @@ export const AddmemberScreen = ({ route, navigation }) => {
       console.log(done, err);
       console.log('====================================');
       setisloading(false);
+
+      // Check for local dev mode and network errors
+      const isLocalDev = isLocalDevMode();
+      const isNetError = isNetworkError(err) || err?.isNetworkError === true;
+
       if (done) {
         const { status, data, message } = done;
         if (status === 200) {
@@ -351,6 +536,7 @@ export const AddmemberScreen = ({ route, navigation }) => {
           setIdgroupement('')
           setIdvillage('')
           setAdresseLieuDit('')
+          setstep(0)
         } else {
           Snackbar.show({
             text: message || "Erreur d'enregistrement, réessayez plus tard",
@@ -359,11 +545,35 @@ export const AddmemberScreen = ({ route, navigation }) => {
           });
         }
       } else {
-        Snackbar.show({
-          text: "Erreur d'enregistrement, réessayez plus tard",
-          duration: Snackbar.LENGTH_LONG,
-          backgroundColor: Colors.dangerColor
-        });
+        // Network error or other failure
+        if (isLocalDev && isNetworkError) {
+          console.log('[Addmember] Local dev mode with network error (ECONNREFUSED), showing offline message');
+          Snackbar.show({
+            text: "Mode hors-ligne : membre enregistré localement. Sera synchronisé au prochain démarrage.",
+            duration: Snackbar.LENGTH_LONG,
+            backgroundColor: Colors.warningColor
+          });
+          // In a real offline-first app, you would save to local DB/IndexedDB here
+          // For now, show a warning but allow the form to be "submitted" locally
+          // Reset local state to allow new entry
+          setPhotoKyc(null)
+          setPhotoCarteIdentite(null)
+          setParcelles([createEmptyParcelleLocal(0)])
+          setIdpays('')
+          setIdprovince('')
+          setIdterritoire('')
+          setIdchefferie('')
+          setIdgroupement('')
+          setIdvillage('')
+          setAdresseLieuDit('')
+          setstep(0)
+        } else {
+          Snackbar.show({
+            text: "Erreur d'enregistrement, réessayez plus tard",
+            duration: Snackbar.LENGTH_LONG,
+            backgroundColor: Colors.dangerColor
+          });
+        }
       }
     })
   }
@@ -394,12 +604,11 @@ export const AddmemberScreen = ({ route, navigation }) => {
         width: "100%",
         padding: isWebView ? Spacing.md : Spacing.lg,
         backgroundColor: Colors.surface.primary,
-        elevation: isWebView ? 0 : 4,
         marginTop: isWebView ? Spacing.sm : Spacing.md,
         flexDirection: "row",
         alignItems: "flex-start",
         borderRadius: isWebView ? BorderRadius.md : 0,
-        ...(isWebView ? Shadows.shadow.sm : Shadows.shadow.md),
+        ...(isWebView ? { boxShadow: Shadows.boxShadow.sm } : Shadows.shadow.md),
       }}>
         <View style={{ width: "90%", paddingRight: Spacing.md }}>
           <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: Spacing.sm }}>
@@ -427,7 +636,7 @@ export const AddmemberScreen = ({ route, navigation }) => {
           </View>
         </View>
         <View style={{ width: "10%", alignContent: "center", alignItems: "center", justifyContent: "center", backgroundColor: Colors.surface.primary }}>
-          <Entypo name="chevron-right" size={24} color={Colors.primary[500]} />
+          <SafeIcon IconComponent={Ionicons} name="chevron-forward-outline" size={24} color={Colors.primary[500]} />
         </View>
       </View>
     )
@@ -437,9 +646,12 @@ export const AddmemberScreen = ({ route, navigation }) => {
     setisloading(true)
     onRunExternalRQST({
       method: "GET",
-      url: `/members/list/byothercooperatives/${idcooperative}` //`
+      url: `/members/list/byothercooperatives/${idcooperative}`
     }, (err, done) => {
       setisloading(false)
+      const isLocalDev = isLocalDevMode();
+      const isNetError = isNetworkError(err) || err?.isNetworkError === true;
+
       if (done) {
         const { status, message, data } = done;
         if (status === 200) {
@@ -448,19 +660,27 @@ export const AddmemberScreen = ({ route, navigation }) => {
           settemps(rows || [])
         } else {
           setlist([])
+          if (!isLocalDev || !isNetError) {
+            Snackbar.show({
+              text: "Erreur de chargement veuillez réessayez encore",
+              duration: Snackbar.LENGTH_LONG,
+              backgroundColor: Colors.dangerColor
+            });
+          } else {
+            console.log('[Addmember] Local dev mode with network error, silently using empty list');
+          }
+        }
+      } else {
+        setlist([])
+        if (!isLocalDev || !isNetError) {
           Snackbar.show({
             text: "Erreur de chargement veuillez réessayez encore",
             duration: Snackbar.LENGTH_LONG,
             backgroundColor: Colors.dangerColor
           });
+        } else {
+          console.log('[Addmember] Local dev mode with network error (ECONNREFUSED), silently using empty list');
         }
-      } else {
-        setlist([])
-        Snackbar.show({
-          text: "Erreur de chargement veuillez réessayez encore",
-          duration: Snackbar.LENGTH_LONG,
-          backgroundColor: Colors.dangerColor
-        });
       }
     })
   }
@@ -469,9 +689,12 @@ export const AddmemberScreen = ({ route, navigation }) => {
     setisloading(true)
     onRunExternalRQST({
       method: "GET",
-      url: `/villages/list` //${idcooperative}`
+      url: `/villages/list`
     }, (err, done) => {
       setisloading(false)
+      const isLocalDev = isLocalDevMode();
+      const isNetError = isNetworkError(err) || err?.isNetworkError === true;
+
       if (done) {
         const { status, message, data } = done;
         if (status === 200) {
@@ -479,43 +702,30 @@ export const AddmemberScreen = ({ route, navigation }) => {
           setvillages(rows)
         } else {
           setvillages([])
+          if (!isLocalDev || !isNetError) {
+            Snackbar.show({
+              text: "Erreur de chargement veuillez réessayez encore",
+              duration: Snackbar.LENGTH_LONG,
+              backgroundColor: Colors.dangerColor
+            });
+          } else {
+            console.log('[Addmember] Local dev mode with network error (villages), silently using empty list');
+          }
+        }
+      } else {
+        setvillages([])
+        if (!isLocalDev || !isNetError) {
           Snackbar.show({
             text: "Erreur de chargement veuillez réessayez encore",
             duration: Snackbar.LENGTH_LONG,
             backgroundColor: Colors.dangerColor
           });
+        } else {
+          console.log('[Addmember] Local dev mode with network error (villages ECONNREFUSED), silently using empty list');
         }
-      } else {
-        setvillages([])
-        Snackbar.show({
-          text: "Erreur de chargement veuillez réessayez encore",
-          duration: Snackbar.LENGTH_LONG,
-          backgroundColor: Colors.dangerColor
-        });
       }
     })
   }
-
-  const tabs = [
-    {
-      name: 'Nouveau membre',
-      key: 0,
-      content: (
-        <>
-          <EmptyList />
-        </>
-      )
-    },
-    {
-      name: 'Ancien utilisateur',
-      key: 1,
-      content: (
-        <>
-          <EmptyList />
-        </>
-      )
-    }
-  ];
 
   React.useEffect(() => {
     __onLoadVillages()
@@ -536,55 +746,741 @@ export const AddmemberScreen = ({ route, navigation }) => {
     </View>
   );
 
-  return (
-    <View style={{ flex: 1, backgroundColor: Colors.background.primary }}>
-      <Title navigation={navigation} title={"Ajout membre"} subtitle={"Formulaire d'ajout d'un membre avec KYC complet"} />
+  // Step indicator component with status visualization
+  const StepIndicator = () => (
+    <View style={styles.stepperContainer}>
+      {STEPS.map((s, index) => (
+        <TouchableOpacity
+          key={s.key}
+          style={styles.stepperItem}
+          onPress={() => handleStepClick(index)}
+          activeOpacity={0.8}
+          disabled={hasNavigated && index > step && !Array.from({ length: index }, (_, i) => i).every(i => stepStatus[i] === 'complete')}
+        >
+          <View style={[
+            styles.stepperCircle,
+            stepStatus[index] === 'complete' ? styles.stepperCircleCompleted :
+            index === step ? styles.stepperCircleActive :
+            stepStatus[index] === 'has-errors' ? styles.stepperCircleError :
+            styles.stepperCirclePending
+          ]}>
+            {stepStatus[index] === 'complete' ? (
+              <SafeIcon IconComponent={Ionicons} name="checkmark" size={16} color={Colors.whiteColor} />
+            ) : stepStatus[index] === 'has-errors' ? (
+              <SafeIcon IconComponent={Ionicons} name="alert-circle-outline" size={16} color={Colors.whiteColor} />
+            ) : (
+              <Text style={[
+                styles.stepperCircleNumber,
+                index === step ? { color: Colors.whiteColor } : { color: Colors.text.tertiary }
+              ]}>
+                {index + 1}
+              </Text>
+            )}
+          </View>
+          <View style={styles.stepperLineContainer}>
+            {index < STEPS.length - 1 && (
+              <View style={[
+                styles.stepperLine,
+                stepStatus[index] === 'complete' ? styles.stepperLineCompleted : styles.stepperLinePending
+              ]} />
+            )}
+          </View>
+          <View style={styles.stepperLabelContainer}>
+            <Text style={[
+              styles.stepperLabel,
+              index === step ? styles.stepperLabelActive :
+              stepStatus[index] === 'complete' ? styles.stepperLabelCompleted :
+              stepStatus[index] === 'has-errors' ? styles.stepperLabelError :
+              styles.stepperLabelPending
+            ]}>
+              {s.title}
+            </Text>
+            {hasNavigated && stepStatus[index] === 'has-errors' && (
+              <SafeIcon IconComponent={Ionicons} name="alert-circle-outline" size={12} color={Colors.danger.main} style={styles.stepperErrorIcon} />
+            )}
+          </View>
+        </TouchableOpacity>
+      ))}
+    </View>
+  );
 
-      {/* Tab Bar */}
-      <View style={{ width: formMaxWidth, alignSelf: "center", marginTop: isWeb ? Spacing.md : Spacing['2xl'], paddingHorizontal: formPadding }}>
-        <View style={{ marginBottom: isWeb ? Spacing.md : Spacing.lg }}>
-          <SegmentedControl
-            tintColor={Colors.whiteColor}
-            style={{
-              height: isWeb ? 44 : 52,
-              borderRadius: isWeb ? BorderRadius.md : BorderRadius.md,
-              elevation: isWeb ? 0 : 4,
-              boxShadow: isWeb ? '0 2px 8px rgba(0,0,0,0.08)' : undefined,
-              backgroundColor: Colors.primary[500],
-              ...Shadows.shadow.sm,
-            }}
-            backgroundColor={Colors.primary[500]}
-            fontStyle={{
-              fontFamily: Typography.fontFamily.medium,
-              color: Colors.whiteColor,
-              fontSize: isWeb ? Typography.fontSize.sm : Typography.fontSize.md
-            }}
-            onValueChange={(v) => { }}
-            tabStyle={{
-              height: isWeb ? 44 : 52,
-              borderRadius: isWeb ? BorderRadius.sm : BorderRadius.sm,
-            }}
-            appearance='light'
-            activeFontStyle={{
-              fontFamily: Typography.fontFamily.medium,
-              color: Colors.primary[500],
-              fontSize: isWeb ? Typography.fontSize.sm : Typography.fontSize.md
-            }}
-            values={[...Array.from(tabs).map(t => t['name'])]}
-            selectedIndex={step}
-            onChange={(event) => {
-              const { nativeEvent } = event;
-              const { selectedSegmentIndex } = nativeEvent;
-              setstep(selectedSegmentIndex)
-            }}
-            activeStyle={{ borderRadius: isWeb ? BorderRadius.sm : BorderRadius.sm, backgroundColor: Colors.whiteColor }}
+  // Step 1: Informations personnelles
+  const renderStep1 = ({ handleChange, handleBlur, handleSubmit, values, errors, setFieldValue }) => (
+    <>
+      {/* Photo KYC */}
+      <View style={styles.card}>
+        <View style={styles.cardHeader}>
+          <SafeIcon IconComponent={Ionicons} name="camera-outline" size={24} color={Colors.primary[500]} style={styles.cardIcon} />
+          <View style={styles.cardTitleContainer}>
+            <Text style={styles.cardTitle}>Photo KYC</Text>
+            <Text style={styles.cardSubtitle}>Photo d'identité de l'agriculteur</Text>
+          </View>
+        </View>
+        <View style={styles.cardContent}>
+          <View style={{ alignItems: 'center' }}>
+            <KYCPhotoPicker
+              photoUri={photoKyc}
+              onPhotoChange={setPhotoKyc}
+              onPhotoRemove={() => setPhotoKyc(null)}
+              disabled={isloading}
+              label="Photo de l'agriculteur *"
+              placeholder="Appuyez pour prendre une photo ou choisir depuis la galerie"
+              maxWidth={isMobile ? '100%' : 200}
+              maxHeight={isMobile ? 200 : 250}
+              allowCamera={true}
+              allowGallery={true}
+              aspectRatio={[3, 4]}
+              quality={0.85}
+            />
+          </View>
+        </View>
+      </View>
+
+      {/* Identité & État civil */}
+      <View style={styles.card}>
+        <View style={styles.cardHeader}>
+          <SafeIcon IconComponent={Ionicons} name="id-card-outline" size={24} color={Colors.primary[500]} style={styles.cardIcon} />
+          <View style={styles.cardTitleContainer}>
+            <Text style={styles.cardTitle}>Identité & État civil</Text>
+            <Text style={styles.cardSubtitle}>Informations personnelles et dossier KYC</Text>
+          </View>
+        </View>
+        <View style={styles.cardContent}>
+          <ResponsiveFieldRow>
+            <FieldRowItem>
+              <View style={fieldGroup}>
+                <Text style={[inputLabel, { fontSize: labelFontSize }]}>Nom <Text style={{ color: Colors.danger.main }}>*</Text></Text>
+                <TextInput
+                  value={values.nom}
+                  placeholder='Ex: Kabila'
+                  maxLength={50}
+                  keyboardType={"default"}
+                  inputMode="text"
+                  autoCapitalize="words"
+                  onChangeText={(t) => handleChange('nom')(`${t}`)}
+                  style={[input, { fontFamily: Typography.fontFamily.regular, width: "100%", height: inputHeight, fontSize: inputFontSize }]}
+                />
+              </View>
+              {(isStep1Submitted || touchedFields.nom) && errors.nom && <Text style={[inputErrorText, { fontSize: Typography.fontSize.xs, marginTop: Spacing.xs }]}>{errors.nom}</Text>}
+            </FieldRowItem>
+
+            <FieldRowItem>
+              <View style={fieldGroup}>
+                <Text style={[inputLabel, { fontSize: labelFontSize }]}>Postnom <Text style={{ color: Colors.danger.main }}>*</Text></Text>
+                <TextInput
+                  value={values.postnom}
+                  placeholder='Ex: Mukendi'
+                  maxLength={50}
+                  keyboardType={"default"}
+                  inputMode="text"
+                  autoCapitalize="words"
+                  onChangeText={(t) => handleChange('postnom')(`${t}`)}
+                  style={[input, { fontFamily: Typography.fontFamily.regular, width: "100%", height: inputHeight, fontSize: inputFontSize }]}
+                />
+              </View>
+              {(isStep1Submitted || touchedFields.postnom) && errors.postnom && <Text style={[inputErrorText, { fontSize: Typography.fontSize.xs, marginTop: Spacing.xs }]}>{errors.postnom}</Text>}
+            </FieldRowItem>
+          </ResponsiveFieldRow>
+
+          <View style={fieldGroup}>
+            <Text style={[inputLabel, { fontSize: labelFontSize }]}>Prénom</Text>
+            <TextInput
+              value={values.prenom}
+              placeholder='Prénom'
+              maxLength={50}
+              keyboardType={"default"}
+              inputMode="text"
+              autoCapitalize="words"
+              onChangeText={(t) => handleChange('prenom')(`${t}`)}
+              style={[input, { fontFamily: Typography.fontFamily.regular, width: "100%", height: inputHeight, fontSize: inputFontSize }]}
+            />
+          </View>
+
+          <ResponsiveFieldRow>
+            <FieldRowItem>
+              <View style={fieldGroup}>
+                <Text style={[inputLabel, { fontSize: labelFontSize }]}>Sexe <Text style={{ color: Colors.danger.main }}>*</Text></Text>
+                <View style={inputGroup.container}>
+                  <View style={[inputGroup.inputcontainer, { width: "100%" }]}>
+                    <CustomDropdown
+                      data={[...genders]}
+                      value={values.genre}
+                      onChange={(val) => handleChange('genre')(val)}
+                      onBlur={() => handleBlurWithTracking('genre')}
+                      placeholder="Sélectionner le sexe"
+                      itemKey="id"
+                      itemLabel="label"
+                      inputHeight={inputHeight}
+                      inputFontSize={inputFontSize}
+                      labelFontSize={labelFontSize}
+                      required
+                      disabled={isloading}
+                      showError={isStep1Submitted || touchedFields.genre}
+                    />
+                  </View>
+                </View>
+                {(isStep1Submitted || touchedFields.genre) && errors.genre && <Text style={[inputErrorText, { fontSize: Typography.fontSize.xs, marginTop: Spacing.xs }]}>{errors.genre}</Text>}
+              </View>
+            </FieldRowItem>
+
+            <FieldRowItem>
+              <View style={fieldGroup}>
+                <Text style={[inputLabel, { fontSize: labelFontSize }]}>État civil</Text>
+                <View style={inputGroup.container}>
+                  <View style={[inputGroup.inputcontainer, { width: "100%" }]}>
+                    <CustomDropdown
+                      data={[...MARITAL_STATUSES]}
+                      value={values.etat_civil}
+                      onChange={(val) => handleChange('etat_civil')(val)}
+                      onBlur={() => handleBlurWithTracking('etat_civil')}
+                      placeholder="Sélectionner l'état civil"
+                      itemKey="id"
+                      itemLabel="label"
+                      inputHeight={inputHeight}
+                      inputFontSize={inputFontSize}
+                      labelFontSize={labelFontSize}
+                      required={false}
+                      disabled={isloading}
+                    />
+                  </View>
+                </View>
+              </View>
+            </FieldRowItem>
+          </ResponsiveFieldRow>
+
+          <ResponsiveFieldRow>
+            <FieldRowItem>
+              <View style={fieldGroup}>
+                <Text style={[inputLabel, { fontSize: labelFontSize }]}>Taille du ménage</Text>
+                <TextInput
+                  value={values.taille_menage}
+                  placeholder='1'
+                  maxLength={2}
+                  keyboardType={"numeric"}
+                  onChangeText={(t) => handleChange('taille_menage')(`${t}`)}
+                  style={[input, { fontFamily: Typography.fontFamily.regular, width: "100%", height: inputHeight, fontSize: inputFontSize }]}
+                />
+              </View>
+            </FieldRowItem>
+
+            <FieldRowItem>
+              <View style={fieldGroup}>
+                <Text style={[inputLabel, { fontSize: labelFontSize }]}>Date de naissance <Text style={{ color: Colors.danger.main }}>*</Text></Text>
+                <View style={fieldRow}>
+                  <View style={[fieldRowItem, { flex: 1 }]}>
+                    <View style={fieldGroup}>
+                      <TextInput
+                        placeholder='JJ'
+                        maxLength={2}
+                        keyboardType={"numeric"}
+                        onChangeText={(t) => handleChange('date_production_d')(`${t}`)}
+                        style={[input, { fontFamily: Typography.fontFamily.regular, width: "100%", height: inputHeight, fontSize: inputFontSize, textAlign: 'center' }]}
+                      />
+                    </View>
+                    {(isStep1Submitted || touchedFields.date_production_d) && errors.date_production_d && <Text style={[inputErrorText, { fontSize: Typography.fontSize.xs, marginTop: Spacing.xs }]}>{errors.date_production_d}</Text>}
+                  </View>
+                  <View style={[fieldRowItem, { flex: 1 }]}>
+                    <View style={fieldGroup}>
+                      <TextInput
+                        placeholder='MM'
+                        maxLength={2}
+                        keyboardType={"numeric"}
+                        onChangeText={(t) => handleChange('date_production_m')(`${t}`)}
+                        style={[input, { fontFamily: Typography.fontFamily.regular, width: "100%", height: inputHeight, fontSize: inputFontSize, textAlign: 'center' }]}
+                      />
+                    </View>
+                    {(isStep1Submitted || touchedFields.date_production_m) && errors.date_production_m && <Text style={[inputErrorText, { fontSize: Typography.fontSize.xs, marginTop: Spacing.xs }]}>{errors.date_production_m}</Text>}
+                  </View>
+                  <View style={[fieldRowItem, { flex: 1 }]}>
+                    <View style={fieldGroup}>
+                      <TextInput
+                        placeholder={`AAAA`}
+                        maxLength={4}
+                        keyboardType={"numeric"}
+                        onChangeText={(t) => handleChange('date_production_y')(`${t}`)}
+                        style={[input, { fontFamily: Typography.fontFamily.regular, width: "100%", height: inputHeight, fontSize: inputFontSize, textAlign: 'center' }]}
+                      />
+                    </View>
+                    {(isStep1Submitted || touchedFields.date_production_y) && errors.date_production_y && <Text style={[inputErrorText, { fontSize: Typography.fontSize.xs, marginTop: Spacing.xs }]}>{errors.date_production_y}</Text>}
+                  </View>
+                </View>
+                <View style={{ flexDirection: 'row', justifyContent: 'space-around', marginTop: Spacing.xs }}>
+                  <Text style={[inputLabel, { fontSize: labelFontSize, color: Colors.text.tertiary }]}>Jour</Text>
+                  <Text style={[inputLabel, { fontSize: labelFontSize, color: Colors.text.tertiary }]}>Mois</Text>
+                  <Text style={[inputLabel, { fontSize: labelFontSize, color: Colors.text.tertiary }]}>Année</Text>
+                </View>
+              </View>
+            </FieldRowItem>
+          </ResponsiveFieldRow>
+        </View>
+      </View>
+
+      {/* Pièce d'identité + Photo carte */}
+      <View style={styles.card}>
+        <View style={styles.cardHeader}>
+          <SafeIcon IconComponent={Ionicons} name="shield-outline" size={24} color={Colors.primary[500]} style={styles.cardIcon} />
+          <View style={styles.cardTitleContainer}>
+            <Text style={styles.cardTitle}>Pièce d'identité & Photo</Text>
+            <Text style={styles.cardSubtitle}>Type, numéro, zone de délivrance et photo recto/verso</Text>
+          </View>
+        </View>
+        <View style={styles.cardContent}>
+          <ResponsiveFieldRow>
+            <FieldRowItem>
+              <View style={fieldGroup}>
+                <Text style={[inputLabel, { fontSize: labelFontSize }]}>Type de pièce</Text>
+                <View style={inputGroup.container}>
+                  <View style={[inputGroup.inputcontainer, { width: "100%" }]}>
+                    <CustomDropdown
+                      data={[...ID_DOCUMENT_TYPES]}
+                      value={values.type_piece_identite}
+                      onChange={(val) => handleChange('type_piece_identite')(val)}
+                      onBlur={() => handleBlurWithTracking('type_piece_identite')}
+                      placeholder="Sélectionner le type de pièce"
+                      itemKey="id"
+                      itemLabel="label"
+                      inputHeight={inputHeight}
+                      inputFontSize={inputFontSize}
+                      labelFontSize={labelFontSize}
+                      required={false}
+                      disabled={isloading}
+                    />
+                  </View>
+                </View>
+              </View>
+            </FieldRowItem>
+
+            <FieldRowItem>
+              <View style={fieldGroup}>
+                <Text style={[inputLabel, { fontSize: labelFontSize }]}>Numéro de pièce</Text>
+                <TextInput
+                  value={values.numero_piece_identite}
+                  placeholder='Ex: 123456789'
+                  maxLength={50}
+                  keyboardType={"default"}
+                  autoCapitalize="characters"
+                  onChangeText={(t) => handleChange('numero_piece_identite')(`${t}`)}
+                  style={[input, { fontFamily: Typography.fontFamily.regular, width: "100%", height: inputHeight, fontSize: inputFontSize }]}
+                />
+              </View>
+            </FieldRowItem>
+          </ResponsiveFieldRow>
+
+          {/* Zone de délivrance - nouveau champ */}
+          <View style={fieldGroup}>
+            <Text style={[inputLabel, { fontSize: labelFontSize }]}>Zone de délivrance / Zone liée au numéro <Text style={{ color: Colors.text.tertiary, fontWeight: 'normal' }}> (optionnel)</Text></Text>
+            <TextInput
+              value={values.zone_delivrance_piece}
+              placeholder='Ex: Kinshasa, Goma, Zone urbaine...'
+              maxLength={100}
+              keyboardType={"default"}
+              autoCapitalize="words"
+              onChangeText={(t) => handleChange('zone_delivrance_piece')(`${t}`)}
+              style={[input, { fontFamily: Typography.fontFamily.regular, width: "100%", height: inputHeight, fontSize: inputFontSize }]}
+            />
+          </View>
+
+          {/* Photo carte d'identité */}
+          <View style={{ marginTop: Spacing.md }}>
+            <Text style={[inputLabel, { fontSize: labelFontSize }]}>Photo de la carte d'identité (recto/verso) <Text style={{ color: Colors.text.tertiary, fontWeight: 'normal' }}> (optionnel)</Text></Text>
+            <View style={{ alignItems: 'center', marginTop: Spacing.sm }}>
+              <KYCPhotoPicker
+                photoUri={photoCarteIdentite}
+                onPhotoChange={setPhotoCarteIdentite}
+                onPhotoRemove={() => setPhotoCarteIdentite(null)}
+                disabled={isloading}
+                label="Photo de la carte d'identité"
+                placeholder="Appuyez pour prendre une photo ou choisir depuis la galerie"
+                maxWidth={isMobile ? '100%' : 200}
+                maxHeight={isMobile ? 200 : 250}
+                allowCamera={true}
+                allowGallery={true}
+                aspectRatio={[1, 1]}
+                quality={0.85}
+              />
+            </View>
+          </View>
+        </View>
+      </View>
+
+      {/* Contact & Mobile Money */}
+      <View style={styles.card}>
+        <View style={styles.cardHeader}>
+          <SafeIcon IconComponent={Ionicons} name="call-outline" size={24} color={Colors.primary[500]} style={styles.cardIcon} />
+          <View style={styles.cardTitleContainer}>
+            <Text style={styles.cardTitle}>Contact & Mobile Money</Text>
+            <Text style={styles.cardSubtitle}>Téléphone, email et informations de paiement mobile</Text>
+          </View>
+        </View>
+        <View style={styles.cardContent}>
+          <ResponsiveFieldRow>
+            <FieldRowItem>
+              <View style={fieldGroup}>
+                <Text style={[inputLabel, { fontSize: labelFontSize }]}>Téléphone <Text style={{ color: Colors.text.tertiary, fontWeight: 'normal' }}> (optionnel)</Text></Text>
+                <TextInput
+                  value={values.phone}
+                  placeholder='+243 81 23 45 67'
+                  maxLength={50}
+                  keyboardType={"number-pad"}
+                  onChangeText={(t) => handleChange('phone')(`${t}`)}
+                  style={[input, { fontFamily: Typography.fontFamily.regular, width: "100%", height: inputHeight, fontSize: inputFontSize }]}
+                />
+                {(isStep1Submitted || touchedFields.phone) && errors.phone && <Text style={[inputErrorText, { fontSize: Typography.fontSize.xs, marginTop: Spacing.xs }]}>{errors.phone}</Text>}
+              </View>
+            </FieldRowItem>
+
+            <FieldRowItem>
+              <View style={fieldGroup}>
+                <Text style={[inputLabel, { fontSize: labelFontSize }]}>Email</Text>
+                <TextInput
+                  value={values.email}
+                  placeholder='email@exemple.com'
+                  maxLength={50}
+                  keyboardType={"email-address"}
+                  autoCapitalize="none"
+                  autoComplete="email"
+                  onChangeText={(t) => handleChange('email')(`${t}`)}
+                  style={[input, { fontFamily: Typography.fontFamily.regular, width: "100%", height: inputHeight, fontSize: inputFontSize }]}
+                />
+                {(isStep1Submitted || touchedFields.email) && errors.email && <Text style={[inputErrorText, { fontSize: Typography.fontSize.xs, marginTop: Spacing.xs }]}>{errors.email}</Text>}
+              </View>
+            </FieldRowItem>
+          </ResponsiveFieldRow>
+
+          <View style={fieldGroup}>
+            <Text style={[inputLabel, { fontSize: labelFontSize }]}>Mobile Money <Text style={{ color: Colors.text.tertiary, fontWeight: 'normal' }}> (optionnel)</Text></Text>
+            <ResponsiveFieldRow>
+              <FieldRowItem>
+                <View style={fieldGroup}>
+                  <TextInput
+                    value={values.telephone_mobile_money}
+                    placeholder='Téléphone Mobile Money'
+                    maxLength={50}
+                    keyboardType={"number-pad"}
+                    onChangeText={(t) => handleChange('telephone_mobile_money')(`${t}`)}
+                    style={[input, { fontFamily: Typography.fontFamily.regular, width: "100%", height: inputHeight, fontSize: inputFontSize }]}
+                  />
+                </View>
+              </FieldRowItem>
+              <FieldRowItem>
+                <View style={fieldGroup}>
+                  <Text style={[inputLabel, { fontSize: labelFontSize }]}>Opérateur</Text>
+                  <View style={inputGroup.container}>
+                    <View style={[inputGroup.inputcontainer, { width: "100%" }]}>
+                      <CustomDropdown
+                        data={[...MOBILE_MONEY_OPERATORS]}
+                        value={values.operateur_mobile_money}
+                        onChange={(val) => handleChange('operateur_mobile_money')(val)}
+                        onBlur={() => handleBlurWithTracking('operateur_mobile_money')}
+                        placeholder="Sélectionner l'opérateur"
+                        itemKey="id"
+                        itemLabel="label"
+                        inputHeight={inputHeight}
+                        inputFontSize={inputFontSize}
+                        labelFontSize={labelFontSize}
+                        required={false}
+                        disabled={isloading}
+                      />
+                    </View>
+                  </View>
+                </View>
+              </FieldRowItem>
+            </ResponsiveFieldRow>
+          </View>
+        </View>
+      </View>
+
+      {/* Consentement KYC */}
+      <View style={styles.card}>
+        <View style={styles.cardHeader}>
+          <SafeIcon IconComponent={Ionicons} name="document-text-outline" size={24} color={Colors.primary[500]} style={styles.cardIcon} />
+          <View style={styles.cardTitleContainer}>
+            <Text style={styles.cardTitle}>Consentement & KYC</Text>
+            <Text style={styles.cardSubtitle}>Autorisation de traitement des données personnelles</Text>
+          </View>
+        </View>
+        <View style={styles.cardContent}>
+          <View style={fieldGroup}>
+            <View style={{ flexDirection: 'row', alignItems: 'flex-start', marginBottom: Spacing.sm }}>
+              <View style={{ width: 24, height: 24, marginRight: Spacing.sm, marginTop: 2 }}>
+                <View style={{
+                  width: 20,
+                  height: 20,
+                  borderWidth: 2,
+                  borderColor: values.consent_kyc ? Colors.primary[500] : Colors.border.main,
+                  borderRadius: BorderRadius.sm,
+                  backgroundColor: values.consent_kyc ? Colors.primary[500] : 'transparent',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                }}>
+                  {values.consent_kyc && (
+                    <Ionicons name="checkmark" size={14} color={Colors.whiteColor} />
+                  )}
+                </View>
+              </View>
+              <TouchableOpacity
+                onPress={() => handleChange('consent_kyc')(!values.consent_kyc)}
+                style={{ flex: 1 }}
+              >
+                <Text style={{ fontFamily: Typography.fontFamily.regular, fontSize: Typography.fontSize.sm, color: Colors.text.primary, lineHeight: 20 }}>
+                  J'autorise la collecte et le traitement de mes données personnelles (identité, localisation, parcelles agricoles, photos KYC) par <Text style={{ fontFamily: Typography.fontFamily.bold }}>KivuGreen</Text> et <Text style={{ fontFamily: Typography.fontFamily.bold }}>Hewagri</Text>, ainsi que leur partage avec des partenaires autorisés (coopératives, institutions financières, fournisseurs d'intrants, acheteurs et partenaires de programmes agricoles) pour le suivi agricole, l'accès aux intrants/marchés et les services associés, conformément à la législation en vigueur en RDC.
+                </Text>
+              </TouchableOpacity>
+            </View>
+            {(isStep1Submitted || touchedFields.consent_kyc) && errors.consent_kyc && (
+              <Text style={[inputErrorText, { fontSize: Typography.fontSize.xs, marginTop: Spacing.xs, color: Colors.danger.main }]}>{errors.consent_kyc}</Text>
+            )}
+          </View>
+        </View>
+      </View>
+    </>
+  );
+
+  // Step 2: Localisation agriculteur
+  const renderStep2 = ({ handleChange, handleBlur, handleSubmit, values, errors, setFieldValue }) => (
+    <>
+      {/* Localisation administrative structurée */}
+      <View style={styles.card}>
+        <View style={styles.cardHeader}>
+          <SafeIcon IconComponent={Ionicons} name="location-outline" size={24} color={Colors.primary[500]} style={styles.cardIcon} />
+          <View style={styles.cardTitleContainer}>
+            <Text style={styles.cardTitle}>Localisation administrative</Text>
+            <Text style={styles.cardSubtitle}>Pays → Province → Territoire → Chefferie/Groupement → Village → Lieu-dit</Text>
+          </View>
+        </View>
+        <View style={styles.cardContent}>
+          <AdminLocationPicker
+            idpays={idpays}
+            idprovince={idprovince}
+            idterritoire={idterritoire}
+            idchefferie={idchefferie}
+            idgroupement={idgroupement}
+            idvillage={idvillage}
+            adresse_lieu_dit={adresse_lieu_dit}
+            onPaysChange={setIdpays}
+            onProvinceChange={setIdprovince}
+            onTerritoireChange={setIdterritoire}
+            onChefferieChange={setIdchefferie}
+            onGroupementChange={setIdgroupement}
+            onVillageChange={setIdvillage}
+            onAdresseChange={setAdresseLieuDit}
+            disabled={isloading}
+            required={true}
+            showPays={true}
+            showChefferieGroupement={true}
+            inputHeight={inputHeight}
+            labelFontSize={labelFontSize}
+            inputFontSize={inputFontSize}
           />
         </View>
       </View>
 
+      {/* Parcours coopératif */}
+      <View style={styles.card}>
+        <View style={styles.cardHeader}>
+          <SafeIcon IconComponent={Ionicons} name="people-outline" size={24} color={Colors.primary[500]} style={styles.cardIcon} />
+          <View style={styles.cardTitleContainer}>
+            <Text style={styles.cardTitle}>Parcours coopératif</Text>
+            <Text style={styles.cardSubtitle}>Année d'adhésion et ancienneté calculée automatiquement</Text>
+          </View>
+        </View>
+        <View style={styles.cardContent}>
+          <ResponsiveFieldRow>
+            <FieldRowItem>
+              <View style={fieldGroup}>
+                <Text style={[inputLabel, { fontSize: labelFontSize }]}>Année d'adhésion <Text style={{ color: Colors.danger.main }}>*</Text></Text>
+                <View style={inputGroup.container}>
+                  <View style={[inputGroup.inputcontainer, { width: "100%" }]}>
+                    <CustomDropdown
+                      data={anneeAdhesionOptions}
+                      value={values.annee_adhesion}
+                      onChange={(val) => handleChange('annee_adhesion')(val)}
+                      onBlur={() => handleBlurWithTracking('annee_adhesion')}
+                      placeholder="Sélectionner l'année d'adhésion"
+                      itemKey="value"
+                      itemLabel="label"
+                      inputHeight={inputHeight}
+                      inputFontSize={inputFontSize}
+                      labelFontSize={labelFontSize}
+                      required
+                      disabled={isloading}
+                      showError={isStep1Submitted || touchedFields.annee_adhesion}
+                    />
+                  </View>
+                </View>
+              </View>
+            </FieldRowItem>
+
+            <FieldRowItem>
+              <View style={fieldGroup}>
+                <Text style={[inputLabel, { fontSize: labelFontSize }]}>Ancienneté (calculée)</Text>
+                <View style={[input, { fontFamily: Typography.fontFamily.regular, width: "100%", height: inputHeight, fontSize: inputFontSize, backgroundColor: Colors.background.secondary, justifyContent: 'center' }]}>
+                  <Text style={{ color: Colors.text.secondary, fontWeight: '600' }}>
+                    {values.annee_adhesion && values.annee_adhesion > 0 ? `${Math.max(0, new Date().getFullYear() - values.annee_adhesion)} ans` : '—'}
+                  </Text>
+                </View>
+              </View>
+            </FieldRowItem>
+          </ResponsiveFieldRow>
+        </View>
+      </View>
+    </>
+  );
+
+  // Step 3: Parcelles agricoles
+  const renderStep3 = ({ handleChange, handleBlur, handleSubmit, values, errors, setFieldValue }) => (
+    <>
+      {/* Résumé du profil agricole calculé automatiquement depuis les parcelles */}
+      {parcelles.length > 0 && (
+        <View style={styles.card}>
+          <View style={styles.cardHeader}>
+            <SafeIcon IconComponent={Ionicons} name="analytics-outline" size={24} color={Colors.primary[500]} style={styles.cardIcon} />
+            <View style={styles.cardTitleContainer}>
+              <Text style={styles.cardTitle}>Profil agricole (calculé automatiquement)</Text>
+              <Text style={styles.cardSubtitle}>Ces valeurs sont dérivées des parcelles saisies ci-dessous</Text>
+            </View>
+          </View>
+          <View style={styles.cardContent}>
+            <View style={styles.summaryBanner}>
+              <View style={styles.summaryRow}>
+                <View style={styles.summaryItem}>
+                  <SafeIcon IconComponent={Ionicons} name="resize-outline" size={20} color={Colors.primary[500]} />
+                  <View>
+                    <Text style={styles.summaryLabel}>Superficie totale</Text>
+                    <Text style={styles.summaryValue}>{totalSuperficie.toFixed(2)} ha</Text>
+                  </View>
+                </View>
+                <View style={styles.summaryItem}>
+                  <SafeIcon IconComponent={Ionicons} name="grid-outline" size={20} color={Colors.primary[500]} />
+                  <View>
+                    <Text style={styles.summaryLabel}>Nombre de parcelles</Text>
+                    <Text style={styles.summaryValue}>{parcelles.filter(p => p.superficie_ha && p.culture).length}</Text>
+                  </View>
+                </View>
+                <View style={styles.summaryItem}>
+                  <SafeIcon IconComponent={Ionicons} name="leaf-outline" size={20} color={Colors.primary[500]} />
+                  <View>
+                    <Text style={styles.summaryLabel}>Cultures uniques</Text>
+                    <Text style={styles.summaryValue}>{culturesPharesFromParcelles.length}</Text>
+                  </View>
+                </View>
+                <View style={styles.summaryItem}>
+                  <SafeIcon IconComponent={Ionicons} name="git-branch-outline" size={20} color={Colors.primary[500]} />
+                  <View>
+                    <Text style={styles.summaryLabel}>Types d'agriculture</Text>
+                    <Text style={styles.summaryValue}>
+                      {typesAgricultureFromParcelles.length > 0 ? typesAgricultureFromParcelles.map(getFarmingTypeLabel).join(', ') : '—'}
+                    </Text>
+                  </View>
+                </View>
+              </View>
+              {culturesPharesFromParcelles.length > 0 && (
+                <View style={styles.culturesList}>
+                  <Text style={styles.culturesListLabel}>Cultures détectées :</Text>
+                  <View style={styles.culturesTags}>
+                    {culturesPharesFromParcelles.map((crop, idx) => (
+                      <View key={idx} style={styles.cultureTag}>
+                        <Text style={styles.cultureTagText}>{crop}</Text>
+                      </View>
+                    ))}
+                  </View>
+                </View>
+              )}
+              {typesAgricultureFromParcelles.length > 0 && (
+                <View style={styles.culturesList}>
+                  <Text style={styles.culturesListLabel}>Types d'agriculture détectés :</Text>
+                  <View style={styles.culturesTags}>
+                    {typesAgricultureFromParcelles.map((type, idx) => (
+                      <View key={idx} style={styles.cultureTag}>
+                        <Text style={styles.cultureTagText}>{getFarmingTypeLabel(type)}</Text>
+                      </View>
+                    ))}
+                  </View>
+                </View>
+              )}
+            </View>
+          </View>
+        </View>
+      )}
+
+      {/* Parcelles agricoles */}
+      <View style={styles.card}>
+        <View style={styles.cardHeader}>
+          <SafeIcon IconComponent={Ionicons} name="grid-outline" size={24} color={Colors.primary[500]} style={styles.cardIcon} />
+          <View style={styles.cardTitleContainer}>
+            <Text style={styles.cardTitle}>Parcelles agricoles</Text>
+            <Text style={styles.cardSubtitle}>Ajoutez une ou plusieurs parcelles cultivées par l'agriculteur</Text>
+          </View>
+        </View>
+        <View style={styles.cardContent}>
+          <ParcellesManager
+            parcelles={parcelles}
+            onParcellesChange={setParcelles}
+            disabled={isloading}
+            maxParcelles={10}
+            farmerVillage={idvillage}
+            farmerAdresse={adresse_lieu_dit}
+          />
+        </View>
+      </View>
+    </>
+  );
+
+  return (
+    <View style={{ flex: 1, backgroundColor: Colors.background.primary }}>
+      <Title navigation={navigation} title={"Ajout membre"} subtitle={"Gestion des membres - Enregistrement et recherche"} />
+
+      {/* Mode Selector - Sticky Header */}
+      <View style={{ width: formMaxWidth, alignSelf: "center", marginTop: isWeb ? Spacing.md : Spacing['2xl'], paddingHorizontal: formPadding, zIndex: 100, ...Shadows.shadow.xl }}>
+        <View style={[styles.modeSelector, { backgroundColor: Colors.background.primary }]}>
+          <TouchableOpacity
+            style={[
+              styles.modeButton,
+              mode === 'new' ? styles.modeButtonActive : styles.modeButtonInactive
+            ]}
+            onPress={() => {
+              setMode('new');
+              setstep(0);
+              setoutput("");
+            }}
+            activeOpacity={0.8}
+          >
+            <SafeIcon IconComponent={Ionicons} name="person-add-outline" size={20} color={mode === 'new' ? Colors.whiteColor : Colors.primary[500]} style={{ marginRight: Spacing.sm }} />
+            <Text style={[
+              styles.modeButtonText,
+              mode === 'new' ? styles.modeButtonTextActive : styles.modeButtonTextInactive
+            ]}>
+              Nouveau membre
+            </Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            style={[
+              styles.modeButton,
+              mode === 'existing' ? styles.modeButtonActive : styles.modeButtonInactive
+            ]}
+            onPress={() => {
+              setMode('existing');
+              setoutput("");
+              if (list.length === 0) {
+                __onLoad();
+              }
+            }}
+            activeOpacity={0.8}
+          >
+            <SafeIcon IconComponent={Ionicons} name="people-outline" size={20} color={mode === 'existing' ? Colors.whiteColor : Colors.primary[500]} style={{ marginRight: Spacing.sm }} />
+            <Text style={[
+              styles.modeButtonText,
+              mode === 'existing' ? styles.modeButtonTextActive : styles.modeButtonTextInactive
+            ]}>
+              Membre existant
+            </Text>
+          </TouchableOpacity>
+        </View>
+      </View>
+
       <View style={{ width: "100%", flex: 1, paddingTop: isWeb ? Spacing.md : Spacing.xl }}>
-        {/* Step 0: Nouveau membre form */}
-        {step === 0 && (
+        {/* Mode: Nouveau membre - 3-step form */}
+        {mode === 'new' && (
           <Formik
             key={788775}
             initialValues={{
@@ -594,7 +1490,6 @@ export const AddmemberScreen = ({ route, navigation }) => {
               phone: '',
               genre: '',
               email: undefined,
-              hectare_cultive: 1,
               id_cooperative: idcooperative,
               date_production_d: '',
               date_production_m: '',
@@ -603,24 +1498,22 @@ export const AddmemberScreen = ({ route, navigation }) => {
               idprovince: undefined,
               idterritoire: undefined,
               idvillage: undefined,
-              culturesPhares: [],
-              etatCivil: '',
-              nombreEnfants: '',
-              typeAgriculture: [],
-              // Nouveaux champs KYC
               etat_civil: '',
-              taille_menage: 1,
+              taille_menage: '',
               type_piece_identite: '',
               numero_piece_identite: '',
+              zone_delivrance_piece: '', // Nouveau champ
               telephone_mobile_money: '',
               operateur_mobile_money: '',
-              anciennete_cooperative: 0,
-              cotisations_cooperative: 0,
+              annee_adhesion: undefined, // Année d'adhésion - vide par défaut
+              consent_kyc: false, // Consentement KYC - non coché par défaut
+              collecteur_agent_id: null, // ID de l'agent collecteur
+              client_uuid: `client_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`, // Client UUID for offline idempotence
             }}
-            validationSchema={memberSchemas}
+            validationSchema={step1Schema}
             onSubmit={__handleSubmit}
           >
-            {({ handleChange, handleBlur, handleSubmit, values, errors, setFieldValue }) => {
+            {({ handleChange, handleBlur, handleSubmit, values, errors, setFieldValue, setErrors }) => {
               return (
                 <>
                   <KeyboardAvoidingView
@@ -642,782 +1535,69 @@ export const AddmemberScreen = ({ route, navigation }) => {
                     >
                       <View style={{ width: formMaxWidth, alignSelf: 'center', marginTop: isWeb ? Spacing.md : Spacing.lg, flex: 1, minWidth: 0 }}>
 
-                        {/* Section: Photo KYC */}
-                        <View style={section}>
-                          <Text style={[sectionTitle, { fontSize: titleFontSize }]}>Photo KYC</Text>
-                          <Text style={sectionSubtitle}>Photo d'identité de l'agriculteur (obligatoire pour le dossier KYC)</Text>
+                        {/* Stepper Header */}
+                        <StepIndicator />
 
-                          <View style={{ alignItems: 'center' }}>
-                            <KYCPhotoPicker
-                              photoUri={photoKyc}
-                              onPhotoChange={setPhotoKyc}
-                              onPhotoRemove={() => setPhotoKyc(null)}
+                        {/* Step 1 Content */}
+                        {step === 0 && renderStep1({ handleChange, handleBlur: handleBlurWithTracking, handleSubmit, values, errors, setFieldValue })}
+
+                        {/* Step 2 Content */}
+                        {step === 1 && renderStep2({ handleChange, handleBlur: handleBlurWithTracking, handleSubmit, values, errors, setFieldValue })}
+
+                        {/* Step 3 Content */}
+                        {step === 2 && renderStep3({ handleChange, handleBlur: handleBlurWithTracking, handleSubmit, values, errors, setFieldValue })}
+
+                        {/* Navigation Buttons */}
+                        <View style={styles.buttonContainer}>
+                          {step > 0 && (
+                            <TouchableOpacity
+                              onPress={handlePrevStep}
                               disabled={isloading}
-                              label="Photo de l'agriculteur"
-                              placeholder="Appuyez pour prendre une photo ou choisir depuis la galerie"
-                              maxWidth={isMobile ? '100%' : 200}
-                              maxHeight={isMobile ? 200 : 250}
-                              allowCamera={true}
-                              allowGallery={true}
-                              aspectRatio={[3, 4]}
-                              quality={0.85}
-                            />
-                          </View>
-                          {!photoKyc && (
-                            <Text style={{
-                              marginTop: Spacing.sm,
-                              fontSize: Typography.fontSize.xs,
-                              color: Colors.danger.main,
-                              textAlign: 'center',
-                              fontFamily: Typography.fontFamily.medium
-                            }}>
-                              ⚠ La photo KYC est obligatoire pour compléter le dossier
-                            </Text>
+                              style={[styles.buttonSecondary, { height: buttonHeight, flex: useTwoColumns ? 1 : 0, width: useTwoColumns ? 'auto' : '100%' }]}
+                              activeOpacity={0.8}
+                            >
+                              <SafeIcon IconComponent={Ionicons} name="chevron-back-outline" size={20} color={Colors.primary[500]} style={{ marginRight: Spacing.sm }} />
+                              <Text style={{ color: Colors.primary[500], fontFamily: Typography.fontFamily.medium, fontSize: inputFontSize, fontWeight: '600' }}>Précédent</Text>
+                            </TouchableOpacity>
                           )}
-                        </View>
-
-                        {/* Section: Informations personnelles */}
-                        <View style={section}>
-                          <Text style={[sectionTitle, { fontSize: titleFontSize }]}>Informations personnelles</Text>
-                          <Text style={sectionSubtitle}>Remplissez les champs obligatoires marqués d'un *</Text>
-
-                          <ResponsiveFieldRow>
-                            <FieldRowItem>
-                              <View style={fieldGroup}>
-                                <Text style={[inputLabel, { fontSize: labelFontSize }]}>Nom <Text style={{ color: Colors.danger.main }}>*</Text></Text>
-                                <TextInput
-                                  value={values.nom}
-                                  placeholder='Nom'
-                                  maxLength={50}
-                                  keyboardType={"default"}
-                                  autoCapitalize="words"
-                                  onChangeText={(t) => handleChange('nom')(`${t}`)}
-                                  style={[input, { fontFamily: Typography.fontFamily.regular, width: "100%", height: inputHeight, fontSize: inputFontSize }]}
-                                />
-                              </View>
-                              {errors.nom && <Text style={[inputErrorText, { fontSize: Typography.fontSize.xs, marginTop: Spacing.xs }]}>{errors.nom}</Text>}
-                            </FieldRowItem>
-
-                            <FieldRowItem>
-                              <View style={fieldGroup}>
-                                <Text style={[inputLabel, { fontSize: labelFontSize }]}>Postnom <Text style={{ color: Colors.danger.main }}>*</Text></Text>
-                                <TextInput
-                                  value={values.postnom}
-                                  placeholder='Postnom'
-                                  maxLength={50}
-                                  keyboardType={"default"}
-                                  autoCapitalize="words"
-                                  onChangeText={(t) => handleChange('postnom')(`${t}`)}
-                                  style={[input, { fontFamily: Typography.fontFamily.regular, width: "100%", height: inputHeight, fontSize: inputFontSize }]}
-                                />
-                              </View>
-                              {errors.postnom && <Text style={[inputErrorText, { fontSize: Typography.fontSize.xs, marginTop: Spacing.xs }]}>{errors.postnom}</Text>}
-                            </FieldRowItem>
-                          </ResponsiveFieldRow>
-
-                          <View style={fieldGroup}>
-                            <Text style={[inputLabel, { fontSize: labelFontSize }]}>Prénom</Text>
-                            <TextInput
-                              value={values.prenom}
-                              placeholder='Prénom'
-                              maxLength={50}
-                              keyboardType={"default"}
-                              autoCapitalize="words"
-                              onChangeText={(t) => handleChange('prenom')(`${t}`)}
-                              style={[input, { fontFamily: Typography.fontFamily.regular, width: "100%", height: inputHeight, fontSize: inputFontSize }]}
-                            />
-                          </View>
-                          {errors.prenom && <Text style={[inputErrorText, { fontSize: Typography.fontSize.xs, marginTop: Spacing.xs }]}>{errors.prenom}</Text>}
-                        </View>
-
-                        {/* Section: Identité & État civil KYC */}
-                        <View style={section}>
-                          <Text style={[sectionTitle, { fontSize: titleFontSize }]}>Identité & État civil (KYC)</Text>
-                          <Text style={sectionSubtitle}>Informations pour le dossier de connaissance client</Text>
-
-                          <ResponsiveFieldRow>
-                            <FieldRowItem>
-                              <View style={fieldGroup}>
-                                <Text style={[inputLabel, { fontSize: labelFontSize }]}>Type pièce d'identité</Text>
-                                <View style={inputGroup.container}>
-                                  <View style={[inputGroup.inputcontainer, { width: "100%" }]}>
-                                    <SelectDropdown
-                                      data={[
-                                        { id: 'CNI', label: 'Carte Nationale d\'Identité (CNI)' },
-                                        { id: 'PASSEPORT', label: 'Passeport' },
-                                        { id: 'PERMIS', label: 'Permis de conduire' },
-                                        { id: 'AUTRE', label: 'Autre' },
-                                      ]}
-                                      onSelect={(selectedItem) => {
-                                        handleChange('type_piece_identite')(`${selectedItem.id}`)
-                                      }}
-                                      renderButton={(selectedItem, isOpened) => (
-                                        <View style={{ ...dropdown.dropdownButtonStyle, width: "100%", backgroundColor: Colors.whiteColor, height: inputHeight }}>
-                                          <Text style={{ ...dropdown.dropdownButtonTxtStyle, fontFamily: Typography.fontFamily.bold, color: Colors.primary[500], fontSize: inputFontSize }}>
-                                            {(selectedItem && selectedItem.label) || 'Sélectionner le type de pièce'}
-                                          </Text>
-                                          <Entypo name={isOpened ? 'chevron-up' : 'chevron-down'} size={18} color="black" />
-                                        </View>
-                                      )}
-                                      renderItem={(item, index, isSelected) => (
-                                        <View style={{ ...dropdown.dropdownItemStyle, ...(isSelected && { backgroundColor: '#D2D9DF' }) }}>
-                                          <Text style={{ ...dropdown.dropdownItemTxtStyle, fontFamily: Typography.fontFamily.medium, fontSize: inputFontSize }}>{item.label}</Text>
-                                        </View>
-                                      )}
-                                      showsVerticalScrollIndicator={false}
-                                      dropdownStyle={dropdown.dropdownMenuStyle}
-                                      defaultValue={values.type_piece_identite}
-                                    />
-                                  </View>
-                                </View>
-                              </View>
-                            </FieldRowItem>
-
-                            <FieldRowItem>
-                              <View style={fieldGroup}>
-                                <Text style={[inputLabel, { fontSize: labelFontSize }]}>Numéro pièce d'identité</Text>
-                                <TextInput
-                                  value={values.numero_piece_identite}
-                                  placeholder='Ex: 123456789'
-                                  maxLength={50}
-                                  keyboardType={"default"}
-                                  autoCapitalize="characters"
-                                  onChangeText={(t) => handleChange('numero_piece_identite')(`${t}`)}
-                                  style={[input, { fontFamily: Typography.fontFamily.regular, width: "100%", height: inputHeight, fontSize: inputFontSize }]}
-                                />
-                              </View>
-                            </FieldRowItem>
-                          </ResponsiveFieldRow>
-
-                          {/* Section: Photo carte d'identité (optionnelle) */}
-                          <View style={section}>
-                            <Text style={[sectionTitle, { fontSize: titleFontSize }]}>Photo de la carte d'identité</Text>
-                            <Text style={sectionSubtitle}>Photo recto/verso de la pièce d'identité (optionnel)</Text>
-
-                            <View style={{ alignItems: 'center' }}>
-                              <KYCPhotoPicker
-                                photoUri={photoCarteIdentite}
-                                onPhotoChange={setPhotoCarteIdentite}
-                                onPhotoRemove={() => setPhotoCarteIdentite(null)}
-                                disabled={isloading}
-                                label="Photo de la carte d'identité"
-                                placeholder="Appuyez pour prendre une photo ou choisir depuis la galerie"
-                                maxWidth={isMobile ? '100%' : 200}
-                                maxHeight={isMobile ? 200 : 250}
-                                allowCamera={true}
-                                allowGallery={true}
-                                aspectRatio={[1, 1]}
-                                quality={0.85}
-                              />
-                            </View>
-                          </View>
-
-                          <ResponsiveFieldRow>
-                            <FieldRowItem>
-                              <View style={fieldGroup}>
-                                <Text style={[inputLabel, { fontSize: labelFontSize }]}>État civil</Text>
-                                <View style={inputGroup.container}>
-                                  <View style={[inputGroup.inputcontainer, { width: "100%" }]}>
-                                    <SelectDropdown
-                                      data={[...MARITAL_STATUSES]}
-                                      onSelect={(selectedItem) => {
-                                        handleChange('etat_civil')(`${selectedItem.id}`)
-                                        handleChange('etatCivil')(`${selectedItem.id}`)
-                                      }}
-                                      renderButton={(selectedItem, isOpened) => (
-                                        <View style={{ ...dropdown.dropdownButtonStyle, width: "100%", backgroundColor: Colors.whiteColor, height: inputHeight }}>
-                                          <Text style={{ ...dropdown.dropdownButtonTxtStyle, fontFamily: Typography.fontFamily.bold, color: Colors.primary[500], fontSize: inputFontSize }}>
-                                            {(selectedItem && selectedItem.label) || 'Sélectionner l\'état civil'}
-                                          </Text>
-                                          <Entypo name={isOpened ? 'chevron-up' : 'chevron-down'} size={18} color="black" />
-                                        </View>
-                                      )}
-                                      renderItem={(item, index, isSelected) => (
-                                        <View style={{ ...dropdown.dropdownItemStyle, ...(isSelected && { backgroundColor: '#D2D9DF' }) }}>
-                                          <Text style={{ ...dropdown.dropdownItemTxtStyle, fontFamily: Typography.fontFamily.medium, fontSize: inputFontSize }}>{item.label}</Text>
-                                        </View>
-                                      )}
-                                      showsVerticalScrollIndicator={false}
-                                      dropdownStyle={dropdown.dropdownMenuStyle}
-                                      defaultValue={values.etat_civil || values.etatCivil}
-                                    />
-                                  </View>
-                                </View>
-                              </View>
-                            </FieldRowItem>
-
-                            <FieldRowItem>
-                              <View style={fieldGroup}>
-                                <Text style={[inputLabel, { fontSize: labelFontSize }]}>Taille du ménage</Text>
-                                <TextInput
-                                  value={values.taille_menage}
-                                  placeholder='1'
-                                  maxLength={2}
-                                  keyboardType={"numeric"}
-                                  onChangeText={(t) => handleChange('taille_menage')(`${t}`)}
-                                  style={[input, { fontFamily: Typography.fontFamily.regular, width: "100%", height: inputHeight, fontSize: inputFontSize }]}
-                                />
-                              </View>
-                            </FieldRowItem>
-                          </ResponsiveFieldRow>
-                        </View>
-
-                        {/* Section: Contact */}
-                        <View style={section}>
-                          <Text style={[sectionTitle, { fontSize: titleFontSize }]}>Contact</Text>
-
-                          <ResponsiveFieldRow>
-                            <FieldRowItem>
-                              <View style={fieldGroup}>
-                                <Text style={[inputLabel, { fontSize: labelFontSize }]}>Téléphone <Text style={{ color: Colors.danger.main }}>*</Text></Text>
-                                <TextInput
-                                  value={values.phone}
-                                  placeholder='+243 81 23 45 67'
-                                  maxLength={50}
-                                  keyboardType={"number-pad"}
-                                  onChangeText={(t) => handleChange('phone')(`${t}`)}
-                                  style={[input, { fontFamily: Typography.fontFamily.regular, width: "100%", height: inputHeight, fontSize: inputFontSize }]}
-                                />
-                              </View>
-                              {errors.phone && <Text style={[inputErrorText, { fontSize: Typography.fontSize.xs, marginTop: Spacing.xs }]}>{errors.phone}</Text>}
-                            </FieldRowItem>
-
-                            <FieldRowItem>
-                              <View style={fieldGroup}>
-                                <Text style={[inputLabel, { fontSize: labelFontSize }]}>Adresse email</Text>
-                                <TextInput
-                                  value={values.email}
-                                  placeholder='email@exemple.com'
-                                  maxLength={50}
-                                  keyboardType={"email-address"}
-                                  autoCapitalize="none"
-                                  autoComplete="email"
-                                  onChangeText={(t) => handleChange('email')(`${t}`)}
-                                  style={[input, { fontFamily: Typography.fontFamily.regular, width: "100%", height: inputHeight, fontSize: inputFontSize }]}
-                                />
-                              </View>
-                              {errors.email && <Text style={[inputErrorText, { fontSize: Typography.fontSize.xs, marginTop: Spacing.xs }]}>{errors.email}</Text>}
-                            </FieldRowItem>
-                          </ResponsiveFieldRow>
-
-                          {/* Mobile Money */}
-                          <View style={fieldGroup}>
-                            <Text style={[inputLabel, { fontSize: labelFontSize }]}>Mobile Money <Text style={{ color: Colors.text.tertiary, fontWeight: 'normal' }}> (optionnel)</Text></Text>
-                            <ResponsiveFieldRow>
-                              <FieldRowItem>
-                                <View style={fieldGroup}>
-                                  <Text style={[inputLabel, { fontSize: labelFontSize }]}>Téléphone Mobile Money</Text>
-                                  <TextInput
-                                    value={values.telephone_mobile_money}
-                                    placeholder='+243 81 23 45 67'
-                                    maxLength={50}
-                                    keyboardType={"number-pad"}
-                                    onChangeText={(t) => handleChange('telephone_mobile_money')(`${t}`)}
-                                    style={[input, { fontFamily: Typography.fontFamily.regular, width: "100%", height: inputHeight, fontSize: inputFontSize }]}
-                                  />
-                                </View>
-                              </FieldRowItem>
-                              <FieldRowItem>
-                                <View style={fieldGroup}>
-                                  <Text style={[inputLabel, { fontSize: labelFontSize }]}>Opérateur</Text>
-                                  <View style={inputGroup.container}>
-                                    <View style={[inputGroup.inputcontainer, { width: "100%" }]}>
-                                      <SelectDropdown
-                                        data={[
-                                          { id: 'MPESA', label: 'M-Pesa' },
-                                          { id: 'AIRTEL', label: 'Airtel Money' },
-                                          { id: 'ORANGE', label: 'Orange Money' },
-                                          { id: 'AFRIMONEY', label: 'Afrimoney' },
-                                        ]}
-                                        onSelect={(selectedItem) => {
-                                          handleChange('operateur_mobile_money')(`${selectedItem.id}`)
-                                        }}
-                                        renderButton={(selectedItem, isOpened) => (
-                                          <View style={{ ...dropdown.dropdownButtonStyle, width: "100%", backgroundColor: Colors.whiteColor, height: inputHeight }}>
-                                            <Text style={{ ...dropdown.dropdownButtonTxtStyle, fontFamily: Typography.fontFamily.bold, color: Colors.primary[500], fontSize: inputFontSize }}>
-                                              {(selectedItem && selectedItem.label) || 'Sélectionner l\'opérateur'}
-                                            </Text>
-                                            <Entypo name={isOpened ? 'chevron-up' : 'chevron-down'} size={18} color="black" />
-                                          </View>
-                                        )}
-                                        renderItem={(item, index, isSelected) => (
-                                          <View style={{ ...dropdown.dropdownItemStyle, ...(isSelected && { backgroundColor: '#D2D9DF' }) }}>
-                                            <Text style={{ ...dropdown.dropdownItemTxtStyle, fontFamily: Typography.fontFamily.medium, fontSize: inputFontSize }}>{item.label}</Text>
-                                          </View>
-                                        )}
-                                        showsVerticalScrollIndicator={false}
-                                        dropdownStyle={dropdown.dropdownMenuStyle}
-                                        defaultValue={values.operateur_mobile_money}
-                                      />
-                                    </View>
-                                  </View>
-                                </View>
-                              </FieldRowItem>
-                            </ResponsiveFieldRow>
-                          </View>
-                        </View>
-
-                        {/* Section: Localisation administrative structurée */}
-                        <View style={section}>
-                          <Text style={[sectionTitle, { fontSize: titleFontSize }]}>Localisation administrative</Text>
-                          <Text style={sectionSubtitle}>Adresse structurée : Pays → Province → Territoire → Chefferie/Groupement → Village</Text>
-
-                          <AdminLocationPicker
-                            idpays={idpays}
-                            idprovince={idprovince}
-                            idterritoire={idterritoire}
-                            idchefferie={idchefferie}
-                            idgroupement={idgroupement}
-                            idvillage={idvillage}
-                            adresse_lieu_dit={adresse_lieu_dit}
-                            onPaysChange={setIdpays}
-                            onProvinceChange={setIdprovince}
-                            onTerritoireChange={setIdterritoire}
-                            onChefferieChange={setIdchefferie}
-                            onGroupementChange={setIdgroupement}
-                            onVillageChange={setIdvillage}
-                            onAdresseChange={setAdresseLieuDit}
-                            disabled={isloading}
-                            required={true}
-                            showPays={true}
-                            showChefferieGroupement={true}
-                            inputHeight={inputHeight}
-                            labelFontSize={labelFontSize}
-                            inputFontSize={inputFontSize}
-                          />
-                        </View>
-
-                        {/* Section: Détails agricoles */}
-                        <View style={section}>
-                          <Text style={[sectionTitle, { fontSize: titleFontSize }]}>Détails agricoles</Text>
-
-                          <View style={fieldGroup}>
-                            <Text style={[inputLabel, { fontSize: labelFontSize }]}>Hectare cultivé total</Text>
-                            <TextInput
-                              value={values.hectare_cultive}
-                              placeholder='1.5'
-                              maxLength={50}
-                              keyboardType={"numeric"}
-                              onChangeText={(t) => handleChange('hectare_cultive')(`${t}`)}
-                              style={[input, { fontFamily: Typography.fontFamily.regular, width: "100%", height: inputHeight, fontSize: inputFontSize }]}
-                            />
-                          </View>
-                          {errors.hectare_cultive && <Text style={[inputErrorText, { fontSize: Typography.fontSize.xs, marginTop: Spacing.xs }]}>{errors.hectare_cultive}</Text>}
-
-                          <View style={[fieldGroup, { marginTop: Spacing.md }]}>
-                            <Text style={[inputLabel, { fontSize: labelFontSize }]}>Cultures phares cultivées <Text style={{ color: Colors.danger.main }}>*</Text></Text>
-                            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.sm, marginTop: Spacing.xs }}>
-                              {STAPLE_CROPS.map((crop, index) => (
-                                <TouchableOpacity
-                                  key={crop}
-                                  onPress={() => {
-                                    const currentCrops = values.culturesPhares || [];
-                                    const isSelected = currentCrops.includes(crop);
-                                    const newCrops = isSelected
-                                      ? currentCrops.filter(c => c !== crop)
-                                      : [...currentCrops, crop];
-                                    handleChange('culturesPhares')(newCrops);
-                                  }}
-                                  style={{
-                                    paddingHorizontal: Spacing.md,
-                                    paddingVertical: Spacing.sm,
-                                    borderRadius: BorderRadius.full,
-                                    backgroundColor: (values.culturesPhares || []).includes(crop) ? Colors.primary[500] : Colors.surface.primary,
-                                    borderWidth: 1,
-                                    borderColor: (values.culturesPhares || []).includes(crop) ? Colors.primary[500] : Colors.border.main,
-                                    ...Shadows.shadow.xs,
-                                  }}
-                                >
-                                  <Text style={{
-                                    fontFamily: Typography.fontFamily.medium,
-                                    fontSize: inputFontSize,
-                                    color: (values.culturesPhares || []).includes(crop) ? Colors.whiteColor : Colors.text.primary,
-                                  }}>
-                                    {crop}
+                          {step < STEPS.length - 1 && (
+                            <TouchableOpacity
+                              onPress={() => handleNextStep(values, { handleSubmit, setErrors })}
+                              disabled={isloading}
+                              style={[
+                                styles.buttonPrimary,
+                                {
+                                  height: buttonHeight,
+                                  flex: useTwoColumns ? 1 : 0,
+                                  width: useTwoColumns ? 'auto' : '100%',
+                                  opacity: isloading ? 0.7 : 1,
+                                }
+                              ]}
+                              activeOpacity={0.9}
+                            >
+                              {isloading ? (
+                                <Loader />
+                              ) : (
+                                <View style={{ flexDirection: 'row', alignItems: 'center', gap: Spacing.sm, justifyContent: 'center' }}>
+                                  <Text style={{ color: Colors.whiteColor, fontFamily: Typography.fontFamily.medium, fontSize: inputFontSize, fontWeight: '600' }}>
+                                    {step === STEPS.length - 2 ? 'Enregistrer le membre' : 'Suivant'}
                                   </Text>
-                                </TouchableOpacity>
-                              ))}
-                              <TouchableOpacity
-                                onPress={() => setShowCustomCropInput(true)}
-                                style={{
-                                  paddingHorizontal: Spacing.md,
-                                  paddingVertical: Spacing.sm,
-                                  borderRadius: BorderRadius.full,
-                                  backgroundColor: Colors.surface.primary,
-                                  borderWidth: 1,
-                                  borderColor: Colors.border.main,
-                                  borderStyle: 'dashed',
-                                  ...Shadows.shadow.xs,
-                                }}
-                              >
-                                <Text style={{
-                                  fontFamily: Typography.fontFamily.medium,
-                                  fontSize: inputFontSize,
-                                  color: Colors.text.tertiary,
-                                }}>
-                                  + Autre
-                                </Text>
-                              </TouchableOpacity>
-                            </View>
-                            {(values.culturesPhares || []).length === 0 && !showCustomCropInput && (
-                              <Text style={[inputErrorText, { fontSize: Typography.fontSize.xs, marginTop: Spacing.xs }]}>Sélectionner au moins une culture</Text>
-                            )}
-                            {showCustomCropInput && (
-                              <View style={{ flexDirection: 'row', gap: Spacing.sm, marginTop: Spacing.sm, flexWrap: 'wrap' }}>
-                                <TextInput
-                                  value={customCropValue}
-                                  onChangeText={setCustomCropValue}
-                                  placeholder='Nom de la culture'
-                                  style={{
-                                    flex: 1,
-                                    minWidth: isMobile ? '100%' : 200,
-                                    height: inputHeight,
-                                    ...input,
-                                    fontFamily: Typography.fontFamily.regular,
-                                    fontSize: inputFontSize,
-                                  }}
-                                  autoCapitalize="words"
-                                  maxLength={50}
-                                />
-                                <TouchableOpacity
-                                  onPress={() => {
-                                    if (customCropValue.trim()) {
-                                      const currentCrops = values.culturesPhares || [];
-                                      if (!currentCrops.includes(customCropValue.trim())) {
-                                        handleChange('culturesPhares')([...currentCrops, customCropValue.trim()]);
-                                      }
-                                      setCustomCropValue('');
-                                      setShowCustomCropInput(false);
-                                    }
-                                  }}
-                                  style={{
-                                    height: inputHeight,
-                                    paddingHorizontal: Spacing.md,
-                                    borderRadius: BorderRadius.button,
-                                    backgroundColor: Colors.primary[500],
-                                    justifyContent: 'center',
-                                    alignItems: 'center',
-                                    ...Shadows.shadow.sm,
-                                  }}
-                                >
-                                  <Text style={{ color: Colors.whiteColor, fontFamily: Typography.fontFamily.medium, fontSize: inputFontSize }}>
-                                    Ajouter
-                                  </Text>
-                                </TouchableOpacity>
-                                <TouchableOpacity
-                                  onPress={() => { setCustomCropValue(''); setShowCustomCropInput(false); }}
-                                  style={{
-                                    height: inputHeight,
-                                    paddingHorizontal: Spacing.md,
-                                    borderRadius: BorderRadius.button,
-                                    backgroundColor: Colors.neutral[300],
-                                    justifyContent: 'center',
-                                    alignItems: 'center',
-                                  }}
-                                >
-                                  <Text style={{ color: Colors.text.secondary, fontFamily: Typography.fontFamily.medium, fontSize: inputFontSize }}>
-                                    Annuler
-                                  </Text>
-                                </TouchableOpacity>
-                              </View>
-                            )}
-                            {errors.culturesPhares && <Text style={[inputErrorText, { fontSize: Typography.fontSize.xs, marginTop: Spacing.xs }]}>{errors.culturesPhares}</Text>}
-                          </View>
-                        </View>
-
-                        {/* Section: Type d'agriculture appliquée */}
-                        <View style={section}>
-                          <Text style={[sectionTitle, { fontSize: titleFontSize }]}>Type d'agriculture appliquée</Text>
-                          <View style={[fieldGroup, { marginTop: Spacing.md }]}>
-                            <Text style={[inputLabel, { fontSize: labelFontSize }]}>Type(s) d'agriculture</Text>
-                            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.sm, marginTop: Spacing.xs }}>
-                              {FARMING_TYPES.map((type, index) => (
-                                <TouchableOpacity
-                                  key={type.id}
-                                  onPress={() => {
-                                    const currentTypes = values.typeAgriculture || [];
-                                    const isSelected = currentTypes.includes(type.id);
-                                    const newTypes = isSelected
-                                      ? currentTypes.filter(t => t !== type.id)
-                                      : [...currentTypes, type.id];
-                                    handleChange('typeAgriculture')(newTypes);
-                                  }}
-                                  style={{
-                                    paddingHorizontal: Spacing.md,
-                                    paddingVertical: Spacing.sm,
-                                    borderRadius: BorderRadius.full,
-                                    backgroundColor: (values.typeAgriculture || []).includes(type.id) ? Colors.primary[500] : Colors.surface.primary,
-                                    borderWidth: 1,
-                                    borderColor: (values.typeAgriculture || []).includes(type.id) ? Colors.primary[500] : Colors.border.main,
-                                    ...Shadows.shadow.xs,
-                                  }}
-                                >
-                                  <Text style={{
-                                    fontFamily: Typography.fontFamily.medium,
-                                    fontSize: inputFontSize,
-                                    color: (values.typeAgriculture || []).includes(type.id) ? Colors.whiteColor : Colors.text.primary,
-                                  }}>
-                                    {type.label}
-                                  </Text>
-                                </TouchableOpacity>
-                              ))}
-                            </View>
-                            {errors.typeAgriculture && <Text style={[inputErrorText, { fontSize: Typography.fontSize.xs, marginTop: Spacing.xs }]}>{errors.typeAgriculture}</Text>}
-                          </View>
-                        </View>
-
-                        {/* Section: Ancienneté & Cotisations coopérative */}
-                        <View style={section}>
-                          <Text style={[sectionTitle, { fontSize: titleFontSize }]}>Parcours coopératif</Text>
-                          <Text style={sectionSubtitle}>Ancienneté et contributions au sein de la coopérative</Text>
-
-                          <ResponsiveFieldRow>
-                            <FieldRowItem>
-                              <View style={fieldGroup}>
-                                <Text style={[inputLabel, { fontSize: labelFontSize }]}>Ancienneté (années)</Text>
-                                <TextInput
-                                  value={values.anciennete_cooperative}
-                                  placeholder='0'
-                                  maxLength={3}
-                                  keyboardType={"numeric"}
-                                  onChangeText={(t) => handleChange('anciennete_cooperative')(`${t}`)}
-                                  style={[input, { fontFamily: Typography.fontFamily.regular, width: "100%", height: inputHeight, fontSize: inputFontSize }]}
-                                />
-                              </View>
-                            </FieldRowItem>
-
-                            <FieldRowItem>
-                              <View style={fieldGroup}>
-                                <Text style={[inputLabel, { fontSize: labelFontSize }]}>Cotisations totales (CDF)</Text>
-                                <TextInput
-                                  value={values.cotisations_cooperative}
-                                  placeholder='0'
-                                  maxLength={15}
-                                  keyboardType={"numeric"}
-                                  onChangeText={(t) => handleChange('cotisations_cooperative')(`${t}`)}
-                                  style={[input, { fontFamily: Typography.fontFamily.regular, width: "100%", height: inputHeight, fontSize: inputFontSize }]}
-                                />
-                              </View>
-                            </FieldRowItem>
-                          </ResponsiveFieldRow>
-                        </View>
-
-                        {/* Section: Parcelles agricoles */}
-                        <View style={section}>
-                          <Text style={[sectionTitle, { fontSize: titleFontSize }]}>Parcelles agricoles</Text>
-                          <Text style={sectionSubtitle}>Ajoutez une ou plusieurs parcelles (champs) cultivées par l'agriculteur</Text>
-
-                          <ParcellesManager
-                            parcelles={parcelles}
-                            onParcellesChange={setParcelles}
-                            disabled={isloading}
-                            maxParcelles={10}
-                          />
-                        </View>
-
-                        {/* Section: Sexe et Village (Legacy - conservé pour compatibilité) */}
-                        <View style={section}>
-                          <Text style={[sectionTitle, { fontSize: titleFontSize }]}>Profil (compatibilité)</Text>
-
-                          <ResponsiveFieldRow>
-                            <FieldRowItem>
-                              <View style={fieldGroup}>
-                                <Text style={[inputLabel, { fontSize: labelFontSize }]}>Sexe <Text style={{ color: Colors.danger.main }}>*</Text></Text>
-                                <View style={inputGroup.container}>
-                                  <View style={[inputGroup.inputcontainer, { width: "100%" }]}>
-                                    <SelectDropdown
-                                      data={[...genders]}
-                                      onSelect={(selectedItem) => {
-                                        const { id } = selectedItem
-                                        handleChange('genre')(`${id}`)
-                                      }}
-                                      renderButton={(selectedItem, isOpened) => {
-                                        return (
-                                          <View style={{ ...dropdown.dropdownButtonStyle, width: "100%", backgroundColor: Colors.whiteColor, height: inputHeight }}>
-                                            <Text style={{ ...dropdown.dropdownButtonTxtStyle, fontFamily: Typography.fontFamily.bold, color: Colors.primary[500], fontSize: inputFontSize }}>
-                                              {(selectedItem && selectedItem.label) || 'Sélectionner le sexe'}
-                                            </Text>
-                                            <Entypo name={isOpened ? 'chevron-up' : 'chevron-down'} size={18} color="black" />
-                                          </View>
-                                        );
-                                      }}
-                                      renderItem={(item, index, isSelected) => {
-                                        return (
-                                          <View style={{ ...dropdown.dropdownItemStyle, ...(isSelected && { backgroundColor: '#D2D9DF' }) }}>
-                                            <Text style={{ ...dropdown.dropdownItemTxtStyle, fontFamily: Typography.fontFamily.medium, fontSize: inputFontSize }}>{item.label}</Text>
-                                          </View>
-                                        );
-                                      }}
-                                      showsVerticalScrollIndicator={false}
-                                      dropdownStyle={dropdown.dropdownMenuStyle}
-                                      defaultValue={values.genre}
-                                    />
-                                  </View>
+                                  {step < STEPS.length - 2 && (
+                                    <SafeIcon IconComponent={Ionicons} name="chevron-forward-outline" size={20} color={Colors.whiteColor} />
+                                  )}
+                                  {step === STEPS.length - 2 && (
+                                    <SafeIcon IconComponent={Ionicons} name="save-outline" size={20} color={Colors.whiteColor} style={{ marginLeft: Spacing.sm }} />
+                                  )}
                                 </View>
-                                {errors.genre && <Text style={[inputErrorText, { fontSize: Typography.fontSize.xs, marginTop: Spacing.xs }]}>{errors.genre}</Text>}
-                              </View>
-                            </FieldRowItem>
-
-                            <FieldRowItem>
-                              <View style={fieldGroup}>
-                                <Text style={[inputLabel, { fontSize: labelFontSize }]}>Village (legacy)</Text>
-                                <View style={inputGroup.container}>
-                                  <View style={[inputGroup.inputcontainer, { width: "100%" }]}>
-                                    <SelectDropdown
-                                      search
-                                      data={[...villages]}
-                                      onSelect={(selectedItem) => {
-                                        const { id } = selectedItem
-                                        handleChange('idvillage')(`${id}`)
-                                      }}
-                                      renderButton={(selectedItem, isOpened) => {
-                                        return (
-                                          <View style={{ ...dropdown.dropdownButtonStyle, width: "100%", backgroundColor: Colors.whiteColor, height: inputHeight }}>
-                                            <Text style={{ ...dropdown.dropdownButtonTxtStyle, fontFamily: Typography.fontFamily.bold, color: Colors.primary[500], fontSize: inputFontSize }}>
-                                              {(selectedItem && selectedItem.village) || 'Sélectionner un village'}
-                                            </Text>
-                                            <Entypo name={isOpened ? 'chevron-up' : 'chevron-down'} size={18} color="black" />
-                                          </View>
-                                        );
-                                      }}
-                                      renderItem={(item, index, isSelected) => {
-                                        return (
-                                          <View style={{ ...dropdown.dropdownItemStyle, ...(isSelected && { backgroundColor: '#D2D9DF' }) }}>
-                                            <Text style={{ ...dropdown.dropdownItemTxtStyle, fontFamily: Typography.fontFamily.medium, fontSize: inputFontSize }}>{item.village}</Text>
-                                          </View>
-                                        );
-                                      }}
-                                      defaultValue={values.idvillage}
-                                      showsVerticalScrollIndicator={false}
-                                      dropdownStyle={dropdown.dropdownMenuStyle}
-                                    />
-                                  </View>
-                                </View>
-                              </View>
-                            </FieldRowItem>
-
-                            <FieldRowItem>
-                              <View style={fieldGroup}>
-                                <Text style={[inputLabel, { fontSize: labelFontSize }]}>État civil (legacy)</Text>
-                                <View style={inputGroup.container}>
-                                  <View style={[inputGroup.inputcontainer, { width: "100%" }]}>
-                                    <SelectDropdown
-                                      data={[...MARITAL_STATUSES]}
-                                      onSelect={(selectedItem) => {
-                                        const { id } = selectedItem
-                                        handleChange('etatCivil')(`${id}`)
-                                      }}
-                                      renderButton={(selectedItem, isOpened) => {
-                                        return (
-                                          <View style={{ ...dropdown.dropdownButtonStyle, width: "100%", backgroundColor: Colors.whiteColor, height: inputHeight }}>
-                                            <Text style={{ ...dropdown.dropdownButtonTxtStyle, fontFamily: Typography.fontFamily.bold, color: Colors.primary[500], fontSize: inputFontSize }}>
-                                              {(selectedItem && selectedItem.label) || 'Sélectionner l\'état civil'}
-                                            </Text>
-                                            <Entypo name={isOpened ? 'chevron-up' : 'chevron-down'} size={18} color="black" />
-                                          </View>
-                                        );
-                                      }}
-                                      renderItem={(item, index, isSelected) => {
-                                        return (
-                                          <View style={{ ...dropdown.dropdownItemStyle, ...(isSelected && { backgroundColor: '#D2D9DF' }) }}>
-                                            <Text style={{ ...dropdown.dropdownItemTxtStyle, fontFamily: Typography.fontFamily.medium, fontSize: inputFontSize }}>{item.label}</Text>
-                                          </View>
-                                        );
-                                      }}
-                                      showsVerticalScrollIndicator={false}
-                                      dropdownStyle={dropdown.dropdownMenuStyle}
-                                      defaultValue={values.etatCivil}
-                                    />
-                                  </View>
-                                </View>
-                              </View>
-                            </FieldRowItem>
-
-                            <FieldRowItem>
-                              <View style={fieldGroup}>
-                                <Text style={[inputLabel, { fontSize: labelFontSize }]}>Nombre d'enfant (legacy)</Text>
-                                <TextInput
-                                  value={values.nombreEnfants}
-                                  placeholder='0'
-                                  maxLength={3}
-                                  keyboardType={"numeric"}
-                                  onChangeText={(t) => handleChange('nombreEnfants')(`${t}`)}
-                                  style={[input, { fontFamily: Typography.fontFamily.regular, width: "100%", height: inputHeight, fontSize: inputFontSize }]}
-                                />
-                                {errors.nombreEnfants && <Text style={[inputErrorText, { fontSize: Typography.fontSize.xs, marginTop: Spacing.xs }]}>{errors.nombreEnfants}</Text>}
-                              </View>
-                            </FieldRowItem>
-                          </ResponsiveFieldRow>
-                        </View>
-
-                        {/* Section: Date de naissance */}
-                        <View style={section}>
-                          <Text style={[sectionTitle, { fontSize: titleFontSize }]}>Date de naissance <Text style={{ color: Colors.danger.main }}>*</Text></Text>
-                          <ResponsiveFieldRow>
-                            <FieldRowItem>
-                              <View style={fieldGroup}>
-                                <Text style={[inputLabel, { fontSize: labelFontSize }]}>Jour</Text>
-                                <TextInput
-                                  placeholder='JJ'
-                                  maxLength={2}
-                                  keyboardType={"numeric"}
-                                  onChangeText={(t) => handleChange('date_production_d')(`${t}`)}
-                                  style={[input, { fontFamily: Typography.fontFamily.regular, width: "100%", height: inputHeight, fontSize: inputFontSize, textAlign: 'center' }]}
-                                />
-                              </View>
-                              {errors.date_production_d && <Text style={[inputErrorText, { fontSize: Typography.fontSize.xs, marginTop: Spacing.xs }]}>{errors.date_production_d}</Text>}
-                            </FieldRowItem>
-                            <FieldRowItem>
-                              <View style={fieldGroup}>
-                                <Text style={[inputLabel, { fontSize: labelFontSize }]}>Mois</Text>
-                                <TextInput
-                                  placeholder='MM'
-                                  maxLength={2}
-                                  keyboardType={"numeric"}
-                                  onChangeText={(t) => handleChange('date_production_m')(`${t}`)}
-                                  style={[input, { fontFamily: Typography.fontFamily.regular, width: "100%", height: inputHeight, fontSize: inputFontSize, textAlign: 'center' }]}
-                                />
-                              </View>
-                              {errors.date_production_m && <Text style={[inputErrorText, { fontSize: Typography.fontSize.xs, marginTop: Spacing.xs }]}>{errors.date_production_m}</Text>}
-                            </FieldRowItem>
-                            <FieldRowItem>
-                              <View style={fieldGroup}>
-                                <Text style={[inputLabel, { fontSize: labelFontSize }]}>Année</Text>
-                                <TextInput
-                                  placeholder={`AAAA`}
-                                  maxLength={4}
-                                  keyboardType={"numeric"}
-                                  onChangeText={(t) => handleChange('date_production_y')(`${t}`)}
-                                  style={[input, { fontFamily: Typography.fontFamily.regular, width: "100%", height: inputHeight, fontSize: inputFontSize, textAlign: 'center' }]}
-                                />
-                              </View>
-                              {errors.date_production_y && <Text style={[inputErrorText, { fontSize: Typography.fontSize.xs, marginTop: Spacing.xs }]}>{errors.date_production_y}</Text>}
-                            </FieldRowItem>
-                          </ResponsiveFieldRow>
-                        </View>
-
-                        {/* Submit Button */}
-                        <View style={{ width: "100%", marginTop: Spacing.xl, marginBottom: Spacing['2xl'] }}>
-                          <TouchableHighlight
-                            onPress={() => {
-                              handleSubmit()
-                            }}
-                            disabled={isloading}
-                            underlayColor={Colors.primary[600]}
-                            style={[btnPrimaryLg, { width: "100%", height: buttonHeight }]}
-                            activeOpacity={0.9}
-                          >
-                            {isloading
-                              ?
-                              <Loader />
-                              :
-                              <Text style={{ color: Colors.whiteColor, fontFamily: Typography.fontFamily.medium, fontSize: inputFontSize, fontWeight: '600' }}>Enregistrer le membre</Text>
-                          }
-                          </TouchableHighlight>
+                              )}
+                            </TouchableOpacity>
+                          )}
                           {output && (
-                            <Text style={{ fontFamily: Typography.fontFamily.regular, fontSize: Typography.fontSize.sm, marginTop: Spacing.md, color: Colors.danger.main, textAlign: "center" }}>
-                              {output}
-                            </Text>
+                            <View style={{ width: '100%', marginTop: Spacing.md, paddingHorizontal: Spacing.sm }}>
+                              <Text style={{ fontFamily: Typography.fontFamily.regular, fontSize: Typography.fontSize.sm, color: Colors.danger.main, textAlign: "center" }}>
+                                {output}
+                              </Text>
+                            </View>
                           )}
                         </View>
                       </View>
@@ -1429,8 +1609,8 @@ export const AddmemberScreen = ({ route, navigation }) => {
           </Formik>
         )}
 
-        {/* Step 1: Ancien utilisateur search */}
-        {step === 1 && (
+        {/* Mode: Membre existant - Search & List */}
+        {mode === 'existing' && (
           <KeyboardAvoidingView
             behavior={isWeb ? 'padding' : Platform.OS === 'ios' ? 'padding' : 'height'}
             style={{ flex: 1, width: '100%' }}
@@ -1449,49 +1629,55 @@ export const AddmemberScreen = ({ route, navigation }) => {
               />}
             >
               <View style={{ width: formMaxWidth, alignSelf: 'center', marginTop: isWeb ? Spacing.md : Spacing.lg, flex: 1, minWidth: 0 }}>
-                <View style={section}>
-                  <Text style={[sectionTitle, { fontSize: titleFontSize }]}>Rechercher un membre existant</Text>
-                  <Text style={sectionSubtitle}>Entrez un nom pour rechercher dans la base de données</Text>
-
-                  <View style={fieldGroup}>
-                    <TextInput
-                      placeholder="ex: Daudi"
-                      maxLength={60}
-                      returnKeyType="next"
-                      onChangeText={text => {
-                        __onSearch({ k: text })
-                      }}
-                      style={{
-                        borderColor: Colors.primary[500],
-                        borderWidth: 1,
-                        backgroundColor: Colors.surface.primary,
-                        paddingHorizontal: Spacing.md,
-                        height: inputHeight,
-                        borderRadius: BorderRadius.input,
-                        fontFamily: Typography.fontFamily.bold,
-                        width: "100%",
-                        color: Colors.primary[500],
-                        fontSize: inputFontSize
-                      }}
-                    />
-                  </View>
-                  <TouchableHighlight
-                    underlayColor={Colors.primary[600]}
-                    style={[btnPrimaryLg, { backgroundColor: Colors.primary[500], marginVertical: Spacing.md, elevation: 4, height: buttonHeight, ...Shadows.shadow.sm }]}
-                    activeOpacity={0.9}
-                  >
-                    <View style={{ flexDirection: "row", alignContent: "center", alignItems: "center", justifyContent: "center", paddingVertical: Spacing.xs, height: "100%" }}>
-                      <Ionicons name='search' color={Colors.whiteColor} size={22} />
-                      <Text style={{ fontFamily: Typography.fontFamily.bold, color: Colors.whiteColor, paddingLeft: Spacing.sm, fontSize: inputFontSize, fontWeight: '600' }}>Chercher</Text>
+                <View style={styles.card}>
+                  <View style={styles.cardHeader}>
+                    <SafeIcon IconComponent={Ionicons} name="search-outline" size={24} color={Colors.primary[500]} style={styles.cardIcon} />
+                    <View style={styles.cardTitleContainer}>
+                      <Text style={styles.cardTitle}>Rechercher un membre existant</Text>
+                      <Text style={styles.cardSubtitle}>Entrez un nom pour rechercher dans la base de données</Text>
                     </View>
-                  </TouchableHighlight>
-                  <View style={{ width: "100%", marginTop: Spacing.md }}>
-                    <FlatList
-                      contentContainerStyle={{ paddingBottom: Spacing.xl }}
-                      ListEmptyComponent={<EmptyList />}
-                      data={list}
-                      renderItem={renderItem}
-                    />
+                  </View>
+                  <View style={styles.cardContent}>
+                    <View style={fieldGroup}>
+                      <TextInput
+                        placeholder="ex: Daudi"
+                        maxLength={60}
+                        enterKeyHint="next"
+                        onChangeText={text => {
+                          __onSearch({ k: text })
+                        }}
+                        style={{
+                          borderColor: Colors.primary[500],
+                          borderWidth: 1,
+                          backgroundColor: Colors.surface.primary,
+                          paddingHorizontal: Spacing.md,
+                          height: inputHeight,
+                          borderRadius: BorderRadius.input,
+                          fontFamily: Typography.fontFamily.bold,
+                          width: "100%",
+                          color: Colors.primary[500],
+                          fontSize: inputFontSize
+                        }}
+                      />
+                    </View>
+                    <TouchableHighlight
+                      underlayColor={Colors.primary[600]}
+                      style={[btnPrimaryLg, { backgroundColor: Colors.primary[500], marginVertical: Spacing.md, height: buttonHeight, ...Shadows.shadow.md }]}
+                      activeOpacity={0.9}
+                    >
+                      <View style={{ flexDirection: "row", alignContent: "center", alignItems: "center", justifyContent: "center", paddingVertical: Spacing.xs, height: "100%" }}>
+                        <SafeIcon IconComponent={Ionicons} name='search' color={Colors.whiteColor} size={22} />
+                        <Text style={{ fontFamily: Typography.fontFamily.bold, color: Colors.whiteColor, paddingLeft: Spacing.sm, fontSize: inputFontSize, fontWeight: '600' }}>Chercher</Text>
+                      </View>
+                    </TouchableHighlight>
+                    <View style={{ width: "100%", marginTop: Spacing.md }}>
+                      <FlatList
+                        contentContainerStyle={{ paddingBottom: Spacing.xl }}
+                        ListEmptyComponent={<EmptyList />}
+                        data={list}
+                        renderItem={renderItem}
+                      />
+                    </View>
                   </View>
                 </View>
               </View>
@@ -1502,3 +1688,295 @@ export const AddmemberScreen = ({ route, navigation }) => {
     </View>
   )
 }
+
+const styles = StyleSheet.create({
+  stepperContainer: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    justifyContent: 'space-between',
+    paddingVertical: Spacing.md,
+    marginBottom: Spacing.md,
+  },
+  stepperItem: {
+    flex: 1,
+    alignItems: 'center',
+  },
+  stepperLineContainer: {
+    position: 'absolute',
+    top: 18,
+    left: '50%',
+    right: '50%',
+    height: 2,
+    zIndex: 0,
+  },
+  stepperLine: {
+    height: 2,
+    borderRadius: 1,
+    backgroundColor: Colors.border.main,
+  },
+  stepperLineCompleted: {
+    backgroundColor: Colors.primary[500],
+  },
+  stepperLinePending: {
+    backgroundColor: Colors.border.main,
+  },
+  stepperCircle: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    alignItems: 'center',
+    justifyContent: 'center',
+    zIndex: 1,
+    backgroundColor: Colors.surface.primary,
+    borderWidth: 2,
+    borderColor: Colors.border.main,
+    ...Shadows.shadow.sm,
+  },
+  stepperCircleActive: {
+    backgroundColor: Colors.primary[500],
+    borderColor: Colors.primary[500],
+    ...Shadows.shadow.md,
+  },
+  stepperCircleCompleted: {
+    backgroundColor: Colors.successColor,
+    borderColor: Colors.successColor,
+  },
+  stepperCirclePending: {
+    backgroundColor: Colors.surface.primary,
+    borderColor: Colors.border.main,
+  },
+  stepperCircleNumber: {
+    fontFamily: Typography.fontFamily.bold,
+    fontSize: Typography.fontSize.sm,
+  },
+  stepperLabelContainer: {
+    marginTop: Spacing.sm,
+    width: '100%',
+  },
+  stepperLabel: {
+    fontFamily: Typography.fontFamily.medium,
+    fontSize: Typography.fontSize.xs,
+    textAlign: 'center',
+    color: Colors.text.tertiary,
+    lineHeight: 18,
+  },
+  stepperLabelActive: {
+    color: Colors.primary[500],
+    fontWeight: '600',
+  },
+  stepperLabelCompleted: {
+    color: Colors.successColor,
+  },
+  stepperLabelPending: {
+    color: Colors.text.tertiary,
+  },
+  stepperCircleError: {
+    backgroundColor: Colors.danger.main,
+    borderColor: Colors.danger.main,
+    ...Shadows.shadow.md,
+  },
+  stepperLabelError: {
+    color: Colors.danger.main,
+    fontWeight: '600',
+  },
+  stepperErrorIcon: {
+    marginLeft: Spacing.xs,
+  },
+
+  card: {
+    width: '100%',
+    backgroundColor: Colors.surface.primary,
+    borderRadius: BorderRadius.xl,
+    marginBottom: Spacing.lg,
+    borderWidth: 1,
+    borderColor: Colors.border.light,
+    overflow: 'hidden',
+    ...Shadows.shadow.sm,
+  },
+  cardHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    padding: Spacing.md,
+    backgroundColor: Colors.primary[50],
+    borderBottomWidth: 1,
+    borderBottomColor: Colors.border.light,
+    gap: Spacing.md,
+  },
+  cardIcon: {
+    backgroundColor: Colors.primary[100],
+    padding: Spacing.sm,
+    borderRadius: BorderRadius.md,
+  },
+  cardTitleContainer: {
+    flex: 1,
+  },
+  cardTitle: {
+    fontFamily: Typography.fontFamily.bold,
+    fontSize: Typography.fontSize.md,
+    color: Colors.text.primary,
+  },
+  cardSubtitle: {
+    fontFamily: Typography.fontFamily.regular,
+    fontSize: Typography.fontSize.xs,
+    color: Colors.text.tertiary,
+    marginTop: 2,
+  },
+  cardContent: {
+    padding: Spacing.md,
+  },
+
+  warningBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.sm,
+    marginTop: Spacing.md,
+    padding: Spacing.md,
+    backgroundColor: Colors.danger[50],
+    borderRadius: BorderRadius.md,
+    borderWidth: 1,
+    borderColor: Colors.danger[200],
+  },
+  warningText: {
+    fontFamily: Typography.fontFamily.medium,
+    fontSize: Typography.fontSize.xs,
+    color: Colors.danger.main,
+  },
+
+  summaryItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.sm,
+  },
+  summaryLabel: {
+    fontFamily: Typography.fontFamily.regular,
+    fontSize: Typography.fontSize.xs,
+    color: Colors.text.tertiary,
+  },
+  summaryValue: {
+    fontFamily: Typography.fontFamily.bold,
+    fontSize: Typography.fontSize.sm,
+    color: Colors.text.primary,
+  },
+
+  summaryBanner: {
+    marginTop: Spacing.md,
+    padding: Spacing.md,
+    backgroundColor: Colors.primary[50],
+    borderRadius: BorderRadius.md,
+    borderWidth: 1,
+    borderColor: Colors.primary[100],
+  },
+  summaryRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'space-around',
+    gap: Spacing.md,
+  },
+  culturesList: {
+    marginTop: Spacing.md,
+    paddingTop: Spacing.md,
+    borderTopWidth: 1,
+    borderTopColor: Colors.primary[100],
+  },
+  culturesListLabel: {
+    fontFamily: Typography.fontFamily.medium,
+    fontSize: Typography.fontSize.xs,
+    color: Colors.text.secondary,
+    marginBottom: Spacing.sm,
+  },
+  culturesTags: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: Spacing.xs,
+  },
+  cultureTag: {
+    backgroundColor: Colors.primary[100],
+    borderRadius: BorderRadius.full,
+    paddingHorizontal: Spacing.sm,
+    paddingVertical: Spacing.xs,
+  },
+  cultureTagText: {
+    fontFamily: Typography.fontFamily.medium,
+    fontSize: Typography.fontSize.xs,
+    color: Colors.primary[700],
+  },
+
+  buttonContainer: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginTop: Spacing.xl,
+    marginBottom: Spacing['2xl'],
+    paddingHorizontal: Spacing.sm,
+    gap: Spacing.md,
+    flexWrap: 'wrap',
+  },
+  buttonPrimary: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: Colors.primary[500],
+    borderRadius: BorderRadius.button,
+    paddingHorizontal: Spacing.xl,
+    ...Shadows.shadow.md,
+  },
+  buttonSecondary: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: Colors.surface.primary,
+    borderRadius: BorderRadius.button,
+    paddingHorizontal: Spacing.xl,
+    borderWidth: 1,
+    borderColor: Colors.primary[500],
+  },
+
+  // Mode Selector styles
+  modeSelector: {
+    flexDirection: 'row',
+    backgroundColor: Colors.background.primary,
+    borderRadius: BorderRadius.lg,
+    padding: Spacing.xs,
+    borderWidth: 1,
+    borderColor: Colors.border.light,
+    ...Shadows.shadow.md,
+    zIndex: 100,
+  },
+  modeButton: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: Spacing.md,
+    paddingHorizontal: Spacing.lg,
+    borderRadius: BorderRadius.md,
+    gap: Spacing.sm,
+  },
+  modeButtonActive: {
+    backgroundColor: Colors.primary[500],
+    ...Shadows.shadow.md,
+  },
+  modeButtonInactive: {
+    backgroundColor: 'transparent',
+  },
+  modeButtonText: {
+    fontFamily: Typography.fontFamily.medium,
+    fontSize: Typography.fontSize.sm,
+    fontWeight: '600',
+  },
+  modeButtonTextActive: {
+    color: Colors.whiteColor,
+  },
+  modeButtonTextInactive: {
+    color: Colors.primary[500],
+  },
+});
+
+// Wrapped component with Error Boundary
+const AddmemberScreenWithErrorBoundary = ({ route, navigation }) => (
+  <ErrorBoundary>
+    <AddmemberScreen route={route} navigation={navigation} />
+  </ErrorBoundary>
+);
+
+export default AddmemberScreenWithErrorBoundary

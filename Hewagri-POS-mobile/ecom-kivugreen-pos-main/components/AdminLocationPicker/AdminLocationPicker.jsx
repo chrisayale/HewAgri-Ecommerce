@@ -126,17 +126,8 @@ export const AdminLocationPicker = ({
   const [error, setError] = React.useState(null)
   const [usingFallback, setUsingFallback] = React.useState(false)
 
-  // Charger les pays - utilise directement les données de fallback (RDC) car le backend n'a pas d'endpoint /pays
-  const loadPays = React.useCallback(async () => {
-    setLoading(prev => ({ ...prev, pays: true }))
-    // Simuler un délai minimal pour l'UX
-    setTimeout(() => {
-      setPaysList(FALLBACK_PAYS)
-      setUsingFallback(true)
-      setLoading(prev => ({ ...prev, pays: false }))
-      console.log('AdminLocationPicker: Using fallback pays data (RDC - no backend endpoint)')
-    }, 100)
-  }, [])
+  // Charger les provinces par pays (RDC uniquement)
+  const loadProvinces = React.useCallback(async (paysId) => {
 
   // Charger les provinces par pays
   const loadProvinces = React.useCallback(async (paysId) => {
@@ -270,17 +261,10 @@ export const AdminLocationPicker = ({
     }
   }, [])
 
-  // Charger les données initiales
+  // Charger les provinces de la RDC au montage
   React.useEffect(() => {
-    loadPays()
-  }, [loadPays])
-
-  // Charger provinces quand pays change
-  React.useEffect(() => {
-    if (idpays) {
-      loadProvinces(idpays)
-    }
-  }, [idpays, loadProvinces])
+    loadProvinces(FALLBACK_PAYS[0]?.id)
+  }, [loadProvinces])
 
   // Charger territoires quand province change
   React.useEffect(() => {
@@ -331,30 +315,34 @@ export const AdminLocationPicker = ({
         </View>
       )}
 
-      {/* Pays */}
+      {/* Pays - Verrouillé sur RDC */}
       {showPays && (
         <View style={fieldGroup}>
-          <CustomDropdown
-            label="Pays"
-            data={paysList}
-            value={idpays}
-            onChange={(val) => {
-              onPaysChange?.(val)
-              onProvinceChange?.('')
-              onTerritoireChange?.('')
-              onChefferieChange?.('')
-              onGroupementChange?.('')
-              onVillageChange?.('')
-            }}
-            placeholder="Sélectionner un pays"
-            required={required}
-            disabled={disabled}
-            loading={loading.pays}
-            itemLabel='pays'
-            inputHeight={inputHeight}
-            labelFontSize={labelFontSize}
-            inputFontSize={inputFontSize}
-          />
+          <Text style={[inputLabel, { fontSize: labelFontSize }]}>
+            Pays <Text style={{ color: Colors.danger.main }}>*</Text>
+          </Text>
+          <View style={inputGroup.container}>
+            <View style={[inputGroup.inputcontainer, { width: "100%" }]}>
+              <View style={{
+                ...dropdown.dropdownButtonStyle,
+                width: "100%",
+                backgroundColor: Colors.neutral[100],
+                height: inputHeight,
+                opacity: 0.7,
+                justifyContent: 'center',
+              }}>
+                <Text style={{
+                  ...dropdown.dropdownButtonTxtStyle,
+                  fontFamily: Typography.fontFamily.bold,
+                  color: Colors.primary[500],
+                  fontSize: inputFontSize,
+                  textAlign: 'center',
+                }}>
+                  République Démocratique du Congo (RDC)
+                </Text>
+              </View>
+            </View>
+          </View>
         </View>
       )}
 
