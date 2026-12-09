@@ -1,7 +1,6 @@
 import * as React from 'react'
-import { View, Text, TouchableOpacity, StyleSheet, Platform, ActivityIndicator, TextInput } from 'react-native'
-import { SelectDropdown } from 'react-native-select-dropdown'
-import { Entypo, Ionicons } from '@expo/vector-icons'
+import { View, Text, StyleSheet, ActivityIndicator, TextInput, ScrollView } from 'react-native'
+import { SafeIcon, Entypo, Ionicons } from '../../components/Icon/Icon'
 import {
   Spacing,
   BorderRadius,
@@ -18,6 +17,71 @@ import {
   fieldRowItem,
 } from '../../assets/styles/Styles'
 import { onRunExternalRQST } from '../../services/communications'
+import { CustomDropdown } from '../CustomDropdown/CustomDropdown'
+
+// Données de fallback pour mode hors-ligne (RDC)
+const FALLBACK_PAYS = [
+  { id: 1, pays: 'République Démocratique du Congo', code: 'CD' },
+]
+
+// Provinces de la RDC (26 provinces)
+const FALLBACK_PROVINCES = [
+  { id: 1, province: 'Kinshasa', idpays: 1 },
+  { id: 2, province: 'Kongo Central', idpays: 1 },
+  { id: 3, province: 'Kwango', idpays: 1 },
+  { id: 4, province: 'Kwilu', idpays: 1 },
+  { id: 5, province: 'Mai-Ndombe', idpays: 1 },
+  { id: 6, province: 'Kasaï', idpays: 1 },
+  { id: 7, province: 'Kasaï-Central', idpays: 1 },
+  { id: 8, province: 'Kasaï-Oriental', idpays: 1 },
+  { id: 9, province: 'Lomami', idpays: 1 },
+  { id: 10, province: 'Sankuru', idpays: 1 },
+  { id: 11, province: 'Maniema', idpays: 1 },
+  { id: 12, province: 'Sud-Kivu', idpays: 1 },
+  { id: 13, province: 'Nord-Kivu', idpays: 1 },
+  { id: 14, province: 'Ituri', idpays: 1 },
+  { id: 15, province: 'Haut-Uele', idpays: 1 },
+  { id: 16, province: 'Bas-Uele', idpays: 1 },
+  { id: 17, province: 'Tshopo', idpays: 1 },
+  { id: 18, province: 'Tshuapa', idpays: 1 },
+  { id: 19, province: 'Mongala', idpays: 1 },
+  { id: 20, province: 'Nord-Ubangi', idpays: 1 },
+  { id: 21, province: 'Sud-Ubangi', idpays: 1 },
+  { id: 22, province: 'Équateur', idpays: 1 },
+  { id: 23, province: 'Tanganyika', idpays: 1 },
+  { id: 24, province: 'Haut-Lomami', idpays: 1 },
+  { id: 25, province: 'Lualaba', idpays: 1 },
+  { id: 26, province: 'Haut-Katanga', idpays: 1 },
+]
+
+// Territoires principaux par province (échantillon pour fallback)
+const FALLBACK_TERRITOIRES_BY_PROVINCE = {
+  1: [{ id: 1, territoire: 'Kinshasa', idprovince: 1 }], // Kinshasa
+  13: [ // Nord-Kivu
+    { id: 1, territoire: 'Beni', idprovince: 13 },
+    { id: 2, territoire: 'Butembo', idprovince: 13 },
+    { id: 3, territoire: 'Goma', idprovince: 13 },
+    { id: 4, territoire: 'Lubero', idprovince: 13 },
+    { id: 5, territoire: 'Masisi', idprovince: 13 },
+    { id: 6, territoire: 'Nyiragongo', idprovince: 13 },
+    { id: 7, territoire: 'Rutshuru', idprovince: 13 },
+    { id: 8, territoire: 'Walikale', idprovince: 13 },
+  ],
+  12: [ // Sud-Kivu
+    { id: 9, territoire: 'Bukavu', idprovince: 12 },
+    { id: 10, territoire: 'Fizi', idprovince: 12 },
+    { id: 11, territoire: 'Idjwi', idprovince: 12 },
+    { id: 12, territoire: 'Kabare', idprovince: 12 },
+    { id: 13, territoire: 'Kalehe', idprovince: 12 },
+    { id: 14, territoire: 'Mwenga', idprovince: 12 },
+    { id: 15, territoire: 'Shabunda', idprovince: 12 },
+    { id: 16, territoire: 'Uvira', idprovince: 12 },
+  ],
+  // Autres provinces - liste minimale
+  2: [{ id: 17, territoire: 'Matadi', idprovince: 2 }],
+  3: [{ id: 18, territoire: 'Kenge', idprovince: 3 }],
+  // ... autres provinces auront des données via l'API
+}
 
 export const AdminLocationPicker = ({
   // Valeurs sélectionnées
@@ -60,28 +124,18 @@ export const AdminLocationPicker = ({
 
   const [loading, setLoading] = React.useState({})
   const [error, setError] = React.useState(null)
+  const [usingFallback, setUsingFallback] = React.useState(false)
 
-  const isWeb = Platform.OS === 'web'
-
-  // Charger les pays
+  // Charger les pays - utilise directement les données de fallback (RDC) car le backend n'a pas d'endpoint /pays
   const loadPays = React.useCallback(async () => {
     setLoading(prev => ({ ...prev, pays: true }))
-    try {
-      onRunExternalRQST({
-        method: "GET",
-        url: `/pays/list`
-      }, (err, done) => {
-        setLoading(prev => ({ ...prev, pays: false }))
-        if (done && done.status === 200) {
-          setPaysList(done.data.rows || [])
-        } else {
-          setError('Erreur chargement pays')
-        }
-      })
-    } catch (e) {
+    // Simuler un délai minimal pour l'UX
+    setTimeout(() => {
+      setPaysList(FALLBACK_PAYS)
+      setUsingFallback(true)
       setLoading(prev => ({ ...prev, pays: false }))
-      setError('Erreur réseau')
-    }
+      console.log('AdminLocationPicker: Using fallback pays data (RDC - no backend endpoint)')
+    }, 100)
   }, [])
 
   // Charger les provinces par pays
@@ -98,13 +152,17 @@ export const AdminLocationPicker = ({
     try {
       onRunExternalRQST({
         method: "GET",
-        url: `/provinces/list/${paysId}`
+        url: `/provinces/list`
       }, (err, done) => {
         setLoading(prev => ({ ...prev, provinces: false }))
-        if (done && done.status === 200) {
-          setProvincesList(done.data.rows || [])
+        if (done && done.status === 200 && done.data?.rows?.length > 0) {
+          setProvincesList(done.data.rows)
+          setUsingFallback(false)
         } else {
-          setProvincesList([])
+          // Fallback: provinces de la RDC
+          setProvincesList(FALLBACK_PROVINCES)
+          setUsingFallback(true)
+          console.warn('AdminLocationPicker: Using fallback provinces data (offline mode)')
         }
         // Reset downstream
         setTerritoiresList([])
@@ -114,7 +172,9 @@ export const AdminLocationPicker = ({
       })
     } catch (e) {
       setLoading(prev => ({ ...prev, provinces: false }))
-      setProvincesList([])
+      setProvincesList(FALLBACK_PROVINCES)
+      setUsingFallback(true)
+      console.warn('AdminLocationPicker: Network error, using fallback provinces data')
     }
   }, [])
 
@@ -131,13 +191,20 @@ export const AdminLocationPicker = ({
     try {
       onRunExternalRQST({
         method: "GET",
-        url: `/territoires/list/${provinceId}`
+        url: `/territoires/listbyprovince/${provinceId}`
       }, (err, done) => {
         setLoading(prev => ({ ...prev, territoires: false }))
-        if (done && done.status === 200) {
-          setTerritoiresList(done.data.rows || [])
+        if (done && done.status === 200 && done.data?.rows?.length > 0) {
+          setTerritoiresList(done.data.rows)
+          setUsingFallback(false)
         } else {
-          setTerritoiresList([])
+          // Fallback: territoires pour cette province
+          const fallbackTerritoires = FALLBACK_TERRITOIRES_BY_PROVINCE[provinceId] || []
+          setTerritoiresList(fallbackTerritoires)
+          if (fallbackTerritoires.length > 0) {
+            setUsingFallback(true)
+            console.warn(`AdminLocationPicker: Using fallback territoires data for province ${provinceId} (offline mode)`)
+          }
         }
         setChefferiesList([])
         setGroupementsList([])
@@ -145,11 +212,15 @@ export const AdminLocationPicker = ({
       })
     } catch (e) {
       setLoading(prev => ({ ...prev, territoires: false }))
-      setTerritoiresList([])
+      const fallbackTerritoires = FALLBACK_TERRITOIRES_BY_PROVINCE[provinceId] || []
+      setTerritoiresList(fallbackTerritoires)
+      if (fallbackTerritoires.length > 0) setUsingFallback(true)
+      console.warn('AdminLocationPicker: Network error, using fallback territoires data')
     }
   }, [])
 
-  // Charger chefferies/groupements par territoire
+  // Chefferies/Groupements ne sont pas disponibles via l'API backend
+  // On les laisse vides et on charge directement les villages par territoire
   const loadChefferiesGroupements = React.useCallback(async (territoireId) => {
     if (!territoireId) {
       setChefferiesList([])
@@ -157,61 +228,45 @@ export const AdminLocationPicker = ({
       setVillagesList([])
       return
     }
-    setLoading(prev => ({ ...prev, chefferies: true }))
-    try {
-      // Essayer d'abord l'endpoint chefferies
-      onRunExternalRQST({
-        method: "GET",
-        url: `/chefferies/list/${territoireId}`
-      }, (err, done) => {
-        setLoading(prev => ({ ...prev, chefferies: false }))
-        if (done && done.status === 200) {
-          setChefferiesList(done.data.rows || [])
-        } else {
-          // Fallback: essayer groupements
-          onRunExternalRQST({
-            method: "GET",
-            url: `/groupements/list/${territoireId}`
-          }, (err2, done2) => {
-            if (done2 && done2.status === 200) {
-              setGroupementsList(done2.data.rows || [])
-            }
-          })
-        }
-        setVillagesList([])
-      })
-    } catch (e) {
-      setLoading(prev => ({ ...prev, chefferies: false }))
-      setChefferiesList([])
-    }
+    // Pas d'endpoint API pour chefferies/groupements
+    // On charge directement les villages
+    setChefferiesList([])
+    setGroupementsList([])
+    setVillagesList([])
+    loadVillages(territoireId, 'territoire')
   }, [])
 
-  // Charger villages par chefferie/groupement
-  const loadVillages = React.useCallback(async (parentId, type = 'chefferie') => {
+  // Charger villages par territoire
+  const loadVillages = React.useCallback(async (parentId, type = 'territoire') => {
     if (!parentId) {
       setVillagesList([])
       return
     }
     setLoading(prev => ({ ...prev, villages: true }))
     try {
-      const endpoint = type === 'chefferie'
-        ? `/villages/list/bychefferie/${parentId}`
-        : `/villages/list/bygroupement/${parentId}`
+      const endpoint = type === 'territoire'
+        ? `/villages/list/byterritory/${parentId}`
+        : `/villages/list/bychefferie/${parentId}`
 
       onRunExternalRQST({
         method: "GET",
         url: endpoint
       }, (err, done) => {
         setLoading(prev => ({ ...prev, villages: false }))
-        if (done && done.status === 200) {
-          setVillagesList(done.data.rows || [])
+        if (done && done.status === 200 && done.data?.rows?.length > 0) {
+          setVillagesList(done.data.rows)
+          setUsingFallback(false)
         } else {
           setVillagesList([])
+          if (type === 'territoire') {
+            console.warn(`AdminLocationPicker: No villages found for territoire ${parentId}`)
+          }
         }
       })
     } catch (e) {
       setLoading(prev => ({ ...prev, villages: false }))
       setVillagesList([])
+      console.warn('AdminLocationPicker: Network error loading villages')
     }
   }, [])
 
@@ -234,14 +289,14 @@ export const AdminLocationPicker = ({
     }
   }, [idprovince, loadTerritoires])
 
-  // Charger chefferies/groupements quand territoire change
+  // Charger villages quand territoire change (chefferies/groupements pas dispo via API)
   React.useEffect(() => {
     if (idterritoire) {
       loadChefferiesGroupements(idterritoire)
     }
   }, [idterritoire, loadChefferiesGroupements])
 
-  // Charger villages quand chefferie/groupement change
+  // Charger villages quand chefferie/groupement change (si jamais dispo)
   React.useEffect(() => {
     const parentId = idchefferie || idgroupement
     const type = idchefferie ? 'chefferie' : 'groupement'
@@ -264,210 +319,113 @@ export const AdminLocationPicker = ({
     }
   }, [loading, paysList, provincesList, territoiresList, chefferiesList, groupementsList, villagesList, onLoadComplete])
 
-  // Render dropdown component
-  const renderDropdown = ({
-    label,
-    data,
-    value,
-    onChange,
-    placeholder,
-    required: isRequired = false,
-    disabled: isDisabled = false,
-    loading: isLoading = false,
-    style,
-    itemKey = 'id',
-    itemLabel = 'label',
-  }) => {
-    const hasError = required && !value && !isLoading
-
-    return (
-      <View style={[fieldGroup, style]}>
-        <Text style={[inputLabel, { fontSize: labelFontSize }]}>
-          {label} {isRequired && <Text style={{ color: Colors.danger.main }}>*</Text>}
-        </Text>
-        <View style={inputGroup.container}>
-          <View style={[inputGroup.inputcontainer, { width: "100%" }]}>
-            <SelectDropdown
-              search={data.length > 10}
-              data={data}
-              onSelect={(selectedItem) => {
-                if (selectedItem && onChange) {
-                  onChange(selectedItem[itemKey])
-                }
-              }}
-              renderButton={(selectedItem, isOpened) => (
-                <View style={{
-                  ...dropdown.dropdownButtonStyle,
-                  width: "100%",
-                  backgroundColor: isDisabled ? Colors.neutral[100] : Colors.whiteColor,
-                  height: inputHeight,
-                  opacity: isDisabled ? 0.7 : 1,
-                }}>
-                  <Text style={{
-                    ...dropdown.dropdownButtonTxtStyle,
-                    fontFamily: Typography.fontFamily.bold,
-                    color: isDisabled ? Colors.text.tertiary : Colors.primary[500],
-                    fontSize: inputFontSize
-                  }}>
-                    {selectedItem && selectedItem[itemLabel] ? selectedItem[itemLabel] : placeholder}
-                  </Text>
-                  <Entypo name={isOpened ? 'chevron-up' : 'chevron-down'} size={18} color={isDisabled ? Colors.text.tertiary : "black"} />
-                  {isLoading && (
-                    <ActivityIndicator size="small" color={Colors.primary[500]} style={{ position: 'absolute', right: 10 }} />
-                  )}
-                </View>
-              )}
-              renderItem={(item, index, isSelected) => (
-                <View style={{
-                  ...dropdown.dropdownItemStyle,
-                  ...(isSelected && { backgroundColor: '#D2D9DF' })
-                }}>
-                  <Text style={{
-                    ...dropdown.dropdownItemTxtStyle,
-                    fontFamily: Typography.fontFamily.medium,
-                    fontSize: inputFontSize
-                  }}>
-                    {item[itemLabel] || item.village || item.province || item.territoire || item.chefferie || item.groupement || item.pays}
-                  </Text>
-                </View>
-              )}
-              showsVerticalScrollIndicator={false}
-              dropdownStyle={dropdown.dropdownMenuStyle}
-              defaultValue={value}
-              disabled={isDisabled}
-            />
-          </View>
-        </View>
-        {hasError && (
-          <Text style={[inputLabel, { fontSize: Typography.fontSize.xs, marginTop: Spacing.xs, color: Colors.danger.main }]}>
-            Ce champ est requis
-          </Text>
-        )}
-      </View>
-    )
-  }
-
   return (
     <View style={[styles.container, style]}>
+      {/* Indicateur mode hors-ligne */}
+      {usingFallback && (
+        <View style={styles.offlineBanner}>
+          <SafeIcon IconComponent={Ionicons} name="cloud-offline-outline" size={16} color={Colors.warning.main} />
+          <Text style={styles.offlineText}>
+            Mode hors-ligne : données de localisation par défaut (RDC)
+          </Text>
+        </View>
+      )}
+
       {/* Pays */}
       {showPays && (
         <View style={fieldGroup}>
-          {renderDropdown({
-            label: "Pays",
-            data: paysList,
-            value: idpays,
-            onChange: (val) => {
+          <CustomDropdown
+            label="Pays"
+            data={paysList}
+            value={idpays}
+            onChange={(val) => {
               onPaysChange?.(val)
               onProvinceChange?.('')
               onTerritoireChange?.('')
               onChefferieChange?.('')
               onGroupementChange?.('')
               onVillageChange?.('')
-            },
-            placeholder: "Sélectionner un pays",
-            required,
-            disabled,
-            loading: loading.pays,
-            itemLabel: 'pays',
-          })}
+            }}
+            placeholder="Sélectionner un pays"
+            required={required}
+            disabled={disabled}
+            loading={loading.pays}
+            itemLabel='pays'
+            inputHeight={inputHeight}
+            labelFontSize={labelFontSize}
+            inputFontSize={inputFontSize}
+          />
         </View>
       )}
 
       {/* Province */}
       <View style={fieldGroup}>
-        {renderDropdown({
-          label: "Province",
-          data: provincesList,
-          value: idprovince,
-          onChange: (val) => {
+        <CustomDropdown
+          label="Province"
+          data={provincesList}
+          value={idprovince}
+          onChange={(val) => {
             onProvinceChange?.(val)
             onTerritoireChange?.('')
             onChefferieChange?.('')
             onGroupementChange?.('')
             onVillageChange?.('')
-          },
-          placeholder: "Sélectionner une province",
-          required,
-          disabled: disabled || !idpays,
-          loading: loading.provinces,
-          itemLabel: 'province',
-        })}
+          }}
+          placeholder="Sélectionner une province"
+          required={required}
+          disabled={disabled || !idpays}
+          loading={loading.provinces}
+          itemLabel='province'
+          inputHeight={inputHeight}
+          labelFontSize={labelFontSize}
+          inputFontSize={inputFontSize}
+        />
       </View>
 
       {/* Territoire */}
       <View style={fieldGroup}>
-        {renderDropdown({
-          label: "Territoire",
-          data: territoiresList,
-          value: idterritoire,
-          onChange: (val) => {
+        <CustomDropdown
+          label="Territoire"
+          data={territoiresList}
+          value={idterritoire}
+          onChange={(val) => {
             onTerritoireChange?.(val)
             onChefferieChange?.('')
             onGroupementChange?.('')
             onVillageChange?.('')
-          },
-          placeholder: "Sélectionner un territoire",
-          required,
-          disabled: disabled || !idprovince,
-          loading: loading.territoires,
-          itemLabel: 'territoire',
-        })}
+          }}
+          placeholder="Sélectionner un territoire"
+          required={required}
+          disabled={disabled || !idprovince}
+          loading={loading.territoires}
+          itemLabel='territoire'
+          inputHeight={inputHeight}
+          labelFontSize={labelFontSize}
+          inputFontSize={inputFontSize}
+        />
       </View>
 
-      {/* Chefferie / Groupement */}
-      {showChefferieGroupement && (
-        <>
-          <View style={fieldGroup}>
-            {renderDropdown({
-              label: "Chefferie",
-              data: chefferiesList,
-              value: idchefferie,
-              onChange: (val) => {
-                onChefferieChange?.(val)
-                onGroupementChange?.('')
-                onVillageChange?.('')
-              },
-              placeholder: "Sélectionner une chefferie",
-              required: false,
-              disabled: disabled || !idterritoire,
-              loading: loading.chefferies,
-              itemLabel: 'chefferie',
-            })}
-          </View>
-
-          <View style={fieldGroup}>
-            {renderDropdown({
-              label: "Groupement",
-              data: groupementsList,
-              value: idgroupement,
-              onChange: (val) => {
-                onGroupementChange?.(val)
-                onChefferieChange?.('')
-                onVillageChange?.('')
-              },
-              placeholder: "Sélectionner un groupement",
-              required: false,
-              disabled: disabled || !idterritoire,
-              loading: loading.groupements,
-              itemLabel: 'groupement',
-            })}
-          </View>
-        </>
-      )}
+      {/* Chefferie / Groupement - masqués car pas d'API backend */}
+      {/* Conditionally render nothing - API endpoints not available */}
+      {/* Using null instead of false && to avoid potential text node issues */}
+      {null}
 
       {/* Village / Ville */}
       <View style={fieldGroup}>
-        {renderDropdown({
-          label: "Village / Ville",
-          data: villagesList,
-          value: idvillage,
-          onChange: onVillageChange,
-          placeholder: "Sélectionner un village",
-          required,
-          disabled: disabled || !(idchefferie || idgroupement),
-          loading: loading.villages,
-          itemLabel: 'village',
-        })}
+        <CustomDropdown
+          label="Village / Ville"
+          data={villagesList}
+          value={idvillage}
+          onChange={onVillageChange}
+          placeholder="Sélectionner un village"
+          required={required}
+          disabled={disabled || !idterritoire}
+          loading={loading.villages}
+          itemLabel='village'
+          inputHeight={inputHeight}
+          labelFontSize={labelFontSize}
+          inputFontSize={inputFontSize}
+        />
       </View>
 
       {/* Adresse / Lieu-dit */}
@@ -498,7 +456,7 @@ export const AdminLocationPicker = ({
       </View>
 
       {/* Indicateur de progression */}
-      {(loading.pays || loading.provinces || loading.territoires || loading.chefferies || loading.groupements || loading.villages) && (
+      {(loading.pays || loading.provinces || loading.territoires || loading.villages) && (
         <View style={styles.loadingBar}>
           <View style={styles.loadingBarFill} />
           <Text style={styles.loadingText}>Chargement des données géographiques...</Text>
@@ -507,7 +465,7 @@ export const AdminLocationPicker = ({
 
       {error && (
         <View style={styles.errorBanner}>
-          <Ionicons name="alert-circle-outline" size={16} color={Colors.danger.main} />
+          <SafeIcon IconComponent={Ionicons} name="alert-circle-outline" size={16} color={Colors.danger.main} />
           <Text style={styles.errorText}>{error}</Text>
         </View>
       )}
@@ -518,6 +476,23 @@ export const AdminLocationPicker = ({
 const styles = StyleSheet.create({
   container: {
     width: '100%',
+  },
+  offlineBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.sm,
+    padding: Spacing.sm,
+    backgroundColor: Colors.warning[50],
+    borderRadius: BorderRadius.md,
+    borderWidth: 1,
+    borderColor: Colors.warning[200],
+    marginBottom: Spacing.md,
+  },
+  offlineText: {
+    fontFamily: Typography.fontFamily.regular,
+    fontSize: Typography.fontSize.xs,
+    color: Colors.warning.main,
+    flex: 1,
   },
   loadingBar: {
     height: 4,
@@ -531,7 +506,7 @@ const styles = StyleSheet.create({
     height: '100%',
     backgroundColor: Colors.primary[500],
     width: '30%',
-    animation: 'pulse 1.5s infinite',
+    // Animation via keyframes not supported in StyleSheet, use Animated API instead
   },
   loadingText: {
     fontFamily: Typography.fontFamily.regular,
