@@ -126,10 +126,15 @@ export const AdminLocationPicker = ({
   const [error, setError] = React.useState(null)
   const [usingFallback, setUsingFallback] = React.useState(false)
 
-  // Charger les provinces par pays (RDC uniquement)
-  const loadProvinces = React.useCallback(async (paysId) => {
+  // RDC est le pays par défaut et verrouillé - pré-charger les données RDC
+  React.useEffect(() => {
+    setPaysList(FALLBACK_PAYS)
+    setUsingFallback(true)
+    onPaysChange?.(FALLBACK_PAYS[0]?.id)
+    console.log('AdminLocationPicker: RDC locked as default country')
+  }, [onPaysChange])
 
-  // Charger les provinces par pays
+  // Charger les provinces par pays (RDC uniquement)
   const loadProvinces = React.useCallback(async (paysId) => {
     if (!paysId) {
       setProvincesList([])
