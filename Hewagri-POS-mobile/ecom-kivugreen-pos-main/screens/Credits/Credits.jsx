@@ -17,7 +17,7 @@ import {
 } from "react-native";
 import { Dims } from "../../assets/dimensions/Dimemensions";
 import Snackbar from "react-native-snackbar";
-import SelectDropdown from "react-native-select-dropdown";
+import { CustomDropdown } from "../../components/CustomDropdown/CustomDropdown";
 import {
   btnPrimary,
   btnPrimaryLg,
@@ -68,6 +68,7 @@ import { Entypo, Ionicons, MaterialIcons, Feather } from "@expo/vector-icons";
 import SegmentedControl from "@react-native-segmented-control/segmented-control";
 import { EmptyList } from "../../components/Emptylist/com.emptylist";
 import { onRunExternalRQST } from "../../services/communications";
+import { Shadows as DesignTokenShadows } from "../../assets/tokens/DesignTokens";
 import {
   belongsToThisCooperative,
   checkIfExpired,
@@ -1514,11 +1515,9 @@ export const CreditsScreen = ({ route, navigation }) => {
             tintColor={Colors.whiteColor}
             style={{
               height: isWeb ? 48 : 56,
-              elevation: isWeb ? 0 : 4,
-              boxShadow: isWeb ? "0 2px 8px rgba(0,0,0,0.08)" : undefined,
+              ...DesignTokenShadows.shadow.md,
               borderRadius: isWeb ? 8 : BorderRadius.md,
               backgroundColor: Colors.primary[500],
-              ...Shadows.shadow.sm,
             }}
             backgroundColor={Colors.primary[500]}
             fontStyle={{
@@ -1810,111 +1809,23 @@ export const CreditsScreen = ({ route, navigation }) => {
                                   maxWidth: 120,
                                 }}
                               >
-                                {isWeb ? (
-                                  // Web-compatible native select to avoid text node issues
-                                  <select
-                                    style={{
-                                      width: "100%",
-                                      height: inputHeight,
-                                      backgroundColor: Colors.surface.primary,
-                                      borderWidth: 1,
-                                      borderColor: Colors.border.main,
-                                      borderRadius: BorderRadius.input,
-                                      paddingHorizontal: Spacing.md,
-                                      fontFamily: "mons-b",
-                                      color: Colors.primary[500],
-                                      fontSize: inputFontSize,
-                                      appearance: "none",
-                                    }}
-                                    value={values.currency || ""}
-                                    onChange={(e) =>
-                                      handleChange("currency")(e.target.value)
-                                    }
-                                  >
-                                    <option value="" disabled>
-                                      Devise
-                                    </option>
-                                    <option value="CDF">CDF</option>
-                                    <option value="USD">USD</option>
-                                  </select>
-                                ) : (
-                                  <SelectDropdown
-                                    data={[{ id: "CDF" }, { id: "USD" }]}
-                                    onSelect={(selectedItem, index) => {
-                                      const { id } = selectedItem;
-                                      handleChange("currency")(`${id}`);
-                                    }}
-                                    renderButton={(selectedItem, isOpened) => {
-                                      return (
-                                        <View
-                                          style={{
-                                            width: "100%",
-                                            height: inputHeight,
-                                            backgroundColor:
-                                              Colors.surface.primary,
-                                            borderWidth: 1,
-                                            borderColor: Colors.border.main,
-                                            borderRadius: BorderRadius.input,
-                                            flexDirection: "row",
-                                            justifyContent: "space-between",
-                                            alignItems: "center",
-                                            paddingHorizontal: Spacing.md,
-                                          }}
-                                        >
-                                          <Text
-                                            style={{
-                                              fontFamily: "mons-b",
-                                              color: Colors.primary[500],
-                                              fontSize: inputFontSize,
-                                            }}
-                                          >
-                                            {(selectedItem && selectedItem.id) ||
-                                              "Devise"}
-                                          </Text>
-                                          <Entypo
-                                            name={
-                                              isOpened
-                                                ? "chevron-up"
-                                                : "chevron-down"
-                                            }
-                                            size={18}
-                                            color="black"
-                                          />
-                                        </View>
-                                      );
-                                    }}
-                                    renderItem={(item, index, isSelected) => {
-                                      return (
-                                        <View
-                                          style={{
-                                            paddingHorizontal: Spacing.md,
-                                            paddingVertical: Spacing.md,
-                                            ...(isSelected && {
-                                              backgroundColor: "#D2D9DF",
-                                            }),
-                                          }}
-                                        >
-                                          <Text
-                                            style={{
-                                              fontFamily: "mons-e",
-                                              fontSize: inputFontSize,
-                                            }}
-                                          >
-                                            {item.id}
-                                          </Text>
-                                        </View>
-                                      );
-                                    }}
-                                    showsVerticalScrollIndicator={false}
-                                    dropdownStyle={{
-                                      backgroundColor: Colors.surface.primary,
-                                      borderRadius: BorderRadius.md,
-                                      borderWidth: 1,
-                                      borderColor: Colors.border.main,
-                                      ...Shadows.shadow.md,
-                                    }}
-                                  />
-                                )}
+                                <CustomDropdown
+                                  data={[{ id: "CDF", label: "CDF" }, { id: "USD", label: "USD" }]}
+                                  value={values.currency}
+                                  onChange={(val) => handleChange("currency")(val)}
+                                  placeholder="Devise"
+                                  itemKey="id"
+                                  itemLabel="label"
+                                  inputHeight={inputHeight}
+                                  inputFontSize={inputFontSize}
+                                  labelFontSize={inputFontSize}
+                                  required
+                                  disabled={isloading}
+                                  style={{
+                                    width: isWeb ? 120 : "35%",
+                                    maxWidth: 120,
+                                  }}
+                                />
                               </View>
                               <View style={{ flex: 1 }}>
                                 <TextInput
@@ -2114,7 +2025,7 @@ export const CreditsScreen = ({ route, navigation }) => {
                           }}
                         >
                           <TouchableOpacity
-                            onPress={handleSubmit}
+                            onPress={() => handleSubmit()}
                             disabled={isloading}
                             underlayColor={Colors.primary[600]}
                             style={[
@@ -2246,18 +2157,12 @@ const styles = StyleSheet.create({
     borderRadius: 14,
     padding: 18,
     alignItems: "center",
-    shadowColor: Colors.shadowColor || "#000",
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.08,
-    shadowRadius: 4,
-    elevation: 2,
+    ...DesignTokenShadows.shadow.sm,
   },
   modeButtonActive: {
     backgroundColor: Colors.primary[500],
     borderColor: Colors.primary[500],
-    shadowOpacity: 0.15,
-    shadowRadius: 6,
-    elevation: 4,
+    ...DesignTokenShadows.shadow.md,
   },
   modeButtonContent: {
     flexDirection: "column",
@@ -2392,11 +2297,7 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     flexDirection: "row",
     gap: 8,
-    shadowColor: Colors.shadowColor || "#000",
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.1,
-    shadowRadius: 4,
-    elevation: 2,
+    ...DesignTokenShadows.shadow.sm,
   },
   actionButtonSecondary: {
     backgroundColor: Colors.secondaryColor,
@@ -2445,11 +2346,7 @@ const styles = StyleSheet.create({
     borderColor: Colors.primary[500],
     backgroundColor: Colors.whiteColor,
     // Removed overflow: 'hidden' to allow resultsListContainer to scroll
-    elevation: 4,
-    shadowColor: "#000",
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.15,
-    shadowRadius: 4,
+    ...DesignTokenShadows.shadow.md,
   },
   resultsListContainer: {
     maxHeight: 280,

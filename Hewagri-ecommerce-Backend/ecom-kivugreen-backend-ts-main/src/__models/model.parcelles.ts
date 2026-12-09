@@ -48,6 +48,22 @@ export const Parcelles = connect.define<Parcelle>('__tbl_ecom_parcelles', {
         type: DataTypes.DECIMAL(11, 8),
         allowNull: true,
     },
+    // GPS accuracy in meters
+    gps_accuracy: {
+        type: DataTypes.DECIMAL(10, 2),
+        allowNull: true,
+    },
+    // GPS capture timestamp
+    gps_captured_at: {
+        type: DataTypes.DATE,
+        allowNull: true,
+    },
+    // Client UUID for offline idempotence
+    client_uuid: {
+        type: DataTypes.STRING,
+        allowNull: true,
+        unique: true,
+    },
     // Agriculture type: saisonniere, perenne, maraichere, elevage, mixte
     type_agriculture: {
         type: DataTypes.STRING,

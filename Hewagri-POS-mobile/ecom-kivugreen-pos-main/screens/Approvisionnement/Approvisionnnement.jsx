@@ -9,7 +9,7 @@ import { onRunExternalRQST } from '../../services/communications';
 import Spinner from 'react-native-loading-spinner-overlay';
 import { Formik, Form, Field } from 'formik';
 import * as Yup from 'yup';
-import SelectDropdown from 'react-native-select-dropdown';
+import { CustomDropdown } from '../../components/CustomDropdown/CustomDropdown';
 import { Entypo } from '@expo/vector-icons';
 import { addDays, belongsToThisCooperative, checkIfExpired, decodeBase64, formatDate, randomLongNumber, randomString, unixToDate } from '../../assets/helper/helper.all';
 import { Loader } from '../../components/Loader/comp.loader';
@@ -19,6 +19,7 @@ import { BarcodereaderComponenent } from '../../components/Scanner/ScannerCompon
 import DatePicker from 'react-native-date-picker';
 import PosPrinter from 'react-native-pos-printer';
 import { RefreshControl } from 'react-native';
+import { Shadows } from '../../assets/tokens/DesignTokens';
 
 const { width: screenWidth } = Dimensions.get('window');
 const isWeb = Platform.OS === 'web';
@@ -41,16 +42,12 @@ const cardStyle = {
   marginBottom: 16,
   ...Platform.select({
     web: {
-      boxShadow: '0 2px 8px rgba(0,0,0,0.08), 0 1px 3px rgba(0,0,0,0.04)',
+      boxShadow: Shadows.boxShadow.md,
       borderWidth: 1,
       borderColor: '#E8EDF2',
     },
     default: {
-      elevation: 3,
-      shadowColor: '#000',
-      shadowOffset: { width: 0, height: 2 },
-      shadowOpacity: 0.08,
-      shadowRadius: 8,
+      ...Shadows.shadow.md,
     },
   }),
 };
@@ -80,16 +77,12 @@ const primaryButtonStyle = {
   minWidth: 200,
   ...Platform.select({
     web: {
-      boxShadow: '0 2px 6px rgba(46, 125, 50, 0.3)',
+      boxShadow: Shadows.colored.primary.boxShadow,
       cursor: 'pointer',
       transition: 'all 0.15s ease',
     },
     default: {
-      elevation: 2,
-      shadowColor: Colors.primaryColor,
-      shadowOffset: { width: 0, height: 2 },
-      shadowOpacity: 0.3,
-      shadowRadius: 4,
+      ...Shadows.colored.primary,
     },
   }),
 };
@@ -927,84 +920,29 @@ export const ApprovionnementScreen = ({ route, navigation }) => {
                           <Text style={labelStyle}>
                             Produit <Text style={requiredMark}>*</Text>
                           </Text>
-                          <SelectDropdown
-                            search
-                            searchPlaceHolder="Rechercher un produit..."
-                            searchPlaceHolderColor={Colors.greyColor}
+                          <CustomDropdown
                             data={products}
-                            onSelect={(selectedItem, index) => {
-                              const { __tbl_ecom_unitesmesure, id } = selectedItem;
-                              const { unity: asunity } = __tbl_ecom_unitesmesure;
-                              setunity(asunity);
-                              handleChange('produit')(`${id}`);
+                            value={values.produit}
+                            onChange={(val) => {
+                              const selectedProduct = products.find(p => p.id === val);
+                              if (selectedProduct) {
+                                const { __tbl_ecom_unitesmesure } = selectedProduct;
+                                const { unity: asunity } = __tbl_ecom_unitesmesure;
+                                setunity(asunity);
+                              }
+                              handleChange('produit')(`${val}`);
                             }}
-                            renderButton={(selectedItem, isOpened) => (
-                              <View style={{
-                                ...dropdown.dropdownButtonStyle,
-                                width: '100%',
-                                backgroundColor: Colors.whiteColor,
-                                borderWidth: 1,
-                                borderColor: errors.produit ? Colors.dangerColor : (values.produit ? Colors.primaryColor : Colors.borderColor || '#E0E4E8'),
-                                borderRadius: 10,
-                                paddingHorizontal: 16,
-                                paddingVertical: 14,
-                                ...Platform.select({
-                                  web: {
-                                    cursor: 'pointer',
-                                    transition: 'border-color 0.2s, box-shadow 0.2s',
-                                  },
-                                }),
-                              }}>
-                                <Text style={{
-                                  ...dropdown.dropdownButtonTxtStyle,
-                                  fontFamily: 'mons-b',
-                                  color: values.produit ? Colors.textColor : Colors.greyColor,
-                                  fontSize: 16,
-                                }}>
-                                  {selectedProduct?.produit || 'Sélectionner un produit'}
-                                </Text>
-                                <Entypo name={isOpened ? 'chevron-up' : 'chevron-down'} size={20} color={values.produit ? Colors.primaryColor : Colors.greyColor} />
-                              </View>
-                            )}
-                            renderItem={(item, index, isSelected) => (
-                              <View style={{
-                                ...dropdown.dropdownItemStyle,
-                                ...(isSelected && { backgroundColor: '#E8F5E9' }),
-                                paddingHorizontal: 16,
-                                paddingVertical: 14,
-                              }}>
-                                <Text style={{
-                                  ...dropdown.dropdownItemTxtStyle,
-                                  fontFamily: isSelected ? 'mons-b' : 'mons-e',
-                                  fontSize: 16,
-                                  color: isSelected ? Colors.primaryColor : Colors.textColor,
-                                }}>
-                                  {item.produit}
-                                </Text>
-                              </View>
-                            )}
-                            showsVerticalScrollIndicator={false}
+                            placeholder="Sélectionner un produit"
+                            itemKey="id"
+                            itemLabel="produit"
+                            inputHeight={56}
+                            inputFontSize={16}
+                            labelFontSize={14}
+                            required
+                            disabled={isloading}
+                            searchable={true}
                             dropdownStyle={{
-                              backgroundColor: Colors.whiteColor,
-                              borderRadius: 12,
-                              borderWidth: 1,
-                              borderColor: Colors.borderColor || '#E0E4E8',
                               maxHeight: 240,
-                              ...Platform.select({
-                                web: {
-                                  boxShadow: '0 8px 24px rgba(0,0,0,0.12), 0 2px 8px rgba(0,0,0,0.08)',
-                                  zIndex: 1000,
-                                  overflow: 'hidden',
-                                },
-                                default: {
-                                  elevation: 8,
-                                  shadowColor: '#000',
-                                  shadowOffset: { width: 0, height: 4 },
-                                  shadowOpacity: 0.15,
-                                  shadowRadius: 12,
-                                  zIndex: 1000,
-                                },
-                              }),
                             }}
                           />
                           {errors.produit && <Text style={errorTextStyle}>{errors.produit}</Text>}

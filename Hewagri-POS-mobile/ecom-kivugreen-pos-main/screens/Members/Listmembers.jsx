@@ -16,6 +16,7 @@ import DialogBox from 'react-native-dialogbox';
 import { TouchableHighlight } from 'react-native';
 import { Dims } from '../../assets/dimensions/Dimemensions';
 import { routes } from '../../assets/helper/helper.routes';
+import { Shadows } from '../../assets/tokens/DesignTokens';
 
 const ITEM_HEIGHT = 50;
 
@@ -88,7 +89,7 @@ export const Memberslist = ({ route, navigation }) => {
                         });
                     }}
                 >
-                    <View style={{ width: "100%", padding: 20, backgroundColor: Colors.pillColor, elevation: 3, borderRadius: 10, marginTop: 15, flexDirection: "column", alignItems: "center" }}>
+                    <View style={{ width: "100%", padding: 20, backgroundColor: Colors.pillColor, ...Shadows.shadow.sm, borderRadius: 10, marginTop: 15, flexDirection: "column", alignItems: "center" }}>
                         <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", width: "100%" }}>
                             <View>
                                 <Text style={{ fontFamily: "mons-e", fontSize: 13 }}>ID Membre:
@@ -200,7 +201,7 @@ export const Memberslist = ({ route, navigation }) => {
                         placeholder="ex: Daudi"
                         value={keyword}
                         maxLength={60}
-                        returnKeyType="next"
+                        enterKeyHint="next"
                         onChangeText={text => {
                             setkeyword(text);
                             __onSearch({ k: text })

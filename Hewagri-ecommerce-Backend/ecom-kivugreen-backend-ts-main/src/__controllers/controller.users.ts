@@ -23,6 +23,7 @@ import { Hasmembers } from '../__models/model.hasmembers';
 import { Cooperatives } from '../__models/model.cooperatives';
 import { now } from '../__helpers/helper.moment';
 import { Banks } from '../__models/model.banks';
+import { Parcelles } from '../__models/model.parcelles';
 
 dotenv.config()
 
@@ -31,26 +32,14 @@ const { APP_EXIPRES_IN_ADMIN, APP_EXIPRES_IN_ALL, APP_ESCAPESTRING, APP_NAME } =
 export const __controllerUsers = {
     otp: async (req: Request, res: Response, next: NextFunction) => {
         const { phone, password } = req.body;
-        const role = [1, 3, 2, 4, 5]// allowed roles to connect 
+        const role = [1, 3, 2, 4, 5]// allowed roles to connect
         if (!phone) return Responder(res, HttpStatusCode.NotAcceptable, "This request must have at least !phone")
 
         try {
 
             const transaction = await connect.transaction();
 
-            // Associations déjà initialisées dans src/__models/associations.ts
-            // Users.belongsToMany(Roles, { through: Hasroles, foreignKey: 'TblEcomUserId', otherKey: 'TblEcomRoleId' });
-            // Roles.belongsToMany(Users, { through: Hasroles, foreignKey: 'TblEcomRoleId', otherKey: 'TblEcomUserId' });
-
-            Provinces.hasOne(Users, { foreignKey: "id" });
-            Users.belongsTo(Provinces, { foreignKey: "idprovince" });
-
-            Territoires.hasOne(Users, { foreignKey: "id" });
-            Users.belongsTo(Territoires, { foreignKey: "idterritoire" });
-
-            Villages.hasOne(Users, { foreignKey: "id" });
-            Users.belongsTo(Villages, { foreignKey: "idvillage" });
-
+            // Use pre-initialized associations from src/__models/associations.ts
             Users.findOne({
                 where: {
                     [Op.or]: [
@@ -66,16 +55,19 @@ export const __controllerUsers = {
                     },
                     {
                         model: Provinces,
+                        as: 'province',
                         required: false,
                         attributes: ['id', 'province']
                     },
                     {
                         model: Territoires,
+                        as: 'territoire',
                         required: false,
                         attributes: ['id', 'territoire']
                     },
                     {
                         model: Villages,
+                        as: 'village',
                         required: false,
                         attributes: ['id', 'village']
                     }
@@ -636,26 +628,14 @@ export const __controllerUsers = {
     },
     auth: async (req: Request, res: Response, next: NextFunction) => {
         const { phone, password } = req.body;
-        const role = [1, 3, 2]// allowed roles to connect 
+        const role = [1, 3, 2, 4]// allowed roles to connect: super_admin(1), manager(3), admin(2), agent/livreur(4)
         if (!phone || !password) return Responder(res, HttpStatusCode.NotAcceptable, "This request must have at least !phone || !password")
 
         try {
-
             const transaction = await connect.transaction();
 
-            // Associations déjà initialisées dans src/__models/associations.ts
-            // Users.belongsToMany(Roles, { through: Hasroles, foreignKey: 'TblEcomUserId', otherKey: 'TblEcomRoleId' });
-            // Roles.belongsToMany(Users, { through: Hasroles, foreignKey: 'TblEcomRoleId', otherKey: 'TblEcomUserId' });
-
-            Provinces.hasOne(Users, { foreignKey: "id" });
-            Users.belongsTo(Provinces, { foreignKey: "idprovince" });
-
-            Territoires.hasOne(Users, { foreignKey: "id" });
-            Users.belongsTo(Territoires, { foreignKey: "idterritoire" });
-
-            Villages.hasOne(Users, { foreignKey: "id" });
-            Users.belongsTo(Villages, { foreignKey: "idvillage" });
-
+            // Use pre-initialized associations from src/__models/associations.ts
+            // Include uses the alias names defined in associations: 'province', 'territoire', 'village'
             Users.findOne({
                 where: {
                     [Op.or]: [
@@ -671,16 +651,19 @@ export const __controllerUsers = {
                     },
                     {
                         model: Provinces,
+                        as: 'province',
                         required: false,
                         attributes: ['id', 'province']
                     },
                     {
                         model: Territoires,
+                        as: 'territoire',
                         required: false,
                         attributes: ['id', 'territoire']
                     },
                     {
                         model: Villages,
+                        as: 'village',
                         required: false,
                         attributes: ['id', 'village']
                     }
@@ -898,7 +881,25 @@ export const __controllerUsers = {
         }
     },
     register: async (req: Request, res: Response, next: NextFunction) => {
-        const { nom, postnom, prenom, email, phone, adresse, idprovince, idterritoire, idvillage, date_naiss, genre, password, avatar, idroles, id_cooperative } = req.body;
+        const {
+          nom, postnom, prenom, email, phone, adresse, idprovince, idterritoire, idvillage,
+          date_naiss, genre, password, avatar, idroles, id_cooperative,
+          // KYC Extended fields
+          etat_civil, taille_menage, type_piece_identite, numero_piece_identite, zone_delivrance_piece,
+          telephone_mobile_money, operateur_mobile_money,
+          // Cooperative fields
+          annee_adhesion, anciennete_cooperative,
+          // Consent fields
+          consent_kyc, consent_accepted, consent_at, consent_timestamp, collecteur_agent_id,
+          // Parcelles
+          parcelles,
+          // Computed agricultural profile
+          hectare_cultive, culturesPhares, typeAgriculture,
+          // KYC Photos
+          photo_kyc, photo_carte_identite,
+          // Client UUID for offline idempotence
+          client_uuid
+        } = req.body;
         const transaction = await connect.transaction();
 
         try {
@@ -911,14 +912,40 @@ export const __controllerUsers = {
                 postnom: capitalizeWords({ text: postnom }),
                 prenom: prenom ? capitalizeWords({ text: prenom }) : APP_ESCAPESTRING,
                 email: email || fillphone({ phone }),
-                phone: fillphone({ phone }),
+                phone: phone ? fillphone({ phone }) : undefined,
                 idprovince,
                 idterritoire,
                 idvillage,
                 date_naiss,
                 sexe: genre,
                 password: pwd,
-                isvalidated: 1
+                isvalidated: 1,
+                // KYC Extended fields
+                etat_civil,
+                taille_menage: taille_menage || 1,
+                type_piece_identite,
+                numero_piece_identite,
+                zone_delivrance_piece,
+                telephone_mobile_money,
+                operateur_mobile_money,
+                // Cooperative fields
+                annee_adhesion,
+                anciennete_cooperative: anciennete_cooperative || 0,
+                // Consent fields
+                consent_kyc: consent_kyc || false,
+                consent_accepted: consent_accepted || false,
+                consent_at: consent_at ? new Date(consent_at) : undefined,
+                consent_timestamp: consent_timestamp ? new Date(consent_timestamp) : undefined,
+                collecteur_agent_id,
+                // Agricultural profile (computed)
+                hectare_cultive: hectare_cultive || 0,
+                culturesPhares: culturesPhares || [],
+                typeAgriculture: typeAgriculture || [],
+                // KYC fields
+                photo_kyc,
+                photo_carte_identite,
+                // Client UUID for offline idempotence
+                client_uuid,
             }, { transaction })
                 .then(async user => {
                     if (user instanceof Users) {
@@ -930,6 +957,40 @@ export const __controllerUsers = {
                         delete user['idvillage'];
                         delete user['isvalidated'];
                         const { id } = user as any
+
+                        // Create parcelles if provided
+                        if (parcelles && Array.isArray(parcelles) && parcelles.length > 0) {
+                            try {
+                                const parcelleData = parcelles.map((p, index) => ({
+                                    code_parcelle: p.code_parcelle || `PAR-${String(index + 1).padStart(3, '0')}`,
+                                    superficie_ha: parseFloat(p.superficie_ha) || 0,
+                                    adresse: p.adresse || '',
+                                    culture: p.culture || '',
+                                    culture_libre: p.culture_libre || '',
+                                    gps_latitude: p.gps_latitude ? parseFloat(p.gps_latitude) : undefined,
+                                    gps_longitude: p.gps_longitude ? parseFloat(p.gps_longitude) : undefined,
+                                    gps_accuracy: p.gps_accuracy ? parseFloat(p.gps_accuracy) : undefined,
+                                    gps_captured_at: p.gps_captured_at ? new Date(p.gps_captured_at) : undefined,
+                                    type_agriculture: p.type_agriculture || '',
+                                    rendement_observe: p.rendement_observe ? parseFloat(p.rendement_observe) : undefined,
+                                    unite_rendement: p.unite_rendement || 'kg/ha',
+                                    tenure_fonciere: p.tenure_fonciere || '',
+                                    campagne: p.campagne || '',
+                                    annee: p.annee ? parseInt(p.annee) : new Date().getFullYear(),
+                                    statut: p.statut || 'active',
+                                    observations: p.observations || '',
+                                    id_user: id,
+                                    id_cooperative: id_cooperative,
+                                    idprovince: p.idprovince || idprovince,
+                                    idterritoire: p.idterritoire || idterritoire,
+                                    idvillage: p.idvillage_parcelle || idvillage,
+                                    client_uuid: p.client_uuid,
+                                }));
+                                await Parcelles.bulkCreate(parcelleData, { transaction });
+                            } catch (parcelleError) {
+                                console.error('Error creating parcelles:', parcelleError);
+                            }
+                        }
 
                         Services.addRoleToUser({
                             inputs: {

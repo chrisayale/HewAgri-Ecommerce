@@ -13,6 +13,7 @@ import Snackbar from 'react-native-snackbar'
 import { EmptyList } from '../../components/Emptylist/com.emptylist'
 import { handleSearch, asyncSearch } from 'dm-handlesearch'
 import Spinner from 'react-native-loading-spinner-overlay'
+import { Shadows } from '../../assets/tokens/DesignTokens'
 
 export const StockhistoriquesScreen = ({ navigation, route }) => {
     const [keyword, setkeyword] = React.useState("")
@@ -154,7 +155,7 @@ export const StockhistoriquesScreen = ({ navigation, route }) => {
                             placeholder="Nom du membre ou du produit"
                             value={keyword}
                             maxLength={60}
-                            returnKeyType="next"
+                            enterKeyHint="next"
                             onChangeText={text => {
                                 setkeyword(text);
                                 __onSearch({ k: text })
@@ -172,7 +173,7 @@ export const StockhistoriquesScreen = ({ navigation, route }) => {
                         />
                         {/* <TouchableHighlight
                             underlayColor={Colors.pillColor}
-                            style={[btn, { backgroundColor: Colors.whiteColor, marginVertical: 20, elevation: 8 }]}
+                            style={[btn, { backgroundColor: Colors.whiteColor, marginVertical: 20, ...Shadows.shadow.lg }]}
                             onPress={__onSearch}
                         >
                             <View style={{ flexDirection: "row", alignContent: "center", alignItems: "center", justifyContent: "center", paddingVertical: 5, height: 48 }}>

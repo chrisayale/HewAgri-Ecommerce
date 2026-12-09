@@ -12,6 +12,7 @@ import { BarcodereaderComponenent } from '../../components/Scanner/ScannerCompon
 import PosPrinter from 'react-native-pos-printer';
 import { Entypo, MaterialIcons, Ionicons, Feather } from '@expo/vector-icons';
 import { Layout } from '../../assets/styles/Styles';
+import { Shadows } from '../../assets/tokens/DesignTokens';
 
 const { width: screenWidth } = Dimensions.get('window')
 const isDesktop = screenWidth >= Layout.breakpoints.lg
@@ -1166,18 +1167,12 @@ const styles = StyleSheet.create({
         borderRadius: 14,
         padding: 18,
         alignItems: 'center',
-        shadowColor: Colors.shadowColor || '#000',
-        shadowOffset: { width: 0, height: 2 },
-        shadowOpacity: 0.08,
-        shadowRadius: 4,
-        elevation: 2,
+        ...Shadows.shadow.sm,
     },
     modeButtonActive: {
         backgroundColor: Colors.primaryColor,
         borderColor: Colors.primaryColor,
-        shadowOpacity: 0.15,
-        shadowRadius: 6,
-        elevation: 4,
+        ...Shadows.shadow.md,
     },
     modeButtonContent: {
         flexDirection: 'column',
@@ -1312,11 +1307,7 @@ const styles = StyleSheet.create({
         justifyContent: 'center',
         flexDirection: 'row',
         gap: 8,
-        shadowColor: Colors.shadowColor || '#000',
-        shadowOffset: { width: 0, height: 2 },
-        shadowOpacity: 0.1,
-        shadowRadius: 4,
-        elevation: 2,
+        ...Shadows.shadow.sm,
     },
     actionButtonSecondary: {
         backgroundColor: Colors.secondaryColor,
@@ -1365,11 +1356,7 @@ const styles = StyleSheet.create({
         borderColor: Colors.primaryColor,
         backgroundColor: Colors.whiteColor,
         // Removed overflow: 'hidden' to allow resultsListContainer to scroll
-        elevation: 4,
-        shadowColor: '#000',
-        shadowOffset: { width: 0, height: 2 },
-        shadowOpacity: 0.15,
-        shadowRadius: 4,
+        ...Shadows.shadow.md,
     },
     resultsListContainer: {
         maxHeight: 280,

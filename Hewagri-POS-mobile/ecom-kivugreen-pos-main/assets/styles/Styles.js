@@ -691,7 +691,7 @@ const _inputGroup = sanitizeStyle({
     borderRadius: BorderRadius.input,
     height: ComponentTokens.input.height.md,
     flexDirection: 'row',
-    overflow: 'hidden',
+    // overflow: 'hidden' removed to allow dropdown menus to render outside the container
   },
   iconcontainer: {
     width: '20%',
@@ -792,8 +792,8 @@ const _dropdown = sanitizeStyle({
     color: Colors.text.tertiary,
   },
   dropdownMenuStyle: {
-    backgroundColor: Colors.surface.primary,
-    borderRadius: BorderRadius.md,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 10,
     borderWidth: 1,
     borderColor: Colors.border.main,
     ...Shadows.shadow.md,

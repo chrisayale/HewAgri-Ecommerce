@@ -12,6 +12,7 @@ import { onRunExternalRQST } from '../../services/communications'
 import Snackbar from 'react-native-snackbar'
 import { handleSearch, asyncSearch } from 'dm-handlesearch'
 import Spinner from 'react-native-loading-spinner-overlay'
+import { Shadows } from '../../assets/tokens/DesignTokens'
 
 export const StockFinishedScreen = ({ navigation, route }) => {
 
@@ -250,7 +251,7 @@ export const StockFinishedScreen = ({ navigation, route }) => {
                             placeholder="ex: P1... (recherche par transaction ou produit)"
                             value={keyword}
                             maxLength={60}
-                            returnKeyType="next"
+                            enterKeyHint="next"
                             onChangeText={text => {
                                 setkeyword(text);
                                 __onSearch({ k: text })
@@ -303,11 +304,7 @@ const styles = StyleSheet.create({
         padding: 24,
         backgroundColor: Colors.whiteColor,
         borderRadius: 16,
-        elevation: 4,
-        shadowColor: Colors.darkColor,
-        shadowOffset: { width: 0, height: 2 },
-        shadowOpacity: 0.1,
-        shadowRadius: 8,
+        ...Shadows.shadow.md,
     },
     emptyTitle: {
         marginTop: 16,

@@ -14,9 +14,17 @@ import {
   Table,
   Tag,
   DatePicker,
+  Upload,
+  Modal,
+  Alert,
+  Tabs,
+  Divider,
+  Image,
+  Tooltip,
+  InputNumber,
 } from "antd";
 import { useQuery } from "react-query";
-import { EditIcon, ListCollapse, Trash2 } from "lucide-react";
+import { EditIcon, ListCollapse, Trash2, Camera, Image as ImageIcon, X, Plus, MapPin, FileText, User, CreditCard, Settings } from "lucide-react";
 import {
   Sheet,
   SheetContent,
@@ -28,7 +36,6 @@ import {
 import { frenchFormattedDate } from "@/lib/dates";
 import { baseURL } from "@/controller/api/config/baseUrl";
 
-// import { Input } from "@/components/ui/input";
 import { Input } from "antd";
 
 const { Option } = Select;
@@ -37,8 +44,8 @@ import {
   _identification,
   _updateIdentification,
 } from "@/controller/tanstack/identification/getIdentification.service";
-import { useEffect, useState } from "react";
-import { IdentificationCredentials } from "@/types";
+import { useEffect, useState, useRef } from "react";
+import { IdentificationCredentials, ParcelleCredentials, TblEcomVillage } from "@/types";
 
 import { _province } from "@/controller/tanstack/province/getProvince.service";
 import { _territoire } from "@/controller/tanstack/territoire/getTerritoire.service";
@@ -64,7 +71,56 @@ import useAddRoleTouser from "@/controller/tanstack/identification/useAddRoleTou
 import useDeleteRoleToUser from "@/controller/tanstack/identification/useDeleteRoleToUser";
 const { Panel } = Collapse;
 
+const { Dragger } = Upload;
+
 type DateValueType = string | null;
+
+// KYC Extended Fields Types
+interface KYCExtendedFields {
+  etat_civil?: string;
+  taille_menage?: number;
+  type_piece_identite?: string;
+  numero_piece_identite?: string;
+  telephone_mobile_money?: string;
+  operateur_mobile_money?: string;
+  anciennete_cooperative?: number;
+  cotisations_cooperative?: number;
+  statut_verification?: string;
+  kyc_completion?: number;
+}
+
+// Plot/Parcelle Types
+interface PlotFormData {
+  code_parcelle: string;
+  superficie_ha: number;
+  adresse?: string;
+  culture?: string;
+  culture_libre?: string;
+  gps_latitude?: number;
+  gps_longitude?: number;
+  type_agriculture?: string;
+  rendement_observe?: number;
+  unite_rendement?: string;
+  tenure_fonciere?: string;
+  campagne?: string;
+  annee?: number;
+  statut?: string;
+  id_user?: number;
+  id_cooperative?: number;
+  idprovince?: number;
+  idterritoire?: number;
+  idvillage?: number;
+  observations?: string;
+}
+
+interface KYCDocuments {
+  photo_kyc?: string;
+  piece_identite_recto?: string;
+  piece_identite_verso?: string;
+  selfie_avec_piece?: string;
+  justificatif_domicile?: string;
+}
+
 const Home = () => {
   const { token } = useAuth();
   const [idProvince, _setIdProvince] = useState("");
@@ -111,6 +167,52 @@ const Home = () => {
     }
   );
 
+  // State for KYC Extended Fields
+  const [kycFields, setKycFields] = useState<KYCExtendedFields>({
+    etat_civil: "",
+    taille_menage: 1,
+    type_piece_identite: "",
+    numero_piece_identite: "",
+    telephone_mobile_money: "",
+    operateur_mobile_money: "",
+    anciennete_cooperative: 0,
+    cotisations_cooperative: 0,
+    statut_verification: "en_attente",
+    kyc_completion: 0,
+  });
+
+  // State for KYC Documents
+  const [kycDocuments, setKycDocuments] = useState<KYCDocuments>({});
+
+  // State for Camera Capture
+  const [cameraStream, setCameraStream] = useState<MediaStream | null>(null);
+  const [cameraFacing, setCameraFacing] = useState<"user" | "environment">("user");
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const [showCamera, setShowCamera] = useState(false);
+  const [capturingFor, setCapturingFor] = useState<keyof KYCDocuments | null>(null);
+
+  // State for Multiple Plots
+  const [plots, setPlots] = useState<PlotFormData[]>([]);
+  const [showPlotModal, setShowPlotModal] = useState(false);
+  const [editingPlotIndex, setEditingPlotIndex] = useState<number | null>(null);
+  const [plotForm, setPlotForm] = useState<PlotFormData>({
+    code_parcelle: "",
+    superficie_ha: 0,
+    adresse: "",
+    culture: "",
+    culture_libre: "",
+    gps_latitude: undefined,
+    gps_longitude: undefined,
+    type_agriculture: "",
+    rendement_observe: undefined,
+    unite_rendement: "kg/ha",
+    tenure_fonciere: "",
+    campagne: "",
+    annee: new Date().getFullYear(),
+    statut: "active",
+    observations: "",
+  });
+
   const [credentials, setCredentials] = useState<IdentificationCredentials>({
     nom: "",
     postnom: "",
@@ -124,6 +226,7 @@ const Home = () => {
     idterritoire: 0,
     idvillage: 0,
     adresse: "",
+    ...kycFields,
   });
 
   const initialFormValues: IdentificationCredentials = {
@@ -139,6 +242,16 @@ const Home = () => {
     idterritoire: 0,
     idvillage: 0,
     adresse: "",
+    etat_civil: "",
+    taille_menage: 1,
+    type_piece_identite: "",
+    numero_piece_identite: "",
+    telephone_mobile_money: "",
+    operateur_mobile_money: "",
+    anciennete_cooperative: 0,
+    cotisations_cooperative: 0,
+    statut_verification: "en_attente",
+    kyc_completion: 0,
   };
 
 
@@ -410,6 +523,203 @@ const Home = () => {
     await _updateIdentification({
       credentials: updatedValues,
       useid: userId,
+      token: token!,
+    });
+  };
+
+  // ===== CAMERA CAPTURE FUNCTIONS =====
+  const startCamera = async (documentType: keyof KYCDocuments) => {
+    setCapturingFor(documentType);
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: cameraFacing },
+      });
+      setCameraStream(stream);
+      setShowCamera(true);
+      // Play video after stream is set
+      setTimeout(() => {
+        if (videoRef.current) {
+          videoRef.current.play();
+        }
+      }, 100);
+    } catch (error) {
+      console.error("Error accessing camera:", error);
+      alert("Impossible d'accéder à la caméra. Veuillez vérifier les permissions.");
+    }
+  };
+
+  const stopCamera = () => {
+    if (cameraStream) {
+      cameraStream.getTracks().forEach((track) => track.stop());
+      setCameraStream(null);
+    }
+    setShowCamera(false);
+    setCapturingFor(null);
+  };
+
+  const capturePhoto = () => {
+    if (!videoRef.current || !capturingFor) return;
+
+    const canvas = document.createElement("canvas");
+    canvas.width = videoRef.current.videoWidth;
+    canvas.height = videoRef.current.videoHeight;
+    const ctx = canvas.getContext("2d");
+    if (ctx) {
+      ctx.drawImage(videoRef.current, 0, 0);
+      const dataUrl = canvas.toDataURL("image/jpeg", 0.8);
+      setKycDocuments((prev) => ({
+        ...prev,
+        [capturingFor]: dataUrl,
+      }));
+    }
+    stopCamera();
+  };
+
+  const handleFileUpload = (documentType: keyof KYCDocuments) => (info: any) => {
+    if (info.file.status === "done" && info.file.response) {
+      // Handle server response
+      setKycDocuments((prev) => ({
+        ...prev,
+        [documentType]: info.file.response.data?.url || info.file.response.url,
+      }));
+    } else if (info.file.originFileObj) {
+      // Preview local file
+      const reader = new FileReader();
+      reader.onload = (e) => {
+        setKycDocuments((prev) => ({
+          ...prev,
+          [documentType]: e.target?.result as string,
+        }));
+      };
+      reader.readAsDataURL(info.file.originFileObj);
+    }
+  };
+
+  const removeDocument = (documentType: keyof KYCDocuments) => {
+    setKycDocuments((prev) => {
+      const newState = { ...prev };
+      delete newState[documentType];
+      return newState;
+    });
+  };
+
+  // ===== PLOT MANAGEMENT FUNCTIONS =====
+  const openPlotModal = (index?: number) => {
+    if (index !== undefined) {
+      setEditingPlotIndex(index);
+      setPlotForm(plots[index]);
+    } else {
+      setEditingPlotIndex(null);
+      setPlotForm({
+        code_parcelle: `PAR-${String(plots.length + 1).padStart(3, "0")}`,
+        superficie_ha: 0,
+        adresse: "",
+        culture: "",
+        culture_libre: "",
+        gps_latitude: undefined,
+        gps_longitude: undefined,
+        type_agriculture: "",
+        rendement_observe: undefined,
+        unite_rendement: "kg/ha",
+        tenure_fonciere: "",
+        campagne: "",
+        annee: new Date().getFullYear(),
+        statut: "active",
+        observations: "",
+      });
+    }
+    setShowPlotModal(true);
+  };
+
+  const closePlotModal = () => {
+    setShowPlotModal(false);
+    setEditingPlotIndex(null);
+  };
+
+  const handlePlotFormChange = (field: string, value: any) => {
+    setPlotForm((prev) => ({ ...prev, [field]: value }));
+  };
+
+  const savePlot = () => {
+    if (!plotForm.code_parcelle || !plotForm.superficie_ha) {
+      alert("Code parcelle et superficie sont requis");
+      return;
+    }
+
+    if (editingPlotIndex !== null) {
+      setPlots((prev) => {
+        const newPlots = [...prev];
+        newPlots[editingPlotIndex] = { ...plotForm };
+        return newPlots;
+      });
+    } else {
+      setPlots((prev) => [...prev, { ...plotForm }]);
+    }
+    closePlotModal();
+  };
+
+  const deletePlot = (index: number) => {
+    if (window.confirm("Supprimer cette parcelle ?")) {
+      setPlots((prev) => prev.filter((_, i) => i !== index));
+    }
+  };
+
+  // KYC Field Handlers
+  const handleKycFieldChange = (field: string, value: any) => {
+    setKycFields((prev) => ({ ...prev, [field]: value }));
+    setCredentials((prev) => ({ ...prev, [field]: value }));
+  };
+
+  const calculateKycCompletion = () => {
+    let completed = 0;
+    let total = 0;
+
+    // Identity fields
+    const identityFields = ["nom", "postnom", "prenom", "phone", "email", "date_naiss", "genre"];
+    identityFields.forEach(f => { total++; if (credentials[f as keyof typeof credentials]) completed++; });
+
+    // Address fields
+    const addressFields = ["idprovince", "idterritoire", "idvillage", "adresse"];
+    addressFields.forEach(f => { total++; if (credentials[f as keyof typeof credentials]) completed++; });
+
+    // KYC Extended fields
+    const kycExtFields = ["etat_civil", "taille_menage", "type_piece_identite", "numero_piece_identite",
+                          "telephone_mobile_money", "operateur_mobile_money", "anciennete_cooperative",
+                          "cotisations_cooperative"];
+    kycExtFields.forEach(f => { total++; if (kycFields[f as keyof typeof kycFields]) completed++; });
+
+    // KYC Documents
+    const docFields = ["photo_kyc", "piece_identite_recto", "piece_identite_verso", "selfie_avec_piece", "justificatif_domicile"];
+    docFields.forEach(f => { total++; if (kycDocuments[f as keyof typeof kycDocuments]) completed++; });
+
+    // Plots
+    total++; if (plots.length > 0) completed++;
+
+    const completion = Math.round((completed / total) * 100);
+    setKycFields((prev) => ({ ...prev, kyc_completion: completion }));
+    setCredentials((prev) => ({ ...prev, kyc_completion: completion }));
+    return completion;
+  };
+
+  // Update handleSubmit to include KYC fields and plots
+  const handleSubmit = async () => {
+    calculateKycCompletion();
+    await _addIdentification({
+      credentials: {
+        nom: credentials?.nom,
+        postnom: credentials?.postnom,
+        phone: credentials.phone,
+        idroles: selectedRoles,
+        genre: credentials?.genre,
+        password: credentials?.password,
+        date_naiss: credentials?.date_naiss,
+        email: credentials?.email,
+        idprovince: credentials?.idprovince,
+        idterritoire: credentials?.idterritoire,
+        idvillage: credentials?.idvillage,
+        adresse: credentials?.adresse,
+        ...kycFields,
+      },
       token: token!,
     });
   };

@@ -10,6 +10,7 @@ import { onRunExternalRQST } from '../../services/communications';
 import { appname, endpoint } from '../../assets/configs/configs';
 import { now, renderState, formatDate } from '../../assets/helper/helper.all';
 import { EmptyList } from '../../components/Emptylist/com.emptylist';
+import { Shadows } from '../../assets/tokens/DesignTokens';
 
 const ITEM_HEIGHT = 50;
 const { width: screenWidth } = Dimensions.get('window');
@@ -407,11 +408,7 @@ const styles = StyleSheet.create({
         backgroundColor: Colors.pillColor,
         borderRadius: 12,
         marginTop: 12,
-        elevation: 3,
-        shadowColor: '#000',
-        shadowOffset: { width: 0, height: 2 },
-        shadowOpacity: 0.1,
-        shadowRadius: 4,
+        ...Shadows.shadow.sm,
         overflow: 'hidden',
     },
     cardHeader: {

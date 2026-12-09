@@ -2,7 +2,6 @@ import { DataTypes, Model } from 'sequelize'
 import { connect } from '../__databases/connecte'
 import { IHasmember, IHasrole, IRoles, IUsers } from '__enums/enum.interfacemodels';
 import { Users } from './model.users';
-import { randomLongNumber } from '../__helpers/helper.random';
 import dotenv from 'dotenv';
 import { now } from '../__helpers/helper.moment';
 import { Cooperatives } from './model.cooperatives';
@@ -29,7 +28,7 @@ export const Hasmembers = connect.define<Hasmember>('__tbl_ecom_hasmembers', {
         type: DataTypes.STRING,
         allowNull: true,
         unique: true,
-        defaultValue: randomLongNumber({ length: 12 })
+        // defaultValue removed - will be generated in code to avoid duplicate key issues during sync
     },
     date_expiration: {
         type: DataTypes.STRING,

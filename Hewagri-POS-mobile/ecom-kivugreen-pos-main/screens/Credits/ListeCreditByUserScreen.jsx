@@ -13,6 +13,7 @@ import { formatDate, randomString, returnStatus, trucString } from "../../assets
 import SegmentedControl from "@react-native-segmented-control/segmented-control";
 import DialogBox from 'react-native-dialogbox';
 import Snackbar from "react-native-snackbar";
+import { Shadows } from '../../assets/tokens/DesignTokens';
 
 export const ListeCreditsByUserScreen = ({ navigation, route }) => {
     const [keyword, setkeyword] = React.useState("")
@@ -189,7 +190,7 @@ export const ListeCreditsByUserScreen = ({ navigation, route }) => {
                                 tintColor={Colors.whiteColor}
                                 style={{
                                     height: 60,
-                                    elevation: 20
+                                    ...Shadows.shadow.xl
                                 }}
                                 backgroundColor={Colors.primaryColor}
                                 fontStyle={{

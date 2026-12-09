@@ -23,6 +23,7 @@ export const Users = connect.define<User>('__tbl_ecom_users', {
     prenom: DataTypes.STRING,
     phone: {
         type: DataTypes.STRING,
+        allowNull: true,
         unique: true
     },
     email: {
@@ -46,6 +47,18 @@ export const Users = connect.define<User>('__tbl_ecom_users', {
     hectare_cultive: {
         type: DataTypes.STRING,
         defaultValue: 0
+    },
+    // Cultures phares (principales) - JSON array of culture IDs
+    culturesPhares: {
+        type: DataTypes.JSON,
+        allowNull: true,
+        defaultValue: []
+    },
+    // Types d'agriculture - JSON array of type IDs
+    typeAgriculture: {
+        type: DataTypes.JSON,
+        allowNull: true,
+        defaultValue: []
     },
     isvalidated: {
         type: DataTypes.INTEGER,
@@ -101,6 +114,16 @@ export const Users = connect.define<User>('__tbl_ecom_users', {
         allowNull: true,
         defaultValue: 0
     },
+    // Année d'adhésion à la coopérative
+    annee_adhesion: {
+        type: DataTypes.INTEGER,
+        allowNull: true,
+    },
+    // Zone de délivrance de la pièce d'identité
+    zone_delivrance_piece: {
+        type: DataTypes.STRING,
+        allowNull: true,
+    },
     // Verification status: en_attente, verifie, rejete
     statut_verification: {
         type: DataTypes.STRING,
@@ -122,6 +145,39 @@ export const Users = connect.define<User>('__tbl_ecom_users', {
         type: DataTypes.INTEGER,
         allowNull: true,
         defaultValue: 0
+    },
+    // Consentement KYC
+    consent_kyc: {
+        type: DataTypes.BOOLEAN,
+        allowNull: true,
+        defaultValue: false
+    },
+    // Consentement accepté (explicit)
+    consent_accepted: {
+        type: DataTypes.BOOLEAN,
+        allowNull: true,
+        defaultValue: false
+    },
+    // Date/heure du consentement
+    consent_at: {
+        type: DataTypes.DATE,
+        allowNull: true,
+    },
+    // Agent collecteur (ID de l'utilisateur qui a collecté les données)
+    collecteur_agent_id: {
+        type: DataTypes.INTEGER,
+        allowNull: true,
+    },
+    // Timestamp du consentement
+    consent_timestamp: {
+        type: DataTypes.DATE,
+        allowNull: true,
+    },
+    // Client UUID for offline idempotence
+    client_uuid: {
+        type: DataTypes.STRING,
+        allowNull: true,
+        unique: true,
     },
     createdAt: {
         type: DataTypes.DATE,

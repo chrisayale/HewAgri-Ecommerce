@@ -313,6 +313,17 @@ export const BorderRadius = {
 // ============================================================================
 // Cross-platform shadows (iOS/Android/Web compatible)
 export const Shadows = {
+  // Convenience export for boxShadow values (for web compatibility)
+  boxShadow: {
+    none: 'none',
+    xs: '0 1px 2px rgba(0,0,0,0.04)',
+    sm: '0 2px 4px rgba(0,0,0,0.06)',
+    md: '0 4px 8px rgba(0,0,0,0.08)',
+    lg: '0 8px 16px rgba(0,0,0,0.1)',
+    xl: '0 16px 24px rgba(0,0,0,0.12)',
+    inner: 'inset 0 2px 4px rgba(0,0,0,0.06)',
+  },
+
   // Elevation levels (Material Design inspired)
   elevation: {
     0: { shadowOpacity: 0, elevation: 0, boxShadow: 'none' },

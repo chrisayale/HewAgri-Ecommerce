@@ -1,13 +1,13 @@
 import * as React from 'react';
-import { View, Text, StatusBar, TouchableHighlight, Image, Platform } from 'react-native';
+import { View, Text, StatusBar, Pressable, Image, Platform } from 'react-native';
 import * as Fonts from 'expo-font';
-import { onDeconnextion, onRunExternalRQST, onRunRemoveQRY, onRunRetrieveQRY } from '../../services/communications';
+import { onDeconnextion, onRunExternalRQST, onRunRemoveQRY, onRunRetrieveQRY, isNetworkError } from '../../services/communications';
 import { Loader } from '../../components/Loader/comp.loader';
-import { appname, appnamecompangyname } from '../../assets/configs/configs';
+import { appname, appnamecompangyname, isLocalDevMode } from '../../assets/configs/configs';
 import { Colors, btn } from '../../assets/styles/Styles';
 import { tbl_users } from '../../services/tables/tables';
 import Snackbar from 'react-native-snackbar'
-import { Feather, MaterialIcons } from '@expo/vector-icons';
+import { SafeIcon, MaterialIcons } from '../../components/Icon/Icon';
 import { Dims } from '../../assets/dimensions/Dimemensions';
 import Netinfo from '@react-native-community/netinfo';
 import { routes } from '../../assets/helper/helper.routes';
@@ -54,14 +54,23 @@ export const LoadingSceen = ({ navigation }) => {
     setError(msg);
     setisloading(false);
 
-    // Determine if it's a network error or DB/local error
-    const isNetworkError = context.includes('network') ||
+    // Use structured error properties from communications.js
+    const isNetError = isNetworkError(err) || err?.isNetworkError === true ||
+                           context.includes('network') ||
                            context.includes('Network') ||
                            context.includes('fetch') ||
                            context.includes('External') ||
                            (err && err.message && (err.message.includes('Network') || err.message.includes('timeout')));
 
+    const isBackendError = err?.isBackendError === true;
+    const isAuthError = err?.isAuthError === true;
     const isDBError = context.includes('DB') || context.includes('Database') || context.includes('query');
+
+    // Check if it's specifically a connection refused (backend not running)
+    const isConnectionRefused = err?.code === 'ECONNREFUSED' ||
+                                err?.message?.includes('ECONNREFUSED') ||
+                                err?.message?.includes('Connection refused') ||
+                                err?.code === 'ERR_NETWORK';
 
     let snackbarText = "Erreur de connexion. Vérifiez votre connexion internet.";
     let errorTitle = "Connexion requise";
@@ -71,7 +80,25 @@ export const LoadingSceen = ({ navigation }) => {
       snackbarText = "Erreur de base de données locale. Réessayez ou réinstallez l'application.";
       errorTitle = "Erreur de base de données";
       errorMessage = "Impossible d'accéder aux données locales. Réessayez ou réinstallez l'application.";
-    } else if (!isNetworkError) {
+    } else if (isBackendError) {
+      snackbarText = "Le serveur backend est indisponible (erreur 5xx). Contactez l'administrateur.";
+      errorTitle = "Erreur serveur";
+      errorMessage = "Le serveur backend a rencontré une erreur interne. Veuillez réessayer plus tard.";
+    } else if (isAuthError) {
+      snackbarText = "Session expirée. Veuillez vous reconnecter.";
+      errorTitle = "Session expirée";
+      errorMessage = "Votre session a expiré ou n'est plus valide. Veuillez vous reconnecter.";
+    } else if (isNetError) {
+      if (isConnectionRefused) {
+        snackbarText = "Serveur backend inaccessible. Démarrez le serveur backend (port 8082).";
+        errorTitle = "Backend non démarré";
+        errorMessage = "Le serveur backend (API) n'est pas accessible sur le port 8082. Veuillez démarrer le serveur backend pour continuer.";
+      } else {
+        snackbarText = "Erreur de connexion au serveur. Vérifiez votre connexion internet.";
+        errorTitle = "Connexion requise";
+        errorMessage = "Impossible de se connecter au serveur. Activez le Wi-Fi ou les données mobiles, et assurez-vous que le serveur backend est démarré.";
+      }
+    } else {
       snackbarText = "Une erreur est survenue. Réessayez.";
       errorTitle = "Erreur";
       errorMessage = "Une erreur inattendue est survenue. Veuillez réessayer.";
@@ -84,24 +111,64 @@ export const LoadingSceen = ({ navigation }) => {
     });
 
     // Store error info for UI
-    setError({ message: msg, title: errorTitle, description: errorMessage, isDBError, isNetworkError });
+    setError({ message: msg, title: errorTitle, description: errorMessage, isDBError, isNetworkError: isNetError, isBackendError, isAuthError, isConnectionRefused, code: err?.code });
   };
 
   const checkUserSession = async () => {
     console.log('[LoadingScreen] Checking network connectivity...');
     try {
       const netInfo = await Netinfo.fetch();
-      console.log('[LoadingScreen] Network status:', netInfo.isConnected, netInfo.isInternetReachable);
+      console.log('[LoadingScreen] Network status:', {
+        isConnected: netInfo.isConnected,
+        isInternetReachable: netInfo.isInternetReachable,
+        type: netInfo.type,
+        details: netInfo.details
+      });
 
-      if (!netInfo.isConnected) {
-        console.log('[LoadingScreen] No network connection');
-        setisloading(false);
-        Snackbar.show({
-          text: "Pas de connexion internet. Activez le wifi ou les données mobiles.",
-          duration: Snackbar.LENGTH_LONG,
-          backgroundColor: Colors.dangerColor
-        });
-        return;
+      const isLocalDev = isLocalDevMode();
+
+      // Distinguish between no network at all vs network but no internet
+      const hasNetworkConnection = netInfo.isConnected;
+      const hasInternetAccess = netInfo.isInternetReachable;
+
+      if (!hasNetworkConnection) {
+        console.log('[LoadingScreen] No network connection at all');
+        if (isLocalDev) {
+          console.log('[LoadingScreen] Local dev mode: allowing offline access despite no network');
+          Snackbar.show({
+            text: "Mode hors-ligne : aucune connexion réseau détectée. Utilisation des données locales.",
+            duration: Snackbar.LENGTH_LONG,
+            backgroundColor: Colors.warningColor
+          });
+        } else {
+          setisloading(false);
+          Snackbar.show({
+            text: "Pas de connexion internet. Activez le wifi ou les données mobiles.",
+            duration: Snackbar.LENGTH_LONG,
+            backgroundColor: Colors.dangerColor
+          });
+          return;
+        }
+      } else if (hasNetworkConnection && !hasInternetAccess) {
+        console.log('[LoadingScreen] Network connected but no internet access (captive portal or LAN only)');
+        if (isLocalDev) {
+          console.log('[LoadingScreen] Local dev mode: LAN-only network detected, attempting backend connectivity...');
+          Snackbar.show({
+            text: "Réseau local détecté (pas d'internet). Tentative de connexion au backend local...",
+            duration: Snackbar.LENGTH_LONG,
+            backgroundColor: Colors.warningColor
+          });
+        } else {
+          setisloading(false);
+          Snackbar.show({
+            text: "Connexion réseau mais pas d'accès internet. Vérifiez votre configuration réseau.",
+            duration: Snackbar.LENGTH_LONG,
+            backgroundColor: Colors.dangerColor
+          });
+          return;
+        }
+      } else {
+        console.log('[LoadingScreen] Full internet connectivity available');
       }
 
       console.log('[LoadingScreen] Fetching user from local DB...');
@@ -165,11 +232,63 @@ export const LoadingSceen = ({ navigation }) => {
                   navigateToAuth();
                   return;
                 }
+
+                // In local dev mode, if backend is not available, allow offline access with cached data
+                const isLocalDev = isLocalDevMode();
+                if (isLocalDev) {
+                  console.log('[LoadingScreen] Local dev mode detected - attempting backend validation with offline fallback');
+                }
+
                 onRunExternalRQST({
                   method: "GET",
                   url: `/cooperatives/cooperative/${idcooperative}`
                 }, (err, res) => {
                   if (err) {
+                    // Check if backend is specifically unreachable (ECONNREFUSED) vs other network errors
+                    const isBackendUnreachable = err?.isNetworkError && (
+                      err?.code === 'ECONNREFUSED' ||
+                      err?.code === 'ERR_NETWORK' ||
+                      err?.message?.includes('ECONNREFUSED') ||
+                      err?.message?.includes('Connection refused') ||
+                      err?.message === 'Network Error'
+                    );
+
+                    // In local dev mode, if backend is unreachable but we have valid local session, allow offline access
+                    if (isLocalDev && isBackendUnreachable) {
+                      console.log('[LoadingScreen] Backend unavailable in local dev mode (ECONNREFUSED), allowing offline access with cached cooperative data');
+                      // Try to use cached cooperative data if available
+                      if (global.coopec) {
+                        console.log('[LoadingScreen] Using cached cooperative data for offline access');
+                        navigateToTabs(user);
+                        return;
+                      }
+                      // If no cached data, show a warning but allow access
+                      console.warn('[LoadingScreen] No cached cooperative data, but allowing offline access in local dev mode');
+                      Snackbar.show({
+                        text: "Mode hors-ligne : backend non disponible. Données locales utilisées.",
+                        duration: Snackbar.LENGTH_LONG,
+                        backgroundColor: Colors.warningColor
+                      });
+                      navigateToTabs(user);
+                      return;
+                    }
+                    // For other network errors in local dev mode, still allow offline but warn
+                    if (isLocalDev && err?.isNetworkError && !isBackendUnreachable) {
+                      console.log('[LoadingScreen] Network error in local dev mode, allowing offline access');
+                      if (global.coopec) {
+                        console.log('[LoadingScreen] Using cached cooperative data for offline access');
+                        navigateToTabs(user);
+                        return;
+                      }
+                      console.warn('[LoadingScreen] No cached cooperative data, but allowing offline access in local dev mode');
+                      Snackbar.show({
+                        text: "Mode hors-ligne : erreur réseau. Données locales utilisées.",
+                        duration: Snackbar.LENGTH_LONG,
+                        backgroundColor: Colors.warningColor
+                      });
+                      navigateToTabs(user);
+                      return;
+                    }
                     handleApiError('Cooperative validation failed', err);
                     return;
                   }
@@ -308,9 +427,17 @@ export const LoadingSceen = ({ navigation }) => {
       <StatusBar barStyle={"dark-content"} backgroundColor={Colors.primaryColor} />
       <View style={{ flex: 1, alignItems: "center", justifyContent: "center", padding: 20 }}>
         {error?.isDBError ? (
-          <MaterialIcons name="storage" size={200} color={Colors.dangerColor} />
+          <SafeIcon IconComponent={MaterialIcons} name="storage" size={200} color={Colors.dangerColor} />
+        ) : error?.isBackendError ? (
+          <SafeIcon IconComponent={MaterialIcons} name="dns" size={200} color={Colors.warningColor} />
+        ) : error?.isConnectionRefused || error?.code === 'ECONNREFUSED' || error?.message?.includes('ECONNREFUSED') ? (
+          <SafeIcon IconComponent={MaterialIcons} name="settings-ethernet" size={200} color={Colors.warningColor} />
+        ) : error?.isAuthError ? (
+          <SafeIcon IconComponent={MaterialIcons} name="lock-outline" size={200} color={Colors.dangerColor} />
+        ) : error?.isNetworkError ? (
+          <SafeIcon IconComponent={MaterialIcons} name="wifi-off" size={200} color={Colors.dangerColor} />
         ) : (
-          <MaterialIcons name="wifi-off" size={200} color={Colors.dangerColor} />
+          <SafeIcon IconComponent={MaterialIcons} name="error-outline" size={200} color={Colors.dangerColor} />
         )}
         <View style={{ width: "90%", alignItems: "center", marginTop: 16 }}>
           <Text style={{ fontSize: 16, fontWeight: "bold", textAlign: "center", color: Colors.textColor }}>
@@ -324,14 +451,30 @@ export const LoadingSceen = ({ navigation }) => {
               {error.message}
             </Text>
           )}
+
+          {/* Show backend start instruction when backend is not running */}
+          {(error?.isConnectionRefused || error?.code === 'ECONNREFUSED' || error?.message?.includes('ECONNREFUSED') || error?.isBackendError || error?.isNetworkError) && (
+            <View style={{ marginTop: 16, padding: 12, backgroundColor: Colors.warningColor + '20', borderRadius: 8, borderWidth: 1, borderColor: Colors.warningColor, width: "100%" }}>
+              <Text style={{ fontSize: 12, textAlign: "center", color: Colors.warningColor, fontWeight: "bold", marginBottom: 4 }}>
+                💡 Pour les développeurs :
+              </Text>
+              <Text style={{ fontSize: 11, textAlign: "center", color: Colors.textColor }}>
+                Démarrez le serveur backend :<br/>
+                <Text style={{ fontFamily: "monospace", fontSize: 10 }}>cd Hewagri-ecommerce-Backend/ecom-kivugreen-backend-ts-main && npm run dev</Text>
+              </Text>
+            </View>
+          )}
         </View>
-        <TouchableHighlight
-          underlayColor={Colors.primaryColor}
+        <Pressable
           onPress={() => { setisloading(true); setError(null); initializeApp(); }}
-          style={[btn, { width: 200, marginTop: 20 }]}
+          style={({ pressed }) => [
+            [btn, { width: 200, marginTop: 20 }],
+            pressed && { opacity: 0.85 }
+          ]}
+          android_ripple={{ color: Colors.whiteColor }}
         >
-          <Text style={{ color: "white", fontWeight: "400" }}>Réessayer</Text>
-        </TouchableHighlight>
+          <Text style={{ color: "white", fontWeight: "400", textAlign: 'center' }}>Réessayer</Text>
+        </Pressable>
       </View>
       <View style={{ position: "absolute", bottom: "2%", width: "100%", alignItems: "center" }}>
         <Text style={{ textAlign: "center", fontSize: 10, color: Colors.greyColor }}>

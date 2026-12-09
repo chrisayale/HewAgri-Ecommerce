@@ -13,6 +13,11 @@ export const connect = new Sequelize(
     dialect,
     logging: false,
     timezone: timeZone,
+    dialectOptions: {
+        // Allow public key retrieval for MySQL 8.0 caching_sha2_password auth
+        // This is needed for local development without TLS
+        allowPublicKeyRetrieval: true
+    },
     retry: {
         match: [/Deadlock/i],
         max: 3,

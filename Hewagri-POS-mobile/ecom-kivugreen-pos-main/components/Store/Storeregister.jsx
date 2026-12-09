@@ -1,5 +1,5 @@
 import * as React from 'react';
-import { Text, View, ActivityIndicator, ScrollView, TouchableHighlight, Modal, RefreshControl } from 'react-native';
+import { Text, View, ActivityIndicator, ScrollView, TouchableHighlight, Modal, RefreshControl, Platform } from 'react-native';
 import { onRunExternalRQST } from '../../services/communications';
 import Snackbar from 'react-native-snackbar';
 import { Colors } from '../../assets/colors/Colors';
@@ -11,6 +11,7 @@ import DialogBox from 'react-native-dialogbox';
 import { btn } from '../../assets/styles/Styles';
 import { EditPriceOnMarketPlace } from './Storeeditprice';
 import { Title } from '../Title/Title';
+import { Shadows } from '../../assets/tokens/DesignTokens';
 
 export const StoreAsRegisterComponent = ({ isloading, zork = false }) => {
     const [store, setStore] = React.useState([]);
@@ -123,7 +124,7 @@ export const StoreAsRegisterComponent = ({ isloading, zork = false }) => {
                                             }
                                         }}
                                         underlayColor={"transparent"}
-                                        style={{ width: "48.5%", padding: 8, paddingLeft: 12, backgroundColor: Colors.pillColor, borderRadius: 10, borderLeftColor: Colors.primaryColor, borderLeftWidth: 2, elevation: zork ? 2 : 0 }}
+                                        style={{ width: "48.5%", padding: 8, paddingLeft: 12, backgroundColor: Colors.pillColor, borderRadius: 10, borderLeftColor: Colors.primaryColor, borderLeftWidth: 2, ...(zork ? Shadows.shadow.sm : Shadows.shadow.none) }}
                                     >
                                         <View>
                                             <Text style={{ fontFamily: "mons-e", fontSize: 12 }}>

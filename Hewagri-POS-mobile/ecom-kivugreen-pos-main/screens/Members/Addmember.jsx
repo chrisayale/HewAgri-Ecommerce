@@ -1,6 +1,6 @@
 import * as React from 'react'
 import { Title } from '../../components/Title/Title'
-import { RefreshControl, Text, TextInput, TouchableHighlight, TouchableOpacity, View, Platform, KeyboardAvoidingView, StyleSheet, ScrollView, Dimensions, SafeAreaView } from 'react-native';
+import { RefreshControl, Text, TextInput, TouchableHighlight, TouchableOpacity, View, Platform, KeyboardAvoidingView, StyleSheet, ScrollView, Dimensions, SafeAreaView, Pressable, Modal } from 'react-native';
 import { Dims } from '../../assets/dimensions/Dimemensions';
 import DialogBox from 'react-native-dialogbox';
 import Snackbar from 'react-native-snackbar';
@@ -179,6 +179,7 @@ export const AddmemberScreen = ({ route, navigation }) => {
   // Nouveaux états pour KYC
   const [photoKyc, setPhotoKyc] = React.useState(null);
   const [photoCarteIdentite, setPhotoCarteIdentite] = React.useState(null);
+  const [showTermsModal, setShowTermsModal] = React.useState(false);
   const [parcelles, setParcelles] = React.useState(() => [
     { id: `parcelle_${Date.now()}_0`, code_parcelle: 'PAR-001', superficie_ha: '', adresse: '', culture: '', culture_libre: '', gps_latitude: '', gps_longitude: '', type_agriculture: '', rendement_observe: '', unite_rendement: 'kg/ha', tenure_fonciere: '', campagne: '', annee: new Date().getFullYear().toString(), statut: 'active', observations: '', idvillage_parcelle: '', gps_use_current: false }
   ]);
@@ -1201,8 +1202,25 @@ export const AddmemberScreen = ({ route, navigation }) => {
         </View>
         <View style={styles.cardContent}>
           <View style={fieldGroup}>
-            <View style={{ flexDirection: 'row', alignItems: 'flex-start', marginBottom: Spacing.sm }}>
-              <View style={{ width: 24, height: 24, marginRight: Spacing.sm, marginTop: 2 }}>
+            <Pressable
+              onPress={() => setFieldValue('consent_kyc', !values.consent_kyc)}
+              style={({ pressed }) => [
+                {
+                  flexDirection: 'row',
+                  alignItems: 'flex-start',
+                  marginBottom: Spacing.sm,
+                  // Web cursor pointer
+                  ...(Platform.OS === 'web' ? { cursor: 'pointer' } : {}),
+                },
+                pressed && { opacity: 0.85 },
+              ]}
+              android_ripple={{ color: Colors.primary[200] }}
+              accessibilityRole="checkbox"
+              accessibilityState={{ checked: values.consent_kyc }}
+              accessibilityLabel="Consentement au traitement des données personnelles"
+            >
+              {/* Checkbox visual - now part of the pressable area */}
+              <View style={{ width: 24, height: 24, marginRight: Spacing.sm, marginTop: 2, flexShrink: 0 }}>
                 <View style={{
                   width: 20,
                   height: 20,
@@ -1212,27 +1230,476 @@ export const AddmemberScreen = ({ route, navigation }) => {
                   backgroundColor: values.consent_kyc ? Colors.primary[500] : 'transparent',
                   alignItems: 'center',
                   justifyContent: 'center',
+                  // Pressed state visual feedback
+                  opacity: values.consent_kyc ? 1 : 1,
                 }}>
                   {values.consent_kyc && (
                     <Ionicons name="checkmark" size={14} color={Colors.whiteColor} />
                   )}
                 </View>
               </View>
-              <TouchableOpacity
-                onPress={() => handleChange('consent_kyc')(!values.consent_kyc)}
-                style={{ flex: 1 }}
-              >
-                <Text style={{ fontFamily: Typography.fontFamily.regular, fontSize: Typography.fontSize.sm, color: Colors.text.primary, lineHeight: 20 }}>
-                  J'autorise la collecte et le traitement de mes données personnelles (identité, localisation, parcelles agricoles, photos KYC) par <Text style={{ fontFamily: Typography.fontFamily.bold }}>KivuGreen</Text> et <Text style={{ fontFamily: Typography.fontFamily.bold }}>Hewagri</Text>, ainsi que leur partage avec des partenaires autorisés (coopératives, institutions financières, fournisseurs d'intrants, acheteurs et partenaires de programmes agricoles) pour le suivi agricole, l'accès aux intrants/marchés et les services associés, conformément à la législation en vigueur en RDC.
+              {/* Label text - now also part of the pressable area */}
+              <Text style={{ fontFamily: Typography.fontFamily.regular, fontSize: Typography.fontSize.sm, color: Colors.text.primary, lineHeight: 20, flex: 1 }}>
+                J'autorise la collecte et le traitement de mes données personnelles (identité, localisation, parcelles agricoles, photos KYC) ainsi que mes <Text style={{ fontFamily: Typography.fontFamily.bold }}>informations de vente, de produits et autres informations utiles</Text> par <Text style={{ fontFamily: Typography.fontFamily.bold }}>KivuGreen</Text> et <Text style={{ fontFamily: Typography.fontFamily.bold }}>Hewagri</Text>, ainsi que leur partage avec des partenaires autorisés (coopératives, institutions financières, fournisseurs d'intrants, acheteurs et partenaires de programmes agricoles) pour le suivi agricole, l'accès aux intrants/marchés et les services associés, conformément à la législation en vigueur en RDC. En cochant cette case, vous acceptez aussi les{' '}
+                <Text
+                  style={{
+                    color: Colors.primary[500],
+                    textDecorationLine: 'underline',
+                    fontFamily: Typography.fontFamily.bold,
+                  }}
+                  onPress={(e) => {
+                    e.stopPropagation();
+                    setShowTermsModal(true);
+                  }}
+                  accessibilityRole="link"
+                  accessibilityLabel="Lire les Conditions d'utilisation"
+                >
+                  Conditions d'utilisation
                 </Text>
-              </TouchableOpacity>
-            </View>
+                {' '}de cette application.
+              </Text>
+            </Pressable>
             {(isStep1Submitted || touchedFields.consent_kyc) && errors.consent_kyc && (
               <Text style={[inputErrorText, { fontSize: Typography.fontSize.xs, marginTop: Spacing.xs, color: Colors.danger.main }]}>{errors.consent_kyc}</Text>
             )}
           </View>
         </View>
       </View>
+
+      {/* Terms of Use Modal */}
+      <Modal
+        visible={showTermsModal}
+        animationType="slide"
+        transparent={false}
+        onRequestClose={() => setShowTermsModal(false)}
+      >
+        <View style={{ flex: 1, backgroundColor: '#F8FAFC' }}>
+          {/* Modal Header - Modern with badge */}
+          <View style={{
+            paddingHorizontal: 20,
+            paddingTop: 16,
+            paddingBottom: 12,
+            backgroundColor: '#FFFFFF',
+            borderBottomWidth: 1,
+            borderBottomColor: '#E5E7EB',
+            flexDirection: 'row',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+          }}>
+            <View style={{ flex: 1 }}>
+              <View style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                gap: 8,
+                marginBottom: 4,
+              }}>
+                <View style={{
+                  backgroundColor: '#ECFDF5',
+                  borderRadius: 999,
+                  paddingHorizontal: 10,
+                  paddingVertical: 4,
+                }}>
+                  <Text style={{
+                    fontFamily: Typography.fontFamily.bold,
+                    fontSize: 11,
+                    color: '#15803D',
+                    letterSpacing: 0.3,
+                    textTransform: 'uppercase',
+                  }}>
+                    Conditions
+                  </Text>
+                </View>
+              </View>
+              <Text style={{
+                fontFamily: Typography.fontFamily.bold,
+                fontSize: 20,
+                color: '#111827',
+                lineHeight: 26,
+              }}>
+                Conditions d'utilisation
+              </Text>
+              <Text style={{
+                fontFamily: Typography.fontFamily.regular,
+                fontSize: 13,
+                color: '#6B7280',
+                marginTop: 2,
+              }}>
+                Hewagri & KivuGreen — RDC
+              </Text>
+            </View>
+            <Pressable
+              onPress={() => setShowTermsModal(false)}
+              style={{
+                width: 40,
+                height: 40,
+                borderRadius: 12,
+                alignItems: 'center',
+                justifyContent: 'center',
+                backgroundColor: '#F3F4F6',
+                ...(Platform.OS === 'web' ? { cursor: 'pointer' } : {}),
+              }}
+              android_ripple={{ color: '#D1D5DB' }}
+              accessibilityLabel="Fermer la modale"
+            >
+              <Ionicons name="close-outline" size={22} color='#374151' />
+            </Pressable>
+          </View>
+
+          {/* Modal Content - Scrollable with centered max-width container */}
+          <ScrollView
+            contentContainerStyle={{
+              paddingHorizontal: 16,
+              paddingVertical: 16,
+              paddingBottom: 100,
+              alignItems: 'center',
+            }}
+            showsVerticalScrollIndicator={false}
+          >
+            <View style={{
+              width: '100%',
+              maxWidth: 760,
+              backgroundColor: '#FFFFFF',
+              borderRadius: 16,
+              padding: 20,
+              shadowColor: '#000',
+              shadowOffset: { width: 0, height: 4 },
+              shadowOpacity: 0.06,
+              shadowRadius: 12,
+              elevation: 3,
+            }}>
+              {/* Section 1 */}
+              <View style={{ marginBottom: 20 }}>
+                <Text style={{
+                  fontFamily: Typography.fontFamily.bold,
+                  fontSize: 14,
+                  color: '#15803D',
+                  marginBottom: 8,
+                  lineHeight: 21,
+                }}>
+                  1. Utilisation de la plateforme
+                </Text>
+                <Text style={{
+                  fontFamily: Typography.fontFamily.regular,
+                  fontSize: 13,
+                  color: '#4B5563',
+                  lineHeight: 21,
+                }}>
+                  L'application Hewagri / KivuGreen est une plateforme de gestion agricole destinée aux coopératives, agriculteurs, acheteurs et partenaires. L'utilisateur s'engage à utiliser la plateforme de manière licite, conformément aux lois en vigueur en République Démocratique du Congo, et à ne pas porter atteinte aux droits des tiers.
+                </Text>
+              </View>
+
+              {/* Section 2 */}
+              <View style={{ marginBottom: 20 }}>
+                <Text style={{
+                  fontFamily: Typography.fontFamily.bold,
+                  fontSize: 14,
+                  color: '#15803D',
+                  marginBottom: 8,
+                  lineHeight: 21,
+                }}>
+                  2. Données personnelles et KYC
+                </Text>
+                <Text style={{
+                  fontFamily: Typography.fontFamily.regular,
+                  fontSize: 13,
+                  color: '#4B5563',
+                  lineHeight: 21,
+                }}>
+                  En acceptant ces conditions, vous autorisez la collecte, le traitement et la conservation de vos données personnelles : identité (nom, postnom, prénom, sexe, état civil), coordonnées (téléphone, email), photos KYC, pièce d'identité, et localisation administrative (province, territoire, village). Ces données sont nécessaires à votre identification, à la gestion de votre dossier agricole et à la conformité réglementaire (KYC).
+                </Text>
+              </View>
+
+              {/* Section 3 */}
+              <View style={{ marginBottom: 20 }}>
+                <Text style={{
+                  fontFamily: Typography.fontFamily.bold,
+                  fontSize: 14,
+                  color: '#15803D',
+                  marginBottom: 8,
+                  lineHeight: 21,
+                }}>
+                  3. Données agricoles (parcelles, cultures, types d'agriculture)
+                </Text>
+                <Text style={{
+                  fontFamily: Typography.fontFamily.regular,
+                  fontSize: 13,
+                  color: '#4B5563',
+                  lineHeight: 21,
+                }}>
+                  Les informations relatives à vos parcelles agricoles (superficie, localisation GPS, culture, type d'agriculture, rendement, tenure foncière) sont collectées pour vous fournir des services adaptés : conseil agricole, accès aux intrants, mise en relation avec des acheteurs, et suivi de production. Ces données restent votre propriété et ne sont utilisées qu'aux fins décrites ci-après.
+                </Text>
+              </View>
+
+              {/* Section 4 */}
+              <View style={{ marginBottom: 20 }}>
+                <Text style={{
+                  fontFamily: Typography.fontFamily.bold,
+                  fontSize: 14,
+                  color: '#15803D',
+                  marginBottom: 8,
+                  lineHeight: 21,
+                }}>
+                  4. Données de vente, de produits et informations utiles
+                </Text>
+                <Text style={{
+                  fontFamily: Typography.fontFamily.regular,
+                  fontSize: 13,
+                  color: '#4B5563',
+                  lineHeight: 21,
+                }}>
+                  Les informations concernant vos ventes, vos produits agricoles, vos stocks, vos prix, ainsi que toute autre information utile à l'activité commerciale (demandes, offres, transactions, historiques) peuvent être collectées et traitées pour faciliter l'accès aux marchés, l'évaluation de la production, et l'optimisation des chaînes de valeur agricoles.
+                </Text>
+              </View>
+
+              {/* Section 5 */}
+              <View style={{ marginBottom: 20 }}>
+                <Text style={{
+                  fontFamily: Typography.fontFamily.bold,
+                  fontSize: 14,
+                  color: '#15803D',
+                  marginBottom: 8,
+                  lineHeight: 21,
+                }}>
+                  5. Partage avec les partenaires agréés
+                </Text>
+                <Text style={{
+                  fontFamily: Typography.fontFamily.regular,
+                  fontSize: 13,
+                  color: '#4B5563',
+                  lineHeight: 21,
+                }}>
+                  Vos données (personnelles, agricoles, de vente et de produits) peuvent être partagées avec des partenaires agréés : coopératives agricoles, institutions financières (banques, microfinances), fournisseurs d'intrants (semences, engrais, phytosanitaires), acheteurs et transformateurs, partenaires de programmes agricoles et de développement. Ce partage est strictement limité aux finalités de service agricole, d'inclusion financière, d'accès aux intrants et aux marchés.
+                </Text>
+              </View>
+
+              {/* Section 6 */}
+              <View style={{ marginBottom: 20 }}>
+                <Text style={{
+                  fontFamily: Typography.fontFamily.bold,
+                  fontSize: 14,
+                  color: '#15803D',
+                  marginBottom: 8,
+                  lineHeight: 21,
+                }}>
+                  6. Conformité et législation RDC
+                </Text>
+                <Text style={{
+                  fontFamily: Typography.fontFamily.regular,
+                  fontSize: 13,
+                  color: '#4B5563',
+                  lineHeight: 21,
+                }}>
+                  Le traitement de vos données respecte la législation en vigueur en République Démocratique du Congo, notamment les lois sur la protection des données personnelles, le commerce électronique, et la réglementation du secteur agricole. Vous disposez d'un droit d'accès, de rectification, d'opposition et de suppression de vos données, conformément à la loi.
+                </Text>
+              </View>
+
+              {/* Section 7 */}
+              <View style={{ marginBottom: 20 }}>
+                <Text style={{
+                  fontFamily: Typography.fontFamily.bold,
+                  fontSize: 14,
+                  color: '#15803D',
+                  marginBottom: 8,
+                  lineHeight: 21,
+                }}>
+                  7. Sécurité et conservation des données
+                </Text>
+                <Text style={{
+                  fontFamily: Typography.fontFamily.regular,
+                  fontSize: 13,
+                  color: '#4B5563',
+                  lineHeight: 21,
+                }}>
+                  Vos données sont hébergées sur des serveurs sécurisés avec chiffrement en transit et au repos. L'accès est restreint aux personnels autorisés. Les données sont conservées pendant la durée nécessaire aux finalités pour lesquelles elles ont été collectées, ou conformément aux obligations légales de conservation.
+                </Text>
+              </View>
+
+              {/* Section 8 */}
+              <View style={{ marginBottom: 20 }}>
+                <Text style={{
+                  fontFamily: Typography.fontFamily.bold,
+                  fontSize: 14,
+                  color: '#15803D',
+                  marginBottom: 8,
+                  lineHeight: 21,
+                }}>
+                  8. Droits de l'utilisateur
+                </Text>
+                <Text style={{
+                  fontFamily: Typography.fontFamily.regular,
+                  fontSize: 13,
+                  color: '#4B5563',
+                  lineHeight: 21,
+                }}>
+                  Vous pouvez à tout moment exercer vos droits : accès à vos données, rectification, limitation du traitement, portabilité, opposition, et retrait du consentement (sous réserve des obligations légales). Pour exercer ces droits, contactez le délégué à la protection des données via l'application ou à l'adresse : privacy@kivugreen.cd.
+                </Text>
+              </View>
+
+              {/* Section 9 */}
+              <View style={{ marginBottom: 20 }}>
+                <Text style={{
+                  fontFamily: Typography.fontFamily.bold,
+                  fontSize: 14,
+                  color: '#15803D',
+                  marginBottom: 8,
+                  lineHeight: 21,
+                }}>
+                  9. Modifications des conditions
+                </Text>
+                <Text style={{
+                  fontFamily: Typography.fontFamily.regular,
+                  fontSize: 13,
+                  color: '#4B5563',
+                  lineHeight: 21,
+                }}>
+                  Ces conditions d'utilisation peuvent être modifiées à tout moment pour refléter les évolutions légales, réglementaires ou fonctionnelles. Les modifications prennent effet dès leur publication sur la plateforme. L'utilisation continue de l'application vaut acceptation des nouvelles conditions.
+                </Text>
+              </View>
+
+              {/* Section 10 */}
+              <View style={{ marginBottom: 0 }}>
+                <Text style={{
+                  fontFamily: Typography.fontFamily.bold,
+                  fontSize: 14,
+                  color: '#15803D',
+                  marginBottom: 8,
+                  lineHeight: 21,
+                }}>
+                  10. Contact
+                </Text>
+                <Text style={{
+                  fontFamily: Typography.fontFamily.regular,
+                  fontSize: 13,
+                  color: '#4B5563',
+                  lineHeight: 21,
+                }}>
+                  Pour toute question relative à ces conditions d'utilisation ou au traitement de vos données :
+                </Text>
+                <Text style={{
+                  fontFamily: Typography.fontFamily.bold,
+                  fontSize: 13,
+                  color: '#111827',
+                  marginTop: 4,
+                  marginBottom: 2,
+                  lineHeight: 21,
+                }}>
+                  Hewagri / KivuGreen
+                </Text>
+                <Text style={{
+                  fontFamily: Typography.fontFamily.regular,
+                  fontSize: 13,
+                  color: '#4B5563',
+                  marginBottom: 2,
+                  lineHeight: 21,
+                }}>
+                  Email : contact@kivugreen.cd
+                </Text>
+                <Text style={{
+                  fontFamily: Typography.fontFamily.regular,
+                  fontSize: 13,
+                  color: '#4B5563',
+                  lineHeight: 21,
+                }}>
+                  Délégué à la protection des données : privacy@kivugreen.cd
+                </Text>
+              </View>
+            </View>
+
+            {/* Help text above buttons */}
+            <Text style={{
+              marginTop: 16,
+              fontFamily: Typography.fontFamily.regular,
+              fontSize: 12,
+              color: '#9CA3AF',
+              textAlign: 'center',
+              lineHeight: 18,
+            }}>
+              En cochant la case, vous confirmez avoir lu et accepté ces conditions.
+            </Text>
+          </ScrollView>
+
+          {/* Modal Footer Actions - Fixed at bottom */}
+          <View style={{
+            position: 'absolute',
+            bottom: 0,
+            left: 0,
+            right: 0,
+            paddingHorizontal: 16,
+            paddingVertical: 16,
+            backgroundColor: '#FFFFFF',
+            borderTopWidth: 1,
+            borderTopColor: '#E5E7EB',
+            flexDirection: 'row',
+            justifyContent: 'space-between',
+            gap: 12,
+            shadowColor: '#000',
+            shadowOffset: { width: 0, height: -2 },
+            shadowOpacity: 0.04,
+            shadowRadius: 8,
+            elevation: 3,
+          }}>
+            <Pressable
+              onPress={() => setShowTermsModal(false)}
+              style={({ pressed }) => [
+                {
+                  flex: 1,
+                  minWidth: 0,
+                  height: 44,
+                  borderRadius: 10,
+                  borderWidth: 1,
+                  borderColor: '#D1D5DB',
+                  backgroundColor: '#FFFFFF',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  paddingHorizontal: 16,
+                },
+                pressed && { opacity: 0.75, backgroundColor: '#F3F4F6' },
+              ]}
+              android_ripple={{ color: '#D1D5DB' }}
+              accessibilityLabel="Fermer sans accepter"
+            >
+              <Text style={{
+                fontFamily: Typography.fontFamily.medium,
+                fontSize: 14,
+                fontWeight: '600',
+                color: '#374151',
+              }}>
+                Fermer
+              </Text>
+            </Pressable>
+            <Pressable
+              onPress={() => {
+                setFieldValue('consent_kyc', true);
+                setShowTermsModal(false);
+              }}
+              style={({ pressed }) => [
+                {
+                  flex: 1,
+                  minWidth: 0,
+                  height: 44,
+                  borderRadius: 10,
+                  backgroundColor: '#15803D',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  paddingHorizontal: 16,
+                },
+                pressed && { opacity: 0.9, backgroundColor: '#166534' },
+              ]}
+              android_ripple={{ color: '#86EFAC' }}
+              accessibilityLabel="Accepter les conditions d'utilisation"
+            >
+              <Text style={{
+                fontFamily: Typography.fontFamily.medium,
+                fontSize: 14,
+                fontWeight: '600',
+                color: '#FFFFFF',
+              }}>
+                J'accepte les conditions
+              </Text>
+            </Pressable>
+          </View>
+        </View>
+      </Modal>
     </>
   );
 
@@ -1489,15 +1956,15 @@ export const AddmemberScreen = ({ route, navigation }) => {
               prenom: '',
               phone: '',
               genre: '',
-              email: undefined,
+              email: '',
               id_cooperative: idcooperative,
               date_production_d: '',
               date_production_m: '',
               date_production_y: '',
               password: '123456',
-              idprovince: undefined,
-              idterritoire: undefined,
-              idvillage: undefined,
+              idprovince: '',
+              idterritoire: '',
+              idvillage: '',
               etat_civil: '',
               taille_menage: '',
               type_piece_identite: '',
@@ -1505,9 +1972,9 @@ export const AddmemberScreen = ({ route, navigation }) => {
               zone_delivrance_piece: '', // Nouveau champ
               telephone_mobile_money: '',
               operateur_mobile_money: '',
-              annee_adhesion: undefined, // Année d'adhésion - vide par défaut
+              annee_adhesion: '', // Année d'adhésion - vide par défaut
               consent_kyc: false, // Consentement KYC - non coché par défaut
-              collecteur_agent_id: null, // ID de l'agent collecteur
+              collecteur_agent_id: '', // ID de l'agent collecteur
               client_uuid: `client_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`, // Client UUID for offline idempotence
             }}
             validationSchema={step1Schema}
@@ -1560,9 +2027,11 @@ export const AddmemberScreen = ({ route, navigation }) => {
                               <Text style={{ color: Colors.primary[500], fontFamily: Typography.fontFamily.medium, fontSize: inputFontSize, fontWeight: '600' }}>Précédent</Text>
                             </TouchableOpacity>
                           )}
-                          {step < STEPS.length - 1 && (
+
+                          {/* Slide 1 (step 0): Suivant */}
+                          {step === 0 && (
                             <TouchableOpacity
-                              onPress={() => handleNextStep(values, { handleSubmit, setErrors })}
+                              onPress={function() { handleNextStep(values, { handleSubmit: handleSubmit, setErrors: setErrors }); }}
                               disabled={isloading}
                               style={[
                                 styles.buttonPrimary,
@@ -1579,19 +2048,67 @@ export const AddmemberScreen = ({ route, navigation }) => {
                                 <Loader />
                               ) : (
                                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: Spacing.sm, justifyContent: 'center' }}>
-                                  <Text style={{ color: Colors.whiteColor, fontFamily: Typography.fontFamily.medium, fontSize: inputFontSize, fontWeight: '600' }}>
-                                    {step === STEPS.length - 2 ? 'Enregistrer le membre' : 'Suivant'}
-                                  </Text>
-                                  {step < STEPS.length - 2 && (
-                                    <SafeIcon IconComponent={Ionicons} name="chevron-forward-outline" size={20} color={Colors.whiteColor} />
-                                  )}
-                                  {step === STEPS.length - 2 && (
-                                    <SafeIcon IconComponent={Ionicons} name="save-outline" size={20} color={Colors.whiteColor} style={{ marginLeft: Spacing.sm }} />
-                                  )}
+                                  <Text style={{ color: Colors.whiteColor, fontFamily: Typography.fontFamily.medium, fontSize: inputFontSize, fontWeight: '600' }}>Suivant</Text>
+                                  <SafeIcon IconComponent={Ionicons} name="chevron-forward-outline" size={20} color={Colors.whiteColor} />
                                 </View>
                               )}
                             </TouchableOpacity>
                           )}
+
+                          {/* Slide 2 (step 1): Suivant */}
+                          {step === 1 && (
+                            <TouchableOpacity
+                              onPress={function() { handleNextStep(values, { handleSubmit: handleSubmit, setErrors: setErrors }); }}
+                              disabled={isloading}
+                              style={[
+                                styles.buttonPrimary,
+                                {
+                                  height: buttonHeight,
+                                  flex: useTwoColumns ? 1 : 0,
+                                  width: useTwoColumns ? 'auto' : '100%',
+                                  opacity: isloading ? 0.7 : 1,
+                                }
+                              ]}
+                              activeOpacity={0.9}
+                            >
+                              {isloading ? (
+                                <Loader />
+                              ) : (
+                                <View style={{ flexDirection: 'row', alignItems: 'center', gap: Spacing.sm, justifyContent: 'center' }}>
+                                  <Text style={{ color: Colors.whiteColor, fontFamily: Typography.fontFamily.medium, fontSize: inputFontSize, fontWeight: '600' }}>Suivant</Text>
+                                  <SafeIcon IconComponent={Ionicons} name="chevron-forward-outline" size={20} color={Colors.whiteColor} />
+                                </View>
+                              )}
+                            </TouchableOpacity>
+                          )}
+
+                          {/* Slide 3 (step 2): Enregistrer le membre */}
+                          {step === 2 && (
+                            <TouchableOpacity
+                              onPress={function() { handleNextStep(values, { handleSubmit: handleSubmit, setErrors: setErrors }); }}
+                              disabled={isloading}
+                              style={[
+                                styles.buttonPrimary,
+                                {
+                                  height: buttonHeight,
+                                  flex: useTwoColumns ? 1 : 0,
+                                  width: useTwoColumns ? 'auto' : '100%',
+                                  opacity: isloading ? 0.7 : 1,
+                                }
+                              ]}
+                              activeOpacity={0.9}
+                            >
+                              {isloading ? (
+                                <Loader />
+                              ) : (
+                                <View style={{ flexDirection: 'row', alignItems: 'center', gap: Spacing.sm, justifyContent: 'center' }}>
+                                  <SafeIcon IconComponent={Ionicons} name="save-outline" size={20} color={Colors.whiteColor} style={{ marginRight: Spacing.sm }} />
+                                  <Text style={{ color: Colors.whiteColor, fontFamily: Typography.fontFamily.medium, fontSize: inputFontSize, fontWeight: '600' }}>Enregistrer le membre</Text>
+                                </View>
+                              )}
+                            </TouchableOpacity>
+                          )}
+
                           {output && (
                             <View style={{ width: '100%', marginTop: Spacing.md, paddingHorizontal: Spacing.sm }}>
                               <Text style={{ fontFamily: Typography.fontFamily.regular, fontSize: Typography.fontSize.sm, color: Colors.danger.main, textAlign: "center" }}>

@@ -9,6 +9,7 @@ import { onRunExternalRQST } from '../../services/communications';
 import Toast from 'react-native-toast-message';
 import { Dims } from '../../assets/dimensions/Dimemensions';
 import { btn } from '../../assets/styles/Styles';
+import { Shadows } from '../../assets/tokens/DesignTokens';
 
 export const Searchscreen = ({ navigation, route }) => {
     const kwd = route['params']['keyword'];
@@ -69,7 +70,7 @@ export const Searchscreen = ({ navigation, route }) => {
             <TouchableHighlight
                 underlayColor={Consts.pillColor}
                 style={{
-                    elevation: 5,
+                    ...Shadows.shadow.md,
                     backgroundColor: Colors.pillColor,
                     borderTopColor: Consts.primaryColor,
                     borderTopWidth: 3
@@ -122,7 +123,7 @@ export const Searchscreen = ({ navigation, route }) => {
                             placeholder="ex: P1..."
                             value={keyword}
                             maxLength={60}
-                            returnKeyType="next"
+                            enterKeyHint="next"
                             onChangeText={text => setkeyword(text)}
                             style={{
                                 backgroundColor: Consts.whiteColor,

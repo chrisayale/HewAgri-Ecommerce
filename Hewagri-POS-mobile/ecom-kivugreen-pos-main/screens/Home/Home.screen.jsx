@@ -1,14 +1,15 @@
 import * as React from 'react';
-import { StatusBar, View, Text, Animated, TouchableHighlight, Modal, TextInput, Keyboard, ScrollView, RefreshControl, Platform, Dimensions, ActivityIndicator } from 'react-native';
+import { StatusBar, View, Text, Animated, Pressable, Modal, TextInput, Keyboard, ScrollView, RefreshControl, Platform, Dimensions, ActivityIndicator } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
 import { Dims } from '../../assets/dimensions/Dimemensions';
-import { AntDesign, Entypo, Ionicons, Feather, MaterialIcons, MaterialCommunityIcons, FontAwesome6 } from '@expo/vector-icons';
+import { SafeIcon, AntDesign, Entypo, Ionicons, Feather, MaterialIcons, MaterialCommunityIcons, FontAwesome6 } from '../../components/Icon/Icon';
 import DialogBox from 'react-native-dialogbox';
 import { routes } from '../../assets/helper/helper.routes';
 import Snackbar from 'react-native-snackbar';
-import { onRunExternalRQST } from '../../services/communications';
+import { onRunExternalRQST, isNetworkError } from '../../services/communications';
 import { btnHeader, btnHome, Colors } from '../../assets/styles/Styles';
 import { Layout, Responsive } from '../../assets/tokens/DesignTokens';
+import { isLocalDevMode } from '../../assets/configs/configs';
 import { useWindowDimensions } from 'react-native';
 // global is a built-in JavaScript global object (like window on web)
 
@@ -144,6 +145,8 @@ export const HomeScreen = ({ navigation }) => {
       console.log('[HomeScreen] Cooperative fetch response:', { err, done });
 
       const fallbackUser = global.user || {};
+      const isLocalDev = isLocalDevMode();
+      const isNetError = isNetworkError(err) || err?.isNetworkError === true;
 
       if (done) {
         const { status, message, data } = done;
@@ -192,11 +195,16 @@ export const HomeScreen = ({ navigation }) => {
             email: fallbackUser.email || '',
             nombre_membres: 0
           });
-          Snackbar.show({
-            text: message || "Erreur lors du chargement de la coopérative",
-            duration: Snackbar.LENGTH_LONG,
-            backgroundColor: Colors.dangerColor
-          });
+          // Only show snackbar for non-network errors (e.g., 4xx errors)
+          if (!isLocalDev || !isNetworkError) {
+            Snackbar.show({
+              text: message || "Erreur lors du chargement de la coopérative",
+              duration: Snackbar.LENGTH_LONG,
+              backgroundColor: Colors.dangerColor
+            });
+          } else if (isLocalDev && isNetworkError) {
+            console.log('[HomeScreen] Local dev mode with network error, silently using cached data');
+          }
         }
       } else {
         console.error('[HomeScreen] Cooperative fetch failed:', err);
@@ -210,16 +218,24 @@ export const HomeScreen = ({ navigation }) => {
           email: fallbackUser.email || '',
           nombre_membres: 0
         });
-        Snackbar.show({
-          text: "Impossible de charger les données de la coopérative. Vérifiez votre connexion.",
-          duration: Snackbar.LENGTH_LONG,
-          backgroundColor: Colors.dangerColor
-        });
+        // Only show snackbar if not in local dev mode with network error
+        if (!isLocalDev || !isNetworkError) {
+          Snackbar.show({
+            text: "Impossible de charger les données de la coopérative. Vérifiez votre connexion.",
+            duration: Snackbar.LENGTH_LONG,
+            backgroundColor: Colors.dangerColor
+          });
+        } else if (isLocalDev && isNetError) {
+          console.log('[HomeScreen] Local dev mode with network error (ECONNREFUSED), silently using cached data');
+        }
       }
     } catch (error) {
       console.error('[HomeScreen] Error in refresh:', error);
       // On exception, show fallback from global.user
       const fallbackUser = global.user || {};
+      const isLocalDev = isLocalDevMode();
+      const isNetError = isNetworkError(error) || error?.isNetworkError === true;
+
       setinf({
         nom: fallbackUser.nom || '',
         postnom: fallbackUser.postnom || '',
@@ -229,11 +245,15 @@ export const HomeScreen = ({ navigation }) => {
         email: fallbackUser.email || '',
         nombre_membres: 0
       });
-      Snackbar.show({
-        text: "Erreur lors du rafraîchissement",
-        duration: Snackbar.LENGTH_LONG,
-        backgroundColor: Colors.dangerColor
-      });
+      if (!isLocalDev || !isNetError) {
+        Snackbar.show({
+          text: "Erreur lors du rafraîchissement",
+          duration: Snackbar.LENGTH_LONG,
+          backgroundColor: Colors.dangerColor
+        });
+      } else if (isLocalDev && isNetError) {
+        console.log('[HomeScreen] Local dev mode with network error in catch, silently using cached data');
+      }
     } finally {
       setisloading(false);
     }
@@ -260,7 +280,7 @@ export const HomeScreen = ({ navigation }) => {
       MaterialIcons,
       FontAwesome6,
     }[item.iconLib] || MaterialCommunityIcons;
-    return <IconComponent name={item.icon} size={iconSize} color={Colors.primaryColor} />;
+    return <SafeIcon IconComponent={IconComponent} name={item.icon} size={iconSize} color={Colors.primaryColor} />;
   };
 
   // Menu items matching original design
@@ -292,25 +312,28 @@ export const HomeScreen = ({ navigation }) => {
         <View style={{ minHeight: headerHeight, paddingBottom: isDesktop ? 24 : 20 }}>
           <View style={{ flexDirection: "row", flexWrap: 'wrap' }}>
             <View style={{ width: "60%", padding: isDesktop ? 16 : 12, height: "auto", minWidth: 280 }}>
-              <TouchableHighlight
-                underlayColor="transparent"
+              <Pressable
                 onPress={() => navigation.navigate(routes['aboutcoop'])}
+                style={({ pressed }) => [
+                  { flexDirection: "row", alignContent: "center", alignItems: "center", flexWrap: 'wrap' },
+                  pressed && { opacity: 0.7 }
+                ]}
               >
                 <View style={{ flexDirection: "row", alignContent: "center", alignItems: "center", flexWrap: 'wrap' }}>
                   <Text style={{ fontSize: isDesktop ? 20 : 18, color: Colors.whiteColor, fontFamily: "mons", textTransform: "capitalize", flex: 1, flexShrink: 1, minWidth: 0 }}>
                     {inf && inf['cooperative'] ? String(inf['cooperative']) : '---'}
                   </Text>
                 </View>
-              </TouchableHighlight>
+              </Pressable>
               <View style={{ flexDirection: "row", alignItems: "center", flexWrap: 'wrap', gap: 8, marginTop: 8 }}>
                 <View style={{ flexDirection: "row", alignItems: "center" }}>
-                  <Ionicons name="call" color={Colors.whiteColor} style={{ paddingRight: 7 }} />
+                  <SafeIcon IconComponent={Ionicons} name="call" color={Colors.whiteColor} style={{ paddingRight: 7 }} />
                   <Text style={{ color: Colors.whiteColor, fontFamily: "mons-e", fontSize: isDesktop ? 12 : 11 }}>
                     {inf && inf['phone'] ? String(inf['phone']) : ''}
                   </Text>
                 </View>
                 <View style={{ flexDirection: "row", alignItems: "center" }}>
-                  <MaterialIcons name="email" color={Colors.whiteColor} style={{ paddingRight: 7 }} />
+                  <SafeIcon IconComponent={MaterialIcons} name="email" color={Colors.whiteColor} style={{ paddingRight: 7 }} />
                   <Text style={{ color: Colors.whiteColor, fontFamily: "mons-e", fontSize: isDesktop ? 12 : 11 }}>
                     {inf && inf['email'] ? String(inf['email']) : ''}
                   </Text>
@@ -318,28 +341,34 @@ export const HomeScreen = ({ navigation }) => {
               </View>
             </View>
             <View style={{ width: "40%", padding: isDesktop ? 12 : 8, flexDirection: "row", justifyContent: "flex-end", alignItems: "center", gap: isDesktop ? 12 : 8, minWidth: 200 }}>
-              <TouchableHighlight
-                underlayColor={Colors.primaryColor}
-                style={[btnHeader, { minWidth: headerButtonSize, height: headerButtonSize, justifyContent: "center", alignItems: "center", borderRadius: isDesktop ? 12 : 10 }]}
+              <Pressable
+                style={({ pressed }) => [
+                  [btnHeader, { minWidth: headerButtonSize, height: headerButtonSize, justifyContent: "center", alignItems: "center", borderRadius: isDesktop ? 12 : 10 }],
+                  pressed && { opacity: 0.7 }
+                ]}
                 onPress={() => navigation.navigate(routes['storagestate'])}
               >
-                <MaterialCommunityIcons name="store-check" size={headerIconSize} color={Colors.whiteColor} />
-              </TouchableHighlight>
-              <TouchableHighlight
-                underlayColor={Colors.primaryColor}
-                style={[btnHeader, { minWidth: headerButtonSize, height: headerButtonSize, justifyContent: "center", alignItems: "center", borderRadius: isDesktop ? 12 : 10 }]}
+                <SafeIcon IconComponent={MaterialCommunityIcons} name="store-check" size={headerIconSize} color={Colors.whiteColor} />
+              </Pressable>
+              <Pressable
+                style={({ pressed }) => [
+                  [btnHeader, { minWidth: headerButtonSize, height: headerButtonSize, justifyContent: "center", alignItems: "center", borderRadius: isDesktop ? 12 : 10 }],
+                  pressed && { opacity: 0.7 }
+                ]}
                 onPress={refreshData}
               >
-                <Ionicons name="refresh-circle" size={headerIconSize} color={Colors.whiteColor} />
-              </TouchableHighlight>
+                <SafeIcon IconComponent={Ionicons} name="refresh-circle" size={headerIconSize} color={Colors.whiteColor} />
+              </Pressable>
             </View>
           </View>
           <View>
             <View style={{ width: "95%", alignSelf: "center", borderTopColor: Colors.pillColor, borderTopWidth: sectionBorderWidth, flexDirection: "row", flexWrap: 'wrap' }}>
-              <TouchableHighlight
-                underlayColor="transparent"
+              <Pressable
                 onPress={() => navigation.navigate(routes['members'])}
-                style={{ width: "50%", paddingHorizontal: isDesktop ? 12 : 5, marginTop: 6, minWidth: 140 }}
+                style={({ pressed }) => [
+                  { width: "50%", paddingHorizontal: isDesktop ? 12 : 5, marginTop: 6, minWidth: 140 },
+                  pressed && { opacity: 0.7 }
+                ]}
               >
                 <View style={{ flexDirection: "column", alignContent: "center", alignItems: "center", alignSelf: "center" }}>
                   <View style={{ marginTop: 10, alignContent: "center" }}>
@@ -350,13 +379,15 @@ export const HomeScreen = ({ navigation }) => {
                         : '0 Membre'}
                     </Text>
                   </View>
-                  <MaterialIcons name="arrow-drop-down" size={isDesktop ? 28 : 24} color={Colors.whiteColor} />
+                  <SafeIcon IconComponent={MaterialIcons} name="arrow-drop-down" size={isDesktop ? 28 : 24} color={Colors.whiteColor} />
                 </View>
-              </TouchableHighlight>
-              <TouchableHighlight
-                underlayColor="transparent"
+              </Pressable>
+              <Pressable
                 onPress={() => navigation.navigate(routes['profile'])}
-                style={{ width: "50%", paddingHorizontal: isDesktop ? 12 : 5, marginTop: 6, borderLeftWidth: sectionBorderWidth, borderLeftColor: Colors.pillColor, minWidth: 140 }}
+                style={({ pressed }) => [
+                  { width: "50%", paddingHorizontal: isDesktop ? 12 : 5, marginTop: 6, borderLeftWidth: sectionBorderWidth, borderLeftColor: Colors.pillColor, minWidth: 140 },
+                  pressed && { opacity: 0.7 }
+                ]}
               >
                 <View style={{ flexDirection: "column", alignContent: "center", alignItems: "center", alignSelf: "center" }}>
                   <View style={{ marginTop: 10 }}>
@@ -367,9 +398,9 @@ export const HomeScreen = ({ navigation }) => {
                         : '---'}
                     </Text>
                   </View>
-                  <MaterialIcons name="arrow-drop-down" size={isDesktop ? 28 : 24} color={Colors.whiteColor} />
+                  <SafeIcon IconComponent={MaterialIcons} name="arrow-drop-down" size={isDesktop ? 28 : 24} color={Colors.whiteColor} />
                 </View>
-              </TouchableHighlight>
+              </Pressable>
             </View>
           </View>
         </View>
@@ -418,9 +449,11 @@ export const HomeScreen = ({ navigation }) => {
                         minWidth: isDesktop ? 180 : isTablet ? 160 : 140,
                         flex: 1,
                       }}>
-                        <TouchableHighlight
-                          style={[btnHome, { minHeight: isDesktop ? 160 : isTablet ? 150 : 140, borderRadius: cardBorderRadius, padding: cardPadding }]}
-                          underlayColor={Colors.pillColor}
+                        <Pressable
+                          style={({ pressed }) => [
+                            [btnHome, { minHeight: isDesktop ? 160 : isTablet ? 150 : 140, borderRadius: cardBorderRadius, padding: cardPadding }],
+                            pressed && { opacity: 0.7 }
+                          ]}
                           onPress={() => navigation.navigate(rowItem.route)}
                         >
                           <View style={{ flexDirection: "column", alignContent: "center", alignItems: "center", paddingTop: 10, flex: 1, justifyContent: 'center' }}>
@@ -429,7 +462,7 @@ export const HomeScreen = ({ navigation }) => {
                             </View>
                             <Text style={{ textAlign: "center", fontFamily: "mons-b", fontSize: titleFontSize, color: Colors.primaryColor, maxWidth: '100%', lineHeight: titleFontSize * 1.4 }}>{rowItem.label}</Text>
                           </View>
-                        </TouchableHighlight>
+                        </Pressable>
                       </View>
                     ))}
                   </View>

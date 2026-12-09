@@ -1,5 +1,5 @@
 import * as React from 'react'
-import { View, Text, Pressable, StyleSheet, Platform, ActivityIndicator, TextInput, ScrollView } from 'react-native'
+import { View, Text, Pressable, StyleSheet, Platform, ActivityIndicator, TextInput, ScrollView, Modal, Dimensions } from 'react-native'
 import {
   Spacing,
   BorderRadius,
@@ -15,7 +15,7 @@ import {
 } from '../../assets/styles/Styles'
 import { Shadows as DesignTokenShadows } from '../../assets/tokens/DesignTokens'
 
-// Fallback token values for defensive rendering (in case ComponentTokens is unavailable)
+// Fallback token values for defensive rendering
 const fallbackComponentTokens = {
   input: {
     paddingHorizontal: 16,
@@ -34,10 +34,13 @@ const fallbackComponentTokens = {
   },
 }
 
-// Safe accessor for ComponentTokens with fallback
 const CT = ComponentTokens || fallbackComponentTokens
+const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get('window')
 
-// Custom Dropdown component compatible with both native and web
+// Global registry to ensure only one dropdown is open at a time
+const closeDropdownRegistry = { current: null }
+
+// Custom Dropdown component using Modal for proper overlay rendering
 export const CustomDropdown = ({
   label,
   data,
@@ -61,12 +64,51 @@ export const CustomDropdown = ({
   onBlur,
   onFocus,
   accessibilityLabel,
-  showError = true, // Control when to show validation error
+  showError = true,
 }) => {
   const [isOpen, setIsOpen] = React.useState(false)
   const [searchText, setSearchText] = React.useState('')
+  const [buttonLayout, setButtonLayout] = React.useState({ x: 0, y: 0, width: 0, height: 0 })
   const buttonRef = React.useRef(null)
   const dropdownRef = React.useRef(null)
+  const containerRef = React.useRef(null)
+
+  // Close dropdown function - defined early for use in effects
+  const closeDropdown = React.useCallback(() => {
+    setIsOpen(false)
+    setSearchText('')
+    if (onBlur) onBlur()
+    // Clear global registry
+    if (closeDropdownRegistry.current === closeDropdown) {
+      closeDropdownRegistry.current = null
+    }
+  }, [onBlur])
+
+  // Handle Escape key on web
+  React.useEffect(() => {
+    const handleKeyDown = (e) => {
+      if (e.key === 'Escape' && isOpen) {
+        closeDropdown()
+      }
+    }
+    if (Platform.OS === 'web') {
+      document.addEventListener('keydown', handleKeyDown)
+      return () => document.removeEventListener('keydown', handleKeyDown)
+    }
+  }, [isOpen, closeDropdown])
+
+  // Register this dropdown as the currently open one
+  React.useEffect(() => {
+    if (isOpen) {
+      // Close any other open dropdown
+      if (closeDropdownRegistry.current && closeDropdownRegistry.current !== closeDropdown) {
+        closeDropdownRegistry.current()
+      }
+      closeDropdownRegistry.current = closeDropdown
+    } else if (closeDropdownRegistry.current === closeDropdown) {
+      closeDropdownRegistry.current = null
+    }
+  }, [isOpen, closeDropdown])
 
   const filteredData = React.useMemo(() => {
     if (!searchable || !searchText) return data
@@ -87,32 +129,61 @@ export const CustomDropdown = ({
     if (onChange) {
       onChange(item[itemKey])
     }
-    setIsOpen(false)
-    setSearchText('')
-  }
-
-  const handleBlurWrapper = () => {
-    // Delay to allow item click to register
-    setTimeout(() => {
-      setIsOpen(false)
-      if (onBlur) onBlur()
-    }, 200)
+    closeDropdown()
   }
 
   const handleFocusWrapper = () => {
     if (!disabled) {
+      measureButtonLayout()
       setIsOpen(true)
       if (onFocus) onFocus()
     }
   }
+
+  const measureButtonLayout = () => {
+    if (buttonRef.current) {
+      if (Platform.OS === 'web') {
+        // On web, use getBoundingClientRect
+        const rect = buttonRef.current.getBoundingClientRect()
+        setButtonLayout({
+          x: rect.left,
+          y: rect.top,
+          width: rect.width,
+          height: rect.height,
+        })
+      } else {
+        // On native, use measureInWindow
+        buttonRef.current.measureInWindow((x, y, width, height) => {
+          setButtonLayout({ x, y, width, height })
+        })
+      }
+    }
+  }
+
+  // Calculate dropdown position - flip up if not enough space below
+  const getDropdownPosition = () => {
+    const buttonBottom = buttonLayout.y + buttonLayout.height
+    const dropdownMaxHeight = 240
+    const spaceBelow = SCREEN_HEIGHT - buttonBottom - 20 // 20px margin from bottom
+    const spaceAbove = buttonLayout.y - 20 // 20px margin from top
+
+    const openUpward = spaceBelow < dropdownMaxHeight && spaceAbove >= dropdownMaxHeight
+
+    return {
+      top: openUpward ? buttonLayout.y - dropdownMaxHeight - 4 : buttonLayout.y + buttonLayout.height + 4,
+      left: buttonLayout.x,
+      width: buttonLayout.width,
+      openUpward,
+    }
+  }
+
+  const position = getDropdownPosition()
 
   // Custom render button
   const renderButtonContent = (selectedItem, isOpened) => {
     if (renderButton) {
       return renderButton(selectedItem, isOpened)
     }
-    // Return only the button content (Text + icon + loader) without outer styled View
-    // The Pressable now handles all button styling (border, background, height, etc.)
     return (
       <View style={{
         flexDirection: 'row',
@@ -130,7 +201,7 @@ export const CustomDropdown = ({
           fontSize: inputFontSize,
           flex: 1,
           minHeight: inputHeight,
-          lineHeight: inputHeight - 8, // Match button height minus padding for vertical centering
+          lineHeight: inputHeight - 8,
           includeFontPadding: false,
           verticalAlign: 'middle',
           paddingVertical: 0,
@@ -159,14 +230,16 @@ export const CustomDropdown = ({
         style={({ pressed }) => [
           {
             ...dropdown.dropdownItemStyle,
-            backgroundColor: isSelected ? '#D2D9DF' : Colors.whiteColor,
+            backgroundColor: isSelected ? '#ECFDF5' : '#FFFFFF',
             paddingVertical: Spacing.md,
             paddingHorizontal: Spacing.md,
-            minHeight: 44,
+            minHeight: 48,
+            borderBottomWidth: index < filteredData.length - 1 ? StyleSheet.hairlineWidth : 0,
+            borderBottomColor: Colors.border.light,
           },
-          pressed && { opacity: 0.7 }
+          pressed && { opacity: 0.85 }
         ]}
-        android_ripple={{ color: Colors.primary[200] }}
+        android_ripple={{ color: Colors.primary[100] }}
         {...(Platform.OS !== 'web' ? {
           accessibilityRole: "option",
           accessibilitySelected: isSelected,
@@ -175,121 +248,175 @@ export const CustomDropdown = ({
           "aria-selected": isSelected,
         })}
       >
-        <Text style={{
-          ...dropdown.dropdownItemTxtStyle,
-          fontFamily: Typography.fontFamily.medium,
-          fontSize: inputFontSize,
-          color: isSelected ? Colors.primary[500] : Colors.text.primary,
-          lineHeight: inputFontSize + 4,
-          includeFontPadding: false,
-        }}>
-          {String(item[itemLabel] || item.village || item.province || item.territoire || item.chefferie || item.groupement || item.pays || item.label || '—')}
-        </Text>
+        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', width: '100%' }}>
+          <Text style={{
+            ...dropdown.dropdownItemTxtStyle,
+            fontFamily: Typography.fontFamily.medium,
+            fontSize: inputFontSize,
+            color: isSelected ? '#15803D' : Colors.text.primary,
+            lineHeight: inputFontSize + 6,
+            includeFontPadding: false,
+            flex: 1,
+          }}>
+            {String(item[itemLabel] || item.village || item.province || item.territoire || item.chefferie || item.groupement || item.pays || item.label || '—')}
+          </Text>
+          {isSelected && (
+            <Text style={{
+              fontSize: 18,
+              color: '#15803D',
+              fontWeight: 'bold',
+              marginLeft: Spacing.sm,
+            }}>
+              ✓
+            </Text>
+          )}
+        </View>
       </Pressable>
     )
   }
 
+  // Render dropdown content
+  const renderDropdownContent = () => (
+    <View
+      ref={dropdownRef}
+      style={{
+        ...dropdown.dropdownMenuStyle,
+        ...dropdownStyle,
+        position: 'absolute',
+        top: 0,
+        left: 0,
+        right: 0,
+        width: position.width || '100%',
+        maxHeight: 240,
+        backgroundColor: '#FFFFFF',
+        borderWidth: 1,
+        borderColor: Colors.border.main,
+        borderRadius: 10,
+        elevation: 12,
+        shadowColor: '#000',
+        shadowOffset: { width: 0, height: 4 },
+        shadowOpacity: 0.15,
+        shadowRadius: 8,
+        ...DesignTokenShadows.shadow.lg,
+      }}
+      onStartShouldSetResponder={() => true}
+    >
+      {searchable && (
+        <TextInput
+          placeholder="Rechercher..."
+          value={searchText}
+          onChangeText={setSearchText}
+          enterKeyHint="search"
+          style={{
+            padding: Spacing.sm,
+            borderBottomWidth: 1,
+            borderBottomColor: Colors.border.main,
+            fontSize: inputFontSize,
+            fontFamily: Typography.fontFamily.regular,
+            backgroundColor: Colors.whiteColor,
+          }}
+          autoFocus
+          onBlur={handleBlurWrapper}
+        />
+      )}
+      <ScrollView
+        showsVerticalScrollIndicator={false}
+        contentContainerStyle={{ maxHeight: searchable ? 200 : 240, paddingBottom: Spacing.md }}
+      >
+        {filteredData.length === 0 ? (
+          <View style={{ padding: Spacing.md, alignItems: 'center' }}>
+            <Text style={{ color: Colors.text.tertiary, fontSize: inputFontSize }}>Aucun résultat</Text>
+          </View>
+        ) : (
+          filteredData.map((item, index) => renderItemContent(item, index, item[itemKey] === value))
+        )}
+      </ScrollView>
+    </View>
+  )
+
   return (
-    <View style={[fieldGroup, style]}>
+    <View style={[fieldGroup, style]} ref={containerRef}>
       {label && (
         <Text style={[inputLabel, { fontSize: labelFontSize }]}>
           {label} {required && <Text style={{ color: Colors.danger.main }}>*</Text>}
         </Text>
       )}
-      <View style={{ width: "100%", position: 'relative' }}>
-        <Pressable
-          ref={buttonRef}
-          onPress={handleFocusWrapper}
-          disabled={disabled}
-          style={({ pressed }) => [
-            {
-              width: "100%",
-              backgroundColor: disabled ? Colors.neutral[100] : Colors.whiteColor,
-              minHeight: inputHeight,
-              height: inputHeight,
-              opacity: disabled ? 0.7 : 1,
-              borderWidth: 1,
-              borderColor: hasError ? Colors.danger.main : Colors.border.main,
-              borderRadius: BorderRadius.input,
-              flexDirection: 'row',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              paddingHorizontal: CT.input.paddingHorizontal,
-            },
-            pressed && { opacity: 0.9 }
-          ]}
-          android_ripple={{ color: Colors.primary[200] }}
-          {...(Platform.OS !== 'web' ? {
-            accessibilityRole: "combobox",
-            accessibilityExpanded: isOpen,
-            accessibilityLabel: accessibilityLabel || label,
-          } : {
-            role: "combobox",
-            "aria-expanded": isOpen,
-            "aria-label": accessibilityLabel || label,
-          })}
-        >
-          {renderButtonContent(selectedItem, isOpen)}
-        </Pressable>
 
-          {isOpen && !disabled && (
-            <View
-              ref={dropdownRef}
-              style={{
-                ...dropdown.dropdownMenuStyle,
-                ...dropdownStyle,
-                position: 'absolute',
-                top: inputHeight + 2,
-                left: 0,
-                right: 0,
-                zIndex: 1000,
-                maxHeight: 250,
-                backgroundColor: Colors.whiteColor,
-                borderWidth: 1,
-                borderColor: Colors.border.main,
-                borderRadius: BorderRadius.input,
-                ...DesignTokenShadows.shadow.lg,
-              }}
-              onStartShouldSetResponder={() => true}
-            >
-              {searchable && (
-                <TextInput
-                  placeholder="Rechercher..."
-                  value={searchText}
-                  onChangeText={setSearchText}
-                  enterKeyHint="search"
-                  style={{
-                    padding: Spacing.sm,
-                    borderBottomWidth: 1,
-                    borderBottomColor: Colors.border.main,
-                    fontSize: inputFontSize,
-                    fontFamily: Typography.fontFamily.regular,
-                    backgroundColor: Colors.whiteColor,
-                  }}
-                  autoFocus
-                  onBlur={handleBlurWrapper}
-                />
-              )}
-              <ScrollView
-                showsVerticalScrollIndicator={false}
-                contentContainerStyle={{ maxHeight: searchable ? 200 : 250 }}
-              >
-                {filteredData.length === 0 ? (
-                  <View style={{ padding: Spacing.md, alignItems: 'center' }}>
-                    <Text style={{ color: Colors.text.tertiary, fontSize: inputFontSize }}>Aucun résultat</Text>
-                  </View>
-                ) : (
-                  filteredData.map((item, index) => renderItemContent(item, index, item[itemKey] === value))
-                )}
-              </ScrollView>
-            </View>
-          )}
-        </View>
-      {hasError && (
+      {/* Dropdown Trigger Button */}
+      <Pressable
+        ref={buttonRef}
+        onPress={handleFocusWrapper}
+        disabled={disabled}
+        style={({ pressed }) => [
+          {
+            width: "100%",
+            backgroundColor: disabled ? Colors.neutral[100] : Colors.whiteColor,
+            minHeight: inputHeight,
+            height: inputHeight,
+            opacity: disabled ? 0.7 : 1,
+            borderWidth: 1,
+            borderColor: hasError ? Colors.danger.main : Colors.border.main,
+            borderRadius: BorderRadius.input,
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            paddingHorizontal: CT.input.paddingHorizontal,
+          },
+          pressed && { opacity: 0.9 }
+        ]}
+        android_ripple={{ color: Colors.primary[200] }}
+        {...(Platform.OS !== 'web' ? {
+          accessibilityRole: "combobox",
+          accessibilityExpanded: isOpen,
+          accessibilityLabel: accessibilityLabel || label,
+        } : {
+          role: "combobox",
+          "aria-expanded": isOpen,
+          "aria-label": accessibilityLabel || label,
+          "aria-haspopup": "listbox",
+        })}
+      >
+        {renderButtonContent(selectedItem, isOpen)}
+      </Pressable>
+
+      {/* Error message - only show when not open to avoid overlap */}
+      {hasError && !isOpen && (
         <Text style={[inputLabel, { fontSize: Typography.fontSize.xs, marginTop: Spacing.sm, color: Colors.danger.main, paddingHorizontal: 2 }]}>
           Ce champ est requis
         </Text>
       )}
+
+      {/* Modal-based Dropdown Overlay */}
+      <Modal
+        transparent
+        visible={isOpen && !disabled}
+        animationType="fade"
+        onRequestClose={closeDropdown}
+        supportedOrientations={['portrait', 'landscape']}
+      >
+        {/* Full-screen backdrop for click-outside-to-close */}
+        <Pressable
+          style={StyleSheet.absoluteFillObject}
+          onPress={closeDropdown}
+          accessibilityLabel="Fermer le menu déroulant"
+        >
+          <View style={StyleSheet.absoluteFillObject} />
+        </Pressable>
+
+        {/* Positioned dropdown content */}
+        <View
+          style={{
+            position: 'absolute',
+            top: position.top,
+            left: position.left,
+            width: position.width,
+            zIndex: 9999,
+          }}
+          pointerEvents="box-none"
+        >
+          {renderDropdownContent()}
+        </View>
+      </Modal>
     </View>
   )
 }

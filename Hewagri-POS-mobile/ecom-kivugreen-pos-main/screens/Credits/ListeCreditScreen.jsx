@@ -13,6 +13,7 @@ import { formatDate, randomString, returnStatus, trucString } from "../../assets
 import SegmentedControl from "@react-native-segmented-control/segmented-control";
 import DialogBox from 'react-native-dialogbox';
 import Snackbar from "react-native-snackbar";
+import { Shadows } from '../../assets/tokens/DesignTokens';
 
 export const ListeCreditScreen = ({ navigation, route }) => {
     const [keyword, setkeyword] = React.useState("")
@@ -235,7 +236,7 @@ export const ListeCreditScreen = ({ navigation, route }) => {
                                 placeholder="Nom du membre"
                                 value={keyword}
                                 maxLength={60}
-                                returnKeyType="next"
+                                enterKeyHint="next"
                                 onChangeText={text => {
                                     setkeyword(text);
                                     __onSearch({ k: text })
@@ -257,7 +258,7 @@ export const ListeCreditScreen = ({ navigation, route }) => {
                                 tintColor={Colors.whiteColor}
                                 style={{
                                     height: 60,
-                                    elevation: 20
+                                    ...Shadows.shadow.xl
                                 }}
                                 backgroundColor={Colors.primaryColor}
                                 fontStyle={{

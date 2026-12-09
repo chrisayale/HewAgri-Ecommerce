@@ -38,6 +38,7 @@ if (typeof window !== 'undefined' && !window.__fontfaceobserverGuardInstalled) {
     }
   });
 }
+
 import { CreditsScreen } from './screens/Credits/Credits';
 import { Memberslist } from './screens/Members/Listmembers';
 import { AddmemberScreen } from './screens/Members/Addmember';

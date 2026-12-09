@@ -10,7 +10,7 @@ export interface IUsers extends globalInterface {
     nom?: string;
     postnom?: string;
     prenom?: string;
-    phone: string;
+    phone?: string;
     email?: string;
     date_naiss?: string;
     sexe?: string;
@@ -19,10 +19,57 @@ export interface IUsers extends globalInterface {
     idterritoire?: number;
     idvillage?: number;
     hectare_cultive?: string | number;
+    culturesPhares?: string[] | any;
+    typeAgriculture?: string[] | any;
     isvalidated?: number;
     uuid?: string,
     password?: string
     __tbl_ecom_roles?: any;
+
+    // === KYC Extended Fields ===
+    // Civil status: celibataire, marie, divorce, veuf
+    etat_civil?: string;
+    // Household size
+    taille_menage?: number;
+    // ID Document type: CNI, Passeport, Permis, Autre
+    type_piece_identite?: string;
+    // ID Document number
+    numero_piece_identite?: string;
+    // Zone de délivrance de la pièce
+    zone_delivrance_piece?: string;
+    // Mobile Money phone number
+    telephone_mobile_money?: string;
+    // Mobile Money operator: M-Pesa, Airtel Money, Orange Money, Afrimoney
+    operateur_mobile_money?: string;
+    // Cooperative seniority in years
+    anciennete_cooperative?: number;
+    // Total contributions to cooperative
+    cotisations_cooperative?: number;
+    // Année d'adhésion à la coopérative
+    annee_adhesion?: number;
+    // Verification status: en_attente, verifie, rejete
+    statut_verification?: string;
+    // Verification date
+    date_verification?: Date | string;
+    // Verified by (admin user id)
+    verifie_par?: number;
+    // KYC completion percentage
+    kyc_completion?: number;
+    // Consentement KYC
+    consent_kyc?: boolean;
+    // Consentement accepté (explicit)
+    consent_accepted?: boolean;
+    // Date/heure du consentement
+    consent_at?: Date | string;
+    // Agent collecteur (ID de l'utilisateur qui a collecté les données)
+    collecteur_agent_id?: number;
+    // Timestamp du consentement
+    consent_timestamp?: Date | string;
+    // Client UUID for offline idempotence
+    client_uuid?: string;
+    // KYC Photos
+    photo_kyc?: string;
+    photo_carte_identite?: string;
 }
 
 export interface ICarousel extends globalInterface {
@@ -242,6 +289,28 @@ export interface IExtras extends globalInterface {
     carte?: string,
     date_expiration?: string,
     date_expiration_unix?: string
+
+    // === KYC Document Fields ===
+    // Photo/avatar path (can be different from user avatar - this is KYC photo)
+    photo_kyc?: string;
+    // Identity document scan (recto)
+    piece_identite_recto?: string;
+    // Identity document scan (verso)
+    piece_identite_verso?: string;
+    // Identity card photo (optional - separate from recto/verso scans)
+    photo_carte_identite?: string;
+    // Selfie with ID document
+    selfie_avec_piece?: string;
+    // Proof of address
+    justificatif_domicile?: string;
+    // Document verification status
+    documents_verifies?: boolean;
+    // Document verification date
+    date_verification_documents?: Date | string;
+    // Document verified by
+    verifie_documents_par?: number;
+    // Notes on KYC
+    notes_kyc?: string;
 }
 
 export interface ICategscoopecs extends globalInterface {
@@ -262,4 +331,30 @@ export interface ISCategorie extends globalInterface {
     souscategory?: string,
     id_category?: number,
     description?: string
+}
+
+export interface IParcelles extends globalInterface {
+    code_parcelle: string;
+    superficie_ha: number;
+    adresse?: string;
+    culture?: string;
+    culture_libre?: string;
+    gps_latitude?: number;
+    gps_longitude?: number;
+    gps_accuracy?: number;
+    gps_captured_at?: Date | string;
+    type_agriculture?: string;
+    rendement_observe?: number;
+    unite_rendement?: string;
+    tenure_fonciere?: string;
+    campagne?: string;
+    annee?: number;
+    statut?: string;
+    id_user: number;
+    id_cooperative?: number;
+    idprovince?: number;
+    idterritoire?: number;
+    idvillage?: number;
+    observations?: string;
+    client_uuid?: string;
 }

@@ -9,7 +9,7 @@ import { onRunExternalRQST } from '../../services/communications';
 import Spinner from 'react-native-loading-spinner-overlay';
 import { Formik, Form, Field } from 'formik';
 import * as Yup from 'yup';
-import SelectDropdown from 'react-native-select-dropdown';
+import { CustomDropdown } from '../CustomDropdown/CustomDropdown';
 import { Entypo, MaterialIcons } from '@expo/vector-icons';
 import { addDays, belongsToThisCooperative, checkIfExpired, decodeBase64, formatDate, randomLongNumber, randomString, unixToDate } from '../../assets/helper/helper.all';
 import { Divider } from 'react-native-elements';
@@ -115,34 +115,18 @@ export const EditPriceOnMarketPlace = ({ current, coopec }) => {
                                         <Text style={{ fontFamily: "mons-b", paddingLeft: 10, color: Colors.primaryColor }}>Prix de vente unitaire / 1 {unity} <Text style={{ color: Colors.dangerColor }}>*</Text></Text>
                                         <View style={[inputGroup.container, { flexDirection: "row-reverse" }]}>
                                             <View style={{ width: "40%", alignContent: "center", alignItems: "center", justifyContent: "center" }}>
-                                                <SelectDropdown
-                                                    // search
-                                                    data={[{ id: "CDF" }, { id: "USD" }]}
-                                                    // defaultValue={`${values.currency}`}
-                                                    defaultValueByIndex={`${values.currency}`}
-                                                    onSelect={(selectedItem, index) => {
-                                                        const { id } = selectedItem
-                                                        handleChange('currency')(`${id}`)
-                                                    }}
-                                                    renderButton={(selectedItem, isOpened) => {
-                                                        return (
-                                                            <View style={[dropdown.dropdownButtonStyle, { width: "100%", backgroundColor: Colors.whiteColor }]}>
-                                                                <Text style={[dropdown.dropdownButtonTxtStyle, { fontFamily: "mons-b", color: Colors.primaryColor }]}>
-                                                                    {(selectedItem && selectedItem.id) || 'Dévise'}
-                                                                </Text>
-                                                                <Entypo name={isOpened ? 'chevron-up' : 'chevron-down'} size={18} color="black" />
-                                                            </View>
-                                                        );
-                                                    }}
-                                                    renderItem={(item, index, isSelected) => {
-                                                        return (
-                                                            <View style={{ ...dropdown.dropdownItemStyle, ...(isSelected && { backgroundColor: '#D2D9DF' }) }}>
-                                                                <Text style={[dropdown.dropdownItemTxtStyle, { fontFamily: "mons-e", fontSize: Dims.iputtextsize }]}>{item.id}</Text>
-                                                            </View>
-                                                        );
-                                                    }}
-                                                    showsVerticalScrollIndicator={false}
-                                                    dropdownStyle={dropdown.dropdownMenuStyle}
+                                                <CustomDropdown
+                                                    data={[{ id: "CDF", label: "CDF" }, { id: "USD", label: "USD" }]}
+                                                    value={values.currency}
+                                                    onChange={(val) => handleChange('currency')(val)}
+                                                    placeholder="Devise"
+                                                    itemKey="id"
+                                                    itemLabel="label"
+                                                    inputHeight={50}
+                                                    inputFontSize={Dims.iputtextsize}
+                                                    labelFontSize={Dims.iputtextsize}
+                                                    required
+                                                    disabled={isloading}
                                                 />
                                             </View>
                                             <View style={{ width: "60%", justifyContent: "center", alignContent: "center", alignItems: "center", flexDirection: "row" }}>
@@ -156,7 +140,7 @@ export const EditPriceOnMarketPlace = ({ current, coopec }) => {
                             <View style={{ width: "85%", height: 65, flexDirection: "column", marginVertical: 25, alignItems: "center", alignSelf: "center", marginTop: 50 }}>
                                 <View style={{ flexDirection: "row" }}>
                                     <TouchableHighlight
-                                        onPress={handleSubmit}
+                                        onPress={() => handleSubmit()}
                                         disabled={isloading}
                                         underlayColor={Colors.primaryColor}
                                         style={[btn, { width: "100%" }]}

@@ -11,6 +11,7 @@ import { routes } from '../../assets/helper/helper.routes';
 import { Loader } from '../../components/Loader/comp.loader';
 import { useWindowDimensions } from 'react-native';
 import { Layout, Responsive } from '../../assets/tokens/DesignTokens';
+import { Shadows } from '../../assets/tokens/DesignTokens';
 
 export const SignupScreen = ({ navigation, route }) => {
 
@@ -159,11 +160,7 @@ export const SignupScreen = ({ navigation, route }) => {
                 backgroundColor: Colors.whiteColor,
                 justifyContent: 'center',
                 alignItems: 'center',
-                shadowColor: '#000',
-                shadowOffset: { width: 0, height: 4 },
-                shadowOpacity: 0.15,
-                shadowRadius: 12,
-                elevation: 8,
+                ...Shadows.shadow.md,
                 marginBottom: 8,
               }}>
                 <Ionicons name="leaf" size={logoSize * 0.5} color={Colors.primary[500]} />
@@ -192,7 +189,7 @@ export const SignupScreen = ({ navigation, route }) => {
             </View>
 
             {/* Signup Form Card */}
-            <View style={{ backgroundColor: Colors.whiteColor, borderRadius, padding: cardPadding, shadowColor: '#000', shadowOffset: { width: 0, height: 8 }, shadowOpacity: 0.15, shadowRadius: 24, elevation: 12 }}>
+            <View style={{ backgroundColor: Colors.whiteColor, borderRadius, padding: cardPadding, ...Shadows.shadow.xl }}>
               {String(output).length > 0 && (
                 <View style={{
                   backgroundColor: Colors.dInRGBA,

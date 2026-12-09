@@ -17,6 +17,7 @@ import Spinner from 'react-native-loading-spinner-overlay';
 import Modal from "react-native-modal";
 import QRCode from 'react-native-qrcode-svg';
 import { io } from 'socket.io-client';
+import { Shadows } from '../../assets/tokens/DesignTokens';
 
 import {
     CodeField,
@@ -353,7 +354,7 @@ export const DetailscommandeScreen = ({ navigation, route }) => {
                         <TouchableHighlight
                             underlayColor={Colors.pInRGBA}
                             // disabled={state === 3 ? false : true}
-                            style={[btn, { elevation: 5, backgroundColor: asstate === 3 ? Colors.primaryColor : Colors.pillColor }]}
+                            style={[btn, { ...Shadows.shadow.md, backgroundColor: asstate === 3 ? Colors.primaryColor : Colors.pillColor }]}
                             onPress={async () => {
                                 // alert(asstate)
                                 if (asstate === 2 && s === 1) {
@@ -379,7 +380,7 @@ export const DetailscommandeScreen = ({ navigation, route }) => {
                     <TouchableHighlight
                         underlayColor={Colors.pInRGBA}
                         // disabled={s === 3 ? false : true}
-                        style={[btn, { elevation: 5, backgroundColor: asstate === 3 && s === 2 ? Colors.primaryColor : Colors.pillColor }]}
+                        style={[btn, { ...Shadows.shadow.md, backgroundColor: asstate === 3 && s === 2 ? Colors.primaryColor : Colors.pillColor }]}
                         onPress={async () => {
                             if (asstate === 3 && s === 2) { // && s === 2
                                 await _handleChangeState()
@@ -401,7 +402,7 @@ export const DetailscommandeScreen = ({ navigation, route }) => {
                     <TouchableHighlight
                         underlayColor={Colors.pInRGBA}
                         // disabled={state === 3 ? false : true}
-                        style={[btn, { elevation: 5, backgroundColor: asstate === 3 ? Colors.primaryColor : Colors.pillColor }]}
+                        style={[btn, { ...Shadows.shadow.md, backgroundColor: asstate === 3 ? Colors.primaryColor : Colors.pillColor }]}
                         onPress={() => {
                             if (asstate === 3) {
                                 _handleChangeState()

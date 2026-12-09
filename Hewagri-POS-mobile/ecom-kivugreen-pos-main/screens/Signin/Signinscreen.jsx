@@ -1,16 +1,14 @@
 import * as React from 'react';
-import { View, Text, TextInput, TouchableHighlight, ScrollView, Keyboard, KeyboardAvoidingView, Platform, RefreshControl } from 'react-native';
+import { View, Text, TextInput, Pressable, ScrollView, Keyboard, KeyboardAvoidingView, Platform, RefreshControl } from 'react-native';
 import { Colors } from '../../assets/styles/Styles';
 import { Dims } from '../../assets/dimensions/Dimemensions';
 import { Footer } from '../../components/Footer/comp.footer';
 import { Header } from '../../components/Header/comp.header';
-import { AntDesign, Entypo, FontAwesome, Ionicons } from '@expo/vector-icons';
+import { SafeIcon, Ionicons, FontAwesome5, Entypo } from '../../components/Icon/Icon';
 import { btn, inputGroup } from '../../assets/styles/Styles';
-import { Divider } from 'react-native-elements';
 import Toast from 'react-native-toast-message';
 import { onRunExternalRQST, onRunInsertQRY, onRunRemoveQRY } from '../../services/communications';
 import DialogBox from 'react-native-dialogbox';
-import { FontAwesome5 } from '@expo/vector-icons';
 import { Loader } from '../../components/Loader/comp.loader';
 import { tbl_users } from '../../services/tables/tables';
 import Snackbar from 'react-native-snackbar'
@@ -142,6 +140,20 @@ export const SigninScreen = ({ navigation, route }) => {
                       // Continue anyway - the insert will handle duplicates
                     }
                     console.log('[SigninScreen] API auth response data:', JSON.stringify(data, null, 2));
+
+                    // Fix a) lastlogin: use ISO string or current time if undefined
+                    const safeLastLogin = user.lastlogin ?? new Date().toISOString();
+
+                    // Fix b) crearedon: use ISO string for consistent storage
+                    const createdOn = new Date().toISOString();
+
+                    // Fix c) chaine: strip sensitive fields (password hash) before stringifying
+                    const { password: _password, ...userSafe } = user;
+                    const safeChaine = JSON.stringify({ token, user: userSafe });
+
+                    // Fix d) roles: verify JSON array of role IDs
+                    const rolesJson = JSON.stringify(roles);
+
                     console.log('[SigninScreen] Inserting user with:', {
                       realid: id,
                       nom,
@@ -150,20 +162,22 @@ export const SigninScreen = ({ navigation, route }) => {
                       token: token.substring(0, 20) + '...',
                       phone,
                       email,
-                      lastlogin,
+                      lastlogin: safeLastLogin,
                       uuid,
                       avatar,
                       idcooperative: cooperativeId,
                       sexe,
-                      roles: JSON.stringify(roles),
-                      typeaccount
+                      roles: rolesJson,
+                      typeaccount,
+                      crearedon: createdOn,
+                      chaineLength: safeChaine.length
                     });
 
                     onRunInsertQRY({
                     table: tbl_users,
                     columns: `'id', 'realid', 'nom', 'postnom', 'prenom', 'token', 'phone', 'email', 'lastlogin', 'uuid', 'avatar', 'idcooperative', 'chaine', 'crearedon', 'sexe', 'roles', 'typeaccount'`,
                     dot: "?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?",
-                    values: [`${id}`, `${id}`, `${nom}`, `${postnom}`, `${prenom}`, `${token}`, `${phone}`, `${email}`, `${lastlogin}`, `${uuid}`, `${avatar}`, `${cooperativeId}`, `${JSON.stringify(data)}`, `${new Date().toLocaleString()}`, `${sexe}`, `${JSON.stringify(roles)}`, `${typeaccount}`]
+                    values: [`${id}`, `${id}`, `${nom}`, `${postnom}`, `${prenom}`, `${token}`, `${phone}`, `${email}`, `${safeLastLogin}`, `${uuid}`, `${avatar}`, `${cooperativeId}`, `${safeChaine}`, `${createdOn}`, `${sexe}`, `${rolesJson}`, `${typeaccount}`]
                   }, (err, insert) => {
                     if (err) {
                       console.error('[SigninScreen] Local DB insert error:', err);
@@ -303,15 +317,20 @@ export const SigninScreen = ({ navigation, route }) => {
               const errData = err?.response?.data;
               const errStatus = err?.response?.status;
               const errUrl = err?.config?.url;
-              const errMsg = errData?.message
-                || errData?.error
-                || err?.message
-                || "Erreur de connexion au serveur. Vérifiez votre connexion internet.";
+              const isNetError = err?.isNetworkError || !err?.response;
+              // Provide user-friendly message for network errors
+              const errMsg = isNetError
+                ? "Serveur injoignable, vérifiez que le backend est démarré"
+                : (errData?.message
+                  || errData?.error
+                  || err?.message
+                  || "Erreur de connexion au serveur. Vérifiez votre connexion internet.");
               console.error('[SigninScreen] Auth error details:', {
                 status: errStatus,
                 data: errData,
                 url: errUrl,
                 message: errMsg,
+                isNetworkError: isNetError,
               });
               setoutput(errMsg)
               Snackbar.show({
@@ -383,7 +402,7 @@ export const SigninScreen = ({ navigation, route }) => {
                 ...Shadows.shadow.lg,
                 marginBottom: 8,
               }}>
-                <Ionicons name="leaf" size={logoSize * 0.5} color={Colors.primary[500]} />
+                <SafeIcon IconComponent={Ionicons} name="leaf" size={logoSize * 0.5} color={Colors.primary[500]} />
               </View>
               <Text style={{
                 ...text.h2,
@@ -422,7 +441,7 @@ export const SigninScreen = ({ navigation, route }) => {
                   alignItems: 'center', // Center vertically to align icon with first line
                   gap: 10,
                 }}>
-                  <Ionicons name="alert-circle-outline" size={22} color={Colors.danger.main} style={{ flexShrink: 0, marginTop: 0 }} />
+                  <SafeIcon IconComponent={Ionicons} name="alert-circle-outline" size={22} color={Colors.danger.main} style={{ flexShrink: 0, marginTop: 0 }} />
                   <Text style={{ ...text.bodySmall, color: Colors.danger.main, flex: 1, flexShrink: 1, minWidth: 0, lineHeight: 20 }}>
                     {output}
                   </Text>
@@ -450,15 +469,17 @@ export const SigninScreen = ({ navigation, route }) => {
                     minWidth: 56,
                     flexShrink: 0,
                   }}>
-                    <FontAwesome5 name="envelope" size={20} color={Colors.primary[500]} />
+                    <SafeIcon IconComponent={FontAwesome5} name="envelope" size={20} color={Colors.primary[500]} />
                   </View>
                   <TextInput
                     placeholder={isMobile ? "Email ou téléphone" : "ex: user@domaine.com ou +243xxxxxxxxx"}
                     value={num}
                     maxLength={50}
                     keyboardType="email-address"
+                    inputMode="email"
                     autoCapitalize="none"
                     autoComplete="email"
+                    enterKeyHint="next"
                     onChangeText={(t) => setnum(t)}
                     style={{
                       ...input,
@@ -496,13 +517,14 @@ export const SigninScreen = ({ navigation, route }) => {
                     minWidth: 56,
                     flexShrink: 0,
                   }}>
-                    <Entypo name="lock" size={20} color={Colors.primary[500]} />
+                    <SafeIcon IconComponent={Entypo} name="lock" size={20} color={Colors.primary[500]} />
                   </View>
                   <TextInput
                     placeholder="••••••••"
                     value={password}
                     secureTextEntry={eye}
                     autoComplete="current-password"
+                    enterKeyHint="go"
                     onChangeText={(t) => setpassword(t)}
                     style={{
                       ...input,
@@ -516,38 +538,40 @@ export const SigninScreen = ({ navigation, route }) => {
                       height: inputHeight,
                     }}
                   />
-                  <TouchableHighlight
-                    underlayColor="transparent"
+                  <Pressable
                     onPress={() => seteye(!eye)}
-                    style={{ paddingHorizontal: 16, paddingVertical: 14, flexShrink: 0 }}
+                    style={({ pressed }) => [{ paddingHorizontal: 16, paddingVertical: 14, flexShrink: 0 }, pressed && { opacity: 0.7 }]}
+                    android_ripple={{ color: Colors.primary[200] }}
                   >
-                    <Ionicons name={eye ? "eye-off-outline" : "eye-outline"} size={22} color={Colors.text.tertiary} />
-                  </TouchableHighlight>
+                    <SafeIcon IconComponent={Ionicons} name={eye ? "eye-off-outline" : "eye-outline"} size={22} color={Colors.text.tertiary} />
+                  </Pressable>
                 </View>
               </View>
 
               {/* Submit Button */}
               <View style={{ marginTop: 12 }}>
-                <TouchableHighlight
+                <Pressable
                   onPress={onSubmit}
                   disabled={isloading}
-                  underlayColor={Colors.primary[600]}
-                  style={[btnPrimaryLg, {
-                    minHeight: buttonHeight,
-                    borderRadius: isDesktop ? 10 : 8,
-                    ...(isDesktop ? Shadows.shadow.md : {})
-                  }]}
-                  activeOpacity={0.9}
+                  style={({ pressed }) => [
+                    [btnPrimaryLg, {
+                      minHeight: buttonHeight,
+                      borderRadius: isDesktop ? 10 : 8,
+                      ...(isDesktop ? Shadows.shadow.md : {})
+                    }],
+                    pressed && { opacity: 0.85 }
+                  ]}
+                  android_ripple={{ color: Colors.whiteColor }}
                 >
                   {isloading ? (
-                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, justifyContent: 'center' }}>
                       <Spinner size="small" color={Colors.whiteColor} />
                       <Text style={{ ...text.buttonLarge, color: Colors.whiteColor, fontSize: text.buttonLarge.fontSize * fontScale }}>Connexion en cours...</Text>
                     </View>
                   ) : (
                     <Text style={{ ...text.buttonLarge, color: Colors.whiteColor, fontSize: text.buttonLarge.fontSize * fontScale }}>Se connecter</Text>
                   )}
-                </TouchableHighlight>
+                </Pressable>
               </View>
             </View>
 
@@ -562,32 +586,38 @@ export const SigninScreen = ({ navigation, route }) => {
 
             {/* Secondary Actions */}
             <View style={{ gap: 10, marginTop: 4 }}>
-              <TouchableHighlight
-                underlayColor={Colors.neutral[200]}
+              <Pressable
                 onPress={() => navigation.navigate(routes['auth'])}
-                style={[btnGhostLg, { backgroundColor: Colors.whiteColor, borderWidth: 1.5, borderColor: Colors.primary[500], minHeight: buttonHeight, borderRadius: isDesktop ? 10 : 8 }]}
-                activeOpacity={0.9}
+                style={({ pressed }) => [
+                  [btnGhostLg, { backgroundColor: Colors.whiteColor, borderWidth: 1.5, borderColor: Colors.primary[500], minHeight: buttonHeight, borderRadius: isDesktop ? 10 : 8 }],
+                  pressed && { opacity: 0.85 }
+                ]}
+                android_ripple={{ color: Colors.primary[200] }}
               >
                 <Text style={{ ...text.buttonLarge, color: Colors.primary[500], fontWeight: '600', fontSize: text.buttonLarge.fontSize * fontScale }}>Créer un compte</Text>
-              </TouchableHighlight>
+              </Pressable>
 
-              <TouchableHighlight
-                underlayColor={Colors.neutral[200]}
+              <Pressable
                 onPress={() => navigation.navigate("verifyaccount")}
-                style={[btnGhostLg, { backgroundColor: 'rgba(255,255,255,0.1)', borderWidth: 1.5, borderColor: 'rgba(255,255,255,0.4)', minHeight: buttonHeight, borderRadius: isDesktop ? 10 : 8 }]}
-                activeOpacity={0.9}
+                style={({ pressed }) => [
+                  [btnGhostLg, { backgroundColor: 'rgba(255,255,255,0.1)', borderWidth: 1.5, borderColor: 'rgba(255,255,255,0.4)', minHeight: buttonHeight, borderRadius: isDesktop ? 10 : 8 }],
+                  pressed && { opacity: 0.85 }
+                ]}
+                android_ripple={{ color: Colors.whiteColor }}
               >
                 <Text style={{ ...text.buttonLarge, color: Colors.whiteColor, fontWeight: '600', fontSize: text.buttonLarge.fontSize * fontScale }}>Vérifier mon compte</Text>
-              </TouchableHighlight>
+              </Pressable>
 
-              <TouchableHighlight
-                underlayColor={Colors.neutral[200]}
+              <Pressable
                 onPress={() => navigation.navigate("forgotpassword")}
-                style={[btnGhostLg, { backgroundColor: 'rgba(255,255,255,0.1)', borderWidth: 1.5, borderColor: 'rgba(255,255,255,0.4)', minHeight: buttonHeight, borderRadius: isDesktop ? 10 : 8 }]}
-                activeOpacity={0.9}
+                style={({ pressed }) => [
+                  [btnGhostLg, { backgroundColor: 'rgba(255,255,255,0.1)', borderWidth: 1.5, borderColor: 'rgba(255,255,255,0.4)', minHeight: buttonHeight, borderRadius: isDesktop ? 10 : 8 }],
+                  pressed && { opacity: 0.85 }
+                ]}
+                android_ripple={{ color: Colors.whiteColor }}
               >
                 <Text style={{ ...text.buttonLarge, color: Colors.whiteColor, fontWeight: '600', fontSize: text.buttonLarge.fontSize * fontScale }}>Mot de passe oublié</Text>
-              </TouchableHighlight>
+              </Pressable>
             </View>
 
             {/* Footer info */}

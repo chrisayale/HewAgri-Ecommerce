@@ -1,14 +1,15 @@
 import * as React from 'react';
 import { HomeScreen } from '../../screens/Home/Home.screen';
 import { HomeLivreurScreen } from '../../screens/Home/Homelivreur.screen';
-import { Ionicons, MaterialCommunityIcons, MaterialIcons } from '@expo/vector-icons';
+import { SafeIcon, Ionicons, MaterialCommunityIcons, MaterialIcons } from '../../components/Icon/Icon';
 import { Colors } from '../../assets/colors/Colors';
-import { View, TouchableOpacity, Animated, Platform, StyleSheet, Text, ActivityIndicator } from 'react-native';
+import { View, Pressable, Animated, Platform, StyleSheet, Text, ActivityIndicator } from 'react-native';
 import { Dims } from '../../assets/dimensions/Dimemensions';
 import { routes } from '../../assets/helper/helper.routes';
 import { CommandeslistalleScreen } from '../../screens/Commandes/Commandesall';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { useNavigation } from '@react-navigation/native';
+import { Shadows } from '../../assets/tokens/DesignTokens';
 
 // On mobile, use CurvedBottomBar (imported dynamically to avoid web issues)
 const getCurvedBottomBar = () => {
@@ -26,7 +27,8 @@ const renderTabIcon = (routeName, selected, size) => {
   switch (routeName) {
     case 'Commandes':
       return (
-        <MaterialCommunityIcons
+        <SafeIcon
+          IconComponent={MaterialCommunityIcons}
           name="cart-arrow-down"
           size={size}
           color={selected ? Colors.primaryColor : Colors.inactiveColor}
@@ -35,7 +37,8 @@ const renderTabIcon = (routeName, selected, size) => {
     case 'Acceuil':
     default:
       return (
-        <MaterialIcons
+        <SafeIcon
+          IconComponent={MaterialIcons}
           name="home"
           size={size}
           color={selected ? Colors.primaryColor : Colors.inactiveColor}
@@ -52,11 +55,11 @@ const FloatingActionButton = ({ navigation, onPress }) => {
   const buttonStyle = Platform.OS === 'web' ? styles.webFloatingButton : styles.btnCircle;
   return (
     <ButtonContainer style={buttonStyle}>
-      <TouchableOpacity
-        style={{ flex: 1, justifyContent: 'center' }}
+      <Pressable
+        style={({ pressed }) => [{ flex: 1, justifyContent: 'center' }, pressed && { opacity: 0.7 }]}
         onPress={onPress}>
-        <Ionicons name={'scan'} color={Colors.whiteColor} size={25} />
-      </TouchableOpacity>
+        <SafeIcon IconComponent={Ionicons} name={'scan'} color={Colors.whiteColor} size={25} />
+      </Pressable>
     </ButtonContainer>
   );
 };
@@ -88,15 +91,13 @@ const WebTabBar = ({ state, descriptors, navigation }) => {
         const { options = {} } = descriptor;
         const focused = state.routes[state.index].name === tab.name;
         return (
-          <TouchableOpacity
+          <Pressable
             key={tab.name}
             onPress={() => navigation.navigate(tab.name)}
-            style={{
-              flex: 1,
-              alignItems: 'center',
-              justifyContent: 'center',
-              paddingVertical: 8,
-            }}>
+            style={({ pressed }) => [
+              { flex: 1, alignItems: 'center', justifyContent: 'center', paddingVertical: 8 },
+              pressed && { opacity: 0.7 }
+            ]}>
             {renderTabIcon(tab.name, focused, Dims.iconsize + 3)}
             <Text style={{
               fontSize: 10,
@@ -106,7 +107,7 @@ const WebTabBar = ({ state, descriptors, navigation }) => {
             }}>
               {tab.label}
             </Text>
-          </TouchableOpacity>
+          </Pressable>
         );
       })}
       {/* Center floating button - absolutely positioned via webFloatingButton style */}
@@ -130,16 +131,15 @@ const MobileTabBar = ({ state, descriptors, navigation, renderCircle }) => {
           const { options = {} } = descriptor;
           const focused = state.routes[state.index].name === routeName;
           return (
-            <TouchableOpacity
+            <Pressable
               key={routeName}
               onPress={() => navigation.navigate(routeName)}
-              style={{
-                flex: 1,
-                alignItems: 'center',
-                justifyContent: 'center',
-              }}>
+              style={({ pressed }) => [
+                { flex: 1, alignItems: 'center', justifyContent: 'center' },
+                pressed && { opacity: 0.7 }
+              ]}>
               {renderTabIcon(routeName, focused, Dims.iconsize + 3)}
-            </TouchableOpacity>
+            </Pressable>
           );
         })}
       </View>
@@ -155,16 +155,11 @@ export const TabBottom = ({ navigation }) => {
   const isLivreur = String(typeaccount) === '1'; // 1 = Livreur, 2 = Coop Admin
   const nav = useNavigation();
 
-  // If user is not ready, render a minimal loading state to avoid crash
-  if (!user || !typeaccount) {
-    console.warn('[TabBottom] User not ready yet, rendering loading placeholder');
-    return (
-      <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: Colors.whiteColor }}>
-        <ActivityIndicator size="large" color={Colors.primaryColor} />
-        <Text style={{ marginTop: 10, color: Colors.greyColor }}>Chargement de la session...</Text>
-      </View>
-    );
-  }
+  React.useEffect(() => {
+    console.log('====================================');
+    console.log("Type account ==> ", typeaccount);
+    console.log('====================================');
+  }, [typeaccount]);
 
   const handleFABPress = () => {
     // Route based on user type:
@@ -184,11 +179,17 @@ export const TabBottom = ({ navigation }) => {
     />
   );
 
-  React.useEffect(() => {
-    console.log('====================================');
-    console.log("Type account ==> ", typeaccount);
-    console.log('====================================');
-  }, []);
+  // If user is not ready, render a minimal loading state to avoid crash
+  // This is safe now because all hooks have been called above
+  if (!user || !typeaccount) {
+    console.warn('[TabBottom] User not ready yet, rendering loading placeholder');
+    return (
+      <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: Colors.whiteColor }}>
+        <ActivityIndicator size="large" color={Colors.primaryColor} />
+        <Text style={{ marginTop: 10, color: Colors.greyColor }}>Chargement de la session...</Text>
+      </View>
+    );
+  }
 
   // On web, use standard @react-navigation/bottom-tabs to avoid CurvedBottomBar SVG text node issues
   if (Platform.OS === 'web') {
@@ -272,11 +273,7 @@ const styles = StyleSheet.create({
     backgroundColor: Colors.primaryColor,
     alignItems: 'center',
     justifyContent: 'center',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: -2 },
-    shadowOpacity: 0.2,
-    shadowRadius: 4,
-    elevation: 4,
+    ...Shadows.shadow.lg,
   },
   webTabBar: {
     position: 'absolute',
@@ -305,11 +302,7 @@ const styles = StyleSheet.create({
     backgroundColor: Colors.primaryColor,
     alignItems: 'center',
     justifyContent: 'center',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: -2 },
-    shadowOpacity: 0.2,
-    shadowRadius: 4,
-    elevation: 4,
+    ...Shadows.shadow.lg,
   },
 });
 

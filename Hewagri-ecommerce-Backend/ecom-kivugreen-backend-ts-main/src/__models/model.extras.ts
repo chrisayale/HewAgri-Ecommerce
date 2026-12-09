@@ -2,7 +2,6 @@ import { DataTypes, Model } from 'sequelize'
 import { connect } from '../__databases/connecte'
 import { IExtras, IRoles, IUsers } from '__enums/enum.interfacemodels';
 import dotenv from 'dotenv';
-import { randomLongNumber } from '../__helpers/helper.random';
 
 dotenv.config()
 
@@ -22,7 +21,7 @@ export const Extras = connect.define<Extra>('__tbl_ecom_extras', { // as carte m
         type: DataTypes.STRING,
         allowNull: true,
         unique: true,
-        defaultValue: randomLongNumber({ length: 19 })
+        // defaultValue removed - will be generated in code to avoid duplicate key issues during sync
     },
     date_expiration: {
         type: DataTypes.STRING,
@@ -63,6 +62,11 @@ export const Extras = connect.define<Extra>('__tbl_ecom_extras', { // as carte m
     },
     // Identity document scan (verso)
     piece_identite_verso: {
+        type: DataTypes.STRING,
+        allowNull: true,
+    },
+    // Identity card photo (optional - separate from recto/verso scans)
+    photo_carte_identite: {
         type: DataTypes.STRING,
         allowNull: true,
     },

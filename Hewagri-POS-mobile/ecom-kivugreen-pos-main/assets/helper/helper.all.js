@@ -172,7 +172,7 @@ export const genders = [
     },
     {
         id: "F",
-        label: "Feminin"
+        label: "Féminin"
     }
 ];
 

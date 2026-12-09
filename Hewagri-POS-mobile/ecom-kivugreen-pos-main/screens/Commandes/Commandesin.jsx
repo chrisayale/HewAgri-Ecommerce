@@ -14,6 +14,7 @@ import { EmptyList } from '../../components/Emptylist/com.emptylist';
 import { TouchableHighlight } from 'react-native';
 import { routes } from '../../assets/helper/helper.routes';
 import Spinner from 'react-native-loading-spinner-overlay';
+import { Shadows } from '../../assets/tokens/DesignTokens';
 
 const ITEM_HEIGHT = 50;
 
@@ -48,7 +49,7 @@ export const CommandeslisteScreen = ({ route, navigation }) => {
                         </Text>
                         <Entypo name='bookmark' color={color} size={45} />
                     </View>
-                    <View style={{ width: "100%", padding: 20, backgroundColor: Colors.pillColor, elevation: 5, marginTop: 2, flexDirection: "row", alignItems: "center" }}>
+                    <View style={{ width: "100%", padding: 20, backgroundColor: Colors.pillColor, ...Shadows.shadow.md, marginTop: 2, flexDirection: "row", alignItems: "center" }}>
                         <View style={{ width: "90%" }}>
                             <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
                                 <Text style={{ fontFamily: "mons-e", fontSize: 14 }}>ID: <Text style={{ fontFamily: "mons-b", color: Colors.primaryColor }}>{transaction}</Text></Text>
@@ -152,7 +153,7 @@ export const CommandeslisteScreen = ({ route, navigation }) => {
                         placeholder="ex: ID Transaction"
                         value={keyword}
                         maxLength={60}
-                        returnKeyType="next"
+                        enterKeyHint="next"
                         onChangeText={text => {
                             setkeyword(text);
                             __onSearch({ k: text })

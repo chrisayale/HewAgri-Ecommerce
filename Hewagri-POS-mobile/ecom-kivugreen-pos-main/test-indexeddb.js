@@ -17,7 +17,7 @@ async function testLoginFlow() {
     
     // 1. Call auth API
     console.log('\n📡 Calling auth API...');
-    const authResponse = await axios.post('http://localhost:3002/api/users/user/auth', {
+    const authResponse = await axios.post('http://localhost:8082/api/users/user/auth', {
       phone: '+243811111112',
       password: 'admin123'
     }, {

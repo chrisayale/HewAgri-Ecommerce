@@ -40,7 +40,7 @@ const getApiEndpoint = () => {
   if (typeof process !== 'undefined' && process.env?.EXPO_PUBLIC_BACKEND_URL) {
     const backendUrl = process.env.EXPO_PUBLIC_BACKEND_URL;
     // Only use if it's not the local dev default (avoids baking localhost into production)
-    if (backendUrl !== "http://localhost:3002" && backendUrl !== "http://127.0.0.1:3002") {
+    if (backendUrl !== "http://localhost:8082" && backendUrl !== "http://127.0.0.1:8082") {
       console.log('[Config] Using EXPO_PUBLIC_BACKEND_URL (build-time):', backendUrl);
       return backendUrl;
     }
@@ -51,8 +51,8 @@ const getApiEndpoint = () => {
     const buildTimeEndpoint = process.env.EXPO_PUBLIC_API_ENDPOINT;
     // Use if it's a public URL (ngrok, production domain) or explicitly not localhost
     // Check for ngrok domains, or any non-localhost/non-private-IP URL
-    const isLocalDev = buildTimeEndpoint === "http://localhost:3002"
-      || buildTimeEndpoint === "http://127.0.0.1:3002"
+    const isLocalDev = buildTimeEndpoint === "http://localhost:8082"
+      || buildTimeEndpoint === "http://127.0.0.1:8082"
       || buildTimeEndpoint.startsWith("http://localhost:")
       || buildTimeEndpoint.startsWith("http://127.0.0.1:")
       || buildTimeEndpoint.startsWith("http://0.0.0.0:")
@@ -81,8 +81,21 @@ const getApiEndpoint = () => {
   }
 
   // 7. Default for local development
-  console.log('[Config] Using default localhost:3002');
-  return "http://localhost:3002";
+  // Allow overriding via window.__DEFAULT_API_ENDPOINT__ for testing
+  if (typeof window !== 'undefined' && window.__DEFAULT_API_ENDPOINT__) {
+    console.log('[Config] Using window.__DEFAULT_API_ENDPOINT__:', window.__DEFAULT_API_ENDPOINT__);
+    return window.__DEFAULT_API_ENDPOINT__;
+  }
+
+  console.log('[Config] Using default localhost:8082');
+  return "http://localhost:8082";
+};
+
+// Helper to check if we're in a mode where backend might not be available
+// This is useful for allowing offline/local-only mode
+export const isLocalDevMode = () => {
+  const ep = endpoint;
+  return ep === "http://localhost:8082" || ep === "http://127.0.0.1:8082" || ep.startsWith("http://localhost:");
 };
 
 export const endpoint = getApiEndpoint();

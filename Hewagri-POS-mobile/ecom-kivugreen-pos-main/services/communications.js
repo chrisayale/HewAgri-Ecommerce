@@ -173,8 +173,16 @@ export const onRunExternalRQST = async ({ url, data, method, params }, cb) => {
                     url: err?.config?.url,
                     baseURL: err?.config?.baseURL,
                     method: err?.config?.method,
+                    code: err?.code,
                 };
                 console.error('[communications] External request error:', errorDetails);
+
+                // Classify error type for better UI handling
+                const isNetworkErrorVal = isNetworkError(err);
+
+                const isBackendError = err?.response?.status >= 500;
+                const isAuthError = err?.response?.status === 401 || err?.response?.status === 403;
+
                 // Pass structured error to callback so UI can display details
                 const structuredError = new Error(err?.message || 'Request failed');
                 structuredError.status = err?.response?.status;
@@ -182,6 +190,10 @@ export const onRunExternalRQST = async ({ url, data, method, params }, cb) => {
                 structuredError.url = err?.config?.url;
                 structuredError.baseURL = err?.config?.baseURL;
                 structuredError.method = err?.config?.method;
+                structuredError.code = err?.code;
+                structuredError.isNetworkError = isNetworkError;
+                structuredError.isBackendError = isBackendError;
+                structuredError.isAuthError = isAuthError;
                 return cb(structuredError, undefined);
             });
     } catch (error) {
@@ -197,8 +209,30 @@ export const onRunExternalRQST = async ({ url, data, method, params }, cb) => {
         structuredError.status = error?.response?.status;
         structuredError.data = error?.response?.data;
         structuredError.url = error?.config?.url;
+        structuredError.isNetworkError = isNetworkError(error);
+        structuredError.isBackendError = error?.response?.status >= 500;
+        structuredError.isAuthError = error?.response?.status === 401 || error?.response?.status === 403;
         return cb(structuredError, undefined);
     }
+};
+
+// Helper function to detect network errors (ECONNREFUSED, ERR_NETWORK, Network Error, no response)
+// Works on both native and web where axios behavior differs
+export const isNetworkError = (error: any): boolean => {
+    if (!error) return false;
+    // Axios on web: no response, message "Network Error", code "ERR_NETWORK"
+    // Axios on native: code "ECONNREFUSED", "ENOTFOUND", "ETIMEDOUT"
+    return !error?.response && (
+        error?.message === 'Network Error' ||
+        error?.message?.includes('Network Error') ||
+        error?.code === 'ECONNREFUSED' ||
+        error?.code === 'ERR_NETWORK' ||
+        error?.code === 'ENOTFOUND' ||
+        error?.code === 'ETIMEDOUT' ||
+        error?.message?.includes('ECONNREFUSED') ||
+        error?.message?.includes('Connection refused') ||
+        error?.message?.includes('timeout')
+    );
 };
 
 export const onDeconnextion = async (cb) => {

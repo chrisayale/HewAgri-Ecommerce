@@ -17,6 +17,28 @@ export interface IdentificationCredentials {
   idterritoire: number,
   idvillage: number;
   adresse: string;
+
+  // === KYC Extended Fields ===
+  // Civil status: celibataire, marie, divorce, veuf
+  etat_civil?: string;
+  // Household size
+  taille_menage?: number;
+  // ID Document type: CNI, Passeport, Permis, Autre
+  type_piece_identite?: string;
+  // ID Document number
+  numero_piece_identite?: string;
+  // Mobile Money phone number
+  telephone_mobile_money?: string;
+  // Mobile Money operator: M-Pesa, Airtel Money, Orange Money, Afrimoney
+  operateur_mobile_money?: string;
+  // Cooperative seniority in years
+  anciennete_cooperative?: number;
+  // Total contributions to cooperative
+  cotisations_cooperative?: number;
+  // Verification status: en_attente, verifie, rejete
+  statut_verification?: string;
+  // KYC completion percentage
+  kyc_completion?: number;
 }
 
 export interface AddorDeleteRoleUser {
@@ -53,6 +75,21 @@ export interface RowIdentification {
   __tbl_ecom_province?: TblEcomProvince;
   __tbl_ecom_territoire?: TblEcomTerritoire;
   __tbl_ecom_village: any;
+  __tbl_ecom_extra?: TblEcomExtra;
+
+  // === KYC Extended Fields ===
+  etat_civil?: string;
+  taille_menage?: number;
+  type_piece_identite?: string;
+  numero_piece_identite?: string;
+  telephone_mobile_money?: string;
+  operateur_mobile_money?: string;
+  anciennete_cooperative?: number;
+  cotisations_cooperative?: number;
+  statut_verification?: string;
+  date_verification?: string;
+  verifie_par?: number;
+  kyc_completion?: number;
 }
 
 export interface TblEcomRoleIdentification {
@@ -77,6 +114,101 @@ export interface TblEcomProvince {
 export interface TblEcomTerritoire {
   id: number;
   territoire: string;
+}
+
+// Extras/KYC Documents
+export interface TblEcomExtra {
+  id: number;
+  id_user: number;
+  verification: string;
+  lastlogin: string;
+  carte?: string;
+  date_expiration?: string;
+  date_expiration_unix?: string;
+
+  // KYC Document Fields
+  photo_kyc?: string;
+  piece_identite_recto?: string;
+  piece_identite_verso?: string;
+  selfie_avec_piece?: string;
+  justificatif_domicile?: string;
+  documents_verifies?: boolean;
+  date_verification_documents?: string;
+  verifie_documents_par?: number;
+  notes_kyc?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+// Parcelles/Plots
+export interface ParcelleCredentials {
+  code_parcelle: string;
+  superficie_ha: number;
+  adresse?: string;
+  culture?: string;
+  culture_libre?: string;
+  gps_latitude?: number;
+  gps_longitude?: number;
+  type_agriculture?: string;
+  rendement_observe?: number;
+  unite_rendement?: string;
+  tenure_fonciere?: string;
+  campagne?: string;
+  annee?: number;
+  statut?: string;
+  id_user: number;
+  id_cooperative?: number;
+  idprovince?: number;
+  idterritoire?: number;
+  idvillage?: number;
+  observations?: string;
+}
+
+export interface ResponseParcelle {
+  status: number;
+  message: string;
+  data: DataParcelle;
+}
+
+export interface DataParcelle {
+  count: number;
+  rows: RowParcelle[];
+}
+
+export interface RowParcelle {
+  id: number;
+  code_parcelle: string;
+  superficie_ha: number;
+  adresse?: string;
+  culture?: string;
+  culture_libre?: string;
+  gps_latitude?: number;
+  gps_longitude?: number;
+  type_agriculture?: string;
+  rendement_observe?: number;
+  unite_rendement?: string;
+  tenure_fonciere?: string;
+  campagne?: string;
+  annee?: number;
+  statut?: string;
+  id_user: number;
+  id_cooperative?: number;
+  idprovince?: number;
+  idterritoire?: number;
+  idvillage?: number;
+  observations?: string;
+  createdAt: string;
+  updatedAt: string;
+  user?: {
+    id: number;
+    nom: string;
+    postnom: string;
+    prenom: string;
+    phone: string;
+  };
+  province?: TblEcomProvince;
+  territoire?: TblEcomTerritoire;
+  village?: TblEcomVillage;
 }
 
 //role
@@ -221,6 +353,14 @@ export interface RowVillage {
   longitude: string;
   groupement: string;
   provincecode: any;
+}
+
+export interface TblEcomVillage {
+  id: number;
+  village: string;
+  groupement?: string;
+  latitude?: string;
+  longitude?: string;
 }
 
 export interface ResponseLogin {
