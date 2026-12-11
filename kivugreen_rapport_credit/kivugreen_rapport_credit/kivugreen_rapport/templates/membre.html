@@ -1,0 +1,127 @@
+{% import "_macros.html" as m %}
+{% set p = d.demandeur %}
+{% set t = a.totaux %}
+<!DOCTYPE html>
+<html lang="fr">
+<head><meta charset="utf-8"><title>{{ d.reference }} · {{ p.prenom }} {{ p.nom }} {{ p.postnom }}</title>
+<style>{{ css | safe }}</style></head>
+<body>
+{% if d.demo %}<div class="filigrane">DÉMO · DONNÉES FICTIVES</div>{% endif %}
+<main>
+
+<!-- ============ PAGE 1 ============ -->
+<div class="titre-dossier">
+  <div>
+    <h1>{{ p.prenom }} {{ p.nom }} {{ p.postnom }}</h1>
+    <div class="sous">Membre de la coopérative {{ p.cooperative }} · Village de {{ p.village }}, chefferie de {{ p.chefferie }}<br>
+      Territoire de {{ p.territoire }} · Province du {{ p.province }} · République démocratique du Congo</div>
+  </div>
+  {% if a.pieces.identite_verifiee %}<div class="pastille">IDENTITÉ VÉRIFIÉE</div>{% else %}<div class="pastille alerte">IDENTITÉ À VÉRIFIER</div>{% endif %}
+</div>
+
+<div class="identite">
+  <div>
+    <div class="fiche">
+      <div class="photo">
+        {% if a.photo %}<img src="{{ a.photo }}" alt="Photo">{% else %}
+        <svg viewBox="0 0 60 60" width="60%" style="margin-bottom:auto;margin-top:12%"><circle cx="30" cy="22" r="12" fill="#c8d0cc"/><path d="M6 60c2-16 12-22 24-22s22 6 24 22z" fill="#c8d0cc"/></svg>
+        <div class="leg"><b>PHOTO D’IDENTITÉ</b><br>photo KYC à insérer</div>{% endif %}
+      </div>
+      <table class="kv">
+        <tr><td>Prénom</td><td>{{ p.prenom }}</td></tr>
+        <tr><td>Nom</td><td>{{ p.nom }}</td></tr>
+        <tr><td>Postnom</td><td>{{ p.postnom }}</td></tr>
+        <tr><td>Sexe · âge</td><td>{{ p.sexe }} · {{ p.age }} ans</td></tr>
+        <tr><td>État civil</td><td>{{ p.etat_civil }} · {{ p.personnes_a_charge }} personnes à charge</td></tr>
+        <tr><td>Pièce d’identité</td><td>{{ p.piece_identite }}</td></tr>
+        <tr><td>Téléphone</td><td>{{ p.telephone }}{% if p.mobile_money %} · mobile money{% endif %}</td></tr>
+        <tr><td>Membre depuis</td><td>{{ p.membre_depuis | mois_annee }} · cotisations {{ 'à jour' if d.vie_cooperative.cotisations_a_jour else 'en retard' }}</td></tr>
+        <tr><td>Foncier</td><td>{{ p.foncier }}</td></tr>
+      </table>
+    </div>
+    {% if p.kyc_verifie_le %}<div class="note">Photo et pièce d’identité vérifiées par la coopérative le {{ p.kyc_verifie_le | date_courte }} (agent n° {{ p.agent }}).</div>{% endif %}
+  </div>
+  {{ m.carte_score(a) }}
+</div>
+
+{{ m.demande(a, d) }}
+{{ m.calendrier(a) }}
+
+<h2>Indicateurs clés</h2>
+<div class="kpis">
+  <div class="kpi"><div class="lib">Ventes sur {{ a.nb_saisons_actives }} saisons</div><div class="val">{{ t.ventes | cdf }}</div><div class="sous">CDF · ≈ {{ a.usd(t.ventes) }} USD</div></div>
+  <div class="kpi"><div class="lib">Marge nette</div><div class="val">{{ t.marge | cdf }}</div><div class="sous">CDF · ≈ {{ a.usd(t.marge) }} USD · {{ t.marge_pct | pct(1) }}</div></div>
+  <div class="kpi"><div class="lib">Capacité de remboursement</div><div class="val">{{ a.capacite.ratio | ratio }}</div><div class="sous">seuil indicatif ≥ {{ a.capacite.seuil | nombre(2) }}</div></div>
+  <div class="kpi"><div class="lib">Ventes vérifiées</div><div class="val">{{ t.verifiees_pct }} %</div><div class="sous">code de livraison confirmé</div></div>
+</div>
+
+{{ m.lecture_rapide(a) }}
+
+<!-- ============ PAGE 2 ============ -->
+<div class="saut"></div>
+<h2>Exploitation : parcelles cultivées par saison</h2>
+<table class="t">
+  <tr><th>Parcelle</th><th>Saison</th><th>Culture</th><th class="n">Superficie</th><th>Lieu</th><th>Statut foncier</th></tr>
+  {% for pc in d.parcelles %}
+  <tr><td>{{ pc.code }}</td><td>{{ pc.saison }}</td><td>{{ pc.culture }}</td><td class="n">{{ pc.superficie_ha | nombre(1) }} ha</td><td>{{ pc.lieu }}</td><td>{{ pc.foncier }}</td></tr>
+  {% endfor %}
+  <tr class="total"><td colspan="3">Total</td><td class="n">{{ d.parcelles | sum(attribute='superficie_ha') | nombre(1) }} ha</td>
+    <td colspan="2">GPS enregistré : {{ d.parcelles | selectattr('gps') | list | length }} parcelles sur {{ d.parcelles | length }}</td></tr>
+</table>
+
+<h2>Performance sur 3 saisons culturales</h2>
+<p class="note" style="margin:0 0 5px">Calendrier indicatif : saison A de septembre à janvier, saison B de février à juin, saison C de juillet à août (contre-saison).</p>
+<table class="t">
+  <tr><th>Indicateur</th>{% for s in a.saisons %}<th class="n">{{ s.libelle }}</th>{% endfor %}<th class="n">Total 12 mois</th></tr>
+  <tr><td>Culture</td>{% for s in a.saisons %}<td class="n">{{ s.culture }}</td>{% endfor %}<td class="n">—</td></tr>
+  <tr><td>Semis → récolte</td>{% for s in a.saisons %}<td class="n">{{ s.periode }}</td>{% endfor %}<td class="n">—</td></tr>
+  <tr><td>Production (kg)</td>{% for s in a.saisons %}<td class="n">{{ s.production_kg | nombre }}</td>{% endfor %}<td class="n">{{ t.production_kg | nombre }}</td></tr>
+  <tr><td>Rendement (t/ha)</td>{% for s in a.saisons %}<td class="n">{{ s.rendement_t_ha | nombre(2) }}</td>{% endfor %}<td class="n">—</td></tr>
+  <tr><td>Rendement vs moyenne coop.</td>{% for s in a.saisons %}<td class="n">{{ s.rendement_vs_coop_pct | signe_pct }}</td>{% endfor %}<td class="n">—</td></tr>
+  <tr><td>Quantité vendue (kg)</td>{% for s in a.saisons %}<td class="n">{{ s.quantite_vendue_kg | nombre }}</td>{% endfor %}<td class="n">{{ t.quantite_vendue_kg | nombre }}</td></tr>
+  <tr><td>Prix moyen (CDF/kg)</td>{% for s in a.saisons %}<td class="n">{{ s.prix_moyen_cdf | nombre }}</td>{% endfor %}<td class="n">—</td></tr>
+  <tr><td>Ventes (CDF)</td>{% for s in a.saisons %}<td class="n">{{ s.ventes | cdf }}</td>{% endfor %}<td class="n">{{ t.ventes | cdf }}</td></tr>
+  {% for k, lib in a.charges_libelles.items() if k in t.charges_detail %}
+  <tr><td>Charges : {{ lib }}</td>{% for s in a.saisons %}<td class="n">{{ s.charges_detail.get(k, 0) | cdf }}</td>{% endfor %}<td class="n">{{ t.charges_detail[k] | cdf }}</td></tr>
+  {% endfor %}
+  <tr><td>Total des charges (CDF)</td>{% for s in a.saisons %}<td class="n">{{ s.charges_total | cdf }}</td>{% endfor %}<td class="n">{{ t.charges | cdf }}</td></tr>
+  <tr><td>Marge nette (CDF)</td>{% for s in a.saisons %}<td class="n">{{ s.marge | cdf }}</td>{% endfor %}<td class="n">{{ t.marge | cdf }}</td></tr>
+  <tr><td>Marge nette (USD)</td>{% for s in a.saisons %}<td class="n">{{ a.usd(s.marge) }}</td>{% endfor %}<td class="n">{{ a.usd(t.marge) }}</td></tr>
+  <tr><td>Marge nette (%)</td>{% for s in a.saisons %}<td class="n">{{ s.marge_pct | pct(1) }}</td>{% endfor %}<td class="n">{{ t.marge_pct | pct(1) }}</td></tr>
+  <tr><td>Ventes vérifiées (code de livraison)</td>{% for s in a.saisons %}<td class="n">{{ s.ventes_verifiees_pct }} %</td>{% endfor %}<td class="n">{{ t.verifiees_pct }} %</td></tr>
+</table>
+
+{{ m.graphiques(a, "Lecture : " ~ a.nb_saisons_actives ~ " saisons actives répartissent les revenus ; les mois sans vente correspondent aux périodes de <b>trésorerie tendue</b>, d’où le calendrier de remboursement après les récoltes.") }}
+
+<!-- ============ PAGE 3 ============ -->
+<div class="saut"></div>
+{{ m.capacite(a) }}
+
+<div class="garde">
+<h2>Historique et engagements</h2>
+<table class="t">
+  <tr><th>Engagement</th><th>Montant</th><th>Statut</th></tr>
+  {% for c in d.credits_anterieurs %}
+  <tr><td>Crédit {{ 'de la coopérative' if c.preteur == 'Coopérative' else c.preteur }} ({{ c.annee }}, {{ c.objet }})</td>
+      <td>{{ c.montant_cdf | cdf }} CDF (≈ {{ a.usd(c.montant_cdf) }} USD)</td>
+      <td>{% if c.statut == 'solde' %}Soldé{% elif c.statut == 'defaut' %}En défaut{% else %}En cours{% endif %} · {{ c.retard_max_jours }} jour{{ 's' if c.retard_max_jours > 1 }} de retard</td></tr>
+  {% endfor %}
+  {% for e in d.engagements %}<tr><td>{{ e.engagement }}</td><td>{{ e.montant }}</td><td>{{ e.statut }}</td></tr>{% endfor %}
+  {% set vc = d.vie_cooperative %}
+  <tr><td>Vie coopérative</td><td>—</td><td>Cotisations {{ 'à jour' if vc.cotisations_a_jour else 'en retard' }} · {{ vc.assemblees_presentes }} assemblées sur {{ vc.assemblees_total }}</td></tr>
+</table>
+</div>
+
+{{ m.garanties(a, "Garanties et attestation de la coopérative") }}
+{{ m.risques(a) }}
+{{ m.detail_score(a) }}
+
+<!-- ============ PAGE 4 ============ -->
+{{ m.manquantes(a) }}
+{% set cs = d.consentement %}
+{% set consent %}{{ p.prenom }} {{ p.nom }} {{ p.postnom }} a consenti le {{ cs.date | date_courte }} au partage de ce dossier ({{ cs.perimetre }}) avec : <b>{{ d.institution or "[nom de l’institution financière]" }}</b>.<br>Validité : jusqu’au {{ cs.validite | date_courte }}. Le consentement peut être retiré à tout moment ; la photo est supprimée à la demande.<br>Les chiffres « vérifiés » reposent sur les codes de livraison de la plateforme ; les autres sont déclarés.{% endset %}
+{{ m.fin(a, d, consent) }}
+
+</main>
+</body>
+</html>

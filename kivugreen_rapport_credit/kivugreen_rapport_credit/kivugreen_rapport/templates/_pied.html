@@ -1,0 +1,11 @@
+<style>
+  .ft { width: 100%; margin: 0 14mm; border-top: 1px solid #d6dcd9; padding-top: 4px; font-family: "Inter", "DejaVu Sans", sans-serif; color: #6b7570; font-size: 6.2px; line-height: 1.5; }
+  .ft .l1 { display: flex; justify-content: space-between; font-size: 6.8px; color: #34413b; }
+  .ft b { color: #13281f; }
+</style>
+<div class="ft">
+  <div class="l1"><span>Dossier généré par la plateforme HewAgri Kivugreen · Réf. {{ d.reference }}</span>
+    <b>Page <span class="pageNumber"></span> / <span class="totalPages"></span></b></div>
+  <div>Taux indicatif : 1 USD = {{ d.taux_usd_cdf | nombre }} CDF (à actualiser à la date de décision) · Score indicatif : la décision de crédit appartient à l’institution financière.</div>
+  <div>Document confidentiel, réservé à l’institution destinataire. Chaque consultation est enregistrée.{% if d.demo %} Modèle de démonstration : toutes les données sont fictives.{% endif %}</div>
+</div>

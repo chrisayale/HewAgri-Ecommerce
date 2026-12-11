@@ -1,0 +1,17 @@
+<style>
+  * { -webkit-print-color-adjust: exact; print-color-adjust: exact; box-sizing: border-box; }
+  .hd { position: absolute; top: 0; left: 0; width: 100%; height: 16mm; background: #13281f; border-bottom: 1.2mm solid #d4780f;
+        display: flex; align-items: center; justify-content: space-between; padding: 0 14mm; font-family: "Inter", "DejaVu Sans", sans-serif; }
+  .logo { color: #fff; font-family: "DejaVu Serif", Georgia, serif; font-weight: 700; font-size: 15px; }
+  .logo span { font-family: "Inter", "DejaVu Sans", sans-serif; color: #f2b256; font-size: 11px; font-weight: 600; margin-left: 4px; }
+  .droite { text-align: right; }
+  .t { color: #f2b256; font-size: 8.5px; font-weight: 800; letter-spacing: 1.4px; }
+  .r { color: #c5d1cb; font-size: 7.5px; letter-spacing: .8px; margin-top: 3px; }
+</style>
+<div class="hd">
+  <div class="logo">HewAgri <span>· Kivugreen</span></div>
+  <div class="droite">
+    <div class="t">{{ titre }}</div>
+    <div class="r">Réf. {{ d.reference }} · Émis le {{ d.date_emission | date_courte }}</div>
+  </div>
+</div>

@@ -1,0 +1,7 @@
+# Bytecode Python compilé - régénéré automatiquement
+__pycache__/
+*.pyc
+
+# Dossiers générés par generer_dossier.py (PDF/HTML/JSON de démo) -
+# reproductibles à partir de exemples/, pas du code source.
+sortie/

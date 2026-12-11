@@ -1,0 +1,131 @@
+{
+  "type": "membre",
+  "reference": "DC-MBR-2026-0412",
+  "date_emission": "2026-12-02",
+  "lieu_emission": "Muja",
+  "taux_usd_cdf": 2800,
+  "demo": true,
+  "institution": null,
+
+  "demandeur": {
+    "prenom": "Pascaline",
+    "nom": "Matofalu",
+    "postnom": "Mwanza",
+    "sexe": "Féminin",
+    "age": 38,
+    "etat_civil": "Mariée",
+    "personnes_a_charge": 5,
+    "piece_identite": "Carte d’électeur n° ••••4217",
+    "telephone": "+243 8•• ••• 417",
+    "mobile_money": true,
+    "membre_depuis": "2021-03",
+    "cotisations_a_jour": true,
+    "foncier": "Propriétaire (droit coutumier) · parcelles géolocalisées",
+    "cooperative": "Wa Mama wa Mulimo",
+    "village": "Muja",
+    "chefferie": "Bukumu",
+    "territoire": "Nyiragongo",
+    "province": "Nord-Kivu",
+    "photo": null,
+    "kyc_verifie_le": "2026-11-18",
+    "agent": "07"
+  },
+
+  "demande": {
+    "montant_cdf": 2240000,
+    "duree_mois": 8,
+    "periode": "Janv. – août 2027",
+    "taux_cout_total": 0.20,
+    "date_decaissement": "2027-01-15",
+    "echeances": ["2027-06-30", "2027-07-31", "2027-08-31"],
+    "objet": "semences améliorées de pomme de terre et de haricot, engrais, location de 0,4 ha supplémentaire pour la saison B 2027 et semences maraîchères pour la saison C 2027.",
+    "source_remboursement": "ventes des saisons B et C 2027."
+  },
+
+  "parcelles": [
+    {"code": "P1", "saison": "A", "culture": "Haricot", "superficie_ha": 0.8, "lieu": "Muja, plateau", "foncier": "Propriétaire (coutumier)", "gps": true},
+    {"code": "P2", "saison": "B", "culture": "Pomme de terre", "superficie_ha": 0.5, "lieu": "Muja, versant", "foncier": "Propriétaire (coutumier)", "gps": true},
+    {"code": "P3", "saison": "C", "culture": "Légumes (chou, amarante)", "superficie_ha": 0.3, "lieu": "Bas-fond", "foncier": "Location annuelle : 120 000 CDF", "gps": true}
+  ],
+
+  "saisons": [
+    {"code": "A", "libelle": "Saison A 2025/26", "culture": "Haricot", "periode": "sept. 2025 → janv. 2026",
+     "production_kg": 720, "rendement_t_ha": 0.90, "rendement_vs_coop_pct": 12,
+     "quantite_vendue_kg": 600, "prix_moyen_cdf": 2800,
+     "charges": {"semences": 180000, "engrais": 150000, "main_oeuvre": 320000, "transport": 90000, "autres": 40000},
+     "ventes_verifiees_pct": 70},
+    {"code": "B", "libelle": "Saison B 2026", "culture": "Pomme de terre", "periode": "févr. → juin 2026",
+     "production_kg": 4000, "rendement_t_ha": 8.00, "rendement_vs_coop_pct": 23,
+     "quantite_vendue_kg": 3600, "prix_moyen_cdf": 1500,
+     "charges": {"semences": 700000, "engrais": 280000, "main_oeuvre": 520000, "transport": 220000, "autres": 180000},
+     "ventes_verifiees_pct": 74},
+    {"code": "C", "libelle": "Saison C 2026", "culture": "Légumes", "periode": "juil. → août 2026",
+     "production_kg": 1500, "rendement_t_ha": 5.00, "rendement_vs_coop_pct": 19,
+     "quantite_vendue_kg": 1500, "prix_moyen_cdf": 900,
+     "charges": {"semences": 150000, "engrais": 110000, "main_oeuvre": 160000, "transport": 60000, "autres": 40000},
+     "ventes_verifiees_pct": 71}
+  ],
+
+  "ventes_mensuelles_cdf": [1100000, 580000, 0, 0, 0, 2700000, 2700000, 900000, 450000, 0, 0, 0],
+
+  "capacite": {
+    "lignes": [
+      {"libelle": "Autres revenus déclarés", "precision": "petit commerce", "mensuel_cdf": 75000, "sens": "+"},
+      {"libelle": "Charges du ménage estimées", "mensuel_cdf": 175000, "sens": "-"},
+      {"libelle": "Dettes existantes", "precision": "tontine", "mensuel_cdf": 50000, "sens": "-"}
+    ]
+  },
+
+  "credits_anterieurs": [
+    {"annee": 2025, "preteur": "Coopérative", "objet": "intrants saison B", "montant_cdf": 700000, "statut": "solde", "retard_max_jours": 0}
+  ],
+  "engagements": [
+    {"engagement": "Tontine en cours", "montant": "Solde 600 000 CDF", "statut": "Mensualité de 50 000 CDF · à jour", "a_jour": true},
+    {"engagement": "Épargne bloquée à la coopérative", "montant": "300 000 CDF (≈ 107 USD)", "statut": "Attestée par la coopérative", "a_jour": true}
+  ],
+  "vie_cooperative": {
+    "cotisations_a_jour": true,
+    "assemblees_presentes": 4,
+    "assemblees_total": 4,
+    "membre_du_comite": false
+  },
+
+  "garanties": [
+    {"libelle": "Caution de la coopérative", "pourcentage_credit": 0.5, "statut": "Acte du comité du 28/11/2026"},
+    {"libelle": "Épargne bloquée", "valeur_cdf": 300000, "statut": "Attestation (pièce B3)"},
+    {"libelle": "Titre foncier écrit", "valeur_cdf": null, "statut": "Non disponible : droit coutumier"}
+  ],
+
+  "risques": [
+    {"risque": "Climat et rendements", "niveau": "Moyen", "mesure": "Trois cultures sur trois saisons, variétés améliorées financées par le crédit"},
+    {"risque": "Prix des produits", "niveau": "Moyen", "mesure": "Vente groupée via la coopérative, suivi des prix par la plateforme"},
+    {"risque": "Aléas familiaux (santé, scolarité)", "niveau": "Moyen", "mesure": "Épargne bloquée, caution de la coopérative"}
+  ],
+
+  "pieces_disponibles": {
+    "identite_verifiee": true,
+    "photo_verifiee": true,
+    "consentement": true,
+    "parcelles_gps": true,
+    "releves_ventes": true,
+    "attestation_cooperative": true,
+    "historique_credit": true,
+    "budget_menage": true,
+    "releves_mobile_money": false,
+    "justificatifs_depenses": false,
+    "attestation_fonciere": false
+  },
+  "pieces_jointes": [
+    "B1 · Carte d’électeur (scan, numéro masqué)",
+    "B2 · Photo d’identité",
+    "B3 · Attestation de la coopérative",
+    "B4 · Relevés de ventes des 3 saisons",
+    "B5 · Fiche des parcelles (GPS)"
+  ],
+  "consentement": {
+    "date": "2026-11-30",
+    "validite": "2027-02-28",
+    "perimetre": "identité, photo, activité agricole, ventes"
+  },
+  "signataires": ["La demandeuse", "La Présidente de la coopérative", "Agent de vérification HewAgri Kivugreen"]
+}

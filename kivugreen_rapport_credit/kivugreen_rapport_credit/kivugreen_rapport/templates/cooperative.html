@@ -1,0 +1,116 @@
+{% import "_macros.html" as m %}
+{% set c = d.cooperative %}
+{% set t = a.totaux %}
+{% set tr = d.tresorerie or {} %}
+<!DOCTYPE html>
+<html lang="fr">
+<head><meta charset="utf-8"><title>{{ d.reference }} · {{ c.nom }}</title>
+<style>{{ css | safe }}</style></head>
+<body>
+{% if d.demo %}<div class="filigrane">DÉMO · DONNÉES FICTIVES</div>{% endif %}
+<main>
+
+<!-- ============ PAGE 1 ============ -->
+<div class="titre-dossier">
+  <div>
+    <h1>{{ c.nom }}</h1>
+    <div class="sous">{{ c.forme }} · Village de {{ c.village }}, chefferie de {{ c.chefferie }}<br>
+      Territoire de {{ c.territoire }} · Province du {{ c.province }} · République démocratique du Congo</div>
+  </div>
+  {% if a.pieces.agrement_verifie %}<div class="pastille">FORMELLE · VÉRIFIÉE</div>{% else %}<div class="pastille alerte">AGRÉMENT À VÉRIFIER</div>{% endif %}
+</div>
+
+<div class="identite">
+  <div class="fiche coop">
+    <table class="kv">
+      <tr><td>Code plateforme</td><td>{{ c.code_plateforme }}</td></tr>
+      <tr><td>Création</td><td>{{ c.date_creation | date_longue }} · {{ a.anciennete_coop_ans | int }} ans d’activité</td></tr>
+      <tr><td>Membres</td><td>{{ c.membres_actifs }} membres actifs · {{ c.femmes }} femmes ({{ (100 * c.femmes / c.membres_actifs) | pct }})</td></tr>
+      <tr><td>Cultures</td><td>{{ c.cultures }}</td></tr>
+      <tr><td>Superficie</td><td>Jusqu’à {{ c.superficie_max_ha }} ha cultivés par saison</td></tr>
+      <tr><td>Formalisation</td><td>Agrément {{ c.agrement }}</td></tr>
+      <tr><td>Vérification</td><td>Document vérifié par HewAgri Kivugreen le {{ c.verifie_le | date_courte }} · agent n° {{ c.agent }}</td></tr>
+      <tr><td>Gouvernance</td><td>Comité de {{ c.comite_membres }} membres · assemblée générale tenue le {{ c.derniere_assemblee | date_courte }}</td></tr>
+      <tr><td>Contact</td><td>{{ c.telephone }}{% if c.email %} · {{ c.email }}{% endif %}</td></tr>
+    </table>
+  </div>
+  {{ m.carte_score(a) }}
+</div>
+
+{{ m.demande(a, d) }}
+{{ m.calendrier(a) }}
+
+<h2>Indicateurs clés</h2>
+<div class="kpis">
+  <div class="kpi"><div class="lib">Ventes sur {{ a.nb_saisons_actives }} saisons</div><div class="val">{{ (t.ventes / 1e6) | nombre(1) }} M</div><div class="sous">CDF · ≈ {{ (t.ventes / a.taux / 1000) | nombre }} 000 USD</div></div>
+  <div class="kpi"><div class="lib">Marge nette</div><div class="val">{{ (t.marge / 1e6) | nombre(1) }} M</div><div class="sous">CDF · ≈ {{ (t.marge / a.taux / 1000) | nombre }} 000 USD · {{ t.marge_pct | pct(1) }}</div></div>
+  <div class="kpi"><div class="lib">Remboursement interne</div><div class="val">{{ c.taux_remboursement_interne_pct | pct }}</div>
+    <div class="sous">{{ d.credits_anterieurs | selectattr('statut', 'equalto', 'solde') | list | length }} crédits soldés · {{ d.credits_anterieurs | selectattr('retard_max_jours', 'gt', 30) | list | length }} retard &gt; 30 j</div></div>
+  <div class="kpi"><div class="lib">Capacité de remboursement</div><div class="val">{{ a.capacite.ratio | ratio }}</div><div class="sous">seuil indicatif ≥ {{ a.capacite.seuil | nombre(2) }}</div></div>
+</div>
+
+{{ m.lecture_rapide(a) }}
+
+<!-- ============ PAGE 2 ============ -->
+<div class="saut"></div>
+<h2>Performance sur 3 saisons culturales</h2>
+<p class="note" style="margin:0 0 5px">Calendrier indicatif : saison A de septembre à janvier, saison B de février à juin, saison C de juillet à août (contre-saison, bas-fonds).</p>
+<table class="t">
+  <tr><th>Indicateur</th>{% for s in a.saisons %}<th class="n">{{ s.libelle }}</th>{% endfor %}<th class="n">Total 12 mois</th></tr>
+  <tr><td>Période</td>{% for s in a.saisons %}<td class="n">{{ s.periode }}</td>{% endfor %}<td class="n">—</td></tr>
+  <tr><td>Cultures</td>{% for s in a.saisons %}<td class="n">{{ s.culture }}</td>{% endfor %}<td class="n">—</td></tr>
+  <tr><td>Superficie cultivée</td>{% for s in a.saisons %}<td class="n">{{ s.superficie_ha | nombre }} ha</td>{% endfor %}<td class="n">—</td></tr>
+  <tr><td>Membres participants</td>{% for s in a.saisons %}<td class="n">{{ s.membres_participants }}</td>{% endfor %}<td class="n">—</td></tr>
+  <tr><td>Volume vendu (tonnes)</td>{% for s in a.saisons %}<td class="n">{{ s.volume_vendu_t | nombre(1) }}</td>{% endfor %}<td class="n">{{ t.volume_t | nombre(1) }}</td></tr>
+  <tr><td>Prix moyen (CDF/kg)</td>{% for s in a.saisons %}<td class="n">{{ s.prix_moyen_cdf | nombre }}</td>{% endfor %}<td class="n">—</td></tr>
+  <tr><td>Ventes (CDF)</td>{% for s in a.saisons %}<td class="n">{{ s.ventes | cdf }}</td>{% endfor %}<td class="n">{{ t.ventes | cdf }}</td></tr>
+  <tr><td>Ventes (USD)</td>{% for s in a.saisons %}<td class="n">{{ a.usd(s.ventes) }}</td>{% endfor %}<td class="n">{{ a.usd(t.ventes) }}</td></tr>
+  <tr><td>Charges d’exploitation (CDF)</td>{% for s in a.saisons %}<td class="n">{{ s.charges_total | cdf }}</td>{% endfor %}<td class="n">{{ t.charges | cdf }}</td></tr>
+  <tr><td>Marge nette (CDF)</td>{% for s in a.saisons %}<td class="n">{{ s.marge | cdf }}</td>{% endfor %}<td class="n">{{ t.marge | cdf }}</td></tr>
+  <tr><td>Marge nette (%)</td>{% for s in a.saisons %}<td class="n">{{ s.marge_pct | pct(1) }}</td>{% endfor %}<td class="n">{{ t.marge_pct | pct(1) }}</td></tr>
+  <tr><td>Pertes après récolte</td>{% for s in a.saisons %}<td class="n">{{ s.pertes_pct | pct }}</td>{% endfor %}<td class="n">—</td></tr>
+  <tr><td>Ventes vérifiées (code de livraison)</td>{% for s in a.saisons %}<td class="n">{{ s.ventes_verifiees_pct }} %</td>{% endfor %}<td class="n">{{ t.verifiees_pct }} %</td></tr>
+</table>
+
+{{ m.graphiques(a, "Lecture : les mois sans vente correspondent aux périodes de <b>trésorerie tendue</b>, qui coïncident avec les achats d’intrants : le crédit demandé les couvre.") }}
+
+<div class="garde">
+<h2>Trésorerie et fiabilité des données</h2>
+<table class="t">
+  <tr><th>Indicateur</th><th class="n">Valeur</th><th>Lecture</th></tr>
+  {% if tr.mobile_money_pct is not none %}<tr><td>Paiements reçus par mobile money</td><td class="n">{{ tr.mobile_money_pct | pct }}</td><td>{{ (100 - tr.mobile_money_pct) | pct }} en espèces</td></tr>{% endif %}
+  {% if tr.delai_paiement_jours is not none %}<tr><td>Délai moyen de paiement des acheteurs</td><td class="n">{{ tr.delai_paiement_jours }} jours</td><td>{{ tr.delai_lecture or 'Stable sur les 3 saisons' }}</td></tr>{% endif %}
+  {% if tr.concentration_acheteurs_pct is not none %}<tr><td>Concentration des acheteurs</td><td class="n">{{ tr.concentration_acheteurs_pct | pct }}</td><td>Part des 3 premiers acheteurs</td></tr>{% endif %}
+  <tr><td>Ventes vérifiées (code de livraison)</td><td class="n">{{ t.verifiees_pct }} %</td><td>{{ 100 - t.verifiees_pct }} % déclarées sans preuve</td></tr>
+  <tr><td>Complétude du dossier</td><td class="n">{{ a.confiance_pct }} %</td><td>Voir les données manquantes</td></tr>
+</table>
+</div>
+
+<!-- ============ PAGE 3 ============ -->
+<div class="saut"></div>
+<div class="garde">
+<h2>Historique de crédit</h2>
+<table class="t">
+  <tr><th>Année</th><th>Prêteur</th><th>Objet</th><th class="n">Montant (CDF)</th><th class="n">Montant (USD)</th><th>Statut</th><th class="n">Retard max.</th></tr>
+  {% for h in d.credits_anterieurs %}
+  <tr><td>{{ h.annee }}</td><td>{{ h.preteur }}</td><td>{{ h.objet }}</td><td class="n">{{ h.montant_cdf | cdf }}</td><td class="n">{{ a.usd(h.montant_cdf) }}</td>
+      <td>{% if h.statut == 'solde' %}Soldé{% elif h.statut == 'defaut' %}En défaut{% else %}En cours{% endif %}</td><td class="n">{{ h.retard_max_jours }} jour{{ 's' if h.retard_max_jours > 1 }}</td></tr>
+  {% else %}<tr><td colspan="7">Aucun crédit antérieur</td></tr>{% endfor %}
+</table>
+</div>
+
+{{ m.capacite(a) }}
+{{ m.garanties(a, "Garanties proposées") }}
+{{ m.risques(a) }}
+
+<!-- ============ PAGE 4 ============ -->
+<div class="saut"></div>
+{{ m.detail_score(a) }}
+{{ m.manquantes(a) }}
+{% set cs = d.consentement %}
+{% set consent %}La coopérative a autorisé le partage de ce dossier ({{ cs.acte }}) avec : <b>{{ d.institution or "[nom de l’institution financière]" }}</b>.<br>Validité : jusqu’au {{ cs.validite | date_courte }}. Le consentement peut être retiré à tout moment.<br>Les chiffres « vérifiés » reposent sur les codes de livraison de la plateforme ; les autres sont déclarés.{% endset %}
+{{ m.fin(a, d, consent) }}
+
+</main>
+</body>
+</html>

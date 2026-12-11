@@ -1,0 +1,121 @@
+{
+  "type": "cooperative",
+  "reference": "DC-COOP-2026-0017",
+  "date_emission": "2026-12-02",
+  "lieu_emission": "Muja",
+  "taux_usd_cdf": 2800,
+  "demo": true,
+  "institution": null,
+
+  "cooperative": {
+    "nom": "Wa Mama wa Mulimo",
+    "code_plateforme": "COOP-017",
+    "forme": "Coopérative agricole",
+    "village": "Muja",
+    "chefferie": "Bukumu",
+    "territoire": "Nyiragongo",
+    "province": "Nord-Kivu",
+    "date_creation": "2019-03-14",
+    "membres_actifs": 48,
+    "femmes": 33,
+    "cultures": "Haricot, pomme de terre, maïs, légumes maraîchers",
+    "superficie_max_ha": 26,
+    "agrement": "n° NK/COOP/2019/0148 délivré le 02/05/2019 · scan joint (A1)",
+    "verifie_le": "2026-11-20",
+    "agent": "07",
+    "comite_membres": 7,
+    "derniere_assemblee": "2026-10-15",
+    "telephone": "+243 8•• ••• 042",
+    "email": "wamamawamulimo@kivugreen.cd",
+    "taux_remboursement_interne_pct": 94,
+    "comptabilite_tenue": true
+  },
+
+  "demande": {
+    "montant_cdf": 28000000,
+    "duree_mois": 12,
+    "periode": "Janv. – déc. 2027",
+    "frequence": "par trimestre",
+    "taux_cout_total": 0.20,
+    "date_decaissement": "2027-01-15",
+    "echeances": ["2027-03-31", "2027-06-30", "2027-09-30", "2027-12-31"],
+    "objet": "achat groupé d’intrants (semences certifiées, engrais) pour les saisons B et C 2027, construction d’un petit hangar de stockage et transport de la production vers les marchés de la région.",
+    "source_remboursement": "ventes groupées après les récoltes B et C 2027, puis saison A 2027/28."
+  },
+
+  "saisons": [
+    {"code": "A", "libelle": "Saison A 2025/26", "periode": "sept. 2025 – janv. 2026", "culture": "Haricot, maïs",
+     "superficie_ha": 21, "membres_participants": 41, "volume_vendu_t": 13.7, "prix_moyen_cdf": 2800,
+     "ventes_cdf": 38400000, "charges_cdf": 15600000, "pertes_pct": 6, "ventes_verifiees_pct": 81},
+    {"code": "B", "libelle": "Saison B 2026", "periode": "févr. – juin 2026", "culture": "Pomme de terre, maïs",
+     "superficie_ha": 26, "membres_participants": 46, "volume_vendu_t": 47.7, "prix_moyen_cdf": 1500,
+     "ventes_cdf": 71500000, "charges_cdf": 30200000, "pertes_pct": 8, "ventes_verifiees_pct": 78},
+    {"code": "C", "libelle": "Saison C 2026", "periode": "juil. – août 2026", "culture": "Chou, carotte, amarante",
+     "superficie_ha": 9, "membres_participants": 24, "volume_vendu_t": 10.5, "prix_moyen_cdf": 1800,
+     "ventes_cdf": 18900000, "charges_cdf": 7400000, "pertes_pct": 11, "ventes_verifiees_pct": 74}
+  ],
+
+  "ventes_mensuelles_cdf": [22000000, 16400000, 0, 0, 0, 36500000, 35000000, 12000000, 6900000, 0, 0, 0],
+
+  "capacite": {
+    "lignes": [
+      {"libelle": "Frais de fonctionnement de la coopérative", "precision": "salaires, entretien du hangar", "annuel_cdf": 9800000, "sens": "-"}
+    ]
+  },
+
+  "tresorerie": {
+    "mobile_money_pct": 63,
+    "delai_paiement_jours": 9,
+    "concentration_acheteurs_pct": 62
+  },
+
+  "credits_anterieurs": [
+    {"annee": 2024, "preteur": "Microfinance partenaire", "objet": "Semences et engrais, saison B", "montant_cdf": 9800000, "statut": "solde", "retard_max_jours": 0},
+    {"annee": 2025, "preteur": "Microfinance partenaire", "objet": "Hangar et sacs de stockage", "montant_cdf": 16800000, "statut": "solde", "retard_max_jours": 12}
+  ],
+
+  "garanties": [
+    {"libelle": "Stock en entrepôt (haricot, pomme de terre)", "valeur_cdf": 12600000, "statut": "Inspecté le 25/11/2026 (pièce A6)"},
+    {"libelle": "Épargne bloquée de la coopérative", "valeur_cdf": 5600000, "statut": "Attestation bancaire (pièce A5)"},
+    {"libelle": "Caution solidaire des 48 membres", "valeur_cdf": null, "statut": "Acte signé le 28/11/2026 (PV du comité)"},
+    {"libelle": "Assurance récolte", "valeur_cdf": null, "statut": "Non souscrite : à prévoir"}
+  ],
+
+  "risques": [
+    {"risque": "Climat (pluies irrégulières)", "niveau": "Moyen", "mesure": "Calendrier cultural respecté, variétés adaptées, assurance récolte à souscrire"},
+    {"risque": "Prix des produits", "niveau": "Moyen", "mesure": "Ventes groupées, contrats d’achat à formaliser avec les acheteurs"},
+    {"risque": "Concentration des acheteurs", "niveau": "Moyen", "mesure": "Objectif : deux acheteurs supplémentaires d’ici la saison B 2027"},
+    {"risque": "Sécurité et accès aux routes", "niveau": "À surveiller", "mesure": "Stockage local, transport groupé, calendrier de vente flexible"},
+    {"risque": "Gouvernance et comptabilité", "niveau": "Faible", "mesure": "Comptabilité tenue ; audit simplifié recommandé"}
+  ],
+
+  "pieces_disponibles": {
+    "agrement_verifie": true,
+    "statuts": true,
+    "pv_assemblee": true,
+    "liste_membres": true,
+    "attestation_epargne": true,
+    "inspection_stock": true,
+    "releves_ventes": true,
+    "historique_credit": true,
+    "consentement": true,
+    "etats_financiers_audites": false,
+    "assurance_recolte": false,
+    "contrats_acheteurs": false,
+    "releves_mobile_money": false
+  },
+  "pieces_jointes": [
+    "A1 · Agrément (scan vérifié)",
+    "A2 · Statuts",
+    "A3 · PV de l’assemblée du 15/10/2026",
+    "A4 · Liste des 48 membres",
+    "A5 · Attestation d’épargne bloquée",
+    "A6 · Rapport d’inspection du stock"
+  ],
+  "consentement": {
+    "date": "2026-11-28",
+    "validite": "2027-02-28",
+    "acte": "PV du comité du 28/11/2026"
+  },
+  "signataires": ["La Présidente de la coopérative", "Agent de vérification HewAgri Kivugreen", "Pour l’institution financière (réception)"]
+}

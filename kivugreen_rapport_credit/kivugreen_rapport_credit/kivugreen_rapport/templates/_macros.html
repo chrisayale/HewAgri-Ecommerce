@@ -1,0 +1,167 @@
+{% macro carte_score(a) -%}
+<div class="carte-score">
+  <div class="lib">Score de crédit indicatif</div>
+  <div class="ligne">
+    <div class="val">{{ a.score.total }} <small>/ 100</small></div>
+    <div class="classe {{ a.score.classe }}">{{ a.score.classe }}</div>
+  </div>
+  <div class="jauge">
+    <span class="E"></span><span class="D"></span><span class="C"></span><span class="B"></span><span class="A"></span>
+    <div class="curseur" style="left: {{ a.score.total }}%"></div>
+  </div>
+  <div class="jauge-lettres"><span>E</span><span>D</span><span>C</span><span>B</span><span>A</span></div>
+  <div class="confiance"><span>Confiance (complétude des données)</span><b>{{ a.confiance_pct }} %</b></div>
+  <div class="barre-conf"><div style="width: {{ a.confiance_pct }}%"></div></div>
+</div>
+{%- endmacro %}
+
+{% macro demande(a, d) -%}
+{% set dm = a.demande %}
+<h2>Demande de crédit</h2>
+<div class="kpis">
+  <div class="kpi accent"><div class="lib">Montant demandé</div><div class="val">{{ dm.montant_cdf | cdf }} CDF</div><div class="sous">≈ {{ a.usd(dm.montant_cdf) }} USD</div></div>
+  <div class="kpi"><div class="lib">Durée</div><div class="val">{{ dm.duree_mois }} mois</div><div class="sous">{{ dm.periode }}</div></div>
+  <div class="kpi"><div class="lib">Échéances</div><div class="val">{{ dm.nb_echeances }} × {{ dm.echeance | cdf }}</div><div class="sous">CDF (≈ {{ a.usd(dm.echeance) }} USD) {{ dm.frequence or 'chacune' }}</div></div>
+  <div class="kpi"><div class="lib">Coût total indicatif</div><div class="val">{{ dm.service | cdf }}</div><div class="sous">CDF · ≈ {{ a.usd(dm.service) }} USD · +{{ dm.cout_pct | nombre }} %</div></div>
+</div>
+<p class="objet"><b>Objet :</b> {{ dm.objet }} <b>Source de remboursement :</b> {{ dm.source_remboursement }}</p>
+{%- endmacro %}
+
+{% macro calendrier(a) -%}
+{% set c = a.calendrier %}
+<h2>Calendrier : saisons, décaissement et échéances</h2>
+<div class="cal">
+  <div class="mois">{% for m in c.mois %}<span>{{ m }}</span>{% endfor %}</div>
+  <div class="piste">
+    {% for b in c.bandes %}<div class="bande {{ b.classe }}" style="left: {{ b.debut / 12 * 100 }}%; width: {{ (b.fin - b.debut) / 12 * 100 }}%">{{ b.libelle }}</div>{% endfor %}
+  </div>
+  <div class="tension">
+    {% for deb, fin in c.tendus %}<div style="left: {{ deb / 12 * 100 }}%; width: {{ (fin - deb) / 12 * 100 }}%">Trésorerie tendue</div>{% endfor %}
+  </div>
+  <div class="marques">
+    {% for m in c.marques %}<div class="marque" style="left: {{ m.pos * 100 }}%"><b>{{ m.libelle }}</b><span>{{ m.date }}</span></div>{% endfor %}
+  </div>
+</div>
+{%- endmacro %}
+
+{% macro lecture_rapide(a) -%}
+<div class="lecture {{ a.recommandation.niveau }} garde">
+  <h3>Lecture rapide pour le comité de crédit</h3>
+  <ul>
+    {% for p in a.points_forts %}<li>{{ p | safe }}</li>{% endfor %}
+    {% if a.vigilance %}<li>Points de vigilance : {{ a.vigilance | join(', ') }}.</li>{% endif %}
+  </ul>
+  <div class="reco"><b>Recommandation indicative :</b> {{ a.recommandation.texte }}</div>
+</div>
+{%- endmacro %}
+
+{% macro graphiques(a, lecture) -%}
+<div class="graphs garde">
+  <div class="graph-carte">
+    <h3>Ventes, charges et marge par saison</h3>
+    <div class="legende"><span><i style="background:#23704a"></i>Ventes</span><span><i style="background:#d4780f"></i>Charges</span><span><i style="background:#13281f"></i>Marge</span></div>
+    {{ a.graph_saisons | safe }}
+  </div>
+  <div class="graph-carte">
+    <h3>Saisonnalité : ventes mensuelles</h3>
+    <div class="legende"><span><i style="background:#23704a"></i>Ventes (M CDF)</span></div>
+    {{ a.graph_mensuel | safe }}
+  </div>
+</div>
+<p class="lecture-courte">{{ lecture | safe }}</p>
+{%- endmacro %}
+
+{% macro capacite(a) -%}
+{% set c = a.capacite %}
+<div class="garde">
+<h2>Capacité de remboursement (base 12 mois)</h2>
+<table class="t">
+  <tr><th>Poste</th><th class="n">CDF</th><th class="n">USD</th></tr>
+  {% for l in c.lignes %}
+  <tr><td>{% if l.sens == '+' %}+ {% elif l.sens == '-' %}– {% endif %}{{ l.libelle }}</td>
+      <td class="n">{{ l.montant | cdf }}</td><td class="n">{{ a.usd(l.montant) }}</td></tr>
+  {% endfor %}
+  <tr class="sous-total"><td>= Flux disponible pour le nouveau crédit</td><td class="n">{{ c.flux | cdf }}</td><td class="n">{{ a.usd(c.flux) }}</td></tr>
+  <tr><td>Service du crédit demandé (capital + coût)</td><td class="n">{{ c.service | cdf }}</td><td class="n">{{ a.usd(c.service) }}</td></tr>
+  <tr><td>Montant maximal soutenable au seuil {{ c.seuil | ratio }}</td><td class="n">{{ c.montant_max | cdf }}</td><td class="n">{{ a.usd(c.montant_max) }}</td></tr>
+  <tr class="total"><td>Capacité de remboursement (flux disponible / service)</td><td class="n">{{ c.ratio | ratio }}</td><td class="n">seuil ≥ {{ c.seuil | nombre(2) }}</td></tr>
+</table>
+<p class="lecture-courte">Lecture : capacité
+  {% if c.ratio >= 1.5 %}<b>confortable</b>{% elif c.ratio >= c.seuil %}<b>suffisante mais serrée</b>{% elif c.ratio >= 1 %}<b>insuffisante au regard du seuil</b>{% else %}<b>insuffisante</b>{% endif %}.
+  Après remboursement, il reste environ {{ c.reste | cdf }} CDF (≈ {{ a.usd(c.reste) }} USD) sur 12 mois.
+  {% if c.montant_max < a.demande.montant_cdf %}Montant soutenable au seuil : {{ c.montant_max | cdf }} CDF.{% endif %}</p>
+</div>
+{%- endmacro %}
+
+{% macro garanties(a, titre) -%}
+{% set g = a.garanties %}
+<div class="garde">
+<h2>{{ titre }}</h2>
+<table class="t">
+  <tr><th>Garantie</th><th class="n">Valeur (CDF)</th><th class="n">Valeur (USD)</th><th>Statut</th></tr>
+  {% for l in g.lignes %}
+  <tr><td>{{ l.libelle }}{% if l.pourcentage_credit %} ({{ (l.pourcentage_credit * 100) | nombre }} % du crédit){% endif %}</td>
+      <td class="n">{{ l.valeur_cdf | cdf }}</td><td class="n">{% if l.valeur_cdf %}{{ a.usd(l.valeur_cdf) }}{% else %}—{% endif %}</td><td>{{ l.statut }}</td></tr>
+  {% endfor %}
+  <tr class="total"><td>Total des garanties chiffrées</td><td class="n">{{ g.total | cdf }}</td><td class="n">{{ a.usd(g.total) }}</td><td>{{ g.couverture_pct | pct }} du montant demandé</td></tr>
+</table>
+</div>
+{%- endmacro %}
+
+{% macro risques(a) -%}
+<div class="garde">
+<h2>Risques et mesures d’atténuation</h2>
+<table class="t">
+  <tr><th style="width:52mm">Risque</th><th style="width:20mm">Niveau</th><th>Mesure d’atténuation</th></tr>
+  {% for r in a.risques %}
+  <tr><td>{{ r.risque }}</td><td><span class="niveau {{ r.niveau.split(' ')[0] }}">{{ r.niveau }}</span></td><td>{{ r.mesure }}</td></tr>
+  {% endfor %}
+</table>
+</div>
+{%- endmacro %}
+
+{% macro detail_score(a) -%}
+<div class="garde">
+<h2>Détail du score (modèle {{ a.score.version }}, indicatif)</h2>
+{% for c in a.score.criteres %}
+{% set r = c.points / c.poids %}
+<div class="score-ligne">
+  <div><div class="nom">{{ c.nom }}</div><div class="com">Poids {{ c.poids }} % · {{ c.commentaire }}</div></div>
+  <div class="barre"><div class="{% if r >= 0.85 %}{% elif r >= 0.7 %}bon{% elif r >= 0.45 %}moy{% else %}faible{% endif %}" style="width: {{ r * 100 }}%"></div></div>
+  <div class="pts">{{ c.points }} / {{ c.poids }}</div>
+</div>
+{% endfor %}
+<div class="score-total"><span>Score total · classe {{ a.score.classe }}</span><span>{{ a.score.total }} / 100</span></div>
+</div>
+{%- endmacro %}
+
+{% macro manquantes(a) -%}
+{% if a.manquantes %}
+<div class="manquantes garde">
+  <h3>Données manquantes qui amélioreraient le score</h3>
+  <ul>{% for m in a.manquantes %}<li>{{ m }}</li>{% endfor %}</ul>
+</div>
+{% endif %}
+{%- endmacro %}
+
+{% macro fin(a, d, consentement_html) -%}
+<div class="fin garde">
+  <div>
+    <h3>Pièces jointes</h3>
+    <ul>{% for p in d.pieces_jointes %}<li>{{ p }}</li>{% endfor %}</ul>
+    <p class="note">Fait à {{ d.lieu_emission }}, le {{ d.date_emission | date_longue }}.</p>
+  </div>
+  <div>
+    <h3>Consentement et traçabilité</h3>
+    <div style="font-size:7.4pt">{{ consentement_html | safe }}</div>
+  </div>
+  <div class="verif">
+    {% if a.qr %}{{ a.qr | safe }}{% endif %}
+    Référence de vérification
+    <code>{{ a.empreinte }}</code>
+  </div>
+</div>
+<div class="signatures garde">
+  {% for s in d.signataires %}<div>{{ s }}</div>{% endfor %}
+</div>
+{%- endmacro %}
