@@ -17,7 +17,12 @@ export const accessValidator = (req: Request, res: Response, next: NextFunction)
     url = String(url).includes("/list") ? String(url).substring(0, String(url).lastIndexOf("/list") + 5) : url;
     url = String(url).includes("?") ? String(url).substring(0, String(url).indexOf("?")) : String(url);
 
-    if (String(url).includes("by/")) return next()
+    // NOTE: a previous blanket `url.includes("by/")` bypass used to skip auth
+    // entirely for ANY route containing that substring (e.g. /parcelles/byuser/:id,
+    // /stocks/byuser/historiques/:id), not just the intended public lookups.
+    // Public marketplace "by/" routes are already whitelisted explicitly below,
+    // and the "/list/by/:id" location routes already normalize to their
+    // whitelisted "/list" entry in exludedRoutes (see the `/list` truncation above).
     if (isMarketplaceRoute({ route: url })) return next()
     if (headers && url) {
         if (exludedRoutes.indexOf(url) === -1) {

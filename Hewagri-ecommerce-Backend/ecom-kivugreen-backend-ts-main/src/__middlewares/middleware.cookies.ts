@@ -2,7 +2,6 @@ import dotenv from 'dotenv';
 import jwt from 'jsonwebtoken';
 import { Request, Response, NextFunction } from 'express';
 import base64 from 'base-64';
-import { jwtDecode } from "jwt-decode";
 import { log } from 'console';
 
 dotenv.config();
@@ -138,9 +137,14 @@ export const onDecodeJWT = ({ encoded }: { encoded: string }) => {
         for (let index = 0; index < tries; index++) {
             tr = base64.decode(tr)
         }
+        // SECURITY: the signature must be verified, not just decoded.
+        // jwtDecode() alone reads the payload without checking it was signed
+        // with APPAPIKEY, which let anyone forge a token (e.g. {roles:[1]})
+        // and get through the mobile auth header unchecked.
+        const decoded = jwt.verify(tr, APPAPIKEY, {})
         return ({
             token: tr,
-            decoded: jwtDecode(tr)
+            decoded
         })
     } catch (error) {
         return ({

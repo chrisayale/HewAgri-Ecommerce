@@ -17,6 +17,7 @@ import { calcPriceAsSomme, getProductDetailsAsRegister } from '../__helpers/help
 import { Historiquesmembersstocks } from '../__models/model.histories';
 import { Users } from '../__models/model.users';
 import { Services } from '../__services/serives.all';
+import { cooperativeIsolation } from '../__middlewares/middleware.cooperativeIsolation';
 
 export const __controllerStocks = {
     historiqueapprovisionnementpartransaction: async (req: Request, res: Response, next: NextFunction) => {
@@ -291,9 +292,22 @@ export const __controllerStocks = {
         }
     },
     in: async (req: Request, res: Response) => {
-        const { id_cooperative, items, description, date_production, date_expiration } = req.body;
+        const { items, description, date_production, date_expiration } = req.body;
         const { currentuser } = req as any;
         const { __id } = currentuser;
+
+        // SECURITY: id_cooperative used to be trusted as-is from the body,
+        // letting any Coop Admin create a stock movement for ANOTHER
+        // cooperative just by changing that field. enforceCooperativeId
+        // overwrites req.body.id_cooperative with the user's own
+        // cooperative (super_admin keeps whatever was sent).
+        let id_cooperative: number;
+        try {
+            id_cooperative = cooperativeIsolation.enforceCooperativeId(req);
+        } catch (error: any) {
+            return Responder(res, HttpStatusCode.Forbidden, error.message);
+        }
+
         // Vérifications initiales
         if (!id_cooperative || !items) {
             return Responder(res, HttpStatusCode.NotAcceptable, "Request must include 'id_cooperative' and 'items'.");
@@ -467,11 +481,16 @@ export const __controllerStocks = {
             Stocks.belongsTo(Cooperatives, { foreignKey: "id_cooperative" })
             Stocks.belongsToMany(Produits, { through: Hasproducts, })// as: 'produits'
 
+            // SECURITY: this used to return every stock of every cooperative
+            // to any authenticated user. cooperativeIsolation.listFilter
+            // (mounted on the route) sets req.cooperativeFilter to
+            // {id_cooperative: <user's coop>} for non-super-admins, or null
+            // (no filter) for super_admin.
             Stocks.findAll({
                 order: [
                     ['id', 'DESC']
                 ],
-                where: {},
+                where: req.cooperativeFilter || {},
                 include: [
                     {
                         model: Produits,
@@ -762,9 +781,19 @@ export const __controllerStocks = {
         }
     },
     editpriceonmarketplaec: async (req: Request, res: Response, ) => {
-        const {id_produit_on_marketplce:id_produit, price, currency, id_cooperative} = req.body
+        const {id_produit_on_marketplce:id_produit, price, currency} = req.body
         const { currentuser } = req as any;
         const { __id } = currentuser;
+
+        // SECURITY: id_cooperative used to be trusted from the body, which let
+        // a Coop Admin edit prices of products belonging to another
+        // cooperative just by sending its id. Forced from the token instead.
+        let id_cooperative: number;
+        try {
+            id_cooperative = cooperativeIsolation.enforceCooperativeId(req);
+        } catch (error: any) {
+            return Responder(res, HttpStatusCode.Forbidden, error.message);
+        }
 
         if(!id_produit || !price || !currency || !id_cooperative) return Responder(res, 401, "This request must have at least !id_produit || !price || !currency")
         const transaction = await connect.transaction();

@@ -73,6 +73,97 @@ export const cooperativeIsolation = {
   },
 
   /**
+   * Middleware pour les routes où le paramètre d'URL EST directement l'id de
+   * la coopérative visée (ex: GET /credits/bycooperative/:id_cooperative),
+   * par opposition à `resource()` qui va chercher l'id_cooperative d'une
+   * ressource existante (ex: un crédit) via son propre id.
+   */
+  ownCooperativeParam: (paramName = 'id_cooperative') => {
+    return (req: Request, res: Response, next: NextFunction) => {
+      const { currentuser } = req as any;
+      const userCoopId = currentuser?.id_cooperative;
+      const userRoles = currentuser?.roles || [];
+
+      // Super admin (rôle 1) : pas de restriction
+      if (userRoles.includes(1)) {
+        return next();
+      }
+
+      if (!userCoopId) {
+        return Responder(res, HttpStatusCode.Forbidden, "Aucune coopérative associée à votre compte. Contactez l'administrateur.");
+      }
+
+      const requestedCoopId = req.params[paramName];
+      if (requestedCoopId !== undefined && parseInt(requestedCoopId) !== userCoopId) {
+        return Responder(res, HttpStatusCode.Forbidden,
+          `Accès refusé : vous ne pouvez consulter que les données de votre propre coopérative (${requestedCoopId} vs ${userCoopId})`);
+      }
+
+      next();
+    };
+  },
+
+  /**
+   * Middleware générique pour réserver une route au super_admin (rôle 1),
+   * ex: /members/list/byothercooperative/:idcooperative qui liste
+   * volontairement les membres des AUTRES coopératives (usage transverse,
+   * pas un usage "Coop Admin").
+   */
+  superAdminOnly: (req: Request, res: Response, next: NextFunction) => {
+    const { currentuser } = req as any;
+    const userRoles = currentuser?.roles || [];
+
+    if (!userRoles.includes(1)) {
+      return Responder(res, HttpStatusCode.Forbidden, "Cette ressource est réservée au super-administrateur.");
+    }
+
+    next();
+  },
+
+  /**
+   * Middleware pour les routes dont le paramètre est l'id Users (pas
+   * l'id Hasmembers ni la carte) d'un membre, ex:
+   * GET /stocks/byuser/historiques/:id_membre.
+   * Contrairement à `member()` (qui lit idmember/id/carte), celui-ci lit
+   * uniquement le nom de paramètre donné et résout via TblEcomUserId.
+   */
+  memberByUserId: (paramName = 'id_membre') => {
+    return async (req: Request, res: Response, next: NextFunction) => {
+      const { currentuser } = req as any;
+      const userCoopId = currentuser?.id_cooperative;
+      const userRoles = currentuser?.roles || [];
+
+      if (userRoles.includes(1)) {
+        return next();
+      }
+
+      if (!userCoopId) {
+        return Responder(res, HttpStatusCode.Forbidden, "Aucune coopérative associée à votre compte. Contactez l'administrateur.");
+      }
+
+      const userId = req.params[paramName];
+      if (userId) {
+        try {
+          const member = await Hasmembers.findOne({
+            where: { TblEcomUserId: parseInt(userId) },
+            attributes: ['id', 'TblEcomCooperativeId', 'TblEcomUserId']
+          });
+
+          if (member && member.TblEcomCooperativeId !== userCoopId) {
+            return Responder(res, HttpStatusCode.Forbidden,
+              `Ce membre n'appartient pas à votre coopérative (coop: ${member.TblEcomCooperativeId}, vous: ${userCoopId})`);
+          }
+        } catch (error) {
+          console.error('[cooperativeIsolation.memberByUserId] Erreur:', error);
+          return Responder(res, HttpStatusCode.InternalServerError, "Erreur lors de la vérification du membre");
+        }
+      }
+
+      next();
+    };
+  },
+
+  /**
    * Middleware pour les membres (relation via Hasmembers -> Cooperatives)
    */
   member: async (req: Request, res: Response, next: NextFunction) => {
@@ -169,8 +260,11 @@ export const cooperativeIsolation = {
       }
     }
 
-    // Pour 'membre', tout utilisateur authentifié avec coopérative peut créer
-    if (type_credit === 'membre') {
+    // Pour 'member', tout utilisateur authentifié avec coopérative peut créer.
+    // NOTE: le modèle Credits déclare type_credit comme ENUM('cooperative', 'member')
+    // (voir model.credits.ts) ; ce bloc comparait avec 'membre' (FR) et ne
+    // s'exécutait donc jamais.
+    if (type_credit === 'member') {
       if (!currentuser?.id_cooperative && !userRoles.includes(1)) {
         return Responder(res, HttpStatusCode.Forbidden, "Aucune coopérative associée pour créer un crédit membre");
       }

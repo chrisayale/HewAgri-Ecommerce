@@ -8,6 +8,7 @@ import * as fs from 'fs';
 import http from 'http';
 import * as path from 'path';
 import morgan from 'morgan';
+import helmet from 'helmet';
 import fileUpload from 'express-fileupload'
 import { accessValidator } from "../__middlewares/middleware.accessvalidator";
 import { routes } from "../__routes/index";
@@ -194,6 +195,17 @@ const corsOptions = {
 };
 
 app.use(cors(corsOptions));
+
+// helmet was installed as a dependency but never actually mounted.
+// contentSecurityPolicy is disabled: this server only serves JSON + static
+// assets (no HTML views), so a CSP meant for HTML pages has no use here.
+// crossOriginResourcePolicy is relaxed because /assets, /__assets and /src
+// are fetched directly (e.g. <img src=...>) from the other kivugreen.cd
+// subdomains (admin., pos., www.) which are different origins.
+app.use(helmet({
+    contentSecurityPolicy: false,
+    crossOriginResourcePolicy: { policy: "cross-origin" }
+}));
 
 app.use(fileUpload({
     limits: { fileSize: 50 * 1024 * 1024 },

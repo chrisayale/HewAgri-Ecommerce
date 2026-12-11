@@ -1,5 +1,6 @@
 import { onValidate, userModelOnSignin, userModelValidator } from '../__middlewares/middleware.datavalidator'
 import { __controllerUsers } from '../__controllers/controller.users'
+import { limiterResend, limiterSignin, limiterSignup, limiterVerify } from '../__middlewares/middleware.ratelimit'
 import express from 'express'
 
 export const __routesUsers = express.Router()
@@ -9,15 +10,16 @@ __routesUsers.put("/user/resetpassword", __controllerUsers.resetpassword)
 __routesUsers.put("/user/changepassword", __controllerUsers.changepassword)
 __routesUsers.post("/user/authentification", __controllerUsers.otp)
 __routesUsers.put("/user/recoverypassword", __controllerUsers.recoverypassword)
-__routesUsers.post("/user/auth", onValidate(userModelOnSignin), __controllerUsers.auth)
-__routesUsers.post("/user/auth/bank", onValidate(userModelOnSignin), __controllerUsers.authbank)
-__routesUsers.post("/user/signin", onValidate(userModelOnSignin), __controllerUsers.signin)
-__routesUsers.post("/user/signup", __controllerUsers.signup) // 
+// Brute-force protection on the auth-sensitive endpoints (was defined but never mounted anywhere)
+__routesUsers.post("/user/auth", limiterSignin as any, onValidate(userModelOnSignin), __controllerUsers.auth)
+__routesUsers.post("/user/auth/bank", limiterSignin as any, onValidate(userModelOnSignin), __controllerUsers.authbank)
+__routesUsers.post("/user/signin", limiterSignin as any, onValidate(userModelOnSignin), __controllerUsers.signin)
+__routesUsers.post("/user/signup", limiterSignup as any, __controllerUsers.signup) //
 __routesUsers.post("/user/register", onValidate(userModelValidator), __controllerUsers.register)
 __routesUsers.post("/user/add", onValidate(userModelValidator), __controllerUsers.register)
 __routesUsers.put("/user/validate/:iduser", __controllerUsers.validate)
-__routesUsers.put("/user/verify", __controllerUsers.verify)
-__routesUsers.put("/user/resendcode", __controllerUsers.resendcode)
+__routesUsers.put("/user/verify", limiterVerify as any, __controllerUsers.verify)
+__routesUsers.put("/user/resendcode", limiterResend as any, __controllerUsers.resendcode)
 __routesUsers.get("/list", __controllerUsers.list)
 __routesUsers.get("/list/byrole/:idrole", __controllerUsers.listbyrole)
 __routesUsers.get("/list/byname/:name", __controllerUsers.listbyname)

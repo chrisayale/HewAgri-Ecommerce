@@ -15,8 +15,18 @@ export const __controllerMembers = {
             Hasmembers.belongsTo(Users, { foreignKey: "TblEcomUserId" })
             Hasmembers.belongsTo(Cooperatives)
 
+            // SECURITY: this used to return every member of every
+            // cooperative to any authenticated user. cooperativeIsolation.listFilter
+            // (mounted on the route) sets req.cooperativeFilter to
+            // {id_cooperative: <user's coop>} for non-super-admins, or null for
+            // super_admin. Hasmembers' own FK is TblEcomCooperativeId, not
+            // id_cooperative, hence the small mapping below.
+            const where = req.cooperativeFilter
+                ? { TblEcomCooperativeId: req.cooperativeFilter.id_cooperative }
+                : {};
+
             Hasmembers.findAll({
-                where: {},
+                where,
                 order: [
                     ['id', 'DESC']
                 ],
