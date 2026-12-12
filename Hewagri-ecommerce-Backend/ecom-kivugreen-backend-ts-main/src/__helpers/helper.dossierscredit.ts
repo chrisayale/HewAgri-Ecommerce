@@ -193,3 +193,73 @@ export function agregerSaisonsCooperative(commandes: CommandeSource[]): SaisonCo
         }))
         .sort((a, b) => a.annee - b.annee || a.code.localeCompare(b.code));
 }
+
+// --- Génération finale : complétion + validation --------------------------
+
+/**
+ * Fusionne un brouillon (voir controller.dossierscredit.ts) avec les champs
+ * saisis manuellement pour UNE demande précise (montant, échéances,
+ * garanties, engagements, risques, pièces, gouvernance...). `demo` est
+ * TOUJOURS forcé à false ici, quoi que contienne la complétion : ce chemin
+ * ne produit jamais un dossier fictif.
+ */
+export function appliquerCompletion(dossier: Record<string, any>, completion: Record<string, any> = {}): Record<string, any> {
+    const d: Record<string, any> = { ...dossier };
+    delete d._a_completer;
+
+    for (const champ of ['institution', 'lieu_emission', 'taux_usd_cdf']) {
+        if (completion[champ] !== undefined) d[champ] = completion[champ];
+    }
+    if (completion.demande) d.demande = { ...d.demande, ...completion.demande };
+    for (const champ of ['garanties', 'engagements', 'risques', 'pieces_jointes', 'consentement', 'signataires']) {
+        if (completion[champ] !== undefined) d[champ] = completion[champ];
+    }
+    for (const bloc of ['cooperative', 'pieces_disponibles', 'demandeur']) {
+        if (completion[bloc]) d[bloc] = { ...(d[bloc] || {}), ...completion[bloc] };
+    }
+
+    d.demo = false;
+    return d;
+}
+
+/**
+ * Miroir volontaire de `_valider()` dans kivugreen_rapport/analyse.py :
+ * mêmes champs obligatoires, pour bloquer AVANT d'appeler le script Python
+ * (évite un aller-retour inutile et renvoie TOUTES les erreurs d'un coup,
+ * pas seulement la première). Python reste le garde-fou final et autoritaire
+ * - en cas de divergence accidentelle entre les deux, c'est lui qui tranche.
+ */
+export function verifierCompletudeGeneration(dossier: Record<string, any>): string[] {
+    const erreurs: string[] = [];
+
+    if (!['membre', 'cooperative'].includes(dossier.type)) {
+        erreurs.push("Champ 'type' manquant ou invalide : doit valoir 'membre' ou 'cooperative'.");
+    }
+    for (const champ of ['reference', 'date_emission', 'saisons', 'demande']) {
+        if (dossier[champ] === undefined || dossier[champ] === null) {
+            erreurs.push(`Champ obligatoire manquant : '${champ}'.`);
+        }
+    }
+    if (!Array.isArray(dossier.saisons) || dossier.saisons.length === 0) {
+        erreurs.push("Le champ 'saisons' doit être une liste non vide.");
+    }
+
+    const dm = dossier.demande || {};
+    for (const champ of ['montant_cdf', 'echeances']) {
+        if (dm[champ] === undefined || dm[champ] === null) {
+            erreurs.push(`Champ obligatoire manquant : 'demande.${champ}'.`);
+        }
+    }
+    if (Array.isArray(dm.echeances) && dm.echeances.length === 0) {
+        erreurs.push("'demande.echeances' doit contenir au moins une date.");
+    }
+
+    const [bloc, cleDate] = dossier.type === 'membre' ? ['demandeur', 'membre_depuis'] : ['cooperative', 'date_creation'];
+    if (!dossier[bloc]) {
+        erreurs.push(`Champ obligatoire manquant : '${bloc}'.`);
+    } else if (dossier[bloc][cleDate] === undefined || dossier[bloc][cleDate] === null) {
+        erreurs.push(`Champ obligatoire manquant : '${bloc}.${cleDate}'.`);
+    }
+
+    return erreurs;
+}

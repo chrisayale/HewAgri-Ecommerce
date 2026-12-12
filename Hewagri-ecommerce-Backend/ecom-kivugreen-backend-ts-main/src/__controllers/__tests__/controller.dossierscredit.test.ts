@@ -22,7 +22,16 @@ jest.mock('../../__models/model.configs', () => ({ Configs: mockModel() }));
 jest.mock('../../__models/model.cooperatives', () => ({ Cooperatives: mockModel() }));
 jest.mock('../../__models/model.commandes', () => ({ Commandes: mockModel() }));
 
+// Mock explicite : GenerationDossierError doit rester la VRAIE classe (les
+// contrôleurs font `error instanceof GenerationDossierError`), seule
+// genererDossier() est remplacée.
+jest.mock('../../__helpers/helper.kivugreenRapport', () => {
+  const actual = jest.requireActual('../../__helpers/helper.kivugreenRapport');
+  return { ...actual, genererDossier: jest.fn() };
+});
+
 import { __controllersDossiersCredit } from '../controller.dossierscredit';
+import { genererDossier, GenerationDossierError } from '../../__helpers/helper.kivugreenRapport';
 import { Users } from '../../__models/model.users';
 import { Hasmembers } from '../../__models/model.hasmembers';
 import { Parcelles } from '../../__models/model.parcelles';
@@ -231,5 +240,159 @@ describe('controller.dossierscredit.brouillonCooperative', () => {
     expect(d.cooperative.taux_remboursement_interne_pct).toBeNull();
     expect(d._a_completer.some((x: string) => x.includes('saisons'))).toBe(true);
     expect(d._a_completer.some((x: string) => x.includes('taux_remboursement_interne_pct'))).toBe(true);
+  });
+});
+
+describe('controller.dossierscredit.genererDossierMembre', () => {
+  const completionValide = { demande: { montant_cdf: 500000, echeances: ['2026-06-01'] } };
+
+  beforeEach(() => {
+    ((Users as any).findOne as jest.Mock).mockReset();
+    ((Hasmembers as any).findOne as jest.Mock).mockReset().mockResolvedValue(null);
+    ((Parcelles as any).findAll as jest.Mock).mockReset().mockResolvedValue([]);
+    ((Credits as any).findAll as jest.Mock).mockReset().mockResolvedValue([]);
+    ((Historiquesmembersstocks as any).findAll as jest.Mock).mockReset().mockResolvedValue([
+      row({ date_production: '2025-09-10', qte: 100, montant_cdf: 50000 }),
+    ]);
+    ((Configs as any).findOne as jest.Mock).mockReset().mockResolvedValue(row({ taux_change: 2800 }, Configs));
+    (genererDossier as jest.Mock).mockReset();
+  });
+
+  it('404s when the member does not exist (ne consulte pas Python)', async () => {
+    ((Users as any).findOne as jest.Mock).mockResolvedValue(null);
+    const req = { params: { id_membre: '1' }, body: { format: 'json', completion: completionValide } } as unknown as Request;
+    const res = mockRes();
+
+    await __controllersDossiersCredit.genererDossierMembre(req, res);
+
+    expect(res.status).toHaveBeenCalledWith(404);
+    expect(genererDossier).not.toHaveBeenCalled();
+  });
+
+  it('refuse explicitement demo:true', async () => {
+    const req = { params: { id_membre: '1' }, body: { format: 'json', completion: completionValide, demo: true } } as unknown as Request;
+    const res = mockRes();
+
+    await __controllersDossiersCredit.genererDossierMembre(req, res);
+
+    expect(res.status).toHaveBeenCalledWith(406);
+    expect(genererDossier).not.toHaveBeenCalled();
+  });
+
+  it('406 + champs_manquants quand la complétion est incomplète, sans appeler Python', async () => {
+    ((Users as any).findOne as jest.Mock).mockResolvedValue(row({ annee_adhesion: 2019, statut_verification: 'verifie' }));
+    const req = { params: { id_membre: '1' }, body: { format: 'json', completion: {} } } as unknown as Request;
+    const res = mockRes();
+
+    await __controllersDossiersCredit.genererDossierMembre(req, res);
+
+    expect(res.status).toHaveBeenCalledWith(406);
+    const body = (res.json as jest.Mock).mock.calls[0][0].data;
+    expect(body.champs_manquants.some((x: string) => x.includes('demande.montant_cdf'))).toBe(true);
+    expect(genererDossier).not.toHaveBeenCalled();
+  });
+
+  it('rejette un format invalide avant toute génération', async () => {
+    ((Users as any).findOne as jest.Mock).mockResolvedValue(row({ annee_adhesion: 2019, statut_verification: 'verifie' }));
+    const req = { params: { id_membre: '1' }, body: { format: 'xml', completion: completionValide } } as unknown as Request;
+    const res = mockRes();
+
+    await __controllersDossiersCredit.genererDossierMembre(req, res);
+
+    expect(res.status).toHaveBeenCalledWith(406);
+    expect(genererDossier).not.toHaveBeenCalled();
+  });
+
+  it('appelle genererDossier (demo forcé à false) et renvoie son résultat quand le dossier complété est valide', async () => {
+    ((Users as any).findOne as jest.Mock).mockResolvedValue(row({ annee_adhesion: 2019, statut_verification: 'verifie' }));
+    (genererDossier as jest.Mock).mockResolvedValue({
+      reference: 'DC-MBR-1', score: 71, classe: 'B', empreinte: 'AAAA',
+      recommandation: {}, format: 'json', encodage: 'utf8', contenu: '{}',
+    });
+    const req = { params: { id_membre: '1' }, body: { format: 'json', completion: completionValide } } as unknown as Request;
+    const res = mockRes();
+
+    await __controllersDossiersCredit.genererDossierMembre(req, res);
+
+    expect(genererDossier).toHaveBeenCalledTimes(1);
+    const donneesEnvoyees = (genererDossier as jest.Mock).mock.calls[0][0].donnees;
+    expect(donneesEnvoyees.demo).toBe(false);
+    expect(donneesEnvoyees.demande.montant_cdf).toBe(500000);
+    expect(res.status).toHaveBeenCalledWith(200);
+    expect((res.json as jest.Mock).mock.calls[0][0].data.empreinte).toBe('AAAA');
+  });
+
+  it('mappe une GenerationDossierError vers le statut HTTP correspondant', async () => {
+    ((Users as any).findOne as jest.Mock).mockResolvedValue(row({ annee_adhesion: 2019, statut_verification: 'verifie' }));
+    (genererDossier as jest.Mock).mockRejectedValue(new GenerationDossierError('Échec Playwright', 'pdf_indisponible'));
+    const req = { params: { id_membre: '1' }, body: { format: 'pdf', completion: completionValide } } as unknown as Request;
+    const res = mockRes();
+
+    await __controllersDossiersCredit.genererDossierMembre(req, res);
+
+    expect(res.status).toHaveBeenCalledWith(503);
+  });
+});
+
+describe('controller.dossierscredit.genererDossierCooperative', () => {
+  const completionValide = {
+    demande: { montant_cdf: 50000000, echeances: ['2026-12-01'] },
+    cooperative: { date_creation: '2015-01-01' },
+  };
+
+  beforeEach(() => {
+    ((Cooperatives as any).findOne as jest.Mock).mockReset();
+    ((Commandes as any).findAll as jest.Mock).mockReset().mockResolvedValue([
+      row({ date: '2025-09-10', prix_total: 1000, state: 4 }, Commandes),
+    ]);
+    ((Credits as any).findAll as jest.Mock).mockReset().mockResolvedValue([]);
+    ((Hasmembers as any).findAll as jest.Mock).mockReset().mockResolvedValue([]);
+    ((Users as any).findAll as jest.Mock).mockReset().mockResolvedValue([]);
+    ((Configs as any).findOne as jest.Mock).mockReset().mockResolvedValue(row({ taux_change: 2800 }, Configs));
+    (genererDossier as jest.Mock).mockReset();
+  });
+
+  it('404s when the cooperative does not exist', async () => {
+    ((Cooperatives as any).findOne as jest.Mock).mockResolvedValue(null);
+    const req = { params: { id_cooperative: '5' }, body: { format: 'json', completion: completionValide } } as unknown as Request;
+    const res = mockRes();
+
+    await __controllersDossiersCredit.genererDossierCooperative(req, res);
+
+    expect(res.status).toHaveBeenCalledWith(404);
+    expect(genererDossier).not.toHaveBeenCalled();
+  });
+
+  it('406 + champs_manquants quand la gouvernance (cooperative.date_creation) manque encore', async () => {
+    ((Cooperatives as any).findOne as jest.Mock).mockResolvedValue(row({ cooperative: 'Coop X' }, Cooperatives));
+    const req = {
+      params: { id_cooperative: '5' },
+      body: { format: 'json', completion: { demande: completionValide.demande } },
+    } as unknown as Request;
+    const res = mockRes();
+
+    await __controllersDossiersCredit.genererDossierCooperative(req, res);
+
+    expect(res.status).toHaveBeenCalledWith(406);
+    const body = (res.json as jest.Mock).mock.calls[0][0].data;
+    expect(body.champs_manquants.some((x: string) => x.includes('cooperative.date_creation'))).toBe(true);
+    expect(genererDossier).not.toHaveBeenCalled();
+  });
+
+  it('appelle genererDossier quand le dossier coopérative complété est valide', async () => {
+    ((Cooperatives as any).findOne as jest.Mock).mockResolvedValue(row({ cooperative: 'Coop X' }, Cooperatives));
+    (genererDossier as jest.Mock).mockResolvedValue({
+      reference: 'DC-COOP-1', score: 82, classe: 'A', empreinte: 'BBBB',
+      recommandation: {}, format: 'json', encodage: 'utf8', contenu: '{}',
+    });
+    const req = { params: { id_cooperative: '5' }, body: { format: 'json', completion: completionValide } } as unknown as Request;
+    const res = mockRes();
+
+    await __controllersDossiersCredit.genererDossierCooperative(req, res);
+
+    expect(genererDossier).toHaveBeenCalledTimes(1);
+    const donneesEnvoyees = (genererDossier as jest.Mock).mock.calls[0][0].donnees;
+    expect(donneesEnvoyees.cooperative.date_creation).toBe('2015-01-01');
+    expect(res.status).toHaveBeenCalledWith(200);
   });
 });

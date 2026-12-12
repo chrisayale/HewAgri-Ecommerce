@@ -45,3 +45,9 @@ __routesCredits.get("/gouvernance/cooperative/:id_cooperative", cooperativeIsola
 // Brouillon de dossier complet - voir controller.dossierscredit.ts.
 __routesCredits.get("/dossier/membre/:id_membre", cooperativeIsolation.financialMemberAccess(), __controllersDossiersCredit.brouillonMembre)
 __routesCredits.get("/dossier/cooperative/:id_cooperative", cooperativeIsolation.requireManagementRole, cooperativeIsolation.ownCooperativeParam(), __controllersDossiersCredit.brouillonCooperative)
+
+// Génération finale (JSON/HTML/PDF) via kivugreen_rapport_credit - même
+// protection (rôle + isolation) que les brouillons ci-dessus, puisque c'est
+// la même donnée, simplement complétée. Voir helper.kivugreenRapport.ts.
+__routesCredits.post("/dossier/membre/:id_membre/generer", cooperativeIsolation.financialMemberAccess(), __controllersDossiersCredit.genererDossierMembre)
+__routesCredits.post("/dossier/cooperative/:id_cooperative/generer", cooperativeIsolation.requireManagementRole, cooperativeIsolation.ownCooperativeParam(), __controllersDossiersCredit.genererDossierCooperative)

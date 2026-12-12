@@ -1,4 +1,4 @@
-import { mapCreditsAnterieurs, determinerSaison, agregerSaisonsMembre, agregerSaisonsCooperative, calculerCompositionCooperative, calculerTauxRemboursementInterne } from '../helper.dossierscredit';
+import { mapCreditsAnterieurs, determinerSaison, agregerSaisonsMembre, agregerSaisonsCooperative, calculerCompositionCooperative, calculerTauxRemboursementInterne, appliquerCompletion, verifierCompletudeGeneration } from '../helper.dossierscredit';
 
 describe('mapCreditsAnterieurs (pont vers credits_anterieurs de kivugreen_rapport_credit)', () => {
   it('ignore les crédits non validés (status !== 1)', () => {
@@ -159,5 +159,88 @@ describe('agregerSaisonsCooperative (prix réel figé par commande, aucune incer
       { date: '2025-03-05', prix_total: 200, state: 4 },
     ]);
     expect(out.map(s => s.code)).toEqual(['A', 'B']);
+  });
+});
+
+describe('appliquerCompletion', () => {
+  const brouillon = {
+    type: 'membre', reference: 'X', saisons: [{ code: 'A' }],
+    demande: {}, garanties: [], institution: null, demandeur: { membre_depuis: '2019-01-01' },
+    demo: false, _a_completer: ['demande.montant_cdf', 'institution'],
+  };
+
+  it('fusionne demande (merge) et remplace les listes (garanties, etc.)', () => {
+    const out = appliquerCompletion(brouillon, {
+      demande: { montant_cdf: 500000, echeances: ['2026-06-01'] },
+      garanties: [{ pourcentage_credit: 0.5 }],
+      institution: 'Banque X',
+    });
+    expect(out.demande).toEqual({ montant_cdf: 500000, echeances: ['2026-06-01'] });
+    expect(out.garanties).toEqual([{ pourcentage_credit: 0.5 }]);
+    expect(out.institution).toBe('Banque X');
+  });
+
+  it('retire _a_completer du résultat', () => {
+    expect(appliquerCompletion(brouillon, {})._a_completer).toBeUndefined();
+  });
+
+  it('force toujours demo=false, même si la complétion tente de l\'activer', () => {
+    const out = appliquerCompletion(brouillon, { demo: true } as any);
+    expect(out.demo).toBe(false);
+  });
+
+  it('fusionne (merge, pas remplace) les sous-objets cooperative/pieces_disponibles', () => {
+    const b = { ...brouillon, type: 'cooperative', cooperative: { cooperative: 'Coop X', membres_actifs: 5 } };
+    const out = appliquerCompletion(b, { cooperative: { date_creation: '2015-01-01' } });
+    expect(out.cooperative).toEqual({ cooperative: 'Coop X', membres_actifs: 5, date_creation: '2015-01-01' });
+  });
+});
+
+describe('verifierCompletudeGeneration (miroir de analyse.py _valider)', () => {
+  const complet = {
+    type: 'membre', reference: 'X', date_emission: '2026-01-01',
+    saisons: [{ code: 'A', annee: 2025, ventes_cdf: 1000 }],
+    demande: { montant_cdf: 500000, echeances: ['2026-06-01'] },
+    demandeur: { membre_depuis: '2019-01-01' },
+  };
+
+  it('ne retourne aucune erreur sur un dossier complet (membre)', () => {
+    expect(verifierCompletudeGeneration(complet)).toEqual([]);
+  });
+
+  it('ne retourne aucune erreur sur un dossier complet (coopérative)', () => {
+    const coop = { ...complet, type: 'cooperative', cooperative: { date_creation: '2015-01-01' } };
+    expect(verifierCompletudeGeneration(coop)).toEqual([]);
+  });
+
+  it('signale demande.montant_cdf manquant', () => {
+    const d = { ...complet, demande: { echeances: ['2026-06-01'] } };
+    expect(verifierCompletudeGeneration(d).some(e => e.includes("demande.montant_cdf"))).toBe(true);
+  });
+
+  it('signale demande.echeances vide', () => {
+    const d = { ...complet, demande: { montant_cdf: 500000, echeances: [] } };
+    expect(verifierCompletudeGeneration(d).some(e => e.includes("echeances"))).toBe(true);
+  });
+
+  it('signale saisons vide', () => {
+    const d = { ...complet, saisons: [] };
+    expect(verifierCompletudeGeneration(d).some(e => e.includes("saisons"))).toBe(true);
+  });
+
+  it('signale demandeur.membre_depuis manquant (profil membre)', () => {
+    const d = { ...complet, demandeur: {} };
+    expect(verifierCompletudeGeneration(d).some(e => e.includes("demandeur.membre_depuis"))).toBe(true);
+  });
+
+  it('signale cooperative.date_creation manquant (profil cooperative)', () => {
+    const d = { ...complet, type: 'cooperative', cooperative: {} };
+    expect(verifierCompletudeGeneration(d).some(e => e.includes("cooperative.date_creation"))).toBe(true);
+  });
+
+  it('cumule plusieurs erreurs en un seul appel', () => {
+    const d = { type: 'membre', saisons: [] };
+    const erreurs = verifierCompletudeGeneration(d);
+    expect(erreurs.length).toBeGreaterThan(1);
   });
 });
