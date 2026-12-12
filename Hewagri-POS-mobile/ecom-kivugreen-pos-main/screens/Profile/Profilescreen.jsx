@@ -164,6 +164,28 @@ export const ProfileScreen = ({ navigation }) => {
                             style={{ flexDirection: "row", alignItems: "center" }}
                             underlayColor={"transparent"}
                             onPress={() => {
+                                navigation.navigate(routes['demandecooperative'])
+                            }
+                            }
+                        >
+                            <>
+                                <View style={{ padding: 8, backgroundColor: Colors.primaryColor }}>
+                                    <MaterialIcons name="group-add" size={Dims.iconsize} color={Colors.whiteColor} />
+                                </View>
+                                <View style={{ paddingHorizontal: 10 }}>
+                                    <Text style={{ fontFamily: "mons-b", fontSize: Dims.subtitletextsize }}>Demande de coopérative </Text>
+                                </View>
+                                <View>
+                                    {/* <Text>&nbsp; </Text> */}
+                                </View>
+                            </>
+                        </TouchableHighlight>
+                    </View>
+                    <View style={{ padding: 5, marginTop: 4, backgroundColor: Colors.whiteColor }}>
+                        <TouchableHighlight
+                            style={{ flexDirection: "row", alignItems: "center" }}
+                            underlayColor={"transparent"}
+                            onPress={() => {
                                 Toast.show({
                                     type: 'info',
                                     text1: 'Edit profile',
