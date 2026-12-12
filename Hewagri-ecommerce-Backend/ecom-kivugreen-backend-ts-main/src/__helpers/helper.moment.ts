@@ -44,6 +44,14 @@ export const addDaysThenReturnUnix = ({ days }: { days: number }) => {
     return moment().add((days), 'days').unix();
 };
 
+export const addMonths = ({ date, months }: { date: Date, months: number }): Date => {
+    return moment(date).add(months, 'months').toDate();
+};
+
+export const daysBetween = ({ from, to }: { from: Date, to: Date }): number => {
+    return moment(to).diff(moment(from), 'days');
+};
+
 export const dateFormated = ({ longDate }: { longDate: any }) => {
     return moment(longDate).format("L")
 };

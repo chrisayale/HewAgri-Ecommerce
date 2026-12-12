@@ -1,0 +1,102 @@
+import { Request, Response } from 'express';
+
+jest.mock('../../__databases/connecte', () => ({
+  connect: {
+    define: jest.fn(() => class {}),
+    transaction: jest.fn().mockResolvedValue({ commit: jest.fn(), rollback: jest.fn() }),
+  },
+}));
+
+function mockModel(methods: Record<string, any> = {}) {
+  class M {}
+  Object.assign(M, { findOne: jest.fn(), findAll: jest.fn(), create: jest.fn(), findOrCreate: jest.fn(), ...methods });
+  return M;
+}
+
+jest.mock('../../__models/model.stocks', () => ({ Stocks: mockModel() }));
+jest.mock('../../__models/model.produits', () => ({ Produits: mockModel() }));
+jest.mock('../../__models/model.hasproducts', () => ({ Hasproducts: mockModel() }));
+jest.mock('../../__models/model.configs', () => ({ Configs: mockModel() }));
+jest.mock('../../__models/model.unitemesures', () => ({ Unites: mockModel() }));
+jest.mock('../../__models/model.histories', () => ({ Historiquesmembersstocks: mockModel() }));
+jest.mock('../../__services/serives.all', () => ({ Services: { calcProductPrice: jest.fn().mockResolvedValue(1200) } }));
+
+import { __controllerStocks } from '../controller.stocks';
+import { Stocks } from '../../__models/model.stocks';
+import { Produits } from '../../__models/model.produits';
+import { Hasproducts } from '../../__models/model.hasproducts';
+import { Configs } from '../../__models/model.configs';
+import { Unites } from '../../__models/model.unitemesures';
+import { Historiquesmembersstocks } from '../../__models/model.histories';
+
+function mockRes(): Response {
+  const res: any = {};
+  res.setHeader = jest.fn().mockReturnValue(res);
+  res.status = jest.fn().mockReturnValue(res);
+  res.json = jest.fn().mockReturnValue(res);
+  return res as Response;
+}
+
+function row(data: Record<string, any>, extra: Record<string, any> = {}) {
+  return { toJSON: () => data, ...extra };
+}
+
+describe('controller.stocks.in - historique créé à CHAQUE livraison (régression), avec le prix réel', () => {
+  const item = {
+    id_produit: 7, qte: 100, prix_unitaire: 500, currency: 'CDF',
+    date_production: '2025-09-10', id_member: '42',
+  };
+
+  beforeEach(() => {
+    ((Stocks as any).create as jest.Mock).mockReset().mockResolvedValue(row({ id: 99 }));
+    ((Configs as any).findOne as jest.Mock).mockReset().mockResolvedValue(row({ taux_change: 2800, commission_price: 0.1 }));
+    ((Produits as any).findOne as jest.Mock).mockReset().mockResolvedValue(row({ produit: 'Maïs', id_unity: 1, id_category: 2, tva: 16 }));
+    ((Unites as any).findOne as jest.Mock).mockReset().mockResolvedValue(row({ unity: 'kg' }));
+    ((Historiquesmembersstocks as any).create as jest.Mock).mockReset().mockResolvedValue({});
+  });
+
+  function fakeReq() {
+    return {
+      body: { id_cooperative: 5, items: [item], description: 'test' },
+      currentuser: { __id: 1, roles: [1] }, // super_admin: enforceCooperativeId le laisse passer tel quel
+    } as unknown as Request;
+  }
+
+  it('crée une ligne d\'historique (avec prix réel) même quand Hasproducts existait déjà', async () => {
+    ((Hasproducts as any).findOrCreate as jest.Mock).mockResolvedValue([
+      row({ qte: 10 }, { update: jest.fn().mockResolvedValue(true) }),
+      false, // Hasproducts existait déjà : AVANT ce correctif, aucun historique n'était créé ici
+    ]);
+
+    await __controllerStocks.in(fakeReq(), mockRes());
+
+    expect(Historiquesmembersstocks.create).toHaveBeenCalledTimes(1);
+    const payload = (Historiquesmembersstocks.create as jest.Mock).mock.calls[0][0];
+    expect(payload.prix_unitaire).toBe(500);
+    expect(payload.currency).toBe('CDF');
+    expect(payload.montant_cdf).toBe(100 * 500); // CDF : pas de conversion
+    expect(payload.TblEcomUserId).toBe(42);
+  });
+
+  it('crée aussi une ligne d\'historique quand Hasproducts vient d\'être créé (comportement déjà existant, inchangé)', async () => {
+    ((Hasproducts as any).findOrCreate as jest.Mock).mockResolvedValue([row({ qte: 100 }), true]);
+
+    await __controllerStocks.in(fakeReq(), mockRes());
+
+    expect(Historiquesmembersstocks.create).toHaveBeenCalledTimes(1);
+  });
+
+  it('convertit en CDF quand la livraison est en USD', async () => {
+    ((Hasproducts as any).findOrCreate as jest.Mock).mockResolvedValue([
+      row({ qte: 10 }, { update: jest.fn().mockResolvedValue(true) }),
+      false,
+    ]);
+    const reqUsd = fakeReq();
+    (reqUsd.body as any).items = [{ ...item, currency: 'USD' }];
+
+    await __controllerStocks.in(reqUsd, mockRes());
+
+    const payload = (Historiquesmembersstocks.create as jest.Mock).mock.calls[0][0];
+    expect(payload.montant_cdf).toBe(100 * 500 * 2800);
+  });
+});

@@ -17,6 +17,17 @@ from . import score as S
 
 SEUIL_CAPACITE = 1.25
 
+
+class DonneesInvalides(ValueError):
+    """Dossier JSON incomplet ou mal formé.
+
+    Levée par `_valider()` avec un message explicite (champ manquant et son
+    chemin) plutôt que de laisser remonter un KeyError brut depuis le milieu
+    des calculs - utile quand les données viennent d'un mapping automatique
+    depuis la base de la plateforme plutôt que d'un fichier d'exemple relu
+    à la main.
+    """
+
 # Liste de contrôle des données : clé -> (poids, libellé si manquante).
 # Les poids d'un type totalisent 100 : la « confiance » du score est la somme
 # des poids des données disponibles.
@@ -77,7 +88,48 @@ def empreinte(donnees: dict) -> str:
     return "-".join(h[i:i + 4] for i in range(0, 16, 4))
 
 
+def verifier_empreinte(donnees: dict, empreinte_attendue: str) -> bool:
+    """Recalcule l'empreinte d'un dossier et la compare à celle imprimée sur
+    le PDF/JSON déjà émis (ex. lors d'un contrôle par la banque ou avant
+    décaissement) : False si les chiffres ont été modifiés depuis l'émission."""
+    return empreinte(donnees) == empreinte_attendue
+
+
+def _valider(donnees: dict) -> None:
+    """Vérifie la présence des champs obligatoires avant tout calcul.
+    Lève DonneesInvalides avec un message précis (plutôt qu'un KeyError
+    générique au milieu de analyser()) si un champ attendu manque."""
+    t = donnees.get("type")
+    if t not in ("membre", "cooperative"):
+        raise DonneesInvalides("Champ 'type' manquant ou invalide : doit valoir 'membre' ou 'cooperative'.")
+
+    for champ in ("reference", "date_emission", "saisons", "demande"):
+        if champ not in donnees:
+            raise DonneesInvalides(f"Champ obligatoire manquant : '{champ}'.")
+
+    if not isinstance(donnees["saisons"], list) or not donnees["saisons"]:
+        raise DonneesInvalides("Le champ 'saisons' doit être une liste non vide.")
+    for i, s in enumerate(donnees["saisons"]):
+        if s.get("ventes_cdf") is None and ("quantite_vendue_kg" not in s or "prix_moyen_cdf" not in s):
+            raise DonneesInvalides(
+                f"saisons[{i}] : fournir 'ventes_cdf', ou 'quantite_vendue_kg' + 'prix_moyen_cdf'.")
+
+    dm = donnees["demande"]
+    for champ in ("montant_cdf", "echeances"):
+        if champ not in dm:
+            raise DonneesInvalides(f"Champ obligatoire manquant : 'demande.{champ}'.")
+    if not dm["echeances"]:
+        raise DonneesInvalides("'demande.echeances' doit contenir au moins une date.")
+
+    bloc, cle_date = ("demandeur", "membre_depuis") if t == "membre" else ("cooperative", "date_creation")
+    if bloc not in donnees:
+        raise DonneesInvalides(f"Champ obligatoire manquant : '{bloc}'.")
+    if cle_date not in donnees[bloc]:
+        raise DonneesInvalides(f"Champ obligatoire manquant : '{bloc}.{cle_date}'.")
+
+
 def analyser(donnees: dict) -> dict:
+    _valider(donnees)
     t = donnees["type"]
     if t not in ("membre", "cooperative"):
         raise ValueError("type doit valoir 'membre' ou 'cooperative'")

@@ -7,10 +7,10 @@ Utilisation depuis le code de la plateforme :
     resume(a)                      # dictionnaire JSON (API / tableau de bord banque)
     pdf(donnees, "dossier.pdf")    # rapport PDF de 4 pages
 """
-from .analyse import analyser
+from .analyse import DonneesInvalides, analyser, verifier_empreinte
 from .rendu import html, pdf
 
-__all__ = ["analyser", "resume", "html", "pdf"]
+__all__ = ["analyser", "resume", "html", "pdf", "verifier_empreinte", "DonneesInvalides"]
 
 
 def resume(a: dict) -> dict:

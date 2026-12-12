@@ -29,6 +29,13 @@ dotenv.config()
 
 const { APP_EXIPRES_IN_ADMIN, APP_EXIPRES_IN_ALL, APP_ESCAPESTRING, APP_NAME } = process.env
 
+// Role hierarchy: lower role id = higher privilege (see startup.seed.ts -
+// 1=super_admin, 2=admin, 3=manager, 4=agent, 5=client). Used by
+// update()/delete() to stop a caller from acting on an account whose best
+// role outranks their own (e.g. an admin acting on a super_admin).
+// Infinity when a user has no roles at all, so they're never "superior".
+const highestPrivilegeLevel = (roles: number[]): number => roles.length ? Math.min(...roles) : Infinity;
+
 export const __controllerUsers = {
     otp: async (req: Request, res: Response, next: NextFunction) => {
         const { phone, password } = req.body;
@@ -175,10 +182,15 @@ export const __controllerUsers = {
         }
     },
     signin: async (req: Request, res: Response, next: NextFunction) => {
-        // log(APP_EXIPRES_IN_ADMIN, APP_EXIPRES_IN_ALL)
+        // This is the public e-commerce client entry point (POST /user/signin,
+        // whitelisted in middleware.cookies.ts's exludedRoutes). It
+        // intentionally accepts ANY known role - unlike /user/auth, which is
+        // reserved to staff roles [1,2,3,4] - because a staff member can also
+        // shop as a regular customer. The role check below used to re-fetch
+        // every role id from the DB and concat it with a redundant hardcoded
+        // [1,3,2,4,5], which always evaluated to true: dead weight removed,
+        // this is now an explicit no-op by design rather than an accidental one.
         const { phone, password } = req.body;
-        let allowedRoles = await Roles.findAll({ where: {}, raw: true });
-        allowedRoles = [...allowedRoles.map(r => r['id']), ...[1, 3, 2, 4, 5] as any];
 
         if (!phone || !password) {
             return Responder(res, HttpStatusCode.NotAcceptable, "This request must have at least !phone || !password");
@@ -251,11 +263,6 @@ export const __controllerUsers = {
                     if (isvalidated !== 1) {
                         await transaction.rollback();
                         return Responder(res, HttpStatusCode.NotAcceptable, "Account not validated!");
-                    }
-
-                    if (!roles.some((r: any) => allowedRoles.includes(r))) {
-                        await transaction.rollback();
-                        return Responder(res, HttpStatusCode.Unauthorized, "You don't have right access, please contact the system admin! roles attributions fail");
                     }
 
                     Middleware.onSignin({
@@ -687,7 +694,12 @@ export const __controllerUsers = {
                                                     phone: user && user['phone'],
                                                     uuid: user && user['uuid'],
                                                     __id: user && user['id'],
-                                                    roles: role
+                                                    // SECURITY: this used to sign `role` (the endpoint's allowed-role
+                                                    // allowlist [1,3,2,4]) instead of `roles` (this user's actual DB
+                                                    // roles), so EVERY login via this endpoint - used by both the
+                                                    // admin frontend and the POS app - minted a token claiming
+                                                    // super_admin+admin+manager+agent regardless of the real role.
+                                                    roles
                                                 }
                                             },
                                                 async (reject: string, token: string) => {
@@ -900,6 +912,25 @@ export const __controllerUsers = {
           // Client UUID for offline idempotence
           client_uuid
         } = req.body;
+
+        // SECURITY: idroles used to be forwarded straight to
+        // Services.addRoleToUser with no check on the CALLER's own roles,
+        // so any authenticated user (any role) could create an account -
+        // or attach a role to one - with idroles:[1] and mint themselves
+        // a super_admin. /user/register and /user/add both use this handler.
+        const { currentuser } = req as any;
+        const callerRoles: number[] = currentuser?.roles || [];
+        const requestedRoles: number[] = Array.isArray(idroles)
+            ? idroles.map((r: any) => parseInt(r))
+            : (idroles !== undefined && idroles !== null ? [parseInt(idroles)] : []);
+
+        if (requestedRoles.some(r => [1, 2].includes(r)) && !callerRoles.includes(1)) {
+            return Responder(res, HttpStatusCode.Forbidden, "Seul un super-administrateur peut attribuer le rôle super_admin ou admin.");
+        }
+        if (requestedRoles.length > 0 && !callerRoles.some(r => [1, 2, 3].includes(r))) {
+            return Responder(res, HttpStatusCode.Forbidden, "Vous n'avez pas le droit de créer un compte avec ce rôle.");
+        }
+
         const transaction = await connect.transaction();
 
         try {
@@ -1126,6 +1157,15 @@ export const __controllerUsers = {
     validate: async (req: Request, res: Response, next: NextFunction) => {
         let { iduser } = req.params;
         if (!iduser) return Responder(res, HttpStatusCode.NotAcceptable, "This request must have at least iduser as paramter !")
+
+        // SECURITY: no role check previously - any authenticated user
+        // (any role) could approve/activate any pending account, bypassing
+        // the intended admin-approval gate.
+        const { currentuser } = req as any;
+        const callerRoles: number[] = currentuser?.roles || [];
+        if (!callerRoles.some(r => [1, 2, 3].includes(r))) {
+            return Responder(res, HttpStatusCode.Forbidden, "Seuls les administrateurs peuvent valider un compte.");
+        }
         try {
             const transaction = await connect.transaction();
 
@@ -1655,6 +1695,24 @@ export const __controllerUsers = {
         const { iduser } = req.params
         if (!iduser) return Responder(res, HttpStatusCode.NotAcceptable, "This request must have at least iduser as param !")
         if (Object.keys(req.body).length <= 0) return Responder(res, HttpStatusCode.NotAcceptable, "The should not be empty")
+
+        // SECURITY: this had no ownership/role check at all - any
+        // authenticated user (any role) could edit ANY other user's
+        // profile just by changing :iduser (IDOR). Only the account owner,
+        // or a super_admin/admin acting on an EQUAL-OR-LOWER privilege
+        // account, may update it. manager (role 3) keeps activation rights
+        // via validate() only - it is NOT in canManageOthers here, so it
+        // cannot edit other users' fields (nor their roles - roles aren't
+        // even a Users column, they live in Hasroles and are only ever
+        // touched via Services.addRoleToUser, which has its own guard).
+        const { currentuser } = req as any;
+        const callerRoles: number[] = currentuser?.roles || [];
+        const isSelf = parseInt(iduser) === currentuser?.__id;
+        const canManageOthers = callerRoles.some(r => [1, 2].includes(r));
+        if (!isSelf && !canManageOthers) {
+            return Responder(res, HttpStatusCode.Forbidden, "Vous ne pouvez modifier que votre propre compte.");
+        }
+
         if (req.body.hasOwnProperty("password")) delete req.body.password;
         if (req.body.hasOwnProperty("phone")) req.body.phone = fillphone({ phone: req.body.phone as string })
         const _ = req.body as any;
@@ -1664,10 +1722,19 @@ export const __controllerUsers = {
             Users.findOne({
                 where: {
                     id: parseInt(iduser)
-                }
+                },
+                include: [{ model: Roles, required: false, attributes: ['id'] }]
             })
                 .then(U => {
                     if (U instanceof Users) {
+                        if (!isSelf) {
+                            const targetRoles = ((U.toJSON() as any).__tbl_ecom_roles || []).map((r: any) => r.id);
+                            // Hierarchy: a caller cannot act on an account with a STRICTLY
+                            // higher privilege level than their own best role (lower role id = higher privilege).
+                            if (highestPrivilegeLevel(callerRoles) > highestPrivilegeLevel(targetRoles)) {
+                                return Responder(res, HttpStatusCode.Forbidden, "Vous ne pouvez pas modifier un compte de niveau supérieur au vôtre.");
+                            }
+                        }
                         U.update({
                             ..._
                         })
@@ -1685,8 +1752,23 @@ export const __controllerUsers = {
         const { iduser } = req.params;
         const transaction = null //await connect.transaction();
 
+        // SECURITY: same IDOR as update() - no check at all previously,
+        // so any authenticated user (any role) could delete ANY other
+        // account, including a super_admin's. Same rule as update(): self,
+        // or super_admin/admin acting on an equal-or-lower privilege
+        // account. manager (role 3) is intentionally excluded - it only
+        // gets activation rights via validate().
+        const { currentuser } = req as any;
+        const callerRoles: number[] = currentuser?.roles || [];
+        const isSelf = parseInt(iduser) === currentuser?.__id;
+        const canManageOthers = callerRoles.some(r => [1, 2].includes(r));
+        if (!isSelf && !canManageOthers) {
+            return Responder(res, HttpStatusCode.Forbidden, "Vous ne pouvez supprimer que votre propre compte.");
+        }
+
         try {
             const user = await Users.findOne({
+                include: [{ model: Roles, required: false, attributes: ['id'] }],
                 where: {
                     id: parseInt(iduser)
                 },
@@ -1694,7 +1776,14 @@ export const __controllerUsers = {
             });
 
             if (user instanceof Users) {
-                const { id } = user.toJSON() as any
+                const targetJson = user.toJSON() as any;
+                const { id } = targetJson;
+                if (!isSelf) {
+                    const targetRoles = (targetJson.__tbl_ecom_roles || []).map((r: any) => r.id);
+                    if (highestPrivilegeLevel(callerRoles) > highestPrivilegeLevel(targetRoles)) {
+                        return Responder(res, HttpStatusCode.Forbidden, "Vous ne pouvez pas supprimer un compte de niveau supérieur au vôtre.");
+                    }
+                }
                 await Hasroles.destroy({
                     transaction,
                     where: {

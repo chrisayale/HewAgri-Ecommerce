@@ -147,9 +147,7 @@ export interface IHasproducts extends globalInterface {
 export interface IHistoriesstock extends globalInterface {
     // id_membres: number[],
     // qte_critique?: number,
-    // prix_unitaire: number,
     // prix_plus_commission: number,
-    // currency: string,
     // tva: number,
     date_production: string,
     qte: number,
@@ -158,7 +156,12 @@ export interface IHistoriesstock extends globalInterface {
     TblEcomUnitesmesureId: number,
     TblEcomUserId: number,
     TblEcomStockId: number,
-    TblEcomCooperativeId: number
+    TblEcomCooperativeId: number,
+    // Prix réel à la date de CETTE livraison (jamais rétrofabriqué pour les
+    // lignes créées avant ce champ - elles restent null, pas approximées).
+    prix_unitaire?: number | null,
+    currency?: string | null,
+    montant_cdf?: number | null
 }
 export interface IMembershasrechargedstock extends globalInterface {
     TblEcomUserId: number,
@@ -188,7 +191,14 @@ export interface ICredits extends globalInterface {
     periode_remboursement: number,
     status: number,
     createdat: string,
-    created_at: string
+    created_at: string,
+    // Historique de remboursement (distinct du statut d'approbation `status`
+    // ci-dessus) : alimente credits_anterieurs côté kivugreen_rapport_credit.
+    statut_remboursement?: 'en_cours' | 'solde' | 'defaut' | null,
+    date_validation?: string | null,
+    date_echeance?: string | null,
+    date_remboursement_effectif?: string | null,
+    retard_max_jours?: number
 }
 
 export interface ITerritoires extends globalInterface {

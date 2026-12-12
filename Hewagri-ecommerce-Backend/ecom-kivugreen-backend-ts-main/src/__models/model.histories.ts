@@ -63,6 +63,23 @@ export const Historiquesmembersstocks = connect.define<IHistoriesstocks>('__tbl_
             key: 'id'
         }
     },
+    // Prix réel à la date de CETTE livraison (voir controller.stocks.in()).
+    // Reste null pour les lignes créées avant l'ajout de ce champ : le
+    // prix historique de ces livraisons-là n'est pas récupérable et ne
+    // doit jamais être rétrofabriqué depuis le prix courant.
+    prix_unitaire: {
+        type: DataTypes.FLOAT,
+        allowNull: true
+    },
+    currency: {
+        type: DataTypes.STRING,
+        allowNull: true
+    },
+    montant_cdf: {
+        // qte * prix_unitaire, déjà converti en CDF si la livraison était en USD.
+        type: DataTypes.FLOAT,
+        allowNull: true
+    },
     createdAt: {
         type: DataTypes.DATE,
         defaultValue: new Date() || now({ options: {} }),

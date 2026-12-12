@@ -11,7 +11,7 @@ from pathlib import Path
 RACINE = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(RACINE))
 
-from kivugreen_rapport import analyser  # noqa: E402
+from kivugreen_rapport import DonneesInvalides, analyser, verifier_empreinte  # noqa: E402
 
 
 def charger(nom):
@@ -84,6 +84,54 @@ def test_empreinte_change_si_donnees_modifiees():
     e1 = analyser(d)["empreinte"]
     d["saisons"][0]["ventes_cdf"] += 1
     assert analyser(d)["empreinte"] != e1
+
+
+def test_verifier_empreinte_detecte_une_alteration():
+    d = charger("membre_pascaline.json")
+    e1 = analyser(d)["empreinte"]
+    assert verifier_empreinte(d, e1) is True
+    d["demande"]["montant_cdf"] += 1  # altération après émission
+    assert verifier_empreinte(d, e1) is False
+
+
+def test_validation_champ_type_manquant():
+    d = charger("membre_pascaline.json")
+    del d["type"]
+    try:
+        analyser(d)
+        assert False, "DonneesInvalides attendue"
+    except DonneesInvalides as e:
+        assert "type" in str(e)
+
+
+def test_validation_champ_demande_manquant():
+    d = charger("cooperative_wa_mama.json")
+    del d["demande"]
+    try:
+        analyser(d)
+        assert False, "DonneesInvalides attendue"
+    except DonneesInvalides as e:
+        assert "demande" in str(e)
+
+
+def test_validation_echeances_vides():
+    d = charger("membre_pascaline.json")
+    d["demande"]["echeances"] = []
+    try:
+        analyser(d)
+        assert False, "DonneesInvalides attendue"
+    except DonneesInvalides as e:
+        assert "echeances" in str(e)
+
+
+def test_validation_date_anciennete_manquante():
+    d = charger("cooperative_wa_mama.json")
+    del d["cooperative"]["date_creation"]
+    try:
+        analyser(d)
+        assert False, "DonneesInvalides attendue"
+    except DonneesInvalides as e:
+        assert "date_creation" in str(e)
 
 
 if __name__ == "__main__":

@@ -11,6 +11,12 @@ const { APP_APAPPACCESKEY: APPAPIKEY, APP_COOKIESNAME: APPCOOKIESNAME } = proces
 if (!APPAPIKEY || !APPCOOKIESNAME)
     throw Error("The variables APPAPIKEY or APPCOOKIESNAME is not defined in environement variable !")
 
+// SECURITY: "/users/user/refreshtoken" (and its /api/ variant below) used to
+// be whitelisted here even though no such route exists in routes.users.ts -
+// dead entries removed. There is currently no refresh-token endpoint at all
+// (see controller.users.ts auth()/signin() for the actual expiresIn values);
+// implementing one is a separate product/architecture decision, not a bug
+// fix - re-add the whitelist entry ONLY alongside a real, reviewed handler.
 export const exludedRoutes: string[] = [
     "/categories/list",
     "/produits/list",
@@ -20,7 +26,6 @@ export const exludedRoutes: string[] = [
     "/configurations/get",
     "/users/user/recoverypassword",
     "/users/user/resendcode",
-    "/users/user/refreshtoken",
     "/villages/byterritory",
     // "/user/changepassword",
     "/users/user/signin",
@@ -48,7 +53,6 @@ export const exludedRoutes: string[] = [
     "/api/configurations/get",
     "/api/users/user/recoverypassword",
     "/api/users/user/resendcode",
-    "/api/users/user/refreshtoken",
     "/api/villages/byterritory",
     "/api/users/user/signin",
     "/api/services/carousels",
@@ -81,6 +85,29 @@ export const isMarketplaceRoute = ({ route }: { route: string }) => {
 
 export const tries = 3;
 
+// JWT lifetime & revocation - current state, for anyone reviewing this:
+//
+// - `expiresIn` is passed in by each caller in controller.users.ts, not set
+//   here. Admin/POS logins (auth, authbank, recoverypassword, verify) use
+//   APP_EXIPRES_IN_ADMIN, falling back to '45m'. The e-commerce client
+//   signin() uses APP_EXIPRES_IN_ALL, falling back to '45d'. Neither env
+//   var is actually defined in .env / .env.production.example (only the
+//   unrelated, unread `JWT_EXPIRES_IN="7d"` is), so in practice EVERY token
+//   today uses the hardcoded fallback, regardless of what's configured.
+//   -> PRODUCT/INFRA DECISION NEEDED: is the 45min/45day asymmetry
+//      intentional (short-lived staff sessions vs. long-lived customer
+//      convenience)? If so, set APP_EXIPRES_IN_ADMIN/APP_EXIPRES_IN_ALL
+//      explicitly per environment; `JWT_EXPIRES_IN` should then be removed
+//      or wired in, not left orphaned.
+// - There is NO server-side revocation/blacklist and no refresh-token
+//   endpoint (see exludedRoutes above: the old refreshtoken whitelist entry
+//   was removed as dead - nothing implements it). A leaked/stolen token
+//   stays valid for its full lifetime; the only way to invalidate sessions
+//   early is to rotate APP_APAPPACCESKEY (which invalidates ALL tokens at
+//   once, not just one user's).
+//   -> PRODUCT/INFRA DECISION NEEDED: acceptable as-is, or does this need a
+//      per-user/per-token revocation mechanism (e.g. a token version or
+//      jti blacklist checked in onVerify/onDecodeJWT)?
 export const optionsSignin: any = {
     // expiresIn: '14h',
     jwtid: '993'.toString()

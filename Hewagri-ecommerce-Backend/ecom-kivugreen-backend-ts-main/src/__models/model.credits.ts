@@ -44,6 +44,43 @@ export const Credits = connect.define<Credit>('__tbl_ecom_credits', {
         type: DataTypes.DATE,
         defaultValue: new Date() || now({ options: {} }),
         allowNull: true
+    },
+
+    // --- Historique de remboursement -------------------------------------
+    // Distinct de `status` ci-dessus (qui ne décrit que le workflow
+    // d'approbation : en attente/validé/en examen/rejeté). Ces champs
+    // décrivent ce qui se passe APRÈS validation : le crédit est-il
+    // remboursé, en cours, ou en défaut - c'est le critère le plus lourd
+    // (30 %) du modèle de score dans kivugreen_rapport_credit, qui n'avait
+    // aucune donnée pour l'alimenter avant.
+    statut_remboursement: {
+        type: DataTypes.ENUM('en_cours', 'solde', 'defaut'),
+        allowNull: true,
+        defaultValue: null // null tant que le crédit n'est pas validé
+    },
+    date_validation: {
+        // Date à laquelle la banque (type_credit='cooperative') ou la
+        // coopérative (type_credit='member') a validé la demande - ancre le
+        // calcul de date_echeance. Distinct de created_at (date de la demande).
+        type: DataTypes.DATE,
+        allowNull: true
+    },
+    date_echeance: {
+        // Calculée automatiquement à la validation : date_validation + periode_remboursement mois.
+        type: DataTypes.DATE,
+        allowNull: true
+    },
+    date_remboursement_effectif: {
+        // Renseignée quand statut_remboursement passe à 'solde'.
+        type: DataTypes.DATE,
+        allowNull: true
+    },
+    retard_max_jours: {
+        // Retard maximal observé sur ce crédit, en jours. Monotone croissant
+        // (ne diminue jamais) - voir controller.credits.updateRemboursement.
+        type: DataTypes.INTEGER,
+        allowNull: true,
+        defaultValue: 0
     }
 
 }, { paranoid: true, timestamps: false, freezeTableName: true });

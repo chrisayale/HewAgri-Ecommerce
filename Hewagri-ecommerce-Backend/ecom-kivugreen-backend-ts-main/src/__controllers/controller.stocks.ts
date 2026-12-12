@@ -420,25 +420,8 @@ export const __controllerStocks = {
                             transaction,
                         });
 
-                        if (created) {
-                            await Historiquesmembersstocks.create(
-                                {
-                                    TblEcomUserId: id_member,
-                                    qte,
-                                    date_production: asdate_production,
-                                    TblEcomCategoryId: id_category,
-                                    TblEcomCooperativeId: id_cooperative,
-                                    TblEcomProduitId: id_produit,
-                                    TblEcomStockId: asstockid || 0,
-                                    TblEcomUnitesmesureId: id_unity,
-                                },
-                                { transaction }
-                            );
-
-                            treated.push({...item, total_price: value, produit, unity });
-
-                        } else {
-                            // Mise à jour des quantités
+                        if (!created) {
+                            // Mise à jour des quantités (stock agrégé par produit/coopérative)
                             const { qte: currentQte } = createdItem.toJSON();
                             await createdItem.update(
                                 {
@@ -446,9 +429,36 @@ export const __controllerStocks = {
                                 },
                                 { transaction }
                             );
-
-                            treated.push({...item, total_price: value, produit, unity});
                         }
+
+                        // DATA INTEGRITY FIX: une ligne d'historique n'était créée
+                        // auparavant QUE lors de la toute première livraison d'un
+                        // produit pour une coopérative (dans le `if (created)`
+                        // ci-dessus) - toutes les livraisons suivantes (le cas
+                        // normal pour des récoltes récurrentes à chaque saison)
+                        // n'étaient jamais tracées individuellement, seulement
+                        // cumulées dans Hasproducts.qte. Créée désormais à CHAQUE
+                        // livraison, avec le prix réel de CETTE transaction
+                        // (jamais rétrofabriqué pour les lignes déjà existantes).
+                        const montant_cdf = currency === 'CDF' ? qte * prix_unitaire : qte * prix_unitaire * taux_change;
+                        await Historiquesmembersstocks.create(
+                            {
+                                TblEcomUserId: id_member,
+                                qte,
+                                date_production: asdate_production,
+                                TblEcomCategoryId: id_category,
+                                TblEcomCooperativeId: id_cooperative,
+                                TblEcomProduitId: id_produit,
+                                TblEcomStockId: asstockid || 0,
+                                TblEcomUnitesmesureId: id_unity,
+                                prix_unitaire,
+                                currency,
+                                montant_cdf,
+                            },
+                            { transaction }
+                        );
+
+                        treated.push({...item, total_price: value, produit, unity});
                     } catch (error) {
                         console.error("Error processing item:", item, error);
                         notTreated.push(item);

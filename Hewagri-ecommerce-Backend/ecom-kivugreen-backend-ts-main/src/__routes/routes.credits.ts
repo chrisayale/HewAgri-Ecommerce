@@ -1,6 +1,7 @@
 import { creditModelValidator, onValidate } from "../__middlewares/middleware.datavalidator"
 import { cooperativeIsolation } from "../__middlewares/middleware.cooperativeIsolation"
 import { __controllersCredits } from "../__controllers/controller.credits"
+import { __controllersDossiersCredit } from "../__controllers/controller.dossierscredit"
 import express from "express"
 
 export const __routesCredits = express.Router()
@@ -20,3 +21,18 @@ __routesCredits.get("/bycooperative/:id_cooperative/:status", cooperativeIsolati
 __routesCredits.get("/bycooperative/:id_cooperative", cooperativeIsolation.ownCooperativeParam(), __controllersCredits.listbycooperative)
 __routesCredits.put("/credit/:idcredit", cooperativeIsolation.resource('Credits'), __controllersCredits.update)
 __routesCredits.delete("/credit/:idcredit", cooperativeIsolation.resource('Credits'), __controllersCredits.delete)
+// NOTE: pas de middleware d'isolation générique ici non plus - l'autorisation
+// dépend de type_credit (banque vs coopérative), gérée dans le contrôleur
+// comme validate()/changestatus() ci-dessus.
+__routesCredits.put("/credit/:idcredit/remboursement", __controllersCredits.updateRemboursement)
+
+// Mapping DB -> dossier de crédit (bloc credits_anterieurs uniquement -
+// voir helper.dossierscredit.ts). Réutilise les middlewares d'isolation
+// déjà en place pour /stocks et /members.
+__routesCredits.get("/historique/membre/:id_membre", cooperativeIsolation.memberByUserId(), __controllersCredits.dossierCreditsAnterieursMembre)
+__routesCredits.get("/historique/cooperative/:id_cooperative", cooperativeIsolation.ownCooperativeParam(), __controllersCredits.dossierCreditsAnterieursCooperative)
+
+// Brouillon de dossier complet (profil membre) - voir controller.dossierscredit.ts.
+// Même middleware d'isolation que ci-dessus : seul le membre lui-même, un
+// responsable de sa coopérative, ou un super_admin peut le consulter.
+__routesCredits.get("/dossier/membre/:id_membre", cooperativeIsolation.memberByUserId(), __controllersDossiersCredit.brouillonMembre)

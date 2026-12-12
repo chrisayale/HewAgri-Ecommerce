@@ -11,7 +11,7 @@ import json
 import sys
 from pathlib import Path
 
-from kivugreen_rapport import analyser, html, pdf, resume
+from kivugreen_rapport import DonneesInvalides, analyser, html, pdf, resume
 
 # BUG FIX : sur Windows, le terminal (PowerShell/cmd.exe) n'utilise pas
 # l'UTF-8 par défaut (encodage cp1252) mais les messages ci-dessous
@@ -35,7 +35,19 @@ def main() -> int:
 
     src = Path(args.donnees)
     donnees = json.loads(src.read_text(encoding="utf-8"))
-    sortie = Path(args.sortie or f"sortie/{donnees['reference']}.{args.format}")
+
+    # Garde-fou : un dossier marqué "demo" (données fictives) ne doit jamais
+    # être transmis par erreur à une institution financière. Le filigrane
+    # est déjà posé dans le PDF/HTML (voir templates/) ; cet avertissement
+    # couvre aussi les exports JSON, où il n'y a pas de filigrane visible.
+    if donnees.get("demo"):
+        print("ATTENTION : dossier DÉMO (données fictives) - ne pas transmettre à une institution financière.",
+              file=sys.stderr)
+
+    try:
+        sortie = Path(args.sortie or f"sortie/{donnees['reference']}.{args.format}")
+    except KeyError:
+        raise DonneesInvalides("Champ obligatoire manquant : 'reference'.")
     sortie.parent.mkdir(parents=True, exist_ok=True)
 
     if args.format == "json":
@@ -53,4 +65,15 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    try:
+        sys.exit(main())
+    except DonneesInvalides as e:
+        # Message clair plutôt qu'une trace Python brute : ce script est
+        # aussi appelé sur des données assemblées automatiquement depuis la
+        # base (mapping à construire côté plateforme), pas seulement sur les
+        # fichiers d'exemple relus à la main.
+        print(f"Dossier invalide : {e}", file=sys.stderr)
+        sys.exit(2)
+    except json.JSONDecodeError as e:
+        print(f"Fichier JSON illisible : {e}", file=sys.stderr)
+        sys.exit(2)
