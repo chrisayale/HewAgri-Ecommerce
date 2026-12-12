@@ -19,6 +19,8 @@ jest.mock('../../__models/model.parcelles', () => ({ Parcelles: mockModel() }));
 jest.mock('../../__models/model.credits', () => ({ Credits: mockModel() }));
 jest.mock('../../__models/model.histories', () => ({ Historiquesmembersstocks: mockModel() }));
 jest.mock('../../__models/model.configs', () => ({ Configs: mockModel() }));
+jest.mock('../../__models/model.cooperatives', () => ({ Cooperatives: mockModel() }));
+jest.mock('../../__models/model.commandes', () => ({ Commandes: mockModel() }));
 
 import { __controllersDossiersCredit } from '../controller.dossierscredit';
 import { Users } from '../../__models/model.users';
@@ -27,6 +29,8 @@ import { Parcelles } from '../../__models/model.parcelles';
 import { Credits } from '../../__models/model.credits';
 import { Historiquesmembersstocks } from '../../__models/model.histories';
 import { Configs } from '../../__models/model.configs';
+import { Cooperatives } from '../../__models/model.cooperatives';
+import { Commandes } from '../../__models/model.commandes';
 
 function mockRes(): Response {
   const res: any = {};
@@ -161,6 +165,71 @@ describe('controller.dossierscredit.indicateursCooperative', () => {
 
     const d = (res.json as jest.Mock).mock.calls[0][0].data;
     expect(d.taux_remboursement_interne_pct).toBeNull();
+    expect(d._a_completer.some((x: string) => x.includes('taux_remboursement_interne_pct'))).toBe(true);
+  });
+});
+
+describe('controller.dossierscredit.brouillonCooperative', () => {
+  beforeEach(() => {
+    ((Cooperatives as any).findOne as jest.Mock).mockReset();
+    ((Commandes as any).findAll as jest.Mock).mockReset().mockResolvedValue([]);
+    ((Credits as any).findAll as jest.Mock).mockReset().mockResolvedValue([]);
+    ((Hasmembers as any).findAll as jest.Mock).mockReset().mockResolvedValue([]);
+    ((Users as any).findAll as jest.Mock).mockReset().mockResolvedValue([]);
+    ((Configs as any).findOne as jest.Mock).mockReset().mockResolvedValue(row({ taux_change: 2800 }, Configs));
+  });
+
+  it('404s when the cooperative does not exist', async () => {
+    ((Cooperatives as any).findOne as jest.Mock).mockResolvedValue(null);
+    const req = { params: { id_cooperative: '999' } } as unknown as Request;
+    const res = mockRes();
+
+    await __controllersDossiersCredit.brouillonCooperative(req, res);
+
+    expect(res.status).toHaveBeenCalledWith(404);
+  });
+
+  it('assembles identity, real season sales, credits_anterieurs and governance indicators, flagging the rest', async () => {
+    ((Cooperatives as any).findOne as jest.Mock).mockResolvedValue(row({
+      cooperative: 'Coop Wa Mama', sigle: 'CWM', isformel: 1,
+    }, Cooperatives));
+    ((Commandes as any).findAll as jest.Mock).mockResolvedValue([
+      row({ date: '2025-09-10', prix_total: 1000, state: 4 }, Commandes),
+    ]);
+    ((Credits as any).findAll as jest.Mock)
+      .mockResolvedValueOnce([row({ status: 1, statut_remboursement: 'solde', date_validation: '2024-01-01' }, Credits)]) // type_credit='cooperative'
+      .mockResolvedValueOnce([row({ statut_remboursement: 'solde' }, Credits)]); // type_credit='member'
+    ((Hasmembers as any).findAll as jest.Mock).mockResolvedValue([row({ TblEcomUserId: 1 }, Hasmembers)]);
+    ((Users as any).findAll as jest.Mock).mockResolvedValue([row({ sexe: 'F' }, Users)]);
+
+    const req = { params: { id_cooperative: '5' } } as unknown as Request;
+    const res = mockRes();
+    await __controllersDossiersCredit.brouillonCooperative(req, res);
+
+    expect(res.status).toHaveBeenCalledWith(200);
+    const d = (res.json as jest.Mock).mock.calls[0][0].data;
+    expect(d.type).toBe('cooperative');
+    expect(d.cooperative.cooperative).toBe('Coop Wa Mama');
+    expect(d.cooperative.membres_actifs).toBe(1);
+    expect(d.cooperative.femmes).toBe(1);
+    expect(d.cooperative.taux_remboursement_interne_pct).toBe(100);
+    expect(d.saisons).toEqual([{ code: 'A', annee: 2025, ventes_cdf: 1000, ventes_verifiees_pct: 100 }]);
+    expect(d.credits_anterieurs).toEqual([{ annee: 2024, statut: 'solde', retard_max_jours: 0 }]);
+    expect(d.pieces_disponibles.agrement_verifie).toBe(false);
+    expect(d._a_completer).toContain('cooperative.date_creation');
+    expect(d._a_completer.some((x: string) => x.includes('taux_remboursement_interne_pct'))).toBe(false);
+  });
+
+  it('flags saisons and taux_remboursement_interne_pct as missing when there is no data yet', async () => {
+    ((Cooperatives as any).findOne as jest.Mock).mockResolvedValue(row({ cooperative: 'Nouvelle Coop' }, Cooperatives));
+
+    const req = { params: { id_cooperative: '5' } } as unknown as Request;
+    const res = mockRes();
+    await __controllersDossiersCredit.brouillonCooperative(req, res);
+
+    const d = (res.json as jest.Mock).mock.calls[0][0].data;
+    expect(d.cooperative.taux_remboursement_interne_pct).toBeNull();
+    expect(d._a_completer.some((x: string) => x.includes('saisons'))).toBe(true);
     expect(d._a_completer.some((x: string) => x.includes('taux_remboursement_interne_pct'))).toBe(true);
   });
 });

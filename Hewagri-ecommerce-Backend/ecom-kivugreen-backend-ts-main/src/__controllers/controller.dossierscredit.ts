@@ -16,7 +16,9 @@ import { Parcelles } from "../__models/model.parcelles";
 import { Credits } from "../__models/model.credits";
 import { Historiquesmembersstocks } from "../__models/model.histories";
 import { Configs } from "../__models/model.configs";
-import { mapCreditsAnterieurs, agregerSaisonsMembre, calculerCompositionCooperative, calculerTauxRemboursementInterne } from "../__helpers/helper.dossierscredit";
+import { Cooperatives } from "../__models/model.cooperatives";
+import { Commandes } from "../__models/model.commandes";
+import { mapCreditsAnterieurs, agregerSaisonsMembre, agregerSaisonsCooperative, calculerCompositionCooperative, calculerTauxRemboursementInterne } from "../__helpers/helper.dossierscredit";
 
 export const __controllersDossiersCredit = {
     brouillonMembre: async (req: Request, res: Response) => {
@@ -143,6 +145,95 @@ export const __controllersDossiersCredit = {
                 ...composition,
                 _a_completer,
             })
+        } catch (error) {
+            return Responder(res, HttpStatusCode.InternalServerError, error)
+        }
+    },
+
+    /**
+     * Même logique que brouillonMembre, côté coopérative. Contrairement au
+     * membre, les ventes (Commandes) ont déjà un prix réel figé par
+     * transaction - aucune incertitude de prix à signaler ici. En revanche
+     * la gouvernance (date_creation, AG, comité, audit...) n'a toujours
+     * aucune donnée source : listée dans `_a_completer`, jamais fabriquée.
+     */
+    brouillonCooperative: async (req: Request, res: Response) => {
+        const { id_cooperative } = req.params as any
+        if (!id_cooperative) return Responder(res, HttpStatusCode.NotAcceptable, "This request must have at least id_cooperative !")
+        try {
+            const coop = await Cooperatives.findOne({ where: { id: id_cooperative } })
+            if (!(coop instanceof Cooperatives)) {
+                return Responder(res, HttpStatusCode.NotFound, `Coopérative avec id:::${id_cooperative} introuvable !`)
+            }
+            const cooperative = coop.toJSON() as any
+
+            const [commandesRows, creditsCoopRows, creditsMembreRows, hasmembersRows, configs] = await Promise.all([
+                Commandes.findAll({ where: { id_cooperative } }),
+                Credits.findAll({ where: { id_cooperative, type_credit: 'cooperative' }, order: [['id', 'ASC']] }),
+                Credits.findAll({ where: { id_cooperative, type_credit: 'member' } }),
+                Hasmembers.findAll({ where: { TblEcomCooperativeId: id_cooperative } }),
+                Configs.findOne({ where: { id: 1 } }),
+            ])
+
+            const userIds = hasmembersRows.map(h => (h.toJSON() as any).TblEcomUserId).filter(Boolean)
+            const usersRows = userIds.length ? await Users.findAll({ where: { id: userIds }, attributes: ['id', 'sexe'] }) : []
+
+            const taux_usd_cdf = configs instanceof Configs ? (configs.toJSON() as any).taux_change : undefined
+            const saisons = agregerSaisonsCooperative(commandesRows.map(c => c.toJSON() as any))
+            const credits_anterieurs = mapCreditsAnterieurs(creditsCoopRows.map(c => c.toJSON() as any))
+            const taux_remboursement_interne_pct = calculerTauxRemboursementInterne(creditsMembreRows.map(c => c.toJSON() as any))
+            const composition = calculerCompositionCooperative(usersRows.map(u => u.toJSON() as any))
+
+            const _a_completer: string[] = [
+                'cooperative.date_creation', 'cooperative.derniere_assemblee', 'cooperative.comite_membres',
+                'cooperative.comptabilite_tenue', 'pieces_disponibles.etats_financiers_audites', 'pieces_disponibles.assurance_recolte',
+                'pieces_disponibles.agrement_verifie (isformel est une déclaration, pas une vérification documentaire)',
+                'demande.montant_cdf', 'demande.echeances', 'demande.taux_cout_total',
+                'garanties', 'engagements', 'risques', 'pieces_jointes', 'consentement', 'signataires', 'institution', 'lieu_emission',
+            ]
+            if (saisons.length === 0) {
+                _a_completer.push('saisons (aucune commande enregistrée pour cette coopérative)')
+            }
+            if (taux_remboursement_interne_pct === null) {
+                _a_completer.push('cooperative.taux_remboursement_interne_pct (aucun crédit membre encore clôturé)')
+            }
+
+            const dossier = {
+                type: 'cooperative',
+                reference: `BROUILLON-COOP-${id_cooperative}`,
+                date_emission: new Date().toISOString().slice(0, 10),
+                lieu_emission: null,
+                taux_usd_cdf,
+                demo: false,
+                institution: null,
+                cooperative: {
+                    cooperative: cooperative.cooperative,
+                    sigle: cooperative.sigle,
+                    adresse: cooperative.adresse,
+                    phone: cooperative.phone,
+                    email: cooperative.email,
+                    num_enregistrement: cooperative.num_enregistrement,
+                    membres_actifs: composition.membres_actifs,
+                    femmes: composition.femmes,
+                    taux_remboursement_interne_pct,
+                },
+                saisons,
+                credits_anterieurs,
+                pieces_disponibles: {
+                    // isformel est une déclaration en base, pas une vérification
+                    // documentaire à part - traité comme une déclaration, pas une
+                    // preuve d'agrément vérifié.
+                    agrement_verifie: false,
+                },
+                demande: {},
+                garanties: [],
+                engagements: [],
+                risques: [],
+                pieces_jointes: [],
+                _a_completer,
+            }
+
+            return Responder(res, HttpStatusCode.Ok, dossier)
         } catch (error) {
             return Responder(res, HttpStatusCode.InternalServerError, error)
         }

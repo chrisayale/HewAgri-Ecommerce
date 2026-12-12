@@ -150,3 +150,46 @@ export function calculerTauxRemboursementInterne(credits: Array<Pick<CreditSourc
     const soldes = clotures.filter((c) => c.statut_remboursement === 'solde').length;
     return Math.round((soldes / clotures.length) * 1000) / 10;
 }
+
+// --- Saisons - profil coopérative ----------------------------------------
+// Contrairement aux livraisons des membres (voir plus haut), Commandes
+// (ventes marketplace de la coopérative) a DÉJÀ un prix réel figé par
+// transaction (prix_total, jamais rétroactif) - pas de champ "prix inconnu"
+// à gérer ici, aucune approximation nécessaire.
+
+export interface CommandeSource {
+    date: string | Date; // createdAt de la commande
+    prix_total: number;
+    // 0: non payée, 1: annulée, 2: en livraison, 3: possibilité livraison, 4: livrée
+    state: number;
+}
+
+export interface SaisonCooperativeAgregat {
+    code: CodeSaison;
+    annee: number;
+    ventes_cdf: number;
+    // % de la VALEUR des ventes de la saison effectivement livrées (state=4),
+    // pas une estimation - une commande non livrée n'est pas une vente conclue.
+    ventes_verifiees_pct: number;
+}
+
+export function agregerSaisonsCooperative(commandes: CommandeSource[]): SaisonCooperativeAgregat[] {
+    const buckets = new Map<string, { code: CodeSaison; annee: number; total: number; verifie: number }>();
+    for (const c of commandes) {
+        const { code, annee } = determinerSaison(new Date(c.date));
+        const cle = `${annee}-${code}`;
+        if (!buckets.has(cle)) buckets.set(cle, { code, annee, total: 0, verifie: 0 });
+        const b = buckets.get(cle) as { code: CodeSaison; annee: number; total: number; verifie: number };
+        const montant = c.prix_total || 0;
+        b.total += montant;
+        if (c.state === 4) b.verifie += montant;
+    }
+    return Array.from(buckets.values())
+        .map((b) => ({
+            code: b.code,
+            annee: b.annee,
+            ventes_cdf: b.total,
+            ventes_verifiees_pct: b.total > 0 ? Math.round((b.verifie / b.total) * 1000) / 10 : 0,
+        }))
+        .sort((a, b) => a.annee - b.annee || a.code.localeCompare(b.code));
+}

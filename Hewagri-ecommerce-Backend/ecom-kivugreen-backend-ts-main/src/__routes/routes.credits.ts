@@ -40,3 +40,4 @@ __routesCredits.get("/gouvernance/cooperative/:id_cooperative", cooperativeIsola
 // Même middleware d'isolation que ci-dessus : seul le membre lui-même, un
 // responsable de sa coopérative, ou un super_admin peut le consulter.
 __routesCredits.get("/dossier/membre/:id_membre", cooperativeIsolation.memberByUserId(), __controllersDossiersCredit.brouillonMembre)
+__routesCredits.get("/dossier/cooperative/:id_cooperative", cooperativeIsolation.ownCooperativeParam(), __controllersDossiersCredit.brouillonCooperative)

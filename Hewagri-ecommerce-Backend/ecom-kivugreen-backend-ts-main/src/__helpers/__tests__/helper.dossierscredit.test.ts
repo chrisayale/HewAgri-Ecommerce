@@ -1,4 +1,4 @@
-import { mapCreditsAnterieurs, determinerSaison, agregerSaisonsMembre, calculerCompositionCooperative, calculerTauxRemboursementInterne } from '../helper.dossierscredit';
+import { mapCreditsAnterieurs, determinerSaison, agregerSaisonsMembre, agregerSaisonsCooperative, calculerCompositionCooperative, calculerTauxRemboursementInterne } from '../helper.dossierscredit';
 
 describe('mapCreditsAnterieurs (pont vers credits_anterieurs de kivugreen_rapport_credit)', () => {
   it('ignore les crédits non validés (status !== 1)', () => {
@@ -136,5 +136,28 @@ describe('calculerTauxRemboursementInterne (jamais 0% fabriqué sans historique)
   it('renvoie null quand aucun crédit n\'est encore clôturé', () => {
     expect(calculerTauxRemboursementInterne([{ statut_remboursement: 'en_cours' }])).toBeNull();
     expect(calculerTauxRemboursementInterne([])).toBeNull();
+  });
+});
+
+describe('agregerSaisonsCooperative (prix réel figé par commande, aucune incertitude à signaler)', () => {
+  it('additionne les ventes et calcule le % livré (state=4) en valeur, par saison', () => {
+    const out = agregerSaisonsCooperative([
+      { date: '2025-09-05', prix_total: 1000, state: 4 }, // livrée
+      { date: '2025-09-20', prix_total: 500, state: 2 },  // en livraison, pas encore verifiée
+    ]);
+    expect(out).toEqual([{ code: 'A', annee: 2025, ventes_cdf: 1500, ventes_verifiees_pct: 66.7 }]);
+  });
+
+  it('0% (pas null) quand aucune commande de la saison n\'est livrée', () => {
+    const out = agregerSaisonsCooperative([{ date: '2025-09-05', prix_total: 1000, state: 0 }]);
+    expect(out[0].ventes_verifiees_pct).toBe(0);
+  });
+
+  it('sépare les saisons comme pour un membre', () => {
+    const out = agregerSaisonsCooperative([
+      { date: '2025-09-05', prix_total: 100, state: 4 },
+      { date: '2025-03-05', prix_total: 200, state: 4 },
+    ]);
+    expect(out.map(s => s.code)).toEqual(['A', 'B']);
   });
 });
