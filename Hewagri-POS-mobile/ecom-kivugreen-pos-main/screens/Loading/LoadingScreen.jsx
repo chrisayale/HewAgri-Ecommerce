@@ -1,7 +1,7 @@
 import * as React from 'react';
 import { View, Text, StatusBar, Pressable, Image, Platform } from 'react-native';
 import * as Fonts from 'expo-font';
-import { onDeconnextion, onRunExternalRQST, onRunRemoveQRY, onRunRetrieveQRY, isNetworkError } from '../../services/communications';
+import { onDeconnextion, onRunExternalRQST, onRunInsertQRY, onRunRemoveQRY, onRunRetrieveQRY, isNetworkError } from '../../services/communications';
 import { Loader } from '../../components/Loader/comp.loader';
 import { appname, appnamecompangyname, isLocalDevMode } from '../../assets/configs/configs';
 import { Colors, btn } from '../../assets/styles/Styles';
@@ -114,7 +114,69 @@ export const LoadingSceen = ({ navigation }) => {
     setError({ message: msg, title: errorTitle, description: errorMessage, isDBError, isNetworkError: isNetError, isBackendError, isAuthError, isConnectionRefused, code: err?.code });
   };
 
+  /**
+   * Accès direct super_admin (voir controller.cooperatives.ts posAccess()) -
+   * ouvert depuis l'admin web avec ?pos_access_token=...&id_cooperative=...
+   * dans l'URL. Bootstrap la même session locale qu'un login normal (Coop
+   * Admin, typeaccount=2) sans écran de mot de passe/PIN, puis nettoie l'URL
+   * pour que le jeton ne reste pas visible/partageable. Retourne true si
+   * géré (succès ou échec clair), false si aucun lien de ce type n'est présent.
+   */
+  const consumePosAccessToken = async () => {
+    if (Platform.OS !== 'web' || typeof window === 'undefined') return false;
+    const params = new URLSearchParams(window.location.search);
+    const posToken = params.get('pos_access_token');
+    const idcoop = params.get('id_cooperative');
+    if (!posToken || !idcoop) return false;
+
+    console.log('[LoadingScreen] pos_access_token detected for cooperative', idcoop);
+    window.history.replaceState({}, document.title, window.location.pathname);
+    global.token = posToken;
+
+    return new Promise((resolve) => {
+      onRunExternalRQST({ method: 'GET', url: `/cooperatives/cooperative/${idcoop}` }, (err, done) => {
+        if (!done || done.status !== 200) {
+          console.error('[LoadingScreen] pos_access_token invalide/expiré', err || done);
+          global.token = null;
+          Snackbar.show({ text: "Lien d'accès POS invalide ou expiré.", duration: Snackbar.LENGTH_LONG, backgroundColor: Colors.dangerColor });
+          navigateToAuth();
+          resolve(true);
+          return;
+        }
+        const coopec = done.data;
+        onRunRemoveQRY({ table: tbl_users, clause: '' }, () => {
+          onRunInsertQRY({
+            table: tbl_users,
+            columns: `'id', 'realid', 'nom', 'postnom', 'prenom', 'token', 'phone', 'email', 'lastlogin', 'uuid', 'avatar', 'idcooperative', 'chaine', 'crearedon', 'sexe', 'roles', 'typeaccount'`,
+            dot: "?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?",
+            values: [
+              '0', '0', `${coopec?.cooperative || 'Accès POS'}`, 'Super Admin', '',
+              `${posToken}`, `${coopec?.phone || ''}`, `${coopec?.email || ''}`,
+              `${new Date().toISOString()}`, `pos-access-${idcoop}`, `${coopec?.logo || ''}`,
+              `${idcoop}`, `${JSON.stringify({ token: posToken, impersonation: true })}`,
+              `${new Date().toISOString()}`, '', `${JSON.stringify([3])}`, '2',
+            ]
+          }, (err2, insert) => {
+            if (!insert) {
+              console.error('[LoadingScreen] pos_access_token: échec de l\'enregistrement de la session locale', err2);
+              Snackbar.show({ text: "Erreur lors de l'ouverture du POS mobile.", duration: Snackbar.LENGTH_LONG, backgroundColor: Colors.dangerColor });
+              navigateToAuth();
+              resolve(true);
+              return;
+            }
+            global.idcooperative = parseInt(idcoop, 10);
+            global.coopec = coopec;
+            global.posImpersonation = true; // voir Profilescreen.jsx pour la bannière + la déconnexion
+            navigation.replace('tabs');
+            resolve(true);
+          });
+        });
+      });
+    });
+  };
+
   const checkUserSession = async () => {
+    if (await consumePosAccessToken()) return;
     console.log('[LoadingScreen] Checking network connectivity...');
     try {
       const netInfo = await Netinfo.fetch();

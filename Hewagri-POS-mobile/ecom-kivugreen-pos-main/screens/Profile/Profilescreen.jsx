@@ -75,6 +75,13 @@ export const ProfileScreen = ({ navigation }) => {
     return (
         <>
             <Title title={"Profile"} subtitle={"Personalisation du profile"} navigation={navigation} />
+            {global && global['posImpersonation'] && (
+                <View style={{ backgroundColor: Colors.warningColor || '#f0ad4e', padding: 10 }}>
+                    <Text style={{ fontFamily: "mons-b", color: Colors.whiteColor, textAlign: "center" }}>
+                        Session d'accès super_admin - déconnectez-vous pour quitter cette coopérative
+                    </Text>
+                </View>
+            )}
             <LinearGradient
                 colors={[Colors.primaryColor, Colors.primaryColor]}
                 style={{ width: "100%", height: "auto", paddingBottom: 20, flexDirection: "row", alignContent: "center", alignItems: "center", paddingTop: 10 }}
