@@ -169,8 +169,10 @@ export const ApprovisionnemtScreen = ({ route, navigation }) => {
 
     const onLoadProducts = async () => {
         setisloading(true)
+        // scope=production : ne renvoie que les produits marqués
+        // actif_production par le super_admin (voir controller.produits.ts).
         onRunExternalRQST({
-            url: "/produits/list",
+            url: "/produits/list?scope=production",
             method: "GET",
         }, (err, done) => {
             setisloading(false)
