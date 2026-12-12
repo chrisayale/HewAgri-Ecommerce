@@ -164,6 +164,76 @@ export const cooperativeIsolation = {
   },
 
   /**
+   * Réserve une route aux rôles de gestion (super_admin/admin/manager).
+   * À chaîner AVANT ownCooperativeParam() sur les routes qui exposent des
+   * données FINANCIÈRES agrégées au niveau coopérative (dossiers de crédit,
+   * indicateurs de gouvernance, historique de remboursement) : appartenir
+   * à la même coopérative ne suffit pas - un agent/livreur (rôle 4) ou un
+   * client (rôle 5) n'a pas besoin de voir ces chiffres.
+   */
+  requireManagementRole: (req: Request, res: Response, next: NextFunction) => {
+    const { currentuser } = req as any;
+    const userRoles: number[] = currentuser?.roles || [];
+
+    if (!userRoles.some((r: number) => [1, 2, 3].includes(r))) {
+      return Responder(res, HttpStatusCode.Forbidden, "Réservé aux responsables de coopérative (manager, admin ou super-administrateur).");
+    }
+
+    next();
+  },
+
+  /**
+   * Pour les routes financières scoping un MEMBRE précis (dossier/
+   * historique de crédit d'un membre) : autorise le membre concerné à
+   * consulter SES PROPRES données (quel que soit son rôle), ou un
+   * responsable (manager/admin/super_admin) de SA coopérative à consulter
+   * un de ses membres. Un agent/livreur ou un client ne peut jamais
+   * consulter le dossier financier d'un AUTRE membre.
+   */
+  financialMemberAccess: (paramName = 'id_membre') => {
+    return async (req: Request, res: Response, next: NextFunction) => {
+      const { currentuser } = req as any;
+      const targetUserId = parseInt(req.params[paramName]);
+
+      // Le membre consulte ses propres données.
+      if (currentuser?.__id === targetUserId) {
+        return next();
+      }
+
+      const userRoles: number[] = currentuser?.roles || [];
+      if (userRoles.includes(1)) {
+        return next();
+      }
+
+      if (!userRoles.some((r: number) => [2, 3].includes(r))) {
+        return Responder(res, HttpStatusCode.Forbidden, "Réservé au membre concerné ou à un responsable de sa coopérative.");
+      }
+
+      const userCoopId = currentuser?.id_cooperative;
+      if (!userCoopId) {
+        return Responder(res, HttpStatusCode.Forbidden, "Aucune coopérative associée à votre compte. Contactez l'administrateur.");
+      }
+
+      try {
+        const member = await Hasmembers.findOne({
+          where: { TblEcomUserId: targetUserId },
+          attributes: ['id', 'TblEcomCooperativeId', 'TblEcomUserId']
+        });
+
+        if (member && member.TblEcomCooperativeId !== userCoopId) {
+          return Responder(res, HttpStatusCode.Forbidden,
+            `Ce membre n'appartient pas à votre coopérative (coop: ${member.TblEcomCooperativeId}, vous: ${userCoopId})`);
+        }
+      } catch (error) {
+        console.error('[cooperativeIsolation.financialMemberAccess] Erreur:', error);
+        return Responder(res, HttpStatusCode.InternalServerError, "Erreur lors de la vérification du membre");
+      }
+
+      next();
+    };
+  },
+
+  /**
    * Middleware pour les membres (relation via Hasmembers -> Cooperatives)
    */
   member: async (req: Request, res: Response, next: NextFunction) => {

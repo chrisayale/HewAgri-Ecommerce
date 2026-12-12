@@ -27,17 +27,21 @@ __routesCredits.delete("/credit/:idcredit", cooperativeIsolation.resource('Credi
 __routesCredits.put("/credit/:idcredit/remboursement", __controllersCredits.updateRemboursement)
 
 // Mapping DB -> dossier de crédit (bloc credits_anterieurs uniquement -
-// voir helper.dossierscredit.ts). Réutilise les middlewares d'isolation
-// déjà en place pour /stocks et /members.
-__routesCredits.get("/historique/membre/:id_membre", cooperativeIsolation.memberByUserId(), __controllersCredits.dossierCreditsAnterieursMembre)
-__routesCredits.get("/historique/cooperative/:id_cooperative", cooperativeIsolation.ownCooperativeParam(), __controllersCredits.dossierCreditsAnterieursCooperative)
+// voir helper.dossierscredit.ts).
+// SECURITY: ces endpoints exposent un historique financier - memberByUserId()/
+// ownCooperativeParam() seules ne vérifient que l'appartenance à la
+// coopérative, pas le rôle (un agent/livreur ou un client de la même coop
+// aurait pu les consulter). financialMemberAccess()/requireManagementRole()
+// corrigent ça : le membre concerné lui-même, ou un responsable (manager/
+// admin/super_admin) de la coopérative - jamais un rôle non-gestion sur les
+// données d'un AUTRE membre.
+__routesCredits.get("/historique/membre/:id_membre", cooperativeIsolation.financialMemberAccess(), __controllersCredits.dossierCreditsAnterieursMembre)
+__routesCredits.get("/historique/cooperative/:id_cooperative", cooperativeIsolation.requireManagementRole, cooperativeIsolation.ownCooperativeParam(), __controllersCredits.dossierCreditsAnterieursCooperative)
 
 // Indicateurs de gouvernance/remboursement interne réellement calculables
 // pour une coopérative - voir controller.dossierscredit.ts.
-__routesCredits.get("/gouvernance/cooperative/:id_cooperative", cooperativeIsolation.ownCooperativeParam(), __controllersDossiersCredit.indicateursCooperative)
+__routesCredits.get("/gouvernance/cooperative/:id_cooperative", cooperativeIsolation.requireManagementRole, cooperativeIsolation.ownCooperativeParam(), __controllersDossiersCredit.indicateursCooperative)
 
-// Brouillon de dossier complet (profil membre) - voir controller.dossierscredit.ts.
-// Même middleware d'isolation que ci-dessus : seul le membre lui-même, un
-// responsable de sa coopérative, ou un super_admin peut le consulter.
-__routesCredits.get("/dossier/membre/:id_membre", cooperativeIsolation.memberByUserId(), __controllersDossiersCredit.brouillonMembre)
-__routesCredits.get("/dossier/cooperative/:id_cooperative", cooperativeIsolation.ownCooperativeParam(), __controllersDossiersCredit.brouillonCooperative)
+// Brouillon de dossier complet - voir controller.dossierscredit.ts.
+__routesCredits.get("/dossier/membre/:id_membre", cooperativeIsolation.financialMemberAccess(), __controllersDossiersCredit.brouillonMembre)
+__routesCredits.get("/dossier/cooperative/:id_cooperative", cooperativeIsolation.requireManagementRole, cooperativeIsolation.ownCooperativeParam(), __controllersDossiersCredit.brouillonCooperative)

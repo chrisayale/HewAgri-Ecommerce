@@ -229,3 +229,115 @@ describe('cooperativeIsolation.memberByUserId (e.g. GET /stocks/byuser/historiqu
     expect(res.status).not.toHaveBeenCalled();
   });
 });
+
+describe('cooperativeIsolation.requireManagementRole (e.g. GET /credits/dossier/cooperative/:id_cooperative)', () => {
+  it('403s an agent (role 4)', () => {
+    const req = { currentuser: { roles: [4] } } as unknown as Request;
+    const res = mockRes();
+    const next = jest.fn();
+
+    cooperativeIsolation.requireManagementRole(req, res, next);
+
+    expect(next).not.toHaveBeenCalled();
+    expect(res.status).toHaveBeenCalledWith(403);
+  });
+
+  it('403s a client (role 5)', () => {
+    const req = { currentuser: { roles: [5] } } as unknown as Request;
+    const res = mockRes();
+    const next = jest.fn();
+
+    cooperativeIsolation.requireManagementRole(req, res, next);
+
+    expect(next).not.toHaveBeenCalled();
+    expect(res.status).toHaveBeenCalledWith(403);
+  });
+
+  it('lets a manager (role 3) through', () => {
+    const req = { currentuser: { roles: [3] } } as unknown as Request;
+    const res = mockRes();
+    const next = jest.fn();
+
+    cooperativeIsolation.requireManagementRole(req, res, next);
+
+    expect(next).toHaveBeenCalled();
+    expect(res.status).not.toHaveBeenCalled();
+  });
+});
+
+describe('cooperativeIsolation.financialMemberAccess (e.g. GET /credits/dossier/membre/:id_membre)', () => {
+  const middleware = cooperativeIsolation.financialMemberAccess();
+
+  beforeEach(() => {
+    (Hasmembers.findOne as jest.Mock).mockReset();
+  });
+
+  it('lets a member (any role) consult their OWN dossier', async () => {
+    const req = { params: { id_membre: '7' }, currentuser: { __id: 7, roles: [5] } } as unknown as Request;
+    const res = mockRes();
+    const next = jest.fn();
+
+    await middleware(req, res, next);
+
+    expect(next).toHaveBeenCalled();
+    expect(Hasmembers.findOne).not.toHaveBeenCalled();
+  });
+
+  it('403s an agent (role 4) of the SAME cooperative trying to consult ANOTHER member\'s dossier', async () => {
+    const req = { params: { id_membre: '7' }, currentuser: { __id: 2, roles: [4], id_cooperative: 5 } } as unknown as Request;
+    const res = mockRes();
+    const next = jest.fn();
+
+    await middleware(req, res, next);
+
+    expect(next).not.toHaveBeenCalled();
+    expect(res.status).toHaveBeenCalledWith(403);
+    expect(Hasmembers.findOne).not.toHaveBeenCalled();
+  });
+
+  it('403s a client (role 5) trying to consult ANOTHER member\'s dossier', async () => {
+    const req = { params: { id_membre: '7' }, currentuser: { __id: 2, roles: [5], id_cooperative: 5 } } as unknown as Request;
+    const res = mockRes();
+    const next = jest.fn();
+
+    await middleware(req, res, next);
+
+    expect(next).not.toHaveBeenCalled();
+    expect(res.status).toHaveBeenCalledWith(403);
+  });
+
+  it('403s a manager (role 3) consulting a member from ANOTHER cooperative', async () => {
+    (Hasmembers.findOne as jest.Mock).mockResolvedValue({ id: 1, TblEcomUserId: 7, TblEcomCooperativeId: 9 });
+    const req = { params: { id_membre: '7' }, currentuser: { __id: 2, roles: [3], id_cooperative: 5 } } as unknown as Request;
+    const res = mockRes();
+    const next = jest.fn();
+
+    await middleware(req, res, next);
+
+    expect(next).not.toHaveBeenCalled();
+    expect(res.status).toHaveBeenCalledWith(403);
+  });
+
+  it('lets a manager (role 3) consult a member of their OWN cooperative', async () => {
+    (Hasmembers.findOne as jest.Mock).mockResolvedValue({ id: 1, TblEcomUserId: 7, TblEcomCooperativeId: 5 });
+    const req = { params: { id_membre: '7' }, currentuser: { __id: 2, roles: [3], id_cooperative: 5 } } as unknown as Request;
+    const res = mockRes();
+    const next = jest.fn();
+
+    await middleware(req, res, next);
+
+    expect(next).toHaveBeenCalled();
+    expect(res.status).not.toHaveBeenCalled();
+  });
+
+  it('lets super_admin (role 1) through regardless of ownership', async () => {
+    const req = { params: { id_membre: '7' }, currentuser: { __id: 2, roles: [1] } } as unknown as Request;
+    const res = mockRes();
+    const next = jest.fn();
+
+    await middleware(req, res, next);
+
+    expect(next).toHaveBeenCalled();
+    expect(Hasmembers.findOne).not.toHaveBeenCalled();
+  });
+});
