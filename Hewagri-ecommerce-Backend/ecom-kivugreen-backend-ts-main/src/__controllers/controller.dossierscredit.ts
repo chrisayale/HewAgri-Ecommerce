@@ -16,7 +16,7 @@ import { Parcelles } from "../__models/model.parcelles";
 import { Credits } from "../__models/model.credits";
 import { Historiquesmembersstocks } from "../__models/model.histories";
 import { Configs } from "../__models/model.configs";
-import { mapCreditsAnterieurs, agregerSaisonsMembre } from "../__helpers/helper.dossierscredit";
+import { mapCreditsAnterieurs, agregerSaisonsMembre, calculerCompositionCooperative, calculerTauxRemboursementInterne } from "../__helpers/helper.dossierscredit";
 
 export const __controllersDossiersCredit = {
     brouillonMembre: async (req: Request, res: Response) => {
@@ -101,6 +101,48 @@ export const __controllersDossiersCredit = {
             }
 
             return Responder(res, HttpStatusCode.Ok, dossier)
+        } catch (error) {
+            return Responder(res, HttpStatusCode.InternalServerError, error)
+        }
+    },
+
+    /**
+     * Les deux SEULS indicateurs de gouvernance/remboursement interne
+     * réellement calculables aujourd'hui pour une coopérative (voir le
+     * rapport de préparation bancaire) : composition (membres/femmes,
+     * via Hasmembers+Users) et taux de remboursement interne (via les
+     * crédits 'member' déjà clôturés). Le reste (AG, comité, audit,
+     * assurance récolte...) n'a aucune donnée source - jamais fabriqué,
+     * toujours listé dans `_a_completer`.
+     */
+    indicateursCooperative: async (req: Request, res: Response) => {
+        const { id_cooperative } = req.params as any
+        if (!id_cooperative) return Responder(res, HttpStatusCode.NotAcceptable, "This request must have at least id_cooperative !")
+        try {
+            const [creditsRows, hasmembersRows] = await Promise.all([
+                Credits.findAll({ where: { id_cooperative, type_credit: 'member' } }),
+                Hasmembers.findAll({ where: { TblEcomCooperativeId: id_cooperative } }),
+            ])
+
+            const userIds = hasmembersRows.map(h => (h.toJSON() as any).TblEcomUserId).filter(Boolean)
+            const usersRows = userIds.length ? await Users.findAll({ where: { id: userIds }, attributes: ['id', 'sexe'] }) : []
+
+            const taux_remboursement_interne_pct = calculerTauxRemboursementInterne(creditsRows.map(c => c.toJSON() as any))
+            const composition = calculerCompositionCooperative(usersRows.map(u => u.toJSON() as any))
+
+            const _a_completer: string[] = [
+                'date_creation', 'derniere_assemblee', 'comite_membres',
+                'comptabilite_tenue', 'etats_financiers_audites', 'assurance_recolte',
+            ]
+            if (taux_remboursement_interne_pct === null) {
+                _a_completer.unshift('taux_remboursement_interne_pct (aucun crédit membre encore clôturé)')
+            }
+
+            return Responder(res, HttpStatusCode.Ok, {
+                taux_remboursement_interne_pct,
+                ...composition,
+                _a_completer,
+            })
         } catch (error) {
             return Responder(res, HttpStatusCode.InternalServerError, error)
         }

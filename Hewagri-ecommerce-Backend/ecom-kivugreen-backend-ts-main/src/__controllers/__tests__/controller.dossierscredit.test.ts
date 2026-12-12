@@ -116,3 +116,51 @@ describe('controller.dossierscredit.brouillonMembre', () => {
     expect(d._a_completer.some((x: string) => x.includes('ventes_cdf'))).toBe(true);
   });
 });
+
+describe('controller.dossierscredit.indicateursCooperative', () => {
+  beforeEach(() => {
+    ((Credits as any).findAll as jest.Mock).mockReset();
+    ((Hasmembers as any).findAll as jest.Mock).mockReset();
+    ((Users as any).findAll as jest.Mock).mockReset();
+  });
+
+  it('calcule taux de remboursement interne et composition, et liste la gouvernance manquante', async () => {
+    ((Credits as any).findAll as jest.Mock).mockResolvedValue([
+      row({ statut_remboursement: 'solde' }),
+      row({ statut_remboursement: 'defaut' }),
+    ]);
+    ((Hasmembers as any).findAll as jest.Mock).mockResolvedValue([
+      row({ TblEcomUserId: 1 }), row({ TblEcomUserId: 2 }),
+    ]);
+    ((Users as any).findAll as jest.Mock).mockResolvedValue([
+      row({ sexe: 'F' }), row({ sexe: 'M' }),
+    ]);
+
+    const req = { params: { id_cooperative: '5' } } as unknown as Request;
+    const res = mockRes();
+    await __controllersDossiersCredit.indicateursCooperative(req, res);
+
+    expect((Credits as any).findAll).toHaveBeenCalledWith(expect.objectContaining({
+      where: { id_cooperative: '5', type_credit: 'member' },
+    }));
+    const d = (res.json as jest.Mock).mock.calls[0][0].data;
+    expect(d.taux_remboursement_interne_pct).toBe(50);
+    expect(d.membres_actifs).toBe(2);
+    expect(d.femmes).toBe(1);
+    expect(d._a_completer).toContain('date_creation');
+    expect(d._a_completer.some((x: string) => x.includes('taux_remboursement_interne_pct'))).toBe(false);
+  });
+
+  it('ne fabrique pas un taux à 0% quand aucun crédit membre n\'est clôturé', async () => {
+    ((Credits as any).findAll as jest.Mock).mockResolvedValue([]);
+    ((Hasmembers as any).findAll as jest.Mock).mockResolvedValue([]);
+
+    const req = { params: { id_cooperative: '5' } } as unknown as Request;
+    const res = mockRes();
+    await __controllersDossiersCredit.indicateursCooperative(req, res);
+
+    const d = (res.json as jest.Mock).mock.calls[0][0].data;
+    expect(d.taux_remboursement_interne_pct).toBeNull();
+    expect(d._a_completer.some((x: string) => x.includes('taux_remboursement_interne_pct'))).toBe(true);
+  });
+});

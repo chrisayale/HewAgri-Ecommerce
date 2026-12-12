@@ -108,3 +108,45 @@ export function agregerSaisonsMembre(livraisons: LivraisonSource[]): SaisonAgreg
     }
     return Array.from(buckets.values()).sort((a, b) => a.annee - b.annee || a.code.localeCompare(b.code));
 }
+
+// --- Indicateurs coopérative ----------------------------------------------
+// Seuls les deux indicateurs ci-dessous sont réellement calculables
+// aujourd'hui (voir le rapport de préparation bancaire) : date de création,
+// dernière AG, comité, comptabilité/audit et assurance récolte n'ont aucune
+// colonne en base - ils restent une saisie manuelle (_a_completer), jamais
+// une valeur devinée.
+
+export interface MembreSource {
+    sexe?: string | null;
+}
+
+export interface CompositionCooperative {
+    membres_actifs: number;
+    femmes: number;
+    // null plutôt que 0 quand il n'y a aucun membre (pas de division par 0 déguisée).
+    pourcentage_femmes: number | null;
+}
+
+export function calculerCompositionCooperative(membres: MembreSource[]): CompositionCooperative {
+    const membres_actifs = membres.length;
+    const femmes = membres.filter((m) => m.sexe === 'F').length;
+    return {
+        membres_actifs,
+        femmes,
+        pourcentage_femmes: membres_actifs > 0 ? Math.round((femmes / membres_actifs) * 1000) / 10 : null,
+    };
+}
+
+/**
+ * % des crédits 'member' CLÔTURÉS (soldés ou en défaut) remboursés sans
+ * défaut, pour une coopérative - alimente cooperative.taux_remboursement_interne_pct
+ * (voir score.py REMB_TAUX_INTERNE). Les crédits encore 'en_cours' ne sont
+ * pas clôturés, donc exclus du calcul. null si aucun crédit membre n'a
+ * encore été clôturé : pas de 0 % fabriqué en l'absence d'historique.
+ */
+export function calculerTauxRemboursementInterne(credits: Array<Pick<CreditSource, 'statut_remboursement'>>): number | null {
+    const clotures = credits.filter((c) => c.statut_remboursement === 'solde' || c.statut_remboursement === 'defaut');
+    if (clotures.length === 0) return null;
+    const soldes = clotures.filter((c) => c.statut_remboursement === 'solde').length;
+    return Math.round((soldes / clotures.length) * 1000) / 10;
+}

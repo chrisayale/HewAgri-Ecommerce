@@ -1,4 +1,4 @@
-import { mapCreditsAnterieurs, determinerSaison, agregerSaisonsMembre } from '../helper.dossierscredit';
+import { mapCreditsAnterieurs, determinerSaison, agregerSaisonsMembre, calculerCompositionCooperative, calculerTauxRemboursementInterne } from '../helper.dossierscredit';
 
 describe('mapCreditsAnterieurs (pont vers credits_anterieurs de kivugreen_rapport_credit)', () => {
   it('ignore les crédits non validés (status !== 1)', () => {
@@ -102,5 +102,39 @@ describe('agregerSaisonsMembre (jamais de montant fabriqué)', () => {
       { code: 'A', annee: 2025, quantite_vendue_kg: 100, ventes_cdf: 1000, lignes_sans_prix: 0 },
       { code: 'B', annee: 2025, quantite_vendue_kg: 60, ventes_cdf: 2000, lignes_sans_prix: 0 },
     ]);
+  });
+});
+
+describe('calculerCompositionCooperative', () => {
+  it('compte les membres et les femmes (sexe === "F" exactement)', () => {
+    expect(calculerCompositionCooperative([{ sexe: 'F' }, { sexe: 'M' }, { sexe: 'F' }])).toEqual({
+      membres_actifs: 3, femmes: 2, pourcentage_femmes: 66.7,
+    });
+  });
+
+  it('renvoie null (pas 0) quand il n\'y a aucun membre', () => {
+    expect(calculerCompositionCooperative([])).toEqual({ membres_actifs: 0, femmes: 0, pourcentage_femmes: null });
+  });
+});
+
+describe('calculerTauxRemboursementInterne (jamais 0% fabriqué sans historique)', () => {
+  it('ignore les crédits encore en_cours (pas clôturés)', () => {
+    expect(calculerTauxRemboursementInterne([
+      { statut_remboursement: 'solde' },
+      { statut_remboursement: 'en_cours' },
+    ])).toBe(100);
+  });
+
+  it('calcule le % de soldés parmi les clôturés (soldé + défaut)', () => {
+    expect(calculerTauxRemboursementInterne([
+      { statut_remboursement: 'solde' },
+      { statut_remboursement: 'solde' },
+      { statut_remboursement: 'defaut' },
+    ])).toBe(66.7);
+  });
+
+  it('renvoie null quand aucun crédit n\'est encore clôturé', () => {
+    expect(calculerTauxRemboursementInterne([{ statut_remboursement: 'en_cours' }])).toBeNull();
+    expect(calculerTauxRemboursementInterne([])).toBeNull();
   });
 });

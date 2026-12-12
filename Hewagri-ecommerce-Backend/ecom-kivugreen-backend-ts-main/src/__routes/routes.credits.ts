@@ -32,6 +32,10 @@ __routesCredits.put("/credit/:idcredit/remboursement", __controllersCredits.upda
 __routesCredits.get("/historique/membre/:id_membre", cooperativeIsolation.memberByUserId(), __controllersCredits.dossierCreditsAnterieursMembre)
 __routesCredits.get("/historique/cooperative/:id_cooperative", cooperativeIsolation.ownCooperativeParam(), __controllersCredits.dossierCreditsAnterieursCooperative)
 
+// Indicateurs de gouvernance/remboursement interne réellement calculables
+// pour une coopérative - voir controller.dossierscredit.ts.
+__routesCredits.get("/gouvernance/cooperative/:id_cooperative", cooperativeIsolation.ownCooperativeParam(), __controllersDossiersCredit.indicateursCooperative)
+
 // Brouillon de dossier complet (profil membre) - voir controller.dossierscredit.ts.
 // Même middleware d'isolation que ci-dessus : seul le membre lui-même, un
 // responsable de sa coopérative, ou un super_admin peut le consulter.
