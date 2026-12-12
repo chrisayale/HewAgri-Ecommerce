@@ -14,6 +14,9 @@ import { Territoires } from "../__models/model.territoires"
 import { ServiceImage } from "../__services/services.images"
 import { checkFileType } from "../__helpers/helper.all"
 import { hashPWD, comparePWD, isValidPin4 } from "../__helpers/helper.passwords"
+import { Middleware } from "../__middlewares/middleware.cookies"
+
+const { POS_WEB_BASE_URL } = process.env
 
 export const __controllerCooperatives = {
 
@@ -404,6 +407,66 @@ export const __controllerCooperatives = {
             if ((coop.toJSON() as any).statut === 'active') return Responder(res, HttpStatusCode.NotAcceptable, "Cette coopérative est déjà active !")
             await coop.update({ ...req.body, statut: 'active', motif_rejet: null })
             return Responder(res, HttpStatusCode.Ok, coop)
+        } catch (error) {
+            return Responder(res, HttpStatusCode.InternalServerError, error)
+        }
+    },
+
+    /**
+     * Accès direct au POS mobile d'une coopérative pour le super_admin, sans
+     * mot de passe ni PIN - réservé à superAdminOnly (voir
+     * routes.cooperatives.ts). Mint un token signé via le même mécanisme que
+     * /users/user/auth, scopé sur cette seule coopérative (id_cooperative
+     * dans le payload - contrairement à un login normal, voir la note dans
+     * middleware.cookies.ts sur l'absence de id_cooperative dans les tokens
+     * standards), rôle 'manager' (3) pour que l'app POS traite la session
+     * comme un Coop Admin. Jamais émis pour une coopérative inexistante ou
+     * non active ; action journalisée.
+     */
+    posAccess: async (req: Request, res: Response) => {
+        const { idcooperative } = req.params as any
+        const { currentuser } = req as any
+        try {
+            const coop = await Cooperatives.findOne({ where: { id: idcooperative } })
+            if (!(coop instanceof Cooperatives)) return Responder(res, HttpStatusCode.NotFound, "Coopérative introuvable !")
+            const c = coop.toJSON() as any
+            if (c.statut !== 'active') return Responder(res, HttpStatusCode.NotAcceptable, "Seule une coopérative active peut être ouverte dans le POS mobile !")
+
+            Middleware.onSignin({
+                // Session d'accès volontairement courte (bypass sans mot de
+                // passe/PIN) - distincte des 45min habituelles d'un login staff.
+                expiresIn: '2h',
+                data: {
+                    phone: c.phone,
+                    uuid: `pos-access-coop-${c.id}-${Date.now()}`,
+                    __id: c.id_responsable ?? null,
+                    roles: [3],
+                    id_cooperative: c.id,
+                }
+            }, (reject: string, token: string) => {
+                if (!token) return Responder(res, HttpStatusCode.InternalServerError, reject || "Impossible de générer le jeton d'accès")
+
+                log(`[pos-access] super_admin __id=${currentuser?.__id} a ouvert le POS mobile de la coopérative id=${c.id} (${c.cooperative})`)
+
+                const base = POS_WEB_BASE_URL || 'http://localhost:8081'
+                return Responder(res, HttpStatusCode.Ok, {
+                    token,
+                    id_cooperative: c.id,
+                    cooperative: c.cooperative,
+                    user: {
+                        id: c.id_responsable ?? null,
+                        nom: c.cooperative,
+                        postnom: 'Accès',
+                        prenom: 'Super Admin',
+                        phone: c.phone,
+                        email: c.email,
+                        avatar: c.logo,
+                        id_cooperative: c.id,
+                        __tbl_ecom_roles: [{ id: 3, role: 'Manager' }],
+                    },
+                    url: `${base}/?pos_access_token=${token}&id_cooperative=${c.id}`,
+                })
+            })
         } catch (error) {
             return Responder(res, HttpStatusCode.InternalServerError, error)
         }

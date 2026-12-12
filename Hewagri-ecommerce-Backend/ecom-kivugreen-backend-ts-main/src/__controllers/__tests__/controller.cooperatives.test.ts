@@ -44,8 +44,14 @@ jest.mock('../../__helpers/helper.passwords', () => {
   };
 });
 
+jest.mock('../../__middlewares/middleware.cookies', () => ({
+  Middleware: { onSignin: jest.fn((opts: any, cb: Function) => cb(undefined, 'FAKE-TOKEN')) },
+  exludedRoutes: [],
+}));
+
 import { __controllerCooperatives } from '../controller.cooperatives';
 import { Cooperatives } from '../../__models/model.cooperatives';
+import { Middleware } from '../../__middlewares/middleware.cookies';
 
 function mockRes(): Response {
   const res: any = {};
@@ -141,6 +147,50 @@ describe('controller.cooperatives.valider (réservé au super_admin via superAdm
 
     expect(coop.update).toHaveBeenCalledWith(expect.objectContaining({ statut: 'active', motif_rejet: null }));
     expect(res.status).toHaveBeenCalledWith(200);
+  });
+});
+
+describe('controller.cooperatives.posAccess (accès direct POS mobile, réservé au super_admin via superAdminOnly sur la route)', () => {
+  beforeEach(() => {
+    (Middleware.onSignin as jest.Mock).mockClear();
+  });
+
+  it('404 si la coopérative est introuvable', async () => {
+    (Cooperatives as any).findOne.mockResolvedValue(null);
+    const req = { params: { idcooperative: '99' }, currentuser: { __id: 1, roles: [1] } } as unknown as Request;
+    const res = mockRes();
+
+    await __controllerCooperatives.posAccess(req, res);
+
+    expect(res.status).toHaveBeenCalledWith(404);
+    expect(Middleware.onSignin).not.toHaveBeenCalled();
+  });
+
+  it('406 si la coopérative n\'est pas active', async () => {
+    (Cooperatives as any).findOne.mockResolvedValue(fakeCoop({ statut: 'en_attente' }));
+    const req = { params: { idcooperative: '1' }, currentuser: { __id: 1, roles: [1] } } as unknown as Request;
+    const res = mockRes();
+
+    await __controllerCooperatives.posAccess(req, res);
+
+    expect(res.status).toHaveBeenCalledWith(406);
+    expect(Middleware.onSignin).not.toHaveBeenCalled();
+  });
+
+  it('génère un token scopé sur la coopérative (rôle manager, id_cooperative) et une URL POS', async () => {
+    (Cooperatives as any).findOne.mockResolvedValue(fakeCoop({ statut: 'active', id: 5, id_responsable: 42, cooperative: 'Coop Active' }));
+    const req = { params: { idcooperative: '5' }, currentuser: { __id: 1, roles: [1] } } as unknown as Request;
+    const res = mockRes();
+
+    await __controllerCooperatives.posAccess(req, res);
+
+    const signedData = (Middleware.onSignin as jest.Mock).mock.calls[0][0].data;
+    expect(signedData).toEqual(expect.objectContaining({ id_cooperative: 5, roles: [3], __id: 42 }));
+    expect(res.status).toHaveBeenCalledWith(200);
+    const body = (res.json as jest.Mock).mock.calls[0][0];
+    expect(body.data.token).toBe('FAKE-TOKEN');
+    expect(body.data.url).toContain('pos_access_token=FAKE-TOKEN');
+    expect(body.data.url).toContain('id_cooperative=5');
   });
 });
 

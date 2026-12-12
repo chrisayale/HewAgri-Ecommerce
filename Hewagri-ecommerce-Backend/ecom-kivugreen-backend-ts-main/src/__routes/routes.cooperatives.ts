@@ -18,6 +18,8 @@ __routesCooperatives.post("/cooperative/demande", __controllerCooperatives.deman
 __routesCooperatives.put("/cooperative/:idcooperative/valider", cooperativeIsolation.superAdminOnly, __controllerCooperatives.valider)
 __routesCooperatives.put("/cooperative/:idcooperative/rejeter", cooperativeIsolation.superAdminOnly, __controllerCooperatives.rejeter)
 __routesCooperatives.put("/cooperative/:idcooperative/desactiver", cooperativeIsolation.superAdminOnly, __controllerCooperatives.desactiver)
+// Accès direct au POS mobile sans mot de passe/PIN - réservé au super_admin.
+__routesCooperatives.post("/cooperative/:idcooperative/pos-access", cooperativeIsolation.superAdminOnly, __controllerCooperatives.posAccess)
 // Vérification du PIN coopérative (authentification/accès) - publique,
 // comme /users/user/auth/bank (voir exludedRoutes dans middleware.cookies.ts).
 __routesCooperatives.post("/cooperative/verifierpin", __controllerCooperatives.verifierPin)
