@@ -23,7 +23,7 @@ import { usePathname } from "next/navigation";
 import Image from "next/image";
 import logo from "../components/images/HewAgrii.png"
 import { LiaHandsSolid } from "react-icons/lia";
-import { menuAdmin, menuBank } from "./MenuItems";
+import { menuAdmin, menuBank, findOpenKeyForPath } from "./MenuItems";
 
 const { Header, Sider, Content } = Layout;
 
@@ -58,9 +58,16 @@ const AppLayout = ({
 
   // Déterminez la clé basée sur le chemin de la route actuelle
   const [selectedKey, setSelectedKey] = useState("");
+  // Garde le groupe (Acteurs, Finance, Paramètres...) de la page active
+  // ouvert, y compris en arrivant directement sur l'URL (pas seulement
+  // via un clic dans le menu) - sinon l'item sélectionné reste caché dans
+  // un sous-menu replié.
+  const [openKeys, setOpenKeys] = useState<string[]>([]);
 
   useEffect(() => {
     setSelectedKey(router);
+    const openKey = findOpenKeyForPath(router);
+    if (openKey) setOpenKeys((prev) => (prev.includes(openKey) ? prev : [...prev, openKey]));
   }, [router]);
 
   useEffect(() => {
@@ -68,7 +75,7 @@ const AppLayout = ({
   }, [menuItems]);
   // Le reste de votre composant...
 
- 
+
   const handleMenuClick = (e: any) => {
     setSelectedKey(e.key);
   };
@@ -151,6 +158,8 @@ const AppLayout = ({
             mode="inline"
             defaultSelectedKeys={["1"]}
             selectedKeys={[selectedKey]}
+            openKeys={openKeys}
+            onOpenChange={setOpenKeys}
             onClick={handleMenuClick}
             items={menuItems}
           />

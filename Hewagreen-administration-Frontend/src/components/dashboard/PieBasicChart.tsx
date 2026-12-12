@@ -43,9 +43,10 @@ const PieBasicChart = ({ _data }: { _data: ResponseDashboard }) => {
     height: 280,
     legend: { hidden: true },
   };
-  const TOTAL = data.map((item) => item.value).reduce((a, b) => a + b, 0);
+  const TOTAL = data.map((item) => item.value).reduce((a, b) => a + (b ?? 0), 0);
 
   const getArcLabel = (params: DefaultizedPieValueType) => {
+    if (!TOTAL) return "0%";
     const percent = params.value / TOTAL;
     return `${(percent * 100).toFixed(2)}%`;
   };

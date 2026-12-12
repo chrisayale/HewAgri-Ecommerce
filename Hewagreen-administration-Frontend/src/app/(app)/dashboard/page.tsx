@@ -7,7 +7,7 @@ import { useQuery } from "react-query";
 
 const Home = () => {
   const { token } = useAuth();
-  const { data: dataDashboard, isLoading: dataDashboradLoad } = useQuery(
+  const { data: dataDashboard, isLoading: dataDashboradLoad, isError, refetch } = useQuery(
     "auth-dashbord",
     () => _dashboard(token!),
     {
@@ -17,7 +17,11 @@ const Home = () => {
   );
   return (
     <div>
-      {dataDashboradLoad ? <SpinLoader /> : <Dashboard data={dataDashboard} />}
+      {dataDashboradLoad ? (
+        <SpinLoader />
+      ) : (
+        <Dashboard data={dataDashboard} isError={isError} onRetry={refetch} />
+      )}
     </div>
   );
 };

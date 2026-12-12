@@ -2,24 +2,40 @@
 import React from "react";
 import PieBasicChart from "./PieBasicChart";
 import BasicCard from "./model/BasicCard";
-import DashData from "./DashData";
 import BasicChart from "./BasicChart";
-import BasicChartMenage from "./BasicChartMenage";
-import BasicChartCivil from "./BasicChartCivil";
-import BasicChartAge from "./BasicChartAge";
 import { HiOutlineUserGroup } from "react-icons/hi";
-import { IoManOutline, IoWomanOutline } from "react-icons/io5";
-import { RxDropdownMenu } from "react-icons/rx";
+import { IoWomanOutline } from "react-icons/io5";
 import { BsPersonArmsUp } from "react-icons/bs";
 import { ImManWoman } from "react-icons/im";
-import { MdOutlineFiberManualRecord } from "react-icons/md";
-import { GiDeathStar } from "react-icons/gi";
 import { CgProductHunt } from "react-icons/cg";
 import { ResponseDashboard } from "@/types";
 import { BiCustomize } from "react-icons/bi";
-import { Box, Skeleton, Grid } from "@mui/material";
+import { Box, Button, Skeleton, Grid, Typography } from "@mui/material";
 
-const Dashboard = ({ data }: { data: ResponseDashboard | undefined }) => {
+const Dashboard = ({
+  data,
+  isError,
+  onRetry,
+}: {
+  data: ResponseDashboard | undefined;
+  isError?: boolean;
+  onRetry?: () => void;
+}) => {
+  if (isError) {
+    return (
+      <Box className="flex flex-col items-center justify-center gap-4 h-[400px] bg-white rounded-md shadow-md">
+        <Typography variant="body1" color="text.secondary">
+          Impossible de charger les données du tableau de bord.
+        </Typography>
+        {onRetry ? (
+          <Button variant="outlined" onClick={onRetry}>
+            Réessayer
+          </Button>
+        ) : null}
+      </Box>
+    );
+  }
+
   // Afficher un squelette pendant le chargement
   if (!data) {
     return (
@@ -50,9 +66,58 @@ const Dashboard = ({ data }: { data: ResponseDashboard | undefined }) => {
     );
   }
 
-  // Si les données existent mais sont incomplètes
   const stats = data.data?.stats;
-  const details = data.data?.details;
+
+  const cards = [
+    {
+      title: "Coopératives",
+      color: "bg-cyan-600",
+      icon: <HiOutlineUserGroup fontSize="24px" className="text-cyan-600" />,
+      value: stats?.cooperatives ?? 0,
+      tag: "au total",
+      href: "/cooperative",
+    },
+    {
+      title: "Produits",
+      color: "bg-blue-500",
+      icon: <CgProductHunt fontSize="24px" className="text-blue-500" />,
+      value: stats?.products ?? 0,
+      tag: "au catalogue",
+      href: "/produit",
+    },
+    {
+      title: "Utilisateurs",
+      color: "bg-teal-500",
+      icon: <IoWomanOutline fontSize="24px" className="text-teal-500" />,
+      value: stats?.users ?? 0,
+      tag: "comptes",
+      href: "/identification",
+    },
+    {
+      title: "Commandes",
+      color: "bg-green-600",
+      icon: <ImManWoman fontSize="24px" className="text-green-600" />,
+      value: stats?.commandes ?? 0,
+      tag: "au total",
+      href: "/commande",
+    },
+    {
+      title: "Banques",
+      color: "bg-yellow-800",
+      icon: <BsPersonArmsUp fontSize="24px" className="text-yellow-900" />,
+      value: stats?.banks ?? 0,
+      tag: "partenaires",
+      href: "/banques",
+    },
+    {
+      title: "Clients",
+      color: "bg-yellow-600",
+      icon: <BiCustomize fontSize="24px" className="text-yellow-600" />,
+      value: stats?.customers ?? 0,
+      tag: "enregistrés",
+      href: "/identification",
+    },
+  ];
 
   return (
     <div>
@@ -60,94 +125,11 @@ const Dashboard = ({ data }: { data: ResponseDashboard | undefined }) => {
         <div className="xl:grid xl:grid-cols-4 gap-6 flex flex-col ">
           <div className=" p-0 xl:col-span-4 min-[1600px]:col-span-3 ">
             <div className="xl:grid xl:grid-cols-4 gap-6 flex flex-col md:grid md:grid-cols-2">
-              <div className=" col-span-1 bg-white shadow-md  rounded-md">
-                <BasicCard
-                  title="Cooperative"
-                  color="bg-cyan-600"
-                  icon={
-                    <HiOutlineUserGroup
-                      fontSize="24px "
-                      className=" text-cyan-600"
-                    />
-                  }
-                  value={stats?.cooperatives ?? 0}
-                  percent={stats?.cooperatives ? stats.cooperatives / 100 : 0}
-                  tag="citoyens"
-                />
-              </div>
-              <div className=" col-span-1 bg-white shadow-md  rounded-md">
-                <BasicCard
-                  color="bg-blue-500"
-                  title="Produits"
-                  icon={
-                    <CgProductHunt
-                      fontSize="24px  "
-                      className=" text-blue-500"
-                    />
-                  }
-                  value={stats?.products ?? 0}
-                  percent={stats?.products ? stats.products / 100 : 0}
-                  tag="homme"
-                />
-              </div>
-              <div className=" col-span-1 bg-white shadow-md  rounded-md">
-                <BasicCard
-                  color="bg-teal-500"
-                  title="Utilisateurs"
-                  icon={
-                    <IoWomanOutline
-                      fontSize="24px  "
-                      className=" text-teal-500"
-                    />
-                  }
-                  value={stats?.users ?? 0}
-                  percent={stats?.users ? stats.users / 100 : 0}
-                  tag="femme"
-                />
-              </div>
-
-              <div className=" col-span-1 bg-white shadow-md  rounded-md">
-                <BasicCard
-                  color="bg-green-600"
-                  title="Commandes"
-                  icon={
-                    <ImManWoman fontSize="24px  " className=" text-green-600" />
-                  }
-                  value={stats?.commandes ?? 0}
-                  percent={stats?.commandes ? stats.commandes / 100 : 0}
-                  tag="mariés"
-                />
-              </div>
-              <div className=" col-span-1 bg-white shadow-md  rounded-md">
-                <BasicCard
-                  color="bg-yellow-800"
-                  title="Banques"
-                  icon={
-                    <BsPersonArmsUp
-                      fontSize="24px  "
-                      className=" text-yellow-900"
-                    />
-                  }
-                  value={stats?.banks ?? 0}
-                  percent={stats?.banks ? stats.banks / 100 : 0}
-                  tag="divorcés"
-                />
-              </div>
-              <div className=" col-span-1 bg-white shadow-md  rounded-md">
-                <BasicCard
-                  color="bg-yellow-600"
-                  title="Clients"
-                  icon={
-                    <BiCustomize
-                      fontSize="24px "
-                      className=" text-yellow-600"
-                    />
-                  }
-                  value={stats?.customers ?? 0}
-                  percent={stats?.customers ? stats.customers / 100 : 0}
-                  tag="divorcés"
-                />
-              </div>
+              {cards.map((card) => (
+                <div key={card.title} className="col-span-1">
+                  <BasicCard {...card} />
+                </div>
+              ))}
             </div>
           </div>
           <div className="p-2 min-[1600px]:col-span-1 col-span-2 bg-white shadow-md  rounded-md">

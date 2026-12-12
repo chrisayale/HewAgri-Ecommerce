@@ -121,6 +121,25 @@ export const cooperativeIsolation = {
   },
 
   /**
+   * Réserve une route au personnel plateforme (super_admin/admin, rôles 1/2)
+   * - ex: les statistiques globales du dashboard admin, agrégées sur TOUTES
+   * les coopératives. Un manager (rôle 3) gère une seule coopérative : il
+   * n'a pas de raison métier de voir ces chiffres plateforme, contrairement
+   * à `requireManagementRole` qui l'autorise à juste titre sur les données
+   * financières scoping SA coopérative.
+   */
+  platformAdminOnly: (req: Request, res: Response, next: NextFunction) => {
+    const { currentuser } = req as any;
+    const userRoles: number[] = currentuser?.roles || [];
+
+    if (!userRoles.some((r: number) => [1, 2].includes(r))) {
+      return Responder(res, HttpStatusCode.Forbidden, "Réservé aux administrateurs de la plateforme.");
+    }
+
+    next();
+  },
+
+  /**
    * Middleware pour les routes dont le paramètre est l'id Users (pas
    * l'id Hasmembers ni la carte) d'un membre, ex:
    * GET /stocks/byuser/historiques/:id_membre.

@@ -180,6 +180,54 @@ describe('cooperativeIsolation.superAdminOnly (e.g. GET /members/list/byothercoo
   });
 });
 
+describe('cooperativeIsolation.platformAdminOnly (e.g. GET /statistiques/stat/dashboard)', () => {
+  it('403s a manager (role 3) - platform-wide stats are not a coop manager\'s business', () => {
+    const req = { currentuser: { roles: [3] } } as unknown as Request;
+    const res = mockRes();
+    const next = jest.fn();
+
+    cooperativeIsolation.platformAdminOnly(req, res, next);
+
+    expect(next).not.toHaveBeenCalled();
+    expect(res.status).toHaveBeenCalledWith(403);
+  });
+
+  it('403s an agent (role 4) and a client (role 5)', () => {
+    for (const roles of [[4], [5]]) {
+      const req = { currentuser: { roles } } as unknown as Request;
+      const res = mockRes();
+      const next = jest.fn();
+
+      cooperativeIsolation.platformAdminOnly(req, res, next);
+
+      expect(next).not.toHaveBeenCalled();
+      expect(res.status).toHaveBeenCalledWith(403);
+    }
+  });
+
+  it('lets an admin (role 2) through', () => {
+    const req = { currentuser: { roles: [2] } } as unknown as Request;
+    const res = mockRes();
+    const next = jest.fn();
+
+    cooperativeIsolation.platformAdminOnly(req, res, next);
+
+    expect(next).toHaveBeenCalled();
+    expect(res.status).not.toHaveBeenCalled();
+  });
+
+  it('lets a super_admin (role 1) through', () => {
+    const req = { currentuser: { roles: [1] } } as unknown as Request;
+    const res = mockRes();
+    const next = jest.fn();
+
+    cooperativeIsolation.platformAdminOnly(req, res, next);
+
+    expect(next).toHaveBeenCalled();
+    expect(res.status).not.toHaveBeenCalled();
+  });
+});
+
 describe('cooperativeIsolation.memberByUserId (e.g. GET /stocks/byuser/historiques/:id_membre)', () => {
   const middleware = cooperativeIsolation.memberByUserId();
 

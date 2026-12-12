@@ -1,46 +1,48 @@
 import React from "react";
+import Link from "next/link";
+
 const BasicCard = ({
   title,
   icon,
   value,
-  percent,
   tag,
   color,
+  href,
 }: {
   title?: string;
   icon?: React.ReactNode;
   value?: number;
-  percent?: number;
   tag?: string;
   color?: string;
+  href?: string;
 }) => {
-  return (
-    <div className=" p-2">
-      <a
-        className="transform  hover:scale-105 transition duration-300 shadow-xl rounded-lg col-span-12 sm:col-span-6 xl:col-span-3 intro-y bg-white"
-        href="#"
-      >
-        <div className="px-4 py-2 flex flex-col gap-4">
-          <div className="flex justify-between mb-2">{icon}</div>
-          <p className=" text-[14px] mb-[-12px]">{title}</p>
-          <div className="ml-0 w-full flex justify-between items-end">
-            <div className=" flex items-end gap-4">
-              <div className="text-2xl font-bold leading-8 w-[100%]">
-                {`${value}`}
-              </div>
-
-              {/* <div className=" text-base text-gray-600">{tag}</div> */}
-            </div>
-            <div className=" w-full flex justify-end">
-              <div
-                className={`${color} rounded-full h-6 px-2 flex justify-items-center text-white font-semibold text-[12px]`}
-              >
-                <span className="flex items-center">{`${percent} %`}</span>
-              </div>
-            </div>
-          </div>
+  const content = (
+    <div className="px-4 py-3 flex flex-col gap-3">
+      <div className="flex justify-between items-center">
+        <div className={`${color} bg-opacity-10 rounded-full p-2 flex items-center justify-center`}>
+          {icon}
         </div>
-      </a>
+      </div>
+      <p className="text-[13px] text-gray-500">{title}</p>
+      <div className="flex items-end justify-between">
+        <div className="text-2xl font-bold leading-8">{value ?? 0}</div>
+        {tag ? <span className="text-[11px] text-gray-400">{tag}</span> : null}
+      </div>
+    </div>
+  );
+
+  return (
+    <div className="p-2">
+      {href ? (
+        <Link
+          href={href}
+          className="block transform hover:scale-105 transition duration-300 shadow-xl rounded-lg bg-white"
+        >
+          {content}
+        </Link>
+      ) : (
+        <div className="shadow-xl rounded-lg bg-white">{content}</div>
+      )}
     </div>
   );
 };

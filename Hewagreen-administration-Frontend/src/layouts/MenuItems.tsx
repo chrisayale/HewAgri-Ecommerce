@@ -11,6 +11,7 @@ import {
   CreditCardOutlined,
   DoubleLeftOutlined,
   SettingOutlined,
+  EnvironmentOutlined,
 } from "@ant-design/icons";
 import { MdAddShoppingCart } from "react-icons/md";
 import Link from "next/link";
@@ -19,6 +20,10 @@ import { FaAmazonPay } from "react-icons/fa6";
 import { BsBank2 } from "react-icons/bs";
 import { FaListOl } from "react-icons/fa";
 
+// Regroupé par domaine métier (acteurs / catalogue & stocks / activité
+// commerciale / finance / paramètres) au lieu d'une liste plate de 11
+// entrées - voir `GROUP_KEYS` ci-dessous pour l'ouverture automatique du
+// groupe correspondant à la page active (gérée dans AppLayout).
 export const menuAdmin = [
   {
     key: "/dashboard",
@@ -26,54 +31,81 @@ export const menuAdmin = [
     label: <Link href="/dashboard">Dashboard</Link>,
   },
   {
-    key: "/identification",
+    key: "grp-acteurs",
     icon: <UserOutlined />,
-    label: <Link href="/identification">Identification</Link>,
+    label: "Acteurs",
+    children: [
+      {
+        key: "/identification",
+        label: <Link href="/identification">Identification</Link>,
+      },
+      {
+        key: "/cooperative",
+        icon: <LiaHandsSolid />,
+        label: <Link href="/cooperative">Cooperative</Link>,
+      },
+      {
+        key: "/agriculteurs",
+        icon: <UsergroupAddOutlined />,
+        label: <Link href="/agriculteurs">Agriculteurs</Link>,
+      },
+    ],
   },
   {
-    key: "/cooperative",
-    icon: <LiaHandsSolid />,
-    label: <Link href="/cooperative">Cooperative</Link>,
-  },
-  {
-    key: "/agriculteurs",
-    icon: <UsergroupAddOutlined />,
-    label: <Link href="/agriculteurs">Agriculteurs</Link>,
-  },
-  {
-    key: "4-01",
-    icon: <UsergroupAddOutlined />,
-    label: <Link href="/cartes">Cartes</Link>,
-  },
-  {
-    key: "/cartes",
-    icon: <ShoppingCartOutlined />,
-    label: <Link href="/produit">Produit</Link>,
-  },
-  {
-    key: "/stock",
+    key: "grp-catalogue",
     icon: <ShopOutlined />,
-    label: <Link href="/stock">Stocks</Link>,
+    label: "Catalogue & stocks",
+    children: [
+      {
+        key: "/produit",
+        icon: <ShoppingCartOutlined />,
+        label: <Link href="/produit">Produit</Link>,
+      },
+      {
+        key: "/cartes",
+        icon: <UsergroupAddOutlined />,
+        label: <Link href="/cartes">Cartes</Link>,
+      },
+      {
+        key: "/stock",
+        icon: <ShopOutlined />,
+        label: <Link href="/stock">Stocks</Link>,
+      },
+    ],
   },
   {
-    key: "/commande",
+    key: "grp-activite",
     icon: <ScheduleOutlined />,
-    label: <Link href="/commande">Commades</Link>,
+    label: "Activité commerciale",
+    children: [
+      {
+        key: "/commande",
+        icon: <ScheduleOutlined />,
+        label: <Link href="/commande">Commandes</Link>,
+      },
+      {
+        key: "/payment",
+        icon: <FaAmazonPay />,
+        label: <Link href="/payment">Paiements</Link>,
+      },
+    ],
   },
   {
-    key: "/credit",
+    key: "grp-finance",
     icon: <CreditCardOutlined />,
-    label: <Link href="/credit">Crédit</Link>,
-  },
-  {
-    key: "/banques",
-    icon: <DoubleLeftOutlined />,
-    label: <Link href="/banques">Banques</Link>,
-  },
-  {
-    key: "/payment",
-    icon: <FaAmazonPay />,
-    label: <Link href="/payment">Paiements</Link>,
+    label: "Finance",
+    children: [
+      {
+        key: "/credit",
+        icon: <CreditCardOutlined />,
+        label: <Link href="/credit">Crédit</Link>,
+      },
+      {
+        key: "/banques",
+        icon: <DoubleLeftOutlined />,
+        label: <Link href="/banques">Banques</Link>,
+      },
+    ],
   },
   {
     key: "Paramètres",
@@ -82,10 +114,8 @@ export const menuAdmin = [
     children: [
       {
         key: "/parameters/category",
-        // icon: <DoubleLeftOutlined />,
         label: <Link href="/parameters/category">Catégorie</Link>,
       },
-
       {
         key: "/parameters/configuration",
         label: (
@@ -102,9 +132,32 @@ export const menuAdmin = [
           </Link>
         ),
       },
+      {
+        key: "/parameters/localities",
+        icon: <EnvironmentOutlined />,
+        label: <Link href="/parameters/localities">Localités & GPS</Link>,
+      },
     ],
   },
 ]
+
+// Mappe chaque groupe repliable à ses préfixes de route, pour ouvrir
+// automatiquement le bon groupe quand on arrive directement sur une page
+// (lien externe, rechargement) et pas seulement via un clic dans le menu.
+export const GROUP_KEYS: { key: string; prefixes: string[] }[] = [
+  { key: "grp-acteurs", prefixes: ["/identification", "/cooperative", "/agriculteurs"] },
+  { key: "grp-catalogue", prefixes: ["/produit", "/cartes", "/stock"] },
+  { key: "grp-activite", prefixes: ["/commande", "/payment"] },
+  { key: "grp-finance", prefixes: ["/credit", "/banques"] },
+  { key: "Paramètres", prefixes: ["/parameters"] },
+]
+
+export const findOpenKeyForPath = (pathname: string): string | null => {
+  const group = GROUP_KEYS.find(({ prefixes }) =>
+    prefixes.some((prefix) => pathname.startsWith(prefix))
+  );
+  return group?.key ?? null;
+}
 
 export const menuBank = [
   {
@@ -113,7 +166,7 @@ export const menuBank = [
     label: <Link href="/infosbank">Infos Bank</Link>,
   },
   {
-    key: "/credit",
+    key: "/creditbank",
     icon: <CreditCardOutlined />,
     label: <Link href="/creditbank">Crédit</Link>,
   },
