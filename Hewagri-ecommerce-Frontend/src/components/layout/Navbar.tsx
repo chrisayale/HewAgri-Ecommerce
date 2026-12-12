@@ -29,6 +29,7 @@ const navigation = [
   { name: "Market", href: "/shop", current: true, class: "" },
   { name: "Services", href: "/services", current: false, class: "" },
   { name: "Nous Contacter", href: "contact", current: false, class: "" },
+  { name: "Devenir coopérative", href: "/devenir-cooperative", current: false, class: "" },
   { name: "Panier", href: "/cart", current: false, class: "" },
 ];
 

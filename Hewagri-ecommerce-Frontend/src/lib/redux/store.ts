@@ -15,6 +15,7 @@ import livraisonsReducer from "./slices/livraisonsSlice";
 import orderReducer from "./slices/orderSlice";
 import contactReducer from "./slices/contactSlice";
 import carouselsReducer from "./slices/carouselSlice";
+import cooperativeRequestReducer from "./slices/cooperativeRequestSlice";
 
 const persistCarouselsConfig = {
   key: "carousels",
@@ -41,6 +42,7 @@ export const store = configureStore({
     livraisons: livraisonsReducer,
     order: orderReducer,
     contact: contactReducer,
+    cooperativeRequest: cooperativeRequestReducer,
   },
 
   middleware: (getDefaultMiddleware) =>
