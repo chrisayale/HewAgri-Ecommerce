@@ -21,6 +21,15 @@ export const Historiquesmembersstocks = connect.define<IHistoriesstocks>('__tbl_
     },
     date_production: DataTypes.STRING,
     qte: DataTypes.INTEGER,
+    // Quantité restante de CE lot précis (initialisée à `qte` à la
+    // livraison, décrémentée à chaque consommation FIFO/FEFO - voir
+    // Services.consommerStockLots). NULL pour les lignes créées avant
+    // l'ajout de ce champ (voir migrate-stock-saison-fifo.js : backfillées
+    // à `qte` puisque rien n'a jamais pu les consommer avant ce mécanisme).
+    qte_restante: {
+        type: DataTypes.INTEGER,
+        allowNull: true,
+    },
     TblEcomUserId: {
         type: DataTypes.INTEGER,
         references: {

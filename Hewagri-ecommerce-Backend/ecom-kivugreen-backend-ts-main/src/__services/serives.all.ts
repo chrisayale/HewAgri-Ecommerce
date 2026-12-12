@@ -30,6 +30,7 @@ import { Unites } from '../__models/model.unitemesures';
 import { Produits } from '../__models/model.produits';
 import { connect } from '../__databases/connecte';
 import { Categoriescooperatives } from '../__models/model.categscooperatives';
+import { consommerStockLots } from '../__helpers/helper.stockexit';
 
 dotenv.config()
 
@@ -162,7 +163,16 @@ export const Services = {
                                     type_livraison,
                                     createdby: __id
                                 }, { transaction: tr_ })
-                                if (cmmd instanceof Commandes) c_treated.push({ currency: converted_currency, amount: converted_price, qte, unity, produit })
+                                if (cmmd instanceof Commandes) {
+                                    // Sortie de stock réelle : le stock agrégé (Hasproducts.qte,
+                                    // comparé plus haut à la quantité commandée) n'était auparavant
+                                    // jamais décrémenté lors d'une commande - et les lots FIFO/FEFO
+                                    // jamais consommés. Les deux sont désormais appliqués ici, dans
+                                    // la même transaction que la commande.
+                                    await Hasproducts.decrement('qte', { by: qte, where: { id }, transaction: tr_ })
+                                    await consommerStockLots({ id_produit: TblEcomProduitId, id_cooperative, quantite: qte, transaction: tr_ })
+                                    c_treated.push({ currency: converted_currency, amount: converted_price, qte, unity, produit })
+                                }
                             }
                         }
                     }

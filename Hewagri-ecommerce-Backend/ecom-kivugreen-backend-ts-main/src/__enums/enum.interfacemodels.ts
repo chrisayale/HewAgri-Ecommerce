@@ -93,7 +93,9 @@ export interface IStocks extends globalInterface {
     date_production: string,
     date_expiration: string,
     id_cooperative: number,
-    createdby: number
+    createdby: number,
+    campagne?: string,
+    annee?: number
 }
 
 export interface IHasrole extends globalInterface {
@@ -164,7 +166,8 @@ export interface IHistoriesstock extends globalInterface {
     // lignes créées avant ce champ - elles restent null, pas approximées).
     prix_unitaire?: number | null,
     currency?: string | null,
-    montant_cdf?: number | null
+    montant_cdf?: number | null,
+    qte_restante?: number | null
 }
 export interface IMembershasrechargedstock extends globalInterface {
     TblEcomUserId: number,

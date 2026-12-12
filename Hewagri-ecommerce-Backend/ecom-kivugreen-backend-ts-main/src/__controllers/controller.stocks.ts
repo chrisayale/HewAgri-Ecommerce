@@ -292,7 +292,7 @@ export const __controllerStocks = {
         }
     },
     in: async (req: Request, res: Response) => {
-        const { items, description, date_production, date_expiration } = req.body;
+        const { items, description, date_production, date_expiration, campagne, annee } = req.body;
         const { currentuser } = req as any;
         const { __id } = currentuser;
 
@@ -344,6 +344,8 @@ export const __controllerStocks = {
                         id_cooperative,
                         transaction: id_transaction,
                         description,
+                        campagne: campagne || undefined,
+                        annee: annee ? parseInt(annee) : undefined,
                     },
                     { transaction }
                 );
@@ -445,6 +447,10 @@ export const __controllerStocks = {
                             {
                                 TblEcomUserId: id_member,
                                 qte,
+                                // Lot FIFO/FEFO : quantité restante avant toute
+                                // consommation = quantité livrée (voir
+                                // Services.consommerStockLots).
+                                qte_restante: qte,
                                 date_production: asdate_production,
                                 TblEcomCategoryId: id_category,
                                 TblEcomCooperativeId: id_cooperative,

@@ -99,4 +99,45 @@ describe('controller.stocks.in - historique créé à CHAQUE livraison (régress
     const payload = (Historiquesmembersstocks.create as jest.Mock).mock.calls[0][0];
     expect(payload.montant_cdf).toBe(100 * 500 * 2800);
   });
+
+  it('initialise qte_restante = qte sur la ligne d\'historique (lot FIFO/FEFO consommable)', async () => {
+    ((Hasproducts as any).findOrCreate as jest.Mock).mockResolvedValue([
+      row({ qte: 10 }, { update: jest.fn().mockResolvedValue(true) }),
+      false,
+    ]);
+
+    await __controllerStocks.in(fakeReq(), mockRes());
+
+    const payload = (Historiquesmembersstocks.create as jest.Mock).mock.calls[0][0];
+    expect(payload.qte_restante).toBe(100);
+  });
+
+  it('persiste la saison (campagne/annee) choisie sur le lot de stock', async () => {
+    ((Hasproducts as any).findOrCreate as jest.Mock).mockResolvedValue([
+      row({ qte: 10 }, { update: jest.fn().mockResolvedValue(true) }),
+      false,
+    ]);
+    const req = fakeReq();
+    (req.body as any).campagne = 'B';
+    (req.body as any).annee = 2026;
+
+    await __controllerStocks.in(req, mockRes());
+
+    const payload = (Stocks.create as jest.Mock).mock.calls[0][0];
+    expect(payload.campagne).toBe('B');
+    expect(payload.annee).toBe(2026);
+  });
+
+  it('accepte un approvisionnement sans saison (campagne/annee restent null)', async () => {
+    ((Hasproducts as any).findOrCreate as jest.Mock).mockResolvedValue([
+      row({ qte: 10 }, { update: jest.fn().mockResolvedValue(true) }),
+      false,
+    ]);
+
+    await __controllerStocks.in(fakeReq(), mockRes());
+
+    const payload = (Stocks.create as jest.Mock).mock.calls[0][0];
+    expect(payload.campagne).toBeUndefined();
+    expect(payload.annee).toBeUndefined();
+  });
 });

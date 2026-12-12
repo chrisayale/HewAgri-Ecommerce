@@ -40,6 +40,17 @@ export const Stocks = connect.define<Stock>('__tbl_ecom_stocks', {
     createdby: DataTypes.INTEGER,
     date_expiration: DataTypes.STRING,
     date_production: DataTypes.STRING,
+    // Saison agricole de l'approvisionnement : campagne (ex. 'A'/'B'/'C',
+    // même convention que model.parcelles.ts) + année. Facultatif pour ne
+    // pas casser les approvisionnements existants sans saison.
+    campagne: {
+        type: DataTypes.STRING,
+        allowNull: true,
+    },
+    annee: {
+        type: DataTypes.INTEGER,
+        allowNull: true,
+    },
     createdAt: {
         type: DataTypes.DATE,
         defaultValue: new Date() || now({ options: {} }),
