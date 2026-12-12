@@ -147,19 +147,33 @@ async function construireDossierCooperative(id_cooperative: string | number): Pr
     const taux_remboursement_interne_pct = calculerTauxRemboursementInterne(creditsMembreRows.map(c => c.toJSON() as any))
     const composition = calculerCompositionCooperative(usersRows.map(u => u.toJSON() as any))
 
+    // date_creation vient désormais du modèle (déclarée à la demande ou
+    // complétée à la validation par le super_admin - voir
+    // controller.cooperatives.ts demande()/valider()) - seulement listée
+    // dans _a_completer si vraiment absente, au lieu de systématiquement.
     const _a_completer: string[] = [
-        'cooperative.date_creation', 'cooperative.derniere_assemblee', 'cooperative.comite_membres',
+        'cooperative.derniere_assemblee', 'cooperative.comite_membres',
         'cooperative.comptabilite_tenue', 'pieces_disponibles.etats_financiers_audites', 'pieces_disponibles.assurance_recolte',
         'pieces_disponibles.agrement_verifie (isformel est une déclaration, pas une vérification documentaire)',
         'demande.montant_cdf', 'demande.echeances', 'demande.taux_cout_total',
         'garanties', 'engagements', 'risques', 'pieces_jointes', 'consentement', 'signataires', 'institution', 'lieu_emission',
     ]
+    if (!cooperative.date_creation) {
+        _a_completer.unshift('cooperative.date_creation')
+    }
     if (saisons.length === 0) {
         _a_completer.push('saisons (aucune commande enregistrée pour cette coopérative)')
     }
     if (taux_remboursement_interne_pct === null) {
         _a_completer.push('cooperative.taux_remboursement_interne_pct (aucun crédit membre encore clôturé)')
     }
+    if (!cooperative.nombre_membres_declares) {
+        _a_completer.push('cooperative.nombre_membres_declares (effectif déclaré manquant - progression de digitalisation non calculable)')
+    }
+
+    const taux_digitalisation_membres = cooperative.nombre_membres_declares
+        ? Math.round((composition.membres_actifs / cooperative.nombre_membres_declares) * 100)
+        : null
 
     return {
         type: 'cooperative',
@@ -176,8 +190,11 @@ async function construireDossierCooperative(id_cooperative: string | number): Pr
             phone: cooperative.phone,
             email: cooperative.email,
             num_enregistrement: cooperative.num_enregistrement,
+            date_creation: cooperative.date_creation ?? null,
             membres_actifs: composition.membres_actifs,
             femmes: composition.femmes,
+            nombre_membres_declares: cooperative.nombre_membres_declares ?? null,
+            taux_digitalisation_membres,
             taux_remboursement_interne_pct,
         },
         saisons,
@@ -322,9 +339,10 @@ export const __controllersDossiersCredit = {
         const { id_cooperative } = req.params as any
         if (!id_cooperative) return Responder(res, HttpStatusCode.NotAcceptable, "This request must have at least id_cooperative !")
         try {
-            const [creditsRows, hasmembersRows] = await Promise.all([
+            const [creditsRows, hasmembersRows, coop] = await Promise.all([
                 Credits.findAll({ where: { id_cooperative, type_credit: 'member' } }),
                 Hasmembers.findAll({ where: { TblEcomCooperativeId: id_cooperative } }),
+                Cooperatives.findOne({ where: { id: id_cooperative }, attributes: ['date_creation', 'nombre_membres_declares'] }),
             ])
 
             const userIds = hasmembersRows.map(h => (h.toJSON() as any).TblEcomUserId).filter(Boolean)
@@ -332,17 +350,26 @@ export const __controllersDossiersCredit = {
 
             const taux_remboursement_interne_pct = calculerTauxRemboursementInterne(creditsRows.map(c => c.toJSON() as any))
             const composition = calculerCompositionCooperative(usersRows.map(u => u.toJSON() as any))
+            const { date_creation, nombre_membres_declares } = (coop?.toJSON() as any) || {}
+            const taux_digitalisation_membres = nombre_membres_declares
+                ? Math.round((composition.membres_actifs / nombre_membres_declares) * 100)
+                : null
 
             const _a_completer: string[] = [
-                'date_creation', 'derniere_assemblee', 'comite_membres',
+                'derniere_assemblee', 'comite_membres',
                 'comptabilite_tenue', 'etats_financiers_audites', 'assurance_recolte',
             ]
+            if (!date_creation) _a_completer.unshift('date_creation')
+            if (!nombre_membres_declares) _a_completer.push('nombre_membres_declares (effectif déclaré manquant - progression de digitalisation non calculable)')
             if (taux_remboursement_interne_pct === null) {
                 _a_completer.unshift('taux_remboursement_interne_pct (aucun crédit membre encore clôturé)')
             }
 
             return Responder(res, HttpStatusCode.Ok, {
+                date_creation: date_creation ?? null,
                 taux_remboursement_interne_pct,
+                nombre_membres_declares: nombre_membres_declares ?? null,
+                taux_digitalisation_membres,
                 ...composition,
                 _a_completer,
             })

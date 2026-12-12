@@ -1,0 +1,282 @@
+import { Request, Response } from 'express';
+
+jest.mock('../../__databases/connecte', () => ({
+  connect: {
+    define: jest.fn(() => class {}),
+    transaction: jest.fn().mockResolvedValue({ commit: jest.fn(), rollback: jest.fn() }),
+  },
+}));
+
+jest.mock('../../__models/model.cooperatives', () => {
+  class Cooperatives {
+    static findOne = jest.fn();
+    static findAndCountAll = jest.fn();
+    static create = jest.fn();
+    static findByPk = jest.fn();
+    static belongsToMany = jest.fn();
+    static belongsTo = jest.fn();
+    static scope = jest.fn(() => Cooperatives);
+  }
+  return { Cooperatives };
+});
+jest.mock('../../__models/model.users', () => {
+  class Users { static belongsToMany = jest.fn(); static findAll = jest.fn().mockResolvedValue([]); }
+  return { Users };
+});
+jest.mock('../../__models/model.hasmembers', () => ({ Hasmembers: { findAll: jest.fn().mockResolvedValue([]) } }));
+jest.mock('../../__models/model.provinces', () => ({ Provinces: {} }));
+jest.mock('../../__models/model.territoires', () => ({ Territoires: {} }));
+jest.mock('../../__services/serives.all', () => ({ Services: {} }));
+jest.mock('../../__services/services.images', () => ({ ServiceImage: { onUploadImage: jest.fn() } }));
+jest.mock('../../__helpers/helper.random', () => ({ randomLongNumber: jest.fn(() => '123456789012') }));
+jest.mock('../../__helpers/helper.fillphone', () => ({ fillphone: jest.fn(({ phone }: any) => phone) }));
+jest.mock('../../__helpers/helper.moment', () => ({ now: jest.fn(() => '2025-01-01') }));
+jest.mock('../../__helpers/helper.all', () => ({ checkFileType: jest.fn(() => true) }));
+jest.mock('../../__helpers/helper.passwords', () => {
+  const actual = jest.requireActual('../../__helpers/helper.passwords');
+  return {
+    ...actual,
+    hashPWD: jest.fn(async ({ plaintext }: any) => `HASHED:${plaintext}`),
+    comparePWD: jest.fn(async ({ plaintext, hashedtext }: any) => {
+      if (hashedtext === `HASHED:${plaintext}`) return true;
+      throw new Error('mismatch');
+    }),
+  };
+});
+
+import { __controllerCooperatives } from '../controller.cooperatives';
+import { Cooperatives } from '../../__models/model.cooperatives';
+
+function mockRes(): Response {
+  const res: any = {};
+  res.setHeader = jest.fn().mockReturnValue(res);
+  res.status = jest.fn().mockReturnValue(res);
+  res.json = jest.fn().mockReturnValue(res);
+  return res as Response;
+}
+
+function fakeCoop(overrides: Record<string, any>) {
+  const coop: any = new (Cooperatives as any)();
+  coop.update = jest.fn().mockResolvedValue(coop);
+  coop.toJSON = () => ({ id: 1, cooperative: 'Coop Test', statut: 'en_attente', ...overrides });
+  return coop;
+}
+
+beforeEach(() => {
+  ((Cooperatives as any).findOne as jest.Mock).mockReset();
+  ((Cooperatives as any).create as jest.Mock).mockReset();
+});
+
+describe('controller.cooperatives.demande (ecommerce/mobile POS -> toujours en_attente)', () => {
+  it('rejette une demande sans cooperative/phone/adresse', async () => {
+    const req = { body: { phone: '+243800000000' }, currentuser: { __id: 7 } } as unknown as Request;
+    const res = mockRes();
+
+    await __controllerCooperatives.demande(req, res);
+
+    expect(res.status).toHaveBeenCalledWith(406);
+    expect((Cooperatives as any).create).not.toHaveBeenCalled();
+  });
+
+  it('rejette un pin qui ne fait pas 4 chiffres', async () => {
+    const req = {
+      body: { cooperative: 'Coop A', phone: '+243800000000', adresse: 'Goma', pin: '12' },
+      currentuser: { __id: 7 },
+    } as unknown as Request;
+    const res = mockRes();
+
+    await __controllerCooperatives.demande(req, res);
+
+    expect(res.status).toHaveBeenCalledWith(406);
+    expect((Cooperatives as any).create).not.toHaveBeenCalled();
+  });
+
+  it('crée toujours la coopérative avec statut en_attente et demande_par, jamais active directement', async () => {
+    (Cooperatives as any).create.mockResolvedValue(fakeCoop({ statut: 'en_attente' }));
+    const req = {
+      body: { cooperative: 'Coop A', phone: '+243800000000', adresse: 'Goma', pin: '1234', nombre_membres_declares: '25' },
+      currentuser: { __id: 7 },
+    } as unknown as Request;
+    const res = mockRes();
+
+    await __controllerCooperatives.demande(req, res);
+
+    const payload = (Cooperatives as any).create.mock.calls[0][0];
+    expect(payload.statut).toBe('en_attente');
+    expect(payload.demande_par).toBe(7);
+    expect(payload.pin_hash).toBe('HASHED:1234');
+    expect(payload.nombre_membres_declares).toBe(25);
+    expect(res.status).toHaveBeenCalledWith(200);
+  });
+});
+
+describe('controller.cooperatives.valider (réservé au super_admin via superAdminOnly sur la route)', () => {
+  it('404 si la coopérative est introuvable', async () => {
+    (Cooperatives as any).findOne.mockResolvedValue(null);
+    const req = { params: { idcooperative: '99' }, body: {} } as unknown as Request;
+    const res = mockRes();
+
+    await __controllerCooperatives.valider(req, res);
+
+    expect(res.status).toHaveBeenCalledWith(404);
+  });
+
+  it('406 si déjà active', async () => {
+    (Cooperatives as any).findOne.mockResolvedValue(fakeCoop({ statut: 'active' }));
+    const req = { params: { idcooperative: '1' }, body: {} } as unknown as Request;
+    const res = mockRes();
+
+    await __controllerCooperatives.valider(req, res);
+
+    expect(res.status).toHaveBeenCalledWith(406);
+  });
+
+  it('passe le statut à active et efface motif_rejet', async () => {
+    const coop = fakeCoop({ statut: 'en_attente' });
+    (Cooperatives as any).findOne.mockResolvedValue(coop);
+    const req = { params: { idcooperative: '1' }, body: {} } as unknown as Request;
+    const res = mockRes();
+
+    await __controllerCooperatives.valider(req, res);
+
+    expect(coop.update).toHaveBeenCalledWith(expect.objectContaining({ statut: 'active', motif_rejet: null }));
+    expect(res.status).toHaveBeenCalledWith(200);
+  });
+});
+
+describe('controller.cooperatives.rejeter (réservé au super_admin)', () => {
+  it('passe le statut à rejetee avec le motif fourni', async () => {
+    const coop = fakeCoop({ statut: 'en_attente' });
+    (Cooperatives as any).findOne.mockResolvedValue(coop);
+    const req = { params: { idcooperative: '1' }, body: { motif_rejet: 'Dossier incomplet' } } as unknown as Request;
+    const res = mockRes();
+
+    await __controllerCooperatives.rejeter(req, res);
+
+    expect(coop.update).toHaveBeenCalledWith({ statut: 'rejetee', motif_rejet: 'Dossier incomplet' });
+    expect(res.status).toHaveBeenCalledWith(200);
+  });
+});
+
+describe('controller.cooperatives.verifierPin (authentification/accès coopérative - route publique)', () => {
+  it('406 si le pin ne fait pas 4 chiffres', async () => {
+    const req = { body: { id_cooperative: 1, pin: 'abcd' } } as unknown as Request;
+    const res = mockRes();
+
+    await __controllerCooperatives.verifierPin(req, res);
+
+    expect(res.status).toHaveBeenCalledWith(406);
+  });
+
+  it('valide:false si la coopérative n\'a pas de pin_hash', async () => {
+    (Cooperatives as any).findOne.mockResolvedValue(fakeCoop({ statut: 'active', pin_hash: null }));
+    const req = { body: { id_cooperative: 1, pin: '1234' } } as unknown as Request;
+    const res = mockRes();
+
+    await __controllerCooperatives.verifierPin(req, res);
+
+    expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ data: { valide: false } }));
+  });
+
+  it('valide:false si la coopérative n\'est pas active', async () => {
+    (Cooperatives as any).findOne.mockResolvedValue(fakeCoop({ statut: 'en_attente', pin_hash: 'HASHED:1234' }));
+    const req = { body: { id_cooperative: 1, pin: '1234' } } as unknown as Request;
+    const res = mockRes();
+
+    await __controllerCooperatives.verifierPin(req, res);
+
+    expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ data: { valide: false } }));
+  });
+
+  it('valide:true si le pin correspond et la coopérative est active', async () => {
+    (Cooperatives as any).findOne.mockResolvedValue(fakeCoop({ statut: 'active', pin_hash: 'HASHED:1234' }));
+    const req = { body: { id_cooperative: 1, pin: '1234' } } as unknown as Request;
+    const res = mockRes();
+
+    await __controllerCooperatives.verifierPin(req, res);
+
+    expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ valide: true }) }));
+  });
+
+  it('valide:false si le pin ne correspond pas', async () => {
+    (Cooperatives as any).findOne.mockResolvedValue(fakeCoop({ statut: 'active', pin_hash: 'HASHED:9999' }));
+    const req = { body: { id_cooperative: 1, pin: '1234' } } as unknown as Request;
+    const res = mockRes();
+
+    await __controllerCooperatives.verifierPin(req, res);
+
+    expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ data: { valide: false } }));
+  });
+});
+
+describe('controller.cooperatives.update (bug fixé: les params étaient (res, req) au lieu de (req, res))', () => {
+  it('404 si introuvable au lieu de planter', async () => {
+    (Cooperatives as any).findOne.mockResolvedValue(null);
+    const req = { params: { idcooperative: '1' }, body: { cooperative: 'X' } } as unknown as Request;
+    const res = mockRes();
+
+    await __controllerCooperatives.update(req, res);
+
+    expect(res.status).toHaveBeenCalledWith(404);
+  });
+
+  it('406 si idcooperative manquant', async () => {
+    const req = { params: {}, body: { cooperative: 'X' } } as unknown as Request;
+    const res = mockRes();
+
+    await __controllerCooperatives.update(req, res);
+
+    expect(res.status).toHaveBeenCalledWith(406);
+    expect((Cooperatives as any).findOne).not.toHaveBeenCalled();
+  });
+
+  it('406 si le body contient un pin invalide', async () => {
+    const req = { params: { idcooperative: '1' }, body: { pin: '12345' } } as unknown as Request;
+    const res = mockRes();
+
+    await __controllerCooperatives.update(req, res);
+
+    expect(res.status).toHaveBeenCalledWith(406);
+  });
+
+  it('met à jour et hash le nouveau pin', async () => {
+    const coop = fakeCoop({});
+    (Cooperatives as any).findOne.mockResolvedValue(coop);
+    const req = { params: { idcooperative: '1' }, body: { cooperative: 'Coop A', pin: '4321' } } as unknown as Request;
+    const res = mockRes();
+
+    await __controllerCooperatives.update(req, res);
+    await new Promise(process.nextTick);
+
+    expect(coop.update).toHaveBeenCalledWith(expect.objectContaining({ pin_hash: 'HASHED:4321' }));
+    expect(res.status).toHaveBeenCalledWith(200);
+  });
+});
+
+describe('controller.cooperatives.getonebyid (taux_digitalisation_membres)', () => {
+  it('null si nombre_membres_declares non renseigné', async () => {
+    (Cooperatives as any).findOne.mockResolvedValue(fakeCoop({ nombre_membres_declares: null, __tbl_ecom_users: [{ id: 1 }, { id: 2 }] }));
+    const req = { params: { idcooperative: '1' } } as unknown as Request;
+    const res = mockRes();
+
+    await __controllerCooperatives.getonebyid(req, res, (() => {}) as any);
+    await new Promise(process.nextTick);
+
+    expect(res.json).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({ taux_digitalisation_membres: null, membres_digitalises: 2 }),
+    }));
+  });
+
+  it('calcule le ratio membres digitalisés / effectif déclaré', async () => {
+    (Cooperatives as any).findOne.mockResolvedValue(fakeCoop({ nombre_membres_declares: 10, __tbl_ecom_users: [{ id: 1 }, { id: 2 }, { id: 3 }] }));
+    const req = { params: { idcooperative: '1' } } as unknown as Request;
+    const res = mockRes();
+
+    await __controllerCooperatives.getonebyid(req, res, (() => {}) as any);
+    await new Promise(process.nextTick);
+
+    expect(res.json).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({ taux_digitalisation_membres: 30, membres_digitalises: 3 }),
+    }));
+  });
+});

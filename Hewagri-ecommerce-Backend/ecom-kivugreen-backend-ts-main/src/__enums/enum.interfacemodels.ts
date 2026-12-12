@@ -231,7 +231,13 @@ export interface ICooperative extends globalInterface {
     num_enregistrement: string,
     file: string,
     isformel?: number,
-    id_category?: number
+    id_category?: number,
+    statut?: 'en_attente' | 'active' | 'rejetee',
+    demande_par?: number,
+    motif_rejet?: string,
+    date_creation?: string,
+    nombre_membres_declares?: number,
+    pin_hash?: string
 }
 
 export interface ICategorie extends globalInterface {

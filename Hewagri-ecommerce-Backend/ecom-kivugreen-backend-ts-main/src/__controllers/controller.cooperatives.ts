@@ -13,10 +13,14 @@ import { Provinces } from "../__models/model.provinces"
 import { Territoires } from "../__models/model.territoires"
 import { ServiceImage } from "../__services/services.images"
 import { checkFileType } from "../__helpers/helper.all"
+import { hashPWD, comparePWD, isValidPin4 } from "../__helpers/helper.passwords"
 
 export const __controllerCooperatives = {
 
+    // `?statut=en_attente` permet à l'admin de lister uniquement les
+    // demandes à valider (voir __routesCooperatives "/list/demandes").
     list: async (req: Request, res: Response, next: NextFunction) => {
+        const { statut } = req.query as any
         try {
             Users.belongsToMany(Cooperatives, { through: Hasmembers });
             Cooperatives.belongsToMany(Users, { through: Hasmembers });
@@ -24,7 +28,7 @@ export const __controllerCooperatives = {
                 order: [
                     ['id', 'DESC']
                 ],
-                where: {},
+                where: statut ? { statut } : {},
                 include: [
                     {
                         model: Users,
@@ -78,7 +82,16 @@ export const __controllerCooperatives = {
             })
                 .then((row) => {
                     if (row instanceof Cooperatives) {
-                        return Responder(res, HttpStatusCode.Ok, row)
+                        const coop = row.toJSON() as any
+                        // Progression de digitalisation : membres réellement
+                        // enregistrés (Hasmembers, via l'include Users
+                        // ci-dessus) vs effectif déclaré par la coopérative.
+                        // null si l'effectif n'a pas été déclaré (jamais 0/0).
+                        const membres_digitalises = Array.isArray(coop.__tbl_ecom_users) ? coop.__tbl_ecom_users.length : 0
+                        const taux_digitalisation_membres = coop.nombre_membres_declares
+                            ? Math.round((membres_digitalises / coop.nombre_membres_declares) * 100)
+                            : null
+                        return Responder(res, HttpStatusCode.Ok, { ...coop, membres_digitalises, taux_digitalisation_membres })
                     } else {
                         return Responder(res, HttpStatusCode.NotFound, row)
                     }
@@ -92,16 +105,28 @@ export const __controllerCooperatives = {
     },
     add: async (req: Request, res: Response, next: NextFunction) => {
 
-        const { isformel } = req.body;
+        const { isformel, pin, nombre_membres_declares } = req.body;
+        const { currentuser } = req as any;
         if (!req.files) return Responder(res, HttpStatusCode.NotAcceptable, `This request must have at least req.files !`);
-        const { logo, file } = req.files;
+        const files = req.files as { [fieldname: string]: any[] };
+        const logo = files?.logo?.[0];
+        const file = files?.file?.[0];
+
+        if (pin !== undefined && !isValidPin4(pin)) return Responder(res, HttpStatusCode.NotAcceptable, "Le code PIN doit comporter exactement 4 chiffres !")
 
         let payload = { ...req.body }
+        delete payload.pin
+        // Création directe par le super_admin (voir superAdminOnly sur cette
+        // route) : la coopérative est active immédiatement, contrairement à
+        // demande() qui crée toujours une ligne 'en_attente'.
+        payload['statut'] = 'active'
+        payload['demande_par'] = currentuser?.__id
+        if (nombre_membres_declares !== undefined) payload['nombre_membres_declares'] = parseInt(nombre_membres_declares)
         try {
             if (parseInt(isformel) === 1) {
                 if (!req.files) return Responder(res, HttpStatusCode.NotAcceptable, "Please upload a attached file for this cooperative !")
                 if (!file) return Responder(res, HttpStatusCode.NotAcceptable, "Please provide the file cause this is formel cooperative");
-                const { mimetype } = req['files']['file'] as any
+                const { mimetype } = file
                 const type: false | any = checkFileType({ as: 'doc', mimetype })
                 if (!type) return Responder(res, HttpStatusCode.NotAcceptable, "Please provide the cooperative's logo as image file");
                 const { code, message, data } = await Services.uploadfile({
@@ -127,7 +152,7 @@ export const __controllerCooperatives = {
             payload['id_province'] = parseInt(payload['id_province'])
 
             if (!logo) return Responder(res, HttpStatusCode.NotAcceptable, "Please provide the cooperative's logo as image file");
-            const { mimetype } = req['files']['logo'] as any
+            const { mimetype } = logo
             const type: false | any = checkFileType({ as: 'img', mimetype })
             if (!type) return Responder(res, HttpStatusCode.NotAcceptable, "Please provide the cooperative's logo as image file");
             ServiceImage.onUploadImage({
@@ -136,15 +161,17 @@ export const __controllerCooperatives = {
                     saveas: 'as_image',
                     type: 'logo'
                 },
-                callBack: (err: any, done: any) => {
+                callBack: async (err: any, done: any) => {
                     if (done) {
                         const { code, message, data } = done;
                         if (code === 200) {
                             const { fullpath, filename } = data
+                            const pin_hash = pin ? await hashPWD({ plaintext: pin }) : undefined
                             Cooperatives.create({
                                 ...payload,
                                 num_enregistrement: randomLongNumber({ length: 12 }),
-                                logo: fullpath
+                                logo: fullpath,
+                                pin_hash
                             })
                                 .then(coopec => {
                                     if (coopec instanceof Cooperatives){
@@ -284,41 +311,137 @@ export const __controllerCooperatives = {
             return Responder(res, HttpStatusCode.InternalServerError, error)
         }
     },
-    update: async (res: Response, req: Request) => {
+    // BUG fixé : les paramètres étaient déclarés (res, req) alors qu'Express
+    // appelle toujours (req, res, next) - `req.params.idcooperative` lisait
+    // en réalité `res.params` (undefined), et `if (idcooperative)` au lieu
+    // de `if (!idcooperative)` laissait passer cette valeur undefined.
+    // Résultat : cet endpoint ne fonctionnait jamais (Responder appelé sur
+    // le vrai objet `req`, qui n'a pas .status/.json). N'accepte pas
+    // `statut` - ne change jamais via update(), uniquement via
+    // valider()/rejeter() (état contrôlé par le super_admin).
+    update: async (req: Request, res: Response) => {
         const { idcooperative } = req.params
-        if (idcooperative) return Responder(res, HttpStatusCode.NotAcceptable, "This request must have at least idccoperative !")
+        if (!idcooperative) return Responder(res, HttpStatusCode.NotAcceptable, "This request must have at least idccoperative !")
         if (Object.keys(req.body).length <= 0) return Responder(res, HttpStatusCode.NotAcceptable, "The body should not be empty !");
-        const { id_territoire, id_province, coordonnees_gps, adresse, phone, email, num_enregistrement, isformel, sigle, cooperative, id_adjoint, id_responsable, description, id_category } = req.body as any
+        const { id_territoire, id_province, coordonnees_gps, adresse, phone, email, num_enregistrement, isformel, sigle, cooperative, id_adjoint, id_responsable, description, id_category, date_creation, nombre_membres_declares, pin } = req.body as any
+        if (pin !== undefined && !isValidPin4(pin)) return Responder(res, HttpStatusCode.NotAcceptable, "Le code PIN doit comporter exactement 4 chiffres !")
         try {
-            Cooperatives.findOne({
-                where: {
-                    id: idcooperative
-                }
+            const coop = await Cooperatives.findOne({ where: { id: idcooperative } })
+            if (!(coop instanceof Cooperatives)) {
+                return Responder(res, HttpStatusCode.NotFound, coop)
+            }
+            const pin_hash = pin ? await hashPWD({ plaintext: pin }) : undefined
+            coop.update({
+                id_territoire,
+                id_province,
+                coordonnees_gps,
+                adresse,
+                phone,
+                email,
+                num_enregistrement,
+                isformel,
+                sigle,
+                cooperative,
+                id_adjoint,
+                id_responsable,
+                description,
+                id_category,
+                date_creation,
+                nombre_membres_declares: nombre_membres_declares !== undefined ? parseInt(nombre_membres_declares) : undefined,
+                ...(pin_hash ? { pin_hash } : {})
             })
-                .then(coop => {
-                    if (coop instanceof Cooperatives) {
-                        coop.update({
-                            id_territoire,
-                            id_province,
-                            coordonnees_gps,
-                            adresse,
-                            phone,
-                            email,
-                            num_enregistrement,
-                            isformel,
-                            sigle,
-                            cooperative,
-                            id_adjoint,
-                            id_responsable,
-                            description,
-                            id_category
-                        })
-                        .then(U => Responder(res, HttpStatusCode.Ok, U))
-                        .catch(Err => Responder(res, HttpStatusCode.InternalServerError, Err))
-                    } else {
-                        return Responder(res, 404, coop)
-                    }
-                })
+                .then(U => Responder(res, HttpStatusCode.Ok, U))
+                .catch(Err => Responder(res, HttpStatusCode.InternalServerError, Err))
+        } catch (error) {
+            return Responder(res, HttpStatusCode.InternalServerError, error)
+        }
+    },
+
+    /**
+     * Demande de création/statut de coopérative, soumise par un utilisateur
+     * authentifié depuis l'ecommerce ou le mobile POS (voir routes.cooperatives.ts
+     * - PAS de superAdminOnly ici). Contrairement à add() : pas de fichiers
+     * requis (formulaire léger), et statut toujours 'en_attente' - ne crée
+     * JAMAIS une coopérative active. Seul valider() (super_admin) peut
+     * l'activer.
+     */
+    demande: async (req: Request, res: Response) => {
+        const { currentuser } = req as any
+        const { cooperative, phone, email, adresse, sigle, description, id_category, id_province, id_territoire,
+            coordonnees_gps, isformel, date_creation, nombre_membres_declares, pin } = req.body as any
+        if (!cooperative || !phone || !adresse) return Responder(res, HttpStatusCode.NotAcceptable, "This request must have at least cooperative, phone et adresse !")
+        if (pin !== undefined && !isValidPin4(pin)) return Responder(res, HttpStatusCode.NotAcceptable, "Le code PIN doit comporter exactement 4 chiffres !")
+        try {
+            const pin_hash = pin ? await hashPWD({ plaintext: pin }) : undefined
+            const coop = await Cooperatives.create({
+                cooperative, phone, email, adresse, sigle, description,
+                id_category: id_category !== undefined ? parseInt(id_category) : undefined,
+                id_province: id_province !== undefined ? parseInt(id_province) : undefined,
+                id_territoire: id_territoire !== undefined ? parseInt(id_territoire) : undefined,
+                coordonnees_gps,
+                isformel: isformel !== undefined ? parseInt(isformel) : 0,
+                date_creation,
+                nombre_membres_declares: nombre_membres_declares !== undefined ? parseInt(nombre_membres_declares) : undefined,
+                num_enregistrement: randomLongNumber({ length: 12 }),
+                statut: 'en_attente',
+                demande_par: currentuser?.__id,
+                pin_hash
+            } as any)
+            return Responder(res, HttpStatusCode.Ok, coop)
+        } catch (error) {
+            return Responder(res, HttpStatusCode.InternalServerError, error)
+        }
+    },
+
+    // Réservé au super_admin (superAdminOnly, voir routes.cooperatives.ts).
+    // body optionnel : permet de compléter des champs manquants (ex. id_category,
+    // logo déjà uploadé séparément) en même temps que l'activation.
+    valider: async (req: Request, res: Response) => {
+        const { idcooperative } = req.params as any
+        try {
+            const coop = await Cooperatives.findOne({ where: { id: idcooperative } })
+            if (!(coop instanceof Cooperatives)) return Responder(res, HttpStatusCode.NotFound, "Coopérative introuvable !")
+            if ((coop.toJSON() as any).statut === 'active') return Responder(res, HttpStatusCode.NotAcceptable, "Cette coopérative est déjà active !")
+            await coop.update({ ...req.body, statut: 'active', motif_rejet: null })
+            return Responder(res, HttpStatusCode.Ok, coop)
+        } catch (error) {
+            return Responder(res, HttpStatusCode.InternalServerError, error)
+        }
+    },
+
+    // Réservé au super_admin (superAdminOnly).
+    rejeter: async (req: Request, res: Response) => {
+        const { idcooperative } = req.params as any
+        const { motif_rejet } = req.body as any
+        try {
+            const coop = await Cooperatives.findOne({ where: { id: idcooperative } })
+            if (!(coop instanceof Cooperatives)) return Responder(res, HttpStatusCode.NotFound, "Coopérative introuvable !")
+            await coop.update({ statut: 'rejetee', motif_rejet: motif_rejet || null })
+            return Responder(res, HttpStatusCode.Ok, coop)
+        } catch (error) {
+            return Responder(res, HttpStatusCode.InternalServerError, error)
+        }
+    },
+
+    /**
+     * Vérifie le code PIN d'une coopérative (authentification/accès
+     * coopérative) - route publique (voir exludedRoutes), à l'image de
+     * /users/user/auth/bank. Ne renvoie jamais pin_hash (scope 'withPin'
+     * utilisé uniquement pour la comparaison bcrypt, jamais dans la réponse).
+     */
+    verifierPin: async (req: Request, res: Response) => {
+        const { num_enregistrement, id_cooperative, pin } = req.body as any
+        if ((!num_enregistrement && !id_cooperative) || !pin) return Responder(res, HttpStatusCode.NotAcceptable, "This request must have at least (num_enregistrement ou id_cooperative) et pin !")
+        if (!isValidPin4(pin)) return Responder(res, HttpStatusCode.NotAcceptable, "Le code PIN doit comporter exactement 4 chiffres !")
+        try {
+            const coop = await Cooperatives.scope('withPin').findOne({
+                where: id_cooperative ? { id: id_cooperative } : { num_enregistrement }
+            })
+            if (!(coop instanceof Cooperatives)) return Responder(res, HttpStatusCode.Ok, { valide: false })
+            const { pin_hash, statut, id, cooperative } = coop.toJSON() as any
+            if (!pin_hash || statut !== 'active') return Responder(res, HttpStatusCode.Ok, { valide: false })
+            const ok = await comparePWD({ plaintext: pin, hashedtext: pin_hash }).catch(() => false)
+            return Responder(res, HttpStatusCode.Ok, ok ? { valide: true, id_cooperative: id, cooperative } : { valide: false })
         } catch (error) {
             return Responder(res, HttpStatusCode.InternalServerError, error)
         }

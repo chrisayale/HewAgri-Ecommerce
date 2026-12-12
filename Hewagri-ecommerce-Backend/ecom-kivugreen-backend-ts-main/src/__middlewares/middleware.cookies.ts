@@ -49,6 +49,11 @@ export const exludedRoutes: string[] = [
     // banque sans compte sur la plateforme, via le QR code du PDF. Voir
     // controller.dossierscredit.ts verifierDossier().
     "/credits/dossier/verifier",
+    // Authentification/accès coopérative par code PIN (ex. mobile POS) -
+    // c'est elle-même le mécanisme d'authentification, donc nécessairement
+    // accessible sans JWT au préalable, comme /users/user/auth/bank. Voir
+    // controller.cooperatives.ts verifierPin().
+    "/cooperatives/cooperative/verifierpin",
     // API prefixed routes
     "/api/categories/list",
     "/api/produits/list",
@@ -73,7 +78,8 @@ export const exludedRoutes: string[] = [
     "/api/typeslivraisons/list",
     "/api/services/service/newsletters",
     "/api/payements/payement/makepayement",
-    "/api/credits/dossier/verifier"
+    "/api/credits/dossier/verifier",
+    "/api/cooperatives/cooperative/verifierpin"
 ];
 
 export const isMarketplaceRoute = ({ route }: { route: string }) => {

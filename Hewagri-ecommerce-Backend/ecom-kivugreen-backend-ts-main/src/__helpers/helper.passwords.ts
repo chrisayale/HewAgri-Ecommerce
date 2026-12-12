@@ -11,6 +11,10 @@ export const hashPWD = async ({ plaintext }: { plaintext: string }) => {
     return bcrypt.hash(plaintext, parseInt(APP_SALTLENGTH));
 };
 
+// Code PIN coopérative : exactement 4 chiffres, jamais stocké ou renvoyé en
+// clair - voir model.cooperatives.ts (pin_hash) et controller.cooperatives.ts.
+export const isValidPin4 = (pin: unknown): boolean => typeof pin === 'string' && /^\d{4}$/.test(pin);
+
 export const comparePWD = async ({ plaintext, hashedtext }: { plaintext: string, hashedtext: string }) => {
     return new Promise(async (resolve, reject) => {
         try {
