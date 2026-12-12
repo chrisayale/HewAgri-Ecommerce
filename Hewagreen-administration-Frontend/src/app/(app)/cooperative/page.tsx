@@ -31,6 +31,7 @@ import useDeleteCoop from "@/controller/tanstack/cooperative/useDeleteCoop";
 import useValiderCooperative from "@/controller/tanstack/cooperative/useValiderCooperative";
 import useRejeterCooperative from "@/controller/tanstack/cooperative/useRejeterCooperative";
 import useDesactiverCooperative from "@/controller/tanstack/cooperative/useDesactiverCooperative";
+import usePosAccessCooperative from "@/controller/tanstack/cooperative/usePosAccessCooperative";
 import "react-phone-input-2/lib/style.css";
 import axios from "axios";
 import { toast, useToast } from "@/components/ui/use-toast";
@@ -515,6 +516,16 @@ const Home = () => {
 
   const handleDesactiver = async (id: number) => {
     await _desactiverCoop({ useid: id, token: token! });
+  };
+
+  // Accès direct POS mobile (super_admin, coopérative active, sans mot de
+  // passe/PIN) - voir controller.cooperatives.ts posAccess(). Ouvre le build
+  // web du POS mobile dans un nouvel onglet, déjà authentifié sur cette
+  // coopérative.
+  const { mutateAsync: _posAccessCoop } = usePosAccessCooperative();
+  const handlePosAccess = async (id: number) => {
+    const result = await _posAccessCoop({ useid: id, token: token! });
+    if (result?.url) window.open(result.url, '_blank');
   };
 
   const handleImageUpload = (event: any) => {
@@ -1365,6 +1376,26 @@ const Home = () => {
                               >
                                 <Tag color="green" className="p-2 cursor-pointer">Activer</Tag>
                               </Popconfirm>
+                            );
+                          },
+                        }]
+                        : []),
+                      // "Se connecter" : accès direct POS mobile, super_admin
+                      // uniquement, et uniquement sur une coopérative active -
+                      // voir controller.cooperatives.ts posAccess() (backend
+                      // réapplique les deux contrôles, ceci n'est qu'un
+                      // confort d'affichage).
+                      ...(isSuperAdmin
+                        ? [{
+                          title: "POS mobile",
+                          key: "pos-access",
+                          align: "center" as const,
+                          render: (_: any, item: any, _index: number) => {
+                            if ((item?.statut || "active") !== "active") return null;
+                            return (
+                              <Tag color="blue" className="p-2 cursor-pointer" onClick={() => handlePosAccess(item?.id)}>
+                                Se connecter
+                              </Tag>
                             );
                           },
                         }]

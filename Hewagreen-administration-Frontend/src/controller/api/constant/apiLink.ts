@@ -97,6 +97,7 @@ export const cooperative = {
   validerCooperative: (id: number) => `/api/cooperatives/cooperative/${id}/valider`,
   rejeterCooperative: (id: number) => `/api/cooperatives/cooperative/${id}/rejeter`,
   desactiverCooperative: (id: number) => `/api/cooperatives/cooperative/${id}/desactiver`,
+  posAccessCooperative: (id: number) => `/api/cooperatives/cooperative/${id}/pos-access`,
 };
 
 export const identification = {

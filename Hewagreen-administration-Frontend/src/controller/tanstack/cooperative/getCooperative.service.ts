@@ -167,6 +167,31 @@ export const _desactiverCooperative = async (
   }
 };
 
+// Accès direct super_admin au POS mobile d'une coopérative active, sans
+// mot de passe ni PIN (voir controller.cooperatives.ts posAccess()).
+export const _posAccessCooperative = async (
+  itemId: number,
+  itemToke: string
+): Promise<any> => {
+  try {
+    const response = await apiRequest<any>({
+      method: "POST",
+      endpoint: `${cooperative?.posAccessCooperative(itemId)}`,
+      token: itemToke,
+    });
+    return response?.data;
+  } catch (error) {
+    if (axios.isAxiosError(error)) {
+      if (error.response) {
+        throw new Error(error.response.data.message || "Erreur lors de la génération de l'accès POS");
+      } else if (error.request) {
+        throw new Error("Le serveur n'a pas répondu. Veuillez réessayer plus tard.");
+      }
+    }
+    throw new Error("Une erreur est survenue. Veuillez réessayer.");
+  }
+};
+
 export const _deleteCooperative = async (
   itemId: number,
   itemToke: string
