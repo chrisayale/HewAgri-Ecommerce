@@ -232,7 +232,7 @@ export interface ICooperative extends globalInterface {
     file: string,
     isformel?: number,
     id_category?: number,
-    statut?: 'en_attente' | 'active' | 'rejetee',
+    statut?: 'en_attente' | 'active' | 'rejetee' | 'inactive',
     demande_par?: number,
     motif_rejet?: string,
     date_creation?: string,

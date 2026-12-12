@@ -144,6 +144,29 @@ export const _rejeterCooperative = async (
   }
 };
 
+export const _desactiverCooperative = async (
+  itemId: number,
+  itemToke: string
+): Promise<any> => {
+  try {
+    const response = await apiRequest<any>({
+      method: "PUT",
+      endpoint: `${cooperative?.desactiverCooperative(itemId)}`,
+      token: itemToke,
+    });
+    return response?.data;
+  } catch (error) {
+    if (axios.isAxiosError(error)) {
+      if (error.response) {
+        throw new Error(error.response.data.message || "Erreur lors de la désactivation");
+      } else if (error.request) {
+        throw new Error("Le serveur n'a pas répondu. Veuillez réessayer plus tard.");
+      }
+    }
+    throw new Error("Une erreur est survenue. Veuillez réessayer.");
+  }
+};
+
 export const _deleteCooperative = async (
   itemId: number,
   itemToke: string

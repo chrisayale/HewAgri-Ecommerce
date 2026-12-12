@@ -158,6 +158,54 @@ describe('controller.cooperatives.rejeter (réservé au super_admin)', () => {
   });
 });
 
+describe('controller.cooperatives.desactiver (réservé au super_admin)', () => {
+  it('404 si la coopérative est introuvable', async () => {
+    (Cooperatives as any).findOne.mockResolvedValue(null);
+    const req = { params: { idcooperative: '99' } } as unknown as Request;
+    const res = mockRes();
+
+    await __controllerCooperatives.desactiver(req, res);
+
+    expect(res.status).toHaveBeenCalledWith(404);
+  });
+
+  it('406 si la coopérative n\'est pas active (ex. déjà en_attente ou inactive)', async () => {
+    (Cooperatives as any).findOne.mockResolvedValue(fakeCoop({ statut: 'en_attente' }));
+    const req = { params: { idcooperative: '1' } } as unknown as Request;
+    const res = mockRes();
+
+    await __controllerCooperatives.desactiver(req, res);
+
+    expect(res.status).toHaveBeenCalledWith(406);
+  });
+
+  it('passe le statut à inactive', async () => {
+    const coop = fakeCoop({ statut: 'active' });
+    (Cooperatives as any).findOne.mockResolvedValue(coop);
+    const req = { params: { idcooperative: '1' } } as unknown as Request;
+    const res = mockRes();
+
+    await __controllerCooperatives.desactiver(req, res);
+
+    expect(coop.update).toHaveBeenCalledWith({ statut: 'inactive' });
+    expect(res.status).toHaveBeenCalledWith(200);
+  });
+});
+
+describe('controller.cooperatives.valider (réactivation depuis inactive ou rejetee)', () => {
+  it('réactive une coopérative inactive', async () => {
+    const coop = fakeCoop({ statut: 'inactive' });
+    (Cooperatives as any).findOne.mockResolvedValue(coop);
+    const req = { params: { idcooperative: '1' }, body: {} } as unknown as Request;
+    const res = mockRes();
+
+    await __controllerCooperatives.valider(req, res);
+
+    expect(coop.update).toHaveBeenCalledWith(expect.objectContaining({ statut: 'active' }));
+    expect(res.status).toHaveBeenCalledWith(200);
+  });
+});
+
 describe('controller.cooperatives.verifierPin (authentification/accès coopérative - route publique)', () => {
   it('406 si le pin ne fait pas 4 chiffres', async () => {
     const req = { body: { id_cooperative: 1, pin: 'abcd' } } as unknown as Request;

@@ -67,6 +67,7 @@ describe('routes.cooperatives.ts - câblage super_admin (création/validation)',
       ['delete', '/cooperatives/cooperative/1'],
       ['put', '/cooperatives/cooperative/1/valider'],
       ['put', '/cooperatives/cooperative/1/rejeter'],
+      ['put', '/cooperatives/cooperative/1/desactiver'],
     ];
 
     it.each(CAS)('%s %s : 403 un admin (rôle 2), pas seulement les rôles inférieurs', async (methode, chemin) => {

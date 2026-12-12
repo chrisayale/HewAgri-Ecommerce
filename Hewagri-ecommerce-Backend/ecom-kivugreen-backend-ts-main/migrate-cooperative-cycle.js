@@ -28,12 +28,16 @@ const DB_USER = process.env.DB_USER || 'kgreen_dev_user';
 const DB_PASSWORD = process.env.DB_PASSWORD || '';
 
 const ALTER_COLONNES = [
-    "ALTER TABLE `__tbl_ecom_cooperatives` ADD COLUMN `statut` ENUM('en_attente','active','rejetee') NOT NULL DEFAULT 'active'",
+    "ALTER TABLE `__tbl_ecom_cooperatives` ADD COLUMN `statut` ENUM('en_attente','active','rejetee','inactive') NOT NULL DEFAULT 'active'",
     "ALTER TABLE `__tbl_ecom_cooperatives` ADD COLUMN `demande_par` INT NULL",
     "ALTER TABLE `__tbl_ecom_cooperatives` ADD COLUMN `motif_rejet` VARCHAR(255) NULL",
     "ALTER TABLE `__tbl_ecom_cooperatives` ADD COLUMN `date_creation` DATE NULL",
     "ALTER TABLE `__tbl_ecom_cooperatives` ADD COLUMN `nombre_membres_declares` INT NULL",
     "ALTER TABLE `__tbl_ecom_cooperatives` ADD COLUMN `pin_hash` VARCHAR(255) NULL",
+    // Idempotent même si `statut` existe déjà avec l'ENUM à 3 valeurs
+    // (ajout de desactiver() après coup) - MODIFY COLUMN n'échoue pas si
+    // la définition est déjà identique.
+    "ALTER TABLE `__tbl_ecom_cooperatives` MODIFY COLUMN `statut` ENUM('en_attente','active','rejetee','inactive') NOT NULL DEFAULT 'active'",
 ];
 
 async function migrer() {

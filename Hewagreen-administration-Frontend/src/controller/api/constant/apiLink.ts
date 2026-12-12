@@ -96,6 +96,7 @@ export const cooperative = {
   getDemandes: `/api/cooperatives/list?statut=en_attente`,
   validerCooperative: (id: number) => `/api/cooperatives/cooperative/${id}/valider`,
   rejeterCooperative: (id: number) => `/api/cooperatives/cooperative/${id}/rejeter`,
+  desactiverCooperative: (id: number) => `/api/cooperatives/cooperative/${id}/desactiver`,
 };
 
 export const identification = {

@@ -30,6 +30,7 @@ import { Col, Drawer, Form, Input, Row, Select, Space } from "antd";
 import useDeleteCoop from "@/controller/tanstack/cooperative/useDeleteCoop";
 import useValiderCooperative from "@/controller/tanstack/cooperative/useValiderCooperative";
 import useRejeterCooperative from "@/controller/tanstack/cooperative/useRejeterCooperative";
+import useDesactiverCooperative from "@/controller/tanstack/cooperative/useDesactiverCooperative";
 import "react-phone-input-2/lib/style.css";
 import axios from "axios";
 import { toast, useToast } from "@/components/ui/use-toast";
@@ -88,6 +89,12 @@ const Home = () => {
   const [email, setEmail] = useState('')
   const [_numerEnreg, setNumerEnreg] = useState('')
   const [id, setId] = useState(Number)
+  // Champs ajoutés au cycle coopérative (voir model.cooperatives.ts) -
+  // éditables ici, le statut lui seul change uniquement via
+  // Valider/Rejeter/Activer/Désactiver (jamais via ce formulaire).
+  const [dateCreationModif, setDateCreationModif] = useState('')
+  const [nombreMembresDeclaresModif, setNombreMembresDeclaresModif] = useState('')
+  const [pinModif, setPinModif] = useState('')
 
   const { data: dataCooperative, isLoading: dataCooperativeLoad, refetch } = useQuery(
     "auth-profil",
@@ -288,26 +295,36 @@ const Home = () => {
   };
 
   const handleUpdateCooperative = async () => {
-    const formData = new FormData();
-    formData.append('sigle', sigle);
-    formData.append('cooperative', nom);
-    formData.append('description', description);
-    formData.append('phone', phone);
-    formData.append('email', credentials?.email || '');
-    formData.append('isformel', isformel.toString());
-    formData.append('id_category', idCategory);
-    formData.append('id_responsable', idResponsable);
-    formData.append('id_adjoint', idAdjoint);
-    formData.append('id_province', credentials?.id_province?.toString() || '');
-    formData.append('id_territoire', credentials?.id_territoire?.toString() || '');
-    formData.append('id_village', credentials?.id_village?.toString() || '');
-    if (saveFichier) {
-      formData.append('file', saveFichier);
-      // Vous pouvez maintenant envoyer formData via une requête HTTP
+    // JSON, pas multipart : controller.cooperatives.ts update() ne lit que
+    // req.body (jamais req.files) et cette route n'a pas de middleware
+    // multer - envoyer du FormData/multipart ici laissait req.body vide
+    // côté backend, donc la modification ne faisait jamais rien (bug
+    // silencieux : réponse 200 "succès" sans aucun champ réellement changé).
+    const payload: Record<string, any> = {
+      sigle,
+      cooperative: nom,
+      description,
+      phone,
+      email: credentials?.email || '',
+      isformel,
+      id_category: idCategory,
+      id_responsable: idResponsable,
+      id_adjoint: idAdjoint,
+      id_province: credentials?.id_province,
+      id_territoire: credentials?.id_territoire,
+      id_village: credentials?.id_village,
+      adresse,
+      date_creation: dateCreationModif || undefined,
+      nombre_membres_declares: nombreMembresDeclaresModif || undefined,
+    };
+
+    if (pinModif) {
+      if (!/^\d{4}$/.test(pinModif)) {
+        toast({ variant: "destructive", description: "Le code PIN doit comporter exactement 4 chiffres !" });
+        return;
+      }
+      payload.pin = pinModif;
     }
-    // formData.append('file', saveFichier);
-    formData.append('logo', saveFile)
-    formData.append('adresse', adresse);
 
     setIsLoadingAddCoop(true)
 
@@ -319,10 +336,10 @@ const Home = () => {
       try {
         const response = await axios.put(
           baseURL + `${cooperative?.updateCooperative(id)}`,
-          formData,
+          payload,
           {
             headers: {
-              "Content-Type": "multipart/form-data",
+              "Content-Type": "application/json",
               'x-ecommerce-kgreen-api': 'Bearer ' + token,
             },
           }
@@ -348,6 +365,8 @@ const Home = () => {
             adresse: "",
             logo: "",
           });
+          setPinModif('');
+          setOpenModif(false);
           refetch();
         } else {
           setIsLoadingAddCoop(false)
@@ -429,13 +448,20 @@ const Home = () => {
     }));
   };
 
+  // Ces 3 handlers sont partagés entre le drawer "Ajouter" (qui lit
+  // credentials.*) et le drawer "Modifier" (qui lit idResponsable/idAdjoint/
+  // idCategory) - ils ne mettaient à jour que `credentials`, donc changer
+  // le Responsable/Adjoint/Catégorie dans "Modifier" n'avait jamais aucun
+  // effet (handleUpdateCooperative lisait toujours la valeur de préremplissage).
   const handleRespoChange = (value: string) => {
+    setIdResponsable(value);
     setCredentials((prevCredentials) => ({
       ...prevCredentials,
       id_responsable: value,
     }));
   };
   const handleAdjointChange = (value: string) => {
+    setIdAdjoint(value);
     setCredentials((prevCredentials) => ({
       ...prevCredentials,
       id_adjoint: value,
@@ -451,6 +477,7 @@ const Home = () => {
   };
 
   const handleCategorieChange = (value: any) => {
+    _setIdCategory(value);
     setCredentials((prevCredentials) => ({
       ...prevCredentials,
       id_category: value,
@@ -471,6 +498,7 @@ const Home = () => {
   // que l'UI.
   const { mutateAsync: _validerCoop } = useValiderCooperative();
   const { mutateAsync: _rejeterCoop } = useRejeterCooperative();
+  const { mutateAsync: _desactiverCoop } = useDesactiverCooperative();
   const [rejectTarget, setRejectTarget] = useState<number | null>(null);
   const [motifRejet, setMotifRejet] = useState("");
 
@@ -483,6 +511,10 @@ const Home = () => {
     await _rejeterCoop({ useid: rejectTarget, motif_rejet: motifRejet, token: token! });
     setRejectTarget(null);
     setMotifRejet("");
+  };
+
+  const handleDesactiver = async (id: number) => {
+    await _desactiverCoop({ useid: id, token: token! });
   };
 
   const handleImageUpload = (event: any) => {
@@ -522,13 +554,18 @@ const Home = () => {
   };
 
   const [searchedText, setSearchedText] = useState<string>("");
-  const filteredData = dataCooperative?.data?.rows?.filter(
-    (item: any): boolean => {
+  // Filtre par statut - donne au super_admin un accès direct et explicite
+  // aux demandes en attente (sinon noyées dans la liste complète).
+  const [statutFilter, setStatutFilter] = useState<string>("toutes");
+  const filteredData = dataCooperative?.data?.rows
+    ?.filter((item: any): boolean => statutFilter === "toutes" || (item?.statut || "active") === statutFilter)
+    ?.filter((item: any): boolean => {
       return Object.keys(item).some((key: string) =>
         item[key]?.toString().toLowerCase().includes(searchedText.toLowerCase())
       );
     }
   );
+  const nbEnAttente = dataCooperative?.data?.rows?.filter((item: any) => item?.statut === "en_attente")?.length || 0;
 
   const [showDialogMembre, setShowDialogMembre] = useState(false)
   const [title, setTitle] = useState("")
@@ -588,6 +625,9 @@ const Home = () => {
     handleProvinceChange(element?.id_province);
     handleTerritoirChange(element?.id_territoire);
     handleVillage(element?.id_village);
+    setDateCreationModif(element?.date_creation || '');
+    setNombreMembresDeclaresModif(element?.nombre_membres_declares?.toString() || '');
+    setPinModif('');
 
     formCooperative.setFieldsValue({
       cooperative: element?.cooperative,
@@ -603,6 +643,8 @@ const Home = () => {
       id_province: element?.id_province,
       id_territoire: element?.id_territoire,
       logo: element?.logo,
+      date_creation: element?.date_creation,
+      nombre_membres_declares: element?.nombre_membres_declares,
     });
 
     setOpenModif(true);
@@ -688,6 +730,18 @@ const Home = () => {
                   className="placeholder:!text-xs"
                   onSearch={(v) => setSearchedText(v)}
                   onChange={(e) => setSearchedText(e.target.value)}
+                />
+                <Select
+                  value={statutFilter}
+                  onChange={(v) => setStatutFilter(v)}
+                  style={{ width: 200 }}
+                  options={[
+                    { value: "toutes", label: "Toutes les coopératives" },
+                    { value: "en_attente", label: `Demandes en attente${nbEnAttente ? ` (${nbEnAttente})` : ""}` },
+                    { value: "active", label: "Actives" },
+                    { value: "inactive", label: "Inactives" },
+                    { value: "rejetee", label: "Rejetées" },
+                  ]}
                 />
                 {/* Création directe réservée au super_admin - les autres
                     rôles passent par le cycle demande/validation (voir
@@ -1251,34 +1305,66 @@ const Home = () => {
                         align: "center",
                         render: (_, item: any, _index) => {
                           const statut = item?.statut || "active";
-                          const color = statut === "active" ? "green" : statut === "rejetee" ? "red" : "orange";
-                          const label = statut === "active" ? "Active" : statut === "rejetee" ? "Rejetée" : "En attente";
+                          const color = statut === "active" ? "green" : statut === "rejetee" ? "red" : statut === "inactive" ? "default" : "orange";
+                          const label = statut === "active" ? "Active" : statut === "rejetee" ? "Rejetée" : statut === "inactive" ? "Inactive" : "En attente";
                           return <Tag color={color}>{label}</Tag>;
                         },
                       },
+                      // Transitions de statut réservées au super_admin -
+                      // en_attente -> Valider/Rejeter ; active -> Désactiver ;
+                      // inactive/rejetee -> Activer (valider() est générique,
+                      // il réactive depuis n'importe quel statut non-active).
                       ...(isSuperAdmin
                         ? [{
-                          title: "Validation",
+                          title: "Statut : actions",
                           key: "validation",
                           align: "center" as const,
                           render: (_: any, item: any, _index: number) => {
-                            if ((item?.statut || "active") !== "en_attente") return null;
-                            return (
-                              <div className="flex gap-2 justify-center">
+                            const statut = item?.statut || "active";
+                            if (statut === "en_attente") {
+                              return (
+                                <div className="flex gap-2 justify-center">
+                                  <Popconfirm
+                                    placement="bottom"
+                                    title="Valider cette coopérative"
+                                    description="Elle deviendra active immédiatement."
+                                    okText="Valider"
+                                    cancelText="Non"
+                                    onConfirm={() => handleValider(item?.id)}
+                                  >
+                                    <Tag color="green" className="p-2 cursor-pointer">Valider</Tag>
+                                  </Popconfirm>
+                                  <Tag color="red" className="p-2 cursor-pointer" onClick={() => setRejectTarget(item?.id)}>
+                                    Rejeter
+                                  </Tag>
+                                </div>
+                              );
+                            }
+                            if (statut === "active") {
+                              return (
                                 <Popconfirm
                                   placement="bottom"
-                                  title="Valider cette coopérative"
-                                  description="Elle deviendra active immédiatement."
-                                  okText="Valider"
+                                  title="Désactiver cette coopérative"
+                                  description="Elle ne sera plus active (peut être réactivée ensuite)."
+                                  okText="Désactiver"
                                   cancelText="Non"
-                                  onConfirm={() => handleValider(item?.id)}
+                                  onConfirm={() => handleDesactiver(item?.id)}
                                 >
-                                  <Tag color="green" className="p-2 cursor-pointer">Valider</Tag>
+                                  <Tag color="default" className="p-2 cursor-pointer">Désactiver</Tag>
                                 </Popconfirm>
-                                <Tag color="red" className="p-2 cursor-pointer" onClick={() => setRejectTarget(item?.id)}>
-                                  Rejeter
-                                </Tag>
-                              </div>
+                              );
+                            }
+                            // inactive ou rejetee : réactivation
+                            return (
+                              <Popconfirm
+                                placement="bottom"
+                                title="Activer cette coopérative"
+                                okText="Activer"
+                                cancelText="Non"
+                                onConfirm={() => handleValider(item?.id)}
+                              >
+                                <Tag color="green" className="p-2 cursor-pointer">Activer</Tag>
+                              </Popconfirm>
                             );
                           },
                         }]
@@ -1720,7 +1806,8 @@ const Home = () => {
                   style={{ width: "100%" }}
                   placeholder="Entez le numero de telephone"
                   name="phone"
-                  onChange={handleChange}
+                  value={phone}
+                  onChange={(e) => setPhone(e.target.value)}
                 />
               </Form.Item>
             </Col>
@@ -1977,7 +2064,8 @@ const Home = () => {
                   style={{ width: "100%" }}
                   placeholder="Entrez la description"
                   name="description"
-                  onChange={handleChange}
+                  value={description}
+                  onChange={(e) => setDescription(e.target.value)}
                 />
               </Form.Item>
             </Col>
@@ -1996,12 +2084,46 @@ const Home = () => {
                   style={{ width: "100%" }}
                   placeholder="Entrez l'adresse"
                   name="adresse"
-                  onChange={handleChange}
+                  value={adresse}
+                  onChange={(e) => setAdresse(e.target.value)}
                 />
               </Form.Item>
             </Col>
-
-            
+          </Row>
+          <Row gutter={16}>
+            <Col span={8}>
+              <Form.Item name="date_creation" label="Date de création réelle">
+                <Input
+                  type="date"
+                  style={{ width: "100%" }}
+                  value={dateCreationModif}
+                  onChange={(e) => setDateCreationModif(e.target.value)}
+                />
+              </Form.Item>
+            </Col>
+            <Col span={8}>
+              <Form.Item name="nombre_membres_declares" label="Effectif déclaré (membres)">
+                <Input
+                  type="number"
+                  min={0}
+                  style={{ width: "100%" }}
+                  placeholder="Nombre de membres déclarés"
+                  value={nombreMembresDeclaresModif}
+                  onChange={(e) => setNombreMembresDeclaresModif(e.target.value)}
+                />
+              </Form.Item>
+            </Col>
+            <Col span={8}>
+              <Form.Item label="Nouveau code PIN (4 chiffres, optionnel)">
+                <Input
+                  maxLength={4}
+                  style={{ width: "100%" }}
+                  placeholder="Laisser vide pour ne pas changer"
+                  value={pinModif}
+                  onChange={(e) => setPinModif(e.target.value)}
+                />
+              </Form.Item>
+            </Col>
           </Row>
         </Form>
       </Drawer>

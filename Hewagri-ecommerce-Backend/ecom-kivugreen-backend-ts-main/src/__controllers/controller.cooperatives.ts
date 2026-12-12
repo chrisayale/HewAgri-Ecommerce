@@ -423,6 +423,23 @@ export const __controllerCooperatives = {
         }
     },
 
+    // Réservé au super_admin (superAdminOnly) - suspend une coopérative déjà
+    // active (ex. non-conformité détectée après coup) sans la supprimer ni
+    // la traiter comme un rejet de demande. Réactivable via valider(), qui
+    // accepte n'importe quel statut non-active en entrée.
+    desactiver: async (req: Request, res: Response) => {
+        const { idcooperative } = req.params as any
+        try {
+            const coop = await Cooperatives.findOne({ where: { id: idcooperative } })
+            if (!(coop instanceof Cooperatives)) return Responder(res, HttpStatusCode.NotFound, "Coopérative introuvable !")
+            if ((coop.toJSON() as any).statut !== 'active') return Responder(res, HttpStatusCode.NotAcceptable, "Seule une coopérative active peut être désactivée !")
+            await coop.update({ statut: 'inactive' })
+            return Responder(res, HttpStatusCode.Ok, coop)
+        } catch (error) {
+            return Responder(res, HttpStatusCode.InternalServerError, error)
+        }
+    },
+
     /**
      * Vérifie le code PIN d'une coopérative (authentification/accès
      * coopérative) - route publique (voir exludedRoutes), à l'image de

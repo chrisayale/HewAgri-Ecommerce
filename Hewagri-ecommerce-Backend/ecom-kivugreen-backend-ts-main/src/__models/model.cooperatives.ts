@@ -39,9 +39,10 @@ export const Cooperatives = connect.define<Coopec>('__tbl_ecom_cooperatives', {
     // toujours une ligne 'en_attente' - seul le super_admin peut la faire
     // passer à 'active' (ou 'rejetee'). Une création directe par le
     // super_admin (controller.cooperatives.ts add()) reste 'active' par
-    // défaut, comme avant l'introduction de ce cycle.
+    // défaut, comme avant l'introduction de ce cycle. 'inactive' : coopérative
+    // déjà validée, suspendue par le super_admin (désactiver()), réactivable.
     statut: {
-        type: DataTypes.ENUM('en_attente', 'active', 'rejetee'),
+        type: DataTypes.ENUM('en_attente', 'active', 'rejetee', 'inactive'),
         defaultValue: 'active',
         allowNull: false
     },

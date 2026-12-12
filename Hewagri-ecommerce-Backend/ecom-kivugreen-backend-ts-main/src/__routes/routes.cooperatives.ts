@@ -17,6 +17,7 @@ __routesCooperatives.post("/cooperative/add", cooperativeIsolation.superAdminOnl
 __routesCooperatives.post("/cooperative/demande", __controllerCooperatives.demande)
 __routesCooperatives.put("/cooperative/:idcooperative/valider", cooperativeIsolation.superAdminOnly, __controllerCooperatives.valider)
 __routesCooperatives.put("/cooperative/:idcooperative/rejeter", cooperativeIsolation.superAdminOnly, __controllerCooperatives.rejeter)
+__routesCooperatives.put("/cooperative/:idcooperative/desactiver", cooperativeIsolation.superAdminOnly, __controllerCooperatives.desactiver)
 // Vérification du PIN coopérative (authentification/accès) - publique,
 // comme /users/user/auth/bank (voir exludedRoutes dans middleware.cookies.ts).
 __routesCooperatives.post("/cooperative/verifierpin", __controllerCooperatives.verifierPin)
