@@ -203,11 +203,15 @@ export function agregerSaisonsCooperative(commandes: CommandeSource[]): SaisonCo
  * TOUJOURS forcé à false ici, quoi que contienne la complétion : ce chemin
  * ne produit jamais un dossier fictif.
  */
-export function appliquerCompletion(dossier: Record<string, any>, completion: Record<string, any> = {}): Record<string, any> {
+export function appliquerCompletion(
+    dossier: Record<string, any>,
+    completion: Record<string, any> = {},
+    urlVerificationParDefaut?: string,
+): Record<string, any> {
     const d: Record<string, any> = { ...dossier };
     delete d._a_completer;
 
-    for (const champ of ['institution', 'lieu_emission', 'taux_usd_cdf']) {
+    for (const champ of ['institution', 'lieu_emission', 'taux_usd_cdf', 'url_verification']) {
         if (completion[champ] !== undefined) d[champ] = completion[champ];
     }
     if (completion.demande) d.demande = { ...d.demande, ...completion.demande };
@@ -216,6 +220,15 @@ export function appliquerCompletion(dossier: Record<string, any>, completion: Re
     }
     for (const bloc of ['cooperative', 'pieces_disponibles', 'demandeur']) {
         if (completion[bloc]) d[bloc] = { ...(d[bloc] || {}), ...completion[bloc] };
+    }
+
+    // Boucle la chaîne anti-fraude : sans ça, le QR code du PDF encode juste
+    // "reference|empreinte" en texte brut (voir rendu.py `contexte()`) - avec
+    // une URL de vérification, il devient un lien cliquable
+    // "<url>?ref=...&h=..." qui pointe vers le nouvel endpoint public
+    // GET /credits/dossier/verifier.
+    if (d.url_verification === undefined && urlVerificationParDefaut) {
+        d.url_verification = urlVerificationParDefaut;
     }
 
     d.demo = false;

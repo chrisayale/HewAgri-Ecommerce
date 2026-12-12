@@ -51,3 +51,9 @@ __routesCredits.get("/dossier/cooperative/:id_cooperative", cooperativeIsolation
 // la même donnée, simplement complétée. Voir helper.kivugreenRapport.ts.
 __routesCredits.post("/dossier/membre/:id_membre/generer", cooperativeIsolation.financialMemberAccess(), __controllersDossiersCredit.genererDossierMembre)
 __routesCredits.post("/dossier/cooperative/:id_cooperative/generer", cooperativeIsolation.requireManagementRole, cooperativeIsolation.ownCooperativeParam(), __controllersDossiersCredit.genererDossierCooperative)
+
+// Vérification PUBLIQUE (whitelisted dans middleware.cookies.ts) d'un
+// dossier déjà généré - consultée par la banque via le QR code du PDF,
+// sans compte sur la plateforme. Ne renvoie jamais les données financières
+// complètes, voir controller.dossierscredit.ts.
+__routesCredits.get("/dossier/verifier", __controllersDossiersCredit.verifierDossier)

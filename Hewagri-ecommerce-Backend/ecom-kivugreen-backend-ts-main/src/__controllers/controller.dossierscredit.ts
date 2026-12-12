@@ -23,6 +23,7 @@ import { Historiquesmembersstocks } from "../__models/model.histories";
 import { Configs } from "../__models/model.configs";
 import { Cooperatives } from "../__models/model.cooperatives";
 import { Commandes } from "../__models/model.commandes";
+import { DossiersCredit } from "../__models/model.dossierscredit";
 import {
     mapCreditsAnterieurs, agregerSaisonsMembre, agregerSaisonsCooperative,
     calculerCompositionCooperative, calculerTauxRemboursementInterne,
@@ -205,6 +206,7 @@ async function genererEtRepondre(
     introuvable: string,
     completion: any,
     format: any,
+    contexte: { type: 'membre' | 'cooperative'; id_membre?: number; id_cooperative?: number; genere_par?: number | null },
 ): Promise<void> {
     if (!brouillon) {
         Responder(res, HttpStatusCode.NotFound, introuvable)
@@ -214,7 +216,18 @@ async function genererEtRepondre(
         Responder(res, HttpStatusCode.NotAcceptable, `format doit valoir : ${FORMATS_VALIDES.join(', ')}`)
         return
     }
-    const complet = appliquerCompletion(brouillon, completion || {})
+    const complet = appliquerCompletion(brouillon, completion || {}, process.env.KIVUGREEN_RAPPORT_VERIFICATION_URL)
+
+    // BUG FIX : sans ça, le dossier FINAL (destiné à une banque) gardait la
+    // référence placeholder du brouillon ("BROUILLON-MBR-..."), trompeur
+    // pour un document censé être définitif. Ne s'applique que si la
+    // complétion n'a pas explicitement fourni sa propre référence.
+    if (!completion?.reference && String(complet.reference || '').startsWith('BROUILLON-')) {
+        const prefixe = contexte.type === 'membre' ? 'MBR' : 'COOP'
+        const idRef = contexte.id_membre ?? contexte.id_cooperative
+        complet.reference = `DC-${prefixe}-${new Date().getFullYear()}-${idRef}`
+    }
+
     const erreurs = verifierCompletudeGeneration(complet)
     if (erreurs.length > 0) {
         Responder(res, HttpStatusCode.NotAcceptable, { message: "Dossier incomplet pour la génération.", champs_manquants: erreurs })
@@ -222,6 +235,26 @@ async function genererEtRepondre(
     }
     try {
         const resultat = await genererDossier({ donnees: complet, format })
+
+        // Trace de génération pour l'endpoint public de vérification
+        // (reference+empreinte) - ne bloque jamais la réponse si l'écriture
+        // échoue, le dossier a déjà été produit avec succès.
+        try {
+            await DossiersCredit.create({
+                reference: resultat.reference,
+                type: contexte.type,
+                id_membre: contexte.id_membre ?? null,
+                id_cooperative: contexte.id_cooperative ?? null,
+                empreinte: resultat.empreinte,
+                score: resultat.score,
+                classe: resultat.classe,
+                format: resultat.format,
+                genere_par: contexte.genere_par ?? null,
+            } as any)
+        } catch (erreurTrace) {
+            console.error('[genererEtRepondre] Échec de l\'enregistrement de la trace de génération:', erreurTrace)
+        }
+
         Responder(res, HttpStatusCode.Ok, resultat)
     } catch (error: any) {
         if (error instanceof GenerationDossierError) {
@@ -267,7 +300,10 @@ export const __controllersDossiersCredit = {
         }
         try {
             const brouillon = await construireDossierMembre(id_membre)
-            return await genererEtRepondre(res, brouillon, `Membre avec id:::${id_membre} introuvable !`, completion, format)
+            const { currentuser } = req as any
+            return await genererEtRepondre(res, brouillon, `Membre avec id:::${id_membre} introuvable !`, completion, format, {
+                type: 'membre', id_membre: parseInt(id_membre), genere_par: currentuser?.__id,
+            })
         } catch (error) {
             return Responder(res, HttpStatusCode.InternalServerError, error)
         }
@@ -346,7 +382,40 @@ export const __controllersDossiersCredit = {
         }
         try {
             const brouillon = await construireDossierCooperative(id_cooperative)
-            return await genererEtRepondre(res, brouillon, `Coopérative avec id:::${id_cooperative} introuvable !`, completion, format)
+            const { currentuser } = req as any
+            return await genererEtRepondre(res, brouillon, `Coopérative avec id:::${id_cooperative} introuvable !`, completion, format, {
+                type: 'cooperative', id_cooperative: parseInt(id_cooperative), genere_par: currentuser?.__id,
+            })
+        } catch (error) {
+            return Responder(res, HttpStatusCode.InternalServerError, error)
+        }
+    },
+
+    /**
+     * Vérification publique (pas d'authentification - voir exludedRoutes
+     * dans middleware.cookies.ts) d'un dossier déjà généré, via le QR code
+     * imprimé sur le PDF/HTML (reference+empreinte). Ne confirme QUE
+     * l'authenticité de la paire - ne renvoie jamais les données
+     * financières complètes du dossier à un appelant anonyme, et ne
+     * distingue pas "référence inconnue" de "empreinte invalide" (évite de
+     * donner un oracle à qui chercherait à deviner une empreinte valide).
+     */
+    verifierDossier: async (req: Request, res: Response) => {
+        const { ref, h } = req.query as any
+        if (!ref || !h) return Responder(res, HttpStatusCode.NotAcceptable, "This request must have at least ref et h !")
+        try {
+            const trouve = await DossiersCredit.findOne({ where: { reference: ref, empreinte: h } })
+            if (!trouve) {
+                return Responder(res, HttpStatusCode.Ok, { valide: false })
+            }
+            const d = trouve.toJSON() as any
+            return Responder(res, HttpStatusCode.Ok, {
+                valide: true,
+                type: d.type,
+                score: d.score,
+                classe: d.classe,
+                date_generation: d.createdAt,
+            })
         } catch (error) {
             return Responder(res, HttpStatusCode.InternalServerError, error)
         }

@@ -21,6 +21,7 @@ jest.mock('../../__models/model.histories', () => ({ Historiquesmembersstocks: m
 jest.mock('../../__models/model.configs', () => ({ Configs: mockModel() }));
 jest.mock('../../__models/model.cooperatives', () => ({ Cooperatives: mockModel() }));
 jest.mock('../../__models/model.commandes', () => ({ Commandes: mockModel() }));
+jest.mock('../../__models/model.dossierscredit', () => ({ DossiersCredit: mockModel({ create: jest.fn().mockResolvedValue({}) }) }));
 
 // Mock explicite : GenerationDossierError doit rester la VRAIE classe (les
 // contrôleurs font `error instanceof GenerationDossierError`), seule
@@ -40,6 +41,7 @@ import { Historiquesmembersstocks } from '../../__models/model.histories';
 import { Configs } from '../../__models/model.configs';
 import { Cooperatives } from '../../__models/model.cooperatives';
 import { Commandes } from '../../__models/model.commandes';
+import { DossiersCredit } from '../../__models/model.dossierscredit';
 
 function mockRes(): Response {
   const res: any = {};
@@ -256,6 +258,7 @@ describe('controller.dossierscredit.genererDossierMembre', () => {
     ]);
     ((Configs as any).findOne as jest.Mock).mockReset().mockResolvedValue(row({ taux_change: 2800 }, Configs));
     (genererDossier as jest.Mock).mockReset();
+    ((DossiersCredit as any).create as jest.Mock).mockReset().mockResolvedValue({});
   });
 
   it('404s when the member does not exist (ne consulte pas Python)', async () => {
@@ -322,6 +325,64 @@ describe('controller.dossierscredit.genererDossierMembre', () => {
     expect((res.json as jest.Mock).mock.calls[0][0].data.empreinte).toBe('AAAA');
   });
 
+  it('remplace la référence placeholder du brouillon (BROUILLON-MBR-...) par une référence finale propre', async () => {
+    ((Users as any).findOne as jest.Mock).mockResolvedValue(row({ annee_adhesion: 2019, statut_verification: 'verifie' }));
+    (genererDossier as jest.Mock).mockResolvedValue({ reference: 'ignoré-ici', score: 71, classe: 'B', empreinte: 'AAAA', recommandation: {}, format: 'json', encodage: 'utf8', contenu: '{}' });
+    const req = { params: { id_membre: '1' }, body: { format: 'json', completion: completionValide } } as unknown as Request;
+    const res = mockRes();
+
+    await __controllersDossiersCredit.genererDossierMembre(req, res);
+
+    const donneesEnvoyees = (genererDossier as jest.Mock).mock.calls[0][0].donnees;
+    expect(donneesEnvoyees.reference).not.toMatch(/^BROUILLON-/);
+    expect(donneesEnvoyees.reference).toMatch(/^DC-MBR-\d{4}-1$/);
+  });
+
+  it('transmet KIVUGREEN_RAPPORT_VERIFICATION_URL comme url_verification du dossier envoyé à Python (boucle le QR code)', async () => {
+    const original = process.env.KIVUGREEN_RAPPORT_VERIFICATION_URL;
+    process.env.KIVUGREEN_RAPPORT_VERIFICATION_URL = 'https://api.kivugreen.cd/api/credits/dossier/verifier';
+    try {
+      ((Users as any).findOne as jest.Mock).mockResolvedValue(row({ annee_adhesion: 2019, statut_verification: 'verifie' }));
+      (genererDossier as jest.Mock).mockResolvedValue({ reference: 'X', score: 71, classe: 'B', empreinte: 'AAAA', recommandation: {}, format: 'json', encodage: 'utf8', contenu: '{}' });
+      const req = { params: { id_membre: '1' }, body: { format: 'json', completion: completionValide } } as unknown as Request;
+      const res = mockRes();
+
+      await __controllersDossiersCredit.genererDossierMembre(req, res);
+
+      const donneesEnvoyees = (genererDossier as jest.Mock).mock.calls[0][0].donnees;
+      expect(donneesEnvoyees.url_verification).toBe('https://api.kivugreen.cd/api/credits/dossier/verifier');
+    } finally {
+      process.env.KIVUGREEN_RAPPORT_VERIFICATION_URL = original;
+    }
+  });
+
+  it('enregistre une trace de génération (DossiersCredit) à chaque génération réussie', async () => {
+    ((Users as any).findOne as jest.Mock).mockResolvedValue(row({ annee_adhesion: 2019, statut_verification: 'verifie' }));
+    (genererDossier as jest.Mock).mockResolvedValue({ reference: 'DC-MBR-2026-1', score: 71, classe: 'B', empreinte: 'AAAA', recommandation: {}, format: 'json', encodage: 'utf8', contenu: '{}' });
+    const req = { params: { id_membre: '1' }, body: { format: 'json', completion: completionValide }, currentuser: { __id: 42 } } as unknown as Request;
+    const res = mockRes();
+
+    await __controllersDossiersCredit.genererDossierMembre(req, res);
+
+    expect(DossiersCredit.create).toHaveBeenCalledWith(expect.objectContaining({
+      reference: 'DC-MBR-2026-1', type: 'membre', id_membre: 1, empreinte: 'AAAA', genere_par: 42,
+    }));
+    // L'échec de la trace ne doit jamais faire échouer la réponse principale.
+    expect(res.status).toHaveBeenCalledWith(200);
+  });
+
+  it('ne bloque pas la réponse si l\'enregistrement de la trace échoue', async () => {
+    ((Users as any).findOne as jest.Mock).mockResolvedValue(row({ annee_adhesion: 2019, statut_verification: 'verifie' }));
+    (genererDossier as jest.Mock).mockResolvedValue({ reference: 'DC-MBR-2026-1', score: 71, classe: 'B', empreinte: 'AAAA', recommandation: {}, format: 'json', encodage: 'utf8', contenu: '{}' });
+    ((DossiersCredit as any).create as jest.Mock).mockRejectedValue(new Error('DB down'));
+    const req = { params: { id_membre: '1' }, body: { format: 'json', completion: completionValide } } as unknown as Request;
+    const res = mockRes();
+
+    await __controllersDossiersCredit.genererDossierMembre(req, res);
+
+    expect(res.status).toHaveBeenCalledWith(200);
+  });
+
   it('mappe une GenerationDossierError vers le statut HTTP correspondant', async () => {
     ((Users as any).findOne as jest.Mock).mockResolvedValue(row({ annee_adhesion: 2019, statut_verification: 'verifie' }));
     (genererDossier as jest.Mock).mockRejectedValue(new GenerationDossierError('Échec Playwright', 'pdf_indisponible'));
@@ -350,6 +411,7 @@ describe('controller.dossierscredit.genererDossierCooperative', () => {
     ((Users as any).findAll as jest.Mock).mockReset().mockResolvedValue([]);
     ((Configs as any).findOne as jest.Mock).mockReset().mockResolvedValue(row({ taux_change: 2800 }, Configs));
     (genererDossier as jest.Mock).mockReset();
+    ((DossiersCredit as any).create as jest.Mock).mockReset().mockResolvedValue({});
   });
 
   it('404s when the cooperative does not exist', async () => {
@@ -394,5 +456,58 @@ describe('controller.dossierscredit.genererDossierCooperative', () => {
     const donneesEnvoyees = (genererDossier as jest.Mock).mock.calls[0][0].donnees;
     expect(donneesEnvoyees.cooperative.date_creation).toBe('2015-01-01');
     expect(res.status).toHaveBeenCalledWith(200);
+  });
+
+  it('remplace la référence placeholder (BROUILLON-COOP-...) et trace la génération avec type=cooperative', async () => {
+    ((Cooperatives as any).findOne as jest.Mock).mockResolvedValue(row({ cooperative: 'Coop X' }, Cooperatives));
+    (genererDossier as jest.Mock).mockResolvedValue({ reference: 'ignoré', score: 82, classe: 'A', empreinte: 'BBBB', recommandation: {}, format: 'json', encodage: 'utf8', contenu: '{}' });
+    const req = { params: { id_cooperative: '5' }, body: { format: 'json', completion: completionValide } } as unknown as Request;
+    const res = mockRes();
+
+    await __controllersDossiersCredit.genererDossierCooperative(req, res);
+
+    const donneesEnvoyees = (genererDossier as jest.Mock).mock.calls[0][0].donnees;
+    expect(donneesEnvoyees.reference).toMatch(/^DC-COOP-\d{4}-5$/);
+    expect(DossiersCredit.create).toHaveBeenCalledWith(expect.objectContaining({ type: 'cooperative', id_cooperative: 5, empreinte: 'BBBB' }));
+  });
+});
+
+describe('controller.dossierscredit.verifierDossier (endpoint public - voir exludedRoutes)', () => {
+  beforeEach(() => {
+    ((DossiersCredit as any).findOne as jest.Mock).mockReset();
+  });
+
+  it('{valide:false} (jamais 404) quand la paire référence+empreinte est inconnue', async () => {
+    ((DossiersCredit as any).findOne as jest.Mock).mockResolvedValue(null);
+    const req = { query: { ref: 'DC-MBR-2026-1', h: 'FAUX' } } as unknown as Request;
+    const res = mockRes();
+
+    await __controllersDossiersCredit.verifierDossier(req, res);
+
+    expect(res.status).toHaveBeenCalledWith(200);
+    expect((res.json as jest.Mock).mock.calls[0][0].data).toEqual({ valide: false });
+  });
+
+  it('{valide:true} + résumé minimal (jamais les données financières complètes) quand la paire correspond', async () => {
+    ((DossiersCredit as any).findOne as jest.Mock).mockResolvedValue(row(
+      { type: 'membre', score: 71, classe: 'B', createdAt: '2026-01-01' }, DossiersCredit as any,
+    ));
+    const req = { query: { ref: 'DC-MBR-2026-1', h: 'AAAA' } } as unknown as Request;
+    const res = mockRes();
+
+    await __controllersDossiersCredit.verifierDossier(req, res);
+
+    const body = (res.json as jest.Mock).mock.calls[0][0].data;
+    expect(body).toEqual({ valide: true, type: 'membre', score: 71, classe: 'B', date_generation: '2026-01-01' });
+  });
+
+  it('406 quand ref ou h manque', async () => {
+    const req = { query: { ref: 'DC-MBR-2026-1' } } as unknown as Request;
+    const res = mockRes();
+
+    await __controllersDossiersCredit.verifierDossier(req, res);
+
+    expect(res.status).toHaveBeenCalledWith(406);
+    expect(DossiersCredit.findOne).not.toHaveBeenCalled();
   });
 });

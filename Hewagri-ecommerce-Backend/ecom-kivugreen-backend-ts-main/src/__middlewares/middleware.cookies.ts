@@ -44,6 +44,11 @@ export const exludedRoutes: string[] = [
     "/typeslivraisons/list",
     "/services/service/newsletters",
     "/payements/payement/makepayement",
+    // Vérification publique d'un dossier de crédit déjà généré (ref+empreinte
+    // seulement, aucune donnée financière complète) - consultée par une
+    // banque sans compte sur la plateforme, via le QR code du PDF. Voir
+    // controller.dossierscredit.ts verifierDossier().
+    "/credits/dossier/verifier",
     // API prefixed routes
     "/api/categories/list",
     "/api/produits/list",
@@ -67,7 +72,8 @@ export const exludedRoutes: string[] = [
     "/api/stocks/stock",
     "/api/typeslivraisons/list",
     "/api/services/service/newsletters",
-    "/api/payements/payement/makepayement"
+    "/api/payements/payement/makepayement",
+    "/api/credits/dossier/verifier"
 ];
 
 export const isMarketplaceRoute = ({ route }: { route: string }) => {

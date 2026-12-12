@@ -194,6 +194,20 @@ describe('appliquerCompletion', () => {
     const out = appliquerCompletion(b, { cooperative: { date_creation: '2015-01-01' } });
     expect(out.cooperative).toEqual({ cooperative: 'Coop X', membres_actifs: 5, date_creation: '2015-01-01' });
   });
+
+  it('applique l\'URL de vérification par défaut (3e argument) si le dossier n\'en a pas déjà une', () => {
+    const out = appliquerCompletion(brouillon, {}, 'https://api.kivugreen.cd/api/credits/dossier/verifier');
+    expect(out.url_verification).toBe('https://api.kivugreen.cd/api/credits/dossier/verifier');
+  });
+
+  it('ne force pas l\'URL de vérification si la complétion en fournit déjà une', () => {
+    const out = appliquerCompletion(brouillon, { url_verification: 'https://autre.cd/verifier' }, 'https://defaut.cd/verifier');
+    expect(out.url_verification).toBe('https://autre.cd/verifier');
+  });
+
+  it('laisse url_verification absent si aucune URL par défaut n\'est configurée', () => {
+    expect(appliquerCompletion(brouillon, {}).url_verification).toBeUndefined();
+  });
 });
 
 describe('verifierCompletudeGeneration (miroir de analyse.py _valider)', () => {
