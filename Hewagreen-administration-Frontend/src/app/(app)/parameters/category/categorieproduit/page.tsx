@@ -28,7 +28,7 @@ import useUpdateCategProduit from "@/controller/tanstack/categorieProduit/useUpd
 
 
 const HomeCategorieProduit = () => {
-  const { token } = useAuth();
+  const { token, isSuperAdmin } = useAuth();
 
   const { data: dataCategProduit, isLoading: dataCategProduitLoad, refetch } = useQuery("auth-produit-cat", () =>
     _categorieProduit(token!),
@@ -139,7 +139,9 @@ const HomeCategorieProduit = () => {
               onChange={(e) => setSearchedText(e.target.value)}
             />
 
-            <Dialog>
+            {/* Taxonomie produit réservée au super_admin - voir
+                routes.categories.ts. */}
+            {isSuperAdmin && <Dialog>
               <DialogTrigger>
                 <Button>Ajouter Categorie</Button>
               </DialogTrigger>
@@ -209,7 +211,7 @@ const HomeCategorieProduit = () => {
                 </DialogHeader>
 
               </DialogContent>
-            </Dialog>
+            </Dialog>}
 
             <Button onClick={() => generateCategProduitPdf('Listes des categorie produits', filteredData)}><FiPrinter />Imprimer</Button>
           </div>
@@ -260,12 +262,14 @@ const HomeCategorieProduit = () => {
                         <a>{item?.description}</a>
                       ),
                     },
-                    {
+                    // Modifier/Supprimer réservés au super_admin (superAdminOnly
+                    // côté backend).
+                    ...(isSuperAdmin ? [{
                       title: "Modifier",
                       key: "update",
                       dataIndex: "update",
-                      align: "center",
-                      render: (_, item, _index) => (
+                      align: "center" as const,
+                      render: (_: any, item: any, _index: number) => (
                         <>
 
                           <Dialog>
@@ -373,8 +377,8 @@ const HomeCategorieProduit = () => {
                     {
                       title: "Supprimer",
                       key: "delete",
-                      align: "center",
-                      render: (_, item, _index) => (
+                      align: "center" as const,
+                      render: (_: any, item: any, _index: number) => (
                         <>
                           <Popconfirm
                             placement="bottom"
@@ -390,7 +394,7 @@ const HomeCategorieProduit = () => {
                           </Popconfirm>
                         </>
                       ),
-                    },
+                    }] : []),
                   ]}
                 />
               </>

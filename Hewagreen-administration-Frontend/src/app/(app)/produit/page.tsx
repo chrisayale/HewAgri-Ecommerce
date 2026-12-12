@@ -33,7 +33,7 @@ import SpinLoader from "@/components/global/lazy/SpinLoader";
 const { Option } = Select;
 
 const Home = () => {
-  const { token } = useAuth();
+  const { token, isSuperAdmin } = useAuth();
   const [form] = useForm();
   const [loading, setLoading] = useState(false)
   const { data: dataProduit, isLoading: dataProduitLoad, refetch } = useQuery("auth-produits", () =>
@@ -89,8 +89,15 @@ const Home = () => {
     id_unity: "",
     id_category: 0,
     id_souscategory: 0,
-    tva: ""
+    tva: "",
+    actif_marketplace: true,
+    actif_production: true,
+    methode_gestion_stock: "FIFO"
   })
+  // Modifier (voir handleUpdate) - formulaire séparé de credentials.
+  const [methodeGestionStockModif, setMethodeGestionStockModif] = useState<"FIFO" | "FEFO">("FIFO");
+  const [actifMarketplaceModif, setActifMarketplaceModif] = useState(true);
+  const [actifProductionModif, setActifProductionModif] = useState(true);
 
   const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const { name, value } = e.target;
@@ -115,6 +122,9 @@ const Home = () => {
     formData.append('id_unity', credentials?.id_unity);
     formData.append('id_category', credentials?.id_category.toString() || '');
     formData.append('id_souscategory', credentials?.id_souscategory.toString() || '');
+    formData.append('actif_marketplace', credentials?.actif_marketplace === false ? 'false' : 'true');
+    formData.append('actif_production', credentials?.actif_production === false ? 'false' : 'true');
+    formData.append('methode_gestion_stock', credentials?.methode_gestion_stock || 'FIFO');
 
     setLoading(true);
 
@@ -150,7 +160,10 @@ const Home = () => {
             id_unity: "",
             id_category: 0,
             id_souscategory: 0,
-            tva: ""
+            tva: "",
+            actif_marketplace: true,
+            actif_production: true,
+            methode_gestion_stock: "FIFO"
           });
           refetch();
         } else {
@@ -185,14 +198,22 @@ const Home = () => {
   };
 
   const handleUpdate = async () => {
-    const formData = new FormData();
-
-    formData.append('produit', produit1);
-    formData.append('image', saveFile);
-    formData.append('description', description);
-    formData.append('id_unity', unitemesue);
-    formData.append('id_category', categ.toString() || '');
-    formData.append('id_souscategory', credentials?.id_souscategory.toString() || '');
+    // JSON, pas multipart : controller.produits.ts update() ne lit que
+    // req.body (jamais req.files) et cette route n'a pas de middleware
+    // multer - envoyer du FormData/multipart ici laissait req.body vide
+    // côté backend (bloqué en 406 "body should not be empty"), donc
+    // "Modifier" ne fonctionnait jamais. Remplacer l'image à l'édition
+    // reste non supporté (le backend ne traite pas req.files sur update()).
+    const payload = {
+      produit: produit1,
+      description,
+      id_unity: unitemesue,
+      id_category: categ || undefined,
+      id_souscategory: credentials?.id_souscategory || undefined,
+      actif_marketplace: actifMarketplaceModif,
+      actif_production: actifProductionModif,
+      methode_gestion_stock: methodeGestionStockModif,
+    };
 
     setLoading(true);
 
@@ -204,11 +225,11 @@ const Home = () => {
       try {
         const response = await axios.put(
           baseURL + `${produit?.updateProduit(idProd)}`,
-          formData,
+          payload,
           {
             headers: {
 
-              "Content-Type": "multipart/form-data",
+              "Content-Type": "application/json",
               'x-ecommerce-kgreen-api': 'Bearer ' + token,
 
             },
@@ -332,6 +353,9 @@ const Home = () => {
     setIdProd(element.id);
     setImageDefaultName(baseURL + '/' + element?.image)
     setTvap(element.tva)
+    setMethodeGestionStockModif(element.methode_gestion_stock === "FEFO" ? "FEFO" : "FIFO");
+    setActifMarketplaceModif(element.actif_marketplace !== false);
+    setActifProductionModif(element.actif_production !== false);
     formProduit.setFieldsValue(element);
   }
 
@@ -348,7 +372,10 @@ const Home = () => {
               onSearch={(v) => setSearchedText(v)}
               onChange={(e) => setSearchedText(e.target.value)}
             />
-            <Button onClick={showDrawer}>Ajouter un produit</Button>
+            {/* Catalogue de référence réservé au super_admin - les
+                coopératives sélectionnent parmi les produits existants,
+                elles n'en créent jamais (voir routes.produits.ts). */}
+            {isSuperAdmin && <Button onClick={showDrawer}>Ajouter un produit</Button>}
             <Button onClick={() => generateProduitPdf('Liste des Produits', filteredData)}><FiPrinter />Imprimer</Button>
           </div>
           <Drawer
@@ -562,6 +589,45 @@ const Home = () => {
 
               </Row>
 
+              <Row gutter={16}>
+                <Col span={8}>
+                  <Form.Item label="Visible sur le marketplace (vente)">
+                    <Select
+                      style={{ width: "100%" }}
+                      value={credentials.actif_marketplace ? "oui" : "non"}
+                      onChange={(v) => setCredentials((p) => ({ ...p, actif_marketplace: v === "oui" }))}
+                    >
+                      <Option value="oui">Oui</Option>
+                      <Option value="non">Non</Option>
+                    </Select>
+                  </Form.Item>
+                </Col>
+                <Col span={8}>
+                  <Form.Item label="Disponible pour l'enregistrement de production">
+                    <Select
+                      style={{ width: "100%" }}
+                      value={credentials.actif_production ? "oui" : "non"}
+                      onChange={(v) => setCredentials((p) => ({ ...p, actif_production: v === "oui" }))}
+                    >
+                      <Option value="oui">Oui</Option>
+                      <Option value="non">Non</Option>
+                    </Select>
+                  </Form.Item>
+                </Col>
+                <Col span={8}>
+                  <Form.Item label="Méthode de gestion de stock">
+                    <Select
+                      style={{ width: "100%" }}
+                      value={credentials.methode_gestion_stock || "FIFO"}
+                      onChange={(v) => setCredentials((p) => ({ ...p, methode_gestion_stock: v }))}
+                    >
+                      <Option value="FIFO">FIFO (premier entré, premier sorti)</Option>
+                      <Option value="FEFO">FEFO (expiration la plus proche en premier)</Option>
+                    </Select>
+                  </Form.Item>
+                </Col>
+              </Row>
+
             </Form>
           </Drawer>
         </>
@@ -657,40 +723,44 @@ const Home = () => {
                     //      <a>{frenchFormattedDate(item?.createdAt)}</a>
                     //    ),
                     //  },
-                    {
-                      title: "Modifier",
-                      key: "update",
-                      dataIndex: "update",
-                      align: "center",
-                      render: (_, item) => (
-                        <>
-                          <Tag onClick={() => showElement(item)} color="green" className=" p-2 cursor-pointer">
-                            <EditIcon size={16} />
-                          </Tag>
-                        </>
-                      ),
-                    },
-                    {
-                      title: "Supprimer",
-                      key: "delete",
-                      align: "center",
-                      render: (_, item) => (
-                        <>
-                          <Popconfirm
-                            placement="bottom"
-                            title="Supprimer le produit"
-                            description="Voulez-vous vraiment supprimer cet produit?"
-                            okText="OUI"
-                            cancelText="NON"
-                            onConfirm={() => handleDelete(item?.id)}
-                          >
-                            <Tag color="volcano" className=" p-2 cursor-pointer">
-                              <Trash2 size={16} />
+                    // Modifier/Supprimer réservés au super_admin (superAdminOnly
+                    // côté backend sur ces deux routes).
+                    ...(isSuperAdmin
+                      ? [{
+                        title: "Modifier",
+                        key: "update",
+                        dataIndex: "update",
+                        align: "center" as const,
+                        render: (_: any, item: any) => (
+                          <>
+                            <Tag onClick={() => showElement(item)} color="green" className=" p-2 cursor-pointer">
+                              <EditIcon size={16} />
                             </Tag>
-                          </Popconfirm>
-                        </>
-                      ),
-                    },
+                          </>
+                        ),
+                      },
+                      {
+                        title: "Supprimer",
+                        key: "delete",
+                        align: "center" as const,
+                        render: (_: any, item: any) => (
+                          <>
+                            <Popconfirm
+                              placement="bottom"
+                              title="Supprimer le produit"
+                              description="Voulez-vous vraiment supprimer cet produit?"
+                              okText="OUI"
+                              cancelText="NON"
+                              onConfirm={() => handleDelete(item?.id)}
+                            >
+                              <Tag color="volcano" className=" p-2 cursor-pointer">
+                                <Trash2 size={16} />
+                              </Tag>
+                            </Popconfirm>
+                          </>
+                        ),
+                      }]
+                      : []),
                     {
                       title: "Détail",
                       key: "datail",
@@ -1015,6 +1085,45 @@ const Home = () => {
             </Form.Item>
           </Col>
 
+        </Row>
+
+        <Row gutter={16}>
+          <Col span={8}>
+            <Form.Item label="Visible sur le marketplace (vente)">
+              <Select
+                style={{ width: "100%" }}
+                value={actifMarketplaceModif ? "oui" : "non"}
+                onChange={(v) => setActifMarketplaceModif(v === "oui")}
+              >
+                <Option value="oui">Oui</Option>
+                <Option value="non">Non</Option>
+              </Select>
+            </Form.Item>
+          </Col>
+          <Col span={8}>
+            <Form.Item label="Disponible pour l'enregistrement de production">
+              <Select
+                style={{ width: "100%" }}
+                value={actifProductionModif ? "oui" : "non"}
+                onChange={(v) => setActifProductionModif(v === "oui")}
+              >
+                <Option value="oui">Oui</Option>
+                <Option value="non">Non</Option>
+              </Select>
+            </Form.Item>
+          </Col>
+          <Col span={8}>
+            <Form.Item label="Méthode de gestion de stock">
+              <Select
+                style={{ width: "100%" }}
+                value={methodeGestionStockModif}
+                onChange={(v) => setMethodeGestionStockModif(v)}
+              >
+                <Option value="FIFO">FIFO (premier entré, premier sorti)</Option>
+                <Option value="FEFO">FEFO (expiration la plus proche en premier)</Option>
+              </Select>
+            </Form.Item>
+          </Col>
         </Row>
 
       </Form>

@@ -8,6 +8,7 @@ import {
 import LayoutCompWithTable from "@/view/model/LayoutCompWithTable";
 import React, { useState } from "react";
 import { useQuery } from "react-query";
+import { useRouter } from "next/navigation";
 import {
   Sheet,
   SheetContent,
@@ -26,7 +27,7 @@ import { _identification } from "@/controller/tanstack/identification/getIdentif
 import { _categorieCooperative } from "@/controller/tanstack/categorieCooperative/getCategCooperative.service";
 import { CooperativeCredentials } from "@/types";
 import Loader from "@/components/global/loader/Loader";
-import { Col, Drawer, Form, Input, Row, Select, Space } from "antd";
+import { Col, Drawer, Form, Input, Row, Select, Space, AutoComplete } from "antd";
 import useDeleteCoop from "@/controller/tanstack/cooperative/useDeleteCoop";
 import useValiderCooperative from "@/controller/tanstack/cooperative/useValiderCooperative";
 import useRejeterCooperative from "@/controller/tanstack/cooperative/useRejeterCooperative";
@@ -69,6 +70,7 @@ interface UserData {
 }
 const Home = () => {
   const { token, isSuperAdmin } = useAuth();
+  const router = useRouter();
   const { toast } = useToast();
   const [isModalOpen1, setIsModalOpen1] = useState(false);
   const [file, setFile] = useState('');
@@ -173,6 +175,58 @@ const Home = () => {
     editMode: false
   });
 
+  // Moyens de paiement déclarés à la création (voir controller.cooperatives.ts
+  // validerMoyensPaiement) - Mobile Money 1 à 4 entrées obligatoires,
+  // comptes bancaires 0 à 4 entrées facultatives.
+  const OPERATEURS_MOBILE_MONEY = ["Airtel Money", "M-Pesa", "Orange Money", "Afrimoney"];
+  const BANQUES_CONNUES = ["Equity BCDC", "Rawbank", "Trust Merchant Bank (TMB)", "FIBANK", "Ecobank"];
+  type MobileMoneyEntry = { operateur: string; numero: string; nom_compte: string };
+  type CompteBancaireEntry = { nom_compte: string; numero_compte: string; banque: string };
+  const [mobileMoney, setMobileMoney] = useState<MobileMoneyEntry[]>([{ operateur: "", numero: "", nom_compte: "" }]);
+  const [comptesBancaires, setComptesBancaires] = useState<CompteBancaireEntry[]>([]);
+
+  const updateMobileMoney = (i: number, field: keyof MobileMoneyEntry, value: string) =>
+    setMobileMoney((prev) => prev.map((m, idx) => (idx === i ? { ...m, [field]: value } : m)));
+  const addMobileMoney = () => setMobileMoney((prev) => (prev.length < 4 ? [...prev, { operateur: "", numero: "", nom_compte: "" }] : prev));
+  const removeMobileMoney = (i: number) => setMobileMoney((prev) => (prev.length > 1 ? prev.filter((_, idx) => idx !== i) : prev));
+
+  const updateCompteBancaire = (i: number, field: keyof CompteBancaireEntry, value: string) =>
+    setComptesBancaires((prev) => prev.map((c, idx) => (idx === i ? { ...c, [field]: value } : c)));
+  const addCompteBancaire = () => setComptesBancaires((prev) => (prev.length < 4 ? [...prev, { nom_compte: "", numero_compte: "", banque: "" }] : prev));
+  const removeCompteBancaire = (i: number) => setComptesBancaires((prev) => prev.filter((_, idx) => idx !== i));
+
+  // Comité de gestion, cultures cultivées, parcelles communautaires (voir
+  // controller.cooperatives.ts validerComiteGestion/validerCulturesCultivees/
+  // validerParcellesCommunautaires).
+  const ROLES_COMITE = ["Président/Coordonnateur", "Vice-président/Vice-coordonnateur", "Secrétaire général", "Comptable/Trésorerie", "Conseiller/Conseillère", "Opérateur POS/Informaticien", "Autre"];
+  const CULTURES_CONNUES = ["Manioc", "Maïs", "Haricot", "Riz", "Café", "Cacao", "Banane", "Arachide", "Palmier à huile", "Légumes maraîchers"];
+  type ComiteEntry = { nom: string; role: string; autre_role?: string };
+  type ParcelleEntry = { code_parcelle: string; superficie_ha: string; adresse?: string; culture?: string };
+  const [comiteGestion, setComiteGestion] = useState<ComiteEntry[]>([]);
+  const [culturesCultivees, setCulturesCultivees] = useState<string[]>([]);
+  const [cultureLibre, setCultureLibre] = useState("");
+  const [aParcellesCommunautaires, setAParcellesCommunautaires] = useState(false);
+  const [parcellesCommunautaires, setParcellesCommunautaires] = useState<ParcelleEntry[]>([]);
+
+  const updateComite = (i: number, field: keyof ComiteEntry, value: string) =>
+    setComiteGestion((prev) => prev.map((m, idx) => (idx === i ? { ...m, [field]: value } : m)));
+  const addComite = () => setComiteGestion((prev) => [...prev, { nom: "", role: "" }]);
+  const removeComite = (i: number) => setComiteGestion((prev) => prev.filter((_, idx) => idx !== i));
+
+  const toggleCulture = (culture: string) =>
+    setCulturesCultivees((prev) => (prev.includes(culture) ? prev.filter((c) => c !== culture) : [...prev, culture]));
+  const addCultureLibre = () => {
+    if (cultureLibre.trim() && !culturesCultivees.includes(cultureLibre.trim())) {
+      setCulturesCultivees((prev) => [...prev, cultureLibre.trim()]);
+    }
+    setCultureLibre("");
+  };
+
+  const updateParcelle = (i: number, field: keyof ParcelleEntry, value: string) =>
+    setParcellesCommunautaires((prev) => prev.map((p, idx) => (idx === i ? { ...p, [field]: value } : p)));
+  const addParcelle = () => setParcellesCommunautaires((prev) => [...prev, { code_parcelle: "", superficie_ha: "", adresse: "", culture: "" }]);
+  const removeParcelle = (i: number) => setParcellesCommunautaires((prev) => prev.filter((_, idx) => idx !== i));
+
   const [phone, setPhone] = useState<string>("");
 
   const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -212,6 +266,35 @@ const Home = () => {
       }
       formData.append('pin', credentials.pin);
     }
+
+    // Moyens de paiement - même règle que le backend (validerMoyensPaiement) :
+    // 1 à 4 Mobile Money obligatoires, 0 à 4 comptes bancaires facultatifs.
+    if (mobileMoney.length < 1 || mobileMoney.length > 4 || mobileMoney.some(m => !m.operateur || !m.numero || !m.nom_compte)) {
+      toast({ variant: "destructive", description: "Au moins 1 moyen Mobile Money complet (opérateur, numéro, nom du compte) est requis." });
+      return;
+    }
+    if (comptesBancaires.length > 4 || comptesBancaires.some(c => !c.nom_compte || !c.numero_compte || !c.banque)) {
+      toast({ variant: "destructive", description: "Chaque compte bancaire doit être complet (nom, numéro, banque), maximum 4." });
+      return;
+    }
+    formData.append('mobile_money', JSON.stringify(mobileMoney));
+    formData.append('comptes_bancaires', JSON.stringify(comptesBancaires));
+
+    // Comité de gestion / cultures cultivées / parcelles communautaires -
+    // mêmes règles que validerComiteGestion/validerCulturesCultivees/
+    // validerParcellesCommunautaires côté backend.
+    if (comiteGestion.some(m => !m.nom || !m.role || (m.role === "Autre" && !m.autre_role))) {
+      toast({ variant: "destructive", description: "Chaque membre du comité doit avoir un nom et un rôle (préciser si 'Autre')." });
+      return;
+    }
+    if (aParcellesCommunautaires && (parcellesCommunautaires.length < 1 || parcellesCommunautaires.some(p => !p.code_parcelle || !p.superficie_ha || isNaN(parseFloat(p.superficie_ha))))) {
+      toast({ variant: "destructive", description: "Renseignez au moins une parcelle communautaire complète (code/nom, superficie en ha)." });
+      return;
+    }
+    formData.append('comite_gestion', JSON.stringify(comiteGestion));
+    formData.append('cultures_cultivees', JSON.stringify(culturesCultivees));
+    formData.append('a_parcelles_communautaires', aParcellesCommunautaires ? 'true' : 'false');
+    formData.append('parcelles_communautaires', JSON.stringify(aParcellesCommunautaires ? parcellesCommunautaires : []));
 
     setIsLoadingAddCoop(true)
 
@@ -255,6 +338,12 @@ const Home = () => {
             adresse: "",
             logo: "",
           });
+          setMobileMoney([{ operateur: "", numero: "", nom_compte: "" }]);
+          setComptesBancaires([]);
+          setComiteGestion([]);
+          setCulturesCultivees([]);
+          setAParcellesCommunautaires(false);
+          setParcellesCommunautaires([]);
 
           refetch();
           setOpen(false);
@@ -1256,6 +1345,129 @@ const Home = () => {
                       </Form.Item>
                     </Col>
                   </Row>
+
+                  <Row gutter={16}>
+                    <Col span={24}>
+                      <div className="flex justify-between items-center mb-2">
+                        <label><span className="text-red-600">*</span> Moyens de paiement Mobile Money (1 à 4)</label>
+                        {mobileMoney.length < 4 && <Button type="button" variant="outline" onClick={addMobileMoney}>+ Ajouter</Button>}
+                      </div>
+                      {mobileMoney.map((m, i) => (
+                        <div key={i} className="flex gap-2 mb-2 items-center">
+                          <Select
+                            placeholder="Opérateur"
+                            style={{ width: 160 }}
+                            value={m.operateur || undefined}
+                            onChange={(v) => updateMobileMoney(i, 'operateur', v)}
+                            options={OPERATEURS_MOBILE_MONEY.map((o) => ({ value: o, label: o }))}
+                          />
+                          <Input placeholder="Numéro Mobile Money" value={m.numero} onChange={(e) => updateMobileMoney(i, 'numero', e.target.value)} />
+                          <Input placeholder="Nom du compte" value={m.nom_compte} onChange={(e) => updateMobileMoney(i, 'nom_compte', e.target.value)} />
+                          {mobileMoney.length > 1 && <Button type="button" variant="destructive" onClick={() => removeMobileMoney(i)}>Retirer</Button>}
+                        </div>
+                      ))}
+                    </Col>
+                  </Row>
+
+                  <Row gutter={16}>
+                    <Col span={24}>
+                      <div className="flex justify-between items-center mb-2">
+                        <label>Comptes bancaires (0 à 4, facultatif)</label>
+                        {comptesBancaires.length < 4 && <Button type="button" variant="outline" onClick={addCompteBancaire}>+ Ajouter</Button>}
+                      </div>
+                      {comptesBancaires.map((c, i) => (
+                        <div key={i} className="flex gap-2 mb-2 items-center">
+                          <Input placeholder="Nom du compte" value={c.nom_compte} onChange={(e) => updateCompteBancaire(i, 'nom_compte', e.target.value)} />
+                          <Input placeholder="Numéro de compte" value={c.numero_compte} onChange={(e) => updateCompteBancaire(i, 'numero_compte', e.target.value)} />
+                          <AutoComplete
+                            placeholder="Banque (choisir ou saisir)"
+                            style={{ width: 220 }}
+                            value={c.banque}
+                            onChange={(v) => updateCompteBancaire(i, 'banque', v)}
+                            options={BANQUES_CONNUES.map((b) => ({ value: b }))}
+                            filterOption={(input, option) => (option?.value as string)?.toLowerCase().includes(input.toLowerCase())}
+                          />
+                          <Button type="button" variant="destructive" onClick={() => removeCompteBancaire(i)}>Retirer</Button>
+                        </div>
+                      ))}
+                    </Col>
+                  </Row>
+
+                  <Row gutter={16}>
+                    <Col span={24}>
+                      <div className="flex justify-between items-center mb-2">
+                        <label>Comité de gestion</label>
+                        <Button type="button" variant="outline" onClick={addComite}>+ Ajouter un membre</Button>
+                      </div>
+                      {comiteGestion.map((m, i) => (
+                        <div key={i} className="flex gap-2 mb-2 items-center">
+                          <Input placeholder="Nom" value={m.nom} onChange={(e) => updateComite(i, 'nom', e.target.value)} />
+                          <Select
+                            placeholder="Rôle"
+                            style={{ width: 220 }}
+                            value={m.role || undefined}
+                            onChange={(v) => updateComite(i, 'role', v)}
+                            options={ROLES_COMITE.map((r) => ({ value: r, label: r }))}
+                          />
+                          {m.role === "Autre" && (
+                            <Input placeholder="Préciser le rôle" value={m.autre_role || ''} onChange={(e) => updateComite(i, 'autre_role', e.target.value)} />
+                          )}
+                          <Button type="button" variant="destructive" onClick={() => removeComite(i)}>Retirer</Button>
+                        </div>
+                      ))}
+                    </Col>
+                  </Row>
+
+                  <Row gutter={16}>
+                    <Col span={24}>
+                      <label>Cultures cultivées par les membres</label>
+                      <div className="flex gap-2 flex-wrap mt-2 mb-2">
+                        {CULTURES_CONNUES.map((c) => (
+                          <Tag
+                            key={c}
+                            color={culturesCultivees.includes(c) ? "green" : "default"}
+                            className="cursor-pointer p-1"
+                            onClick={() => toggleCulture(c)}
+                          >
+                            {c}
+                          </Tag>
+                        ))}
+                        {culturesCultivees.filter((c) => !CULTURES_CONNUES.includes(c)).map((c) => (
+                          <Tag key={c} color="green" closable onClose={() => toggleCulture(c)}>{c}</Tag>
+                        ))}
+                      </div>
+                      <div className="flex gap-2">
+                        <Input placeholder="Autre culture..." value={cultureLibre} onChange={(e) => setCultureLibre(e.target.value)} />
+                        <Button type="button" variant="outline" onClick={addCultureLibre}>+ Ajouter</Button>
+                      </div>
+                    </Col>
+                  </Row>
+
+                  <Row gutter={16}>
+                    <Col span={24}>
+                      <label>La coopérative possède-t-elle des parcelles/champs communautaires (achetés par la coopérative) ?</label>
+                      <div className="flex gap-4 mt-2 mb-2">
+                        <label><input type="radio" checked={aParcellesCommunautaires} onChange={() => setAParcellesCommunautaires(true)} /> Oui</label>
+                        <label><input type="radio" checked={!aParcellesCommunautaires} onChange={() => { setAParcellesCommunautaires(false); setParcellesCommunautaires([]); }} /> Non</label>
+                      </div>
+                      {aParcellesCommunautaires && (
+                        <>
+                          <div className="flex justify-end mb-2">
+                            <Button type="button" variant="outline" onClick={addParcelle}>+ Ajouter une parcelle</Button>
+                          </div>
+                          {parcellesCommunautaires.map((p, i) => (
+                            <div key={i} className="flex gap-2 mb-2 items-center">
+                              <Input placeholder="Code/nom de la parcelle" value={p.code_parcelle} onChange={(e) => updateParcelle(i, 'code_parcelle', e.target.value)} />
+                              <Input placeholder="Superficie (ha)" type="number" value={p.superficie_ha} onChange={(e) => updateParcelle(i, 'superficie_ha', e.target.value)} />
+                              <Input placeholder="Adresse/localisation" value={p.adresse} onChange={(e) => updateParcelle(i, 'adresse', e.target.value)} />
+                              <Input placeholder="Culture" value={p.culture} onChange={(e) => updateParcelle(i, 'culture', e.target.value)} />
+                              <Button type="button" variant="destructive" onClick={() => removeParcelle(i)}>Retirer</Button>
+                            </div>
+                          ))}
+                        </>
+                      )}
+                    </Col>
+                  </Row>
                 </Form>
               </Drawer>
             </>
@@ -1273,6 +1485,15 @@ const Home = () => {
                     loading={dataCooperativeLoad}
                     rowKey="id"
                     className=" h-[70vh] overflow-auto"
+                    // Clic sur la ligne -> mini-dashboard (super_admin
+                    // uniquement, voir /cooperative/[id]/page.tsx). Les
+                    // colonnes d'actions stoppent la propagation (voir
+                    // onClick={(e)=>e.stopPropagation()} sur chacune)
+                    // pour ne pas déclencher la navigation.
+                    onRow={(record: any) => ({
+                      onClick: () => { if (isSuperAdmin) router.push(`/cooperative/${record.id}`); },
+                      style: isSuperAdmin ? { cursor: 'pointer' } : undefined,
+                    })}
                     columns={[
                       {
                         title: "N°",
@@ -1330,6 +1551,7 @@ const Home = () => {
                           title: "Statut : actions",
                           key: "validation",
                           align: "center" as const,
+                          onCell: () => ({ onClick: (e: any) => e.stopPropagation() }),
                           render: (_: any, item: any, _index: number) => {
                             const statut = item?.statut || "active";
                             if (statut === "en_attente") {
@@ -1390,6 +1612,7 @@ const Home = () => {
                           title: "POS mobile",
                           key: "pos-access",
                           align: "center" as const,
+                          onCell: () => ({ onClick: (e: any) => e.stopPropagation() }),
                           render: (_: any, item: any, _index: number) => {
                             if ((item?.statut || "active") !== "active") return null;
                             return (
@@ -1408,6 +1631,7 @@ const Home = () => {
                           key: "update",
                           dataIndex: "update",
                           align: "center" as const,
+                          onCell: () => ({ onClick: (e: any) => e.stopPropagation() }),
                           render: (_: any, item: any, _index: number) => (
                             <>
                               <Tag onClick={() => showDrawerModif(item)} color="green" className=" p-2 cursor-pointer">
@@ -1421,6 +1645,7 @@ const Home = () => {
                           title: "Supprimer",
                           key: "delete",
                           align: "center" as const,
+                          onCell: () => ({ onClick: (e: any) => e.stopPropagation() }),
                           render: (_: any, item: any, _index: number) => (
                             <>
                               <Popconfirm
@@ -1443,6 +1668,7 @@ const Home = () => {
                         title: "Détail",
                         key: "datail",
                         align: "center",
+                        onCell: () => ({ onClick: (e: any) => e.stopPropagation() }),
                         render: (_, item, _index) => (
                           <>
                             <Sheet >

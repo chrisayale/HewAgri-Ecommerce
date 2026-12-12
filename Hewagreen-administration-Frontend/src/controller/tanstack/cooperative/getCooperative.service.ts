@@ -218,3 +218,32 @@ export const _deleteCooperative = async (
     throw new Error("Une erreur est survenue. Veuillez réessayer.");
   }
 };
+
+// Mini-dashboard complet (profil, digitalisation, KPIs, activités) - voir
+// controller.cooperatives.ts dashboard(), réservé au super_admin côté backend.
+export const _cooperativeDashboard = async (
+  itemId: number,
+  itemToke: string,
+  periode?: { date_debut?: string; date_fin?: string }
+): Promise<any> => {
+  try {
+    const qs = new URLSearchParams();
+    if (periode?.date_debut) qs.set('date_debut', periode.date_debut);
+    if (periode?.date_fin) qs.set('date_fin', periode.date_fin);
+    const response = await apiRequest<any>({
+      method: "GET",
+      endpoint: `${cooperative?.dashboardCooperative(itemId, qs.toString())}`,
+      token: itemToke,
+    });
+    return response?.data;
+  } catch (error) {
+    if (axios.isAxiosError(error)) {
+      if (error.response) {
+        throw new Error(error.response.data.message || "Erreur lors du chargement du dashboard");
+      } else if (error.request) {
+        throw new Error("Le serveur n'a pas répondu. Veuillez réessayer plus tard.");
+      }
+    }
+    throw new Error("Une erreur est survenue. Veuillez réessayer.");
+  }
+};

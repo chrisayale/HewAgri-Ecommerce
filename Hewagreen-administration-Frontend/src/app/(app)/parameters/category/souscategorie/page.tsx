@@ -21,7 +21,7 @@ import useUpdatesousCateg from "@/controller/tanstack/sousCategProd/useUpdateSou
 const { Option } = Select;
 
 const HomeSOusCategorie = () => {
-  const { token } = useAuth();
+  const { token, isSuperAdmin } = useAuth();
 
   const { data: dataSousCategProduit, isLoading: dataSousCategLoad, refetch } = useQuery("auth-sous", () =>
     _sousCategorieProduit(token!),
@@ -168,7 +168,9 @@ const HomeSOusCategorie = () => {
               onChange={(e) => setSearchedText(e.target.value)}
             />
 
-            <Button onClick={showDrawer}>Ajouter Sous Categ</Button>
+            {/* Taxonomie produit réservée au super_admin - voir
+                routes.souscategories.ts. */}
+            {isSuperAdmin && <Button onClick={showDrawer}>Ajouter Sous Categ</Button>}
 
             <Button onClick={() => generateSousCategProduitPdf('Listes de sous categorie', filteredData)}><FiPrinter />Imprimer</Button>
           </div>
@@ -316,12 +318,14 @@ const HomeSOusCategorie = () => {
                         <a>{item?.description}</a>
                       ),
                     },
-                    {
+                    // Modifier/Supprimer réservés au super_admin (superAdminOnly
+                    // côté backend).
+                    ...(isSuperAdmin ? [{
                       title: "Modifier",
                       key: "update",
                       dataIndex: "update",
-                      align: "center",
-                      render: (_, item) => (
+                      align: "center" as const,
+                      render: (_: any, item: any) => (
                         <>
                           <Tag color="green" className=" p-2"
                             onClick={() => handleOpenDialog(item)}
@@ -334,8 +338,8 @@ const HomeSOusCategorie = () => {
                     {
                       title: "Supprimer",
                       key: "delete",
-                      align: "center",
-                      render: (_, item) => (
+                      align: "center" as const,
+                      render: (_: any, item: any) => (
                         <>
                           <Popconfirm
                             placement="bottom"
@@ -351,7 +355,7 @@ const HomeSOusCategorie = () => {
                           </Popconfirm>
                         </>
                       ),
-                    },
+                    }] : []),
                   ]}
                 />
               </>

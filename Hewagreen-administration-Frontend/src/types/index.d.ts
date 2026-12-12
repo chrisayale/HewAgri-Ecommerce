@@ -1345,6 +1345,11 @@ export interface ProduitCredentials {
   id_category: number;
   id_souscategory: number;
   tva: string;
+  // Ciblage défini par le super_admin (voir controller.produits.ts) et
+  // méthode de gestion de stock (FIFO/FEFO, voir helper.stockallocation.ts).
+  actif_marketplace?: boolean;
+  actif_production?: boolean;
+  methode_gestion_stock?: "FIFO" | "FEFO";
 }
 
 export interface BankCredentials {

@@ -98,6 +98,7 @@ export const cooperative = {
   rejeterCooperative: (id: number) => `/api/cooperatives/cooperative/${id}/rejeter`,
   desactiverCooperative: (id: number) => `/api/cooperatives/cooperative/${id}/desactiver`,
   posAccessCooperative: (id: number) => `/api/cooperatives/cooperative/${id}/pos-access`,
+  dashboardCooperative: (id: number, qs?: string) => `/api/cooperatives/cooperative/${id}/dashboard${qs ? `?${qs}` : ''}`,
 };
 
 export const identification = {
