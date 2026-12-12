@@ -26,6 +26,13 @@ const isWeb = Platform.OS === 'web';
 const isTablet = screenWidth >= 768;
 const isDesktop = screenWidth >= 1024;
 
+// Même convention de saison agricole que ParcellesManager.jsx (campagne A/B/C + année).
+const SAISON_OPTIONS = [
+  { id: 'A', label: 'Saison A' },
+  { id: 'B', label: 'Saison B' },
+  { id: 'C', label: 'Saison C' },
+];
+
 // Responsive container styles
 const containerStyle = {
   flex: 1,
@@ -188,6 +195,9 @@ export const ApprovionnementScreen = ({ route, navigation }) => {
   const [memberAssociated, setMemberAssociated] = React.useState(false);
   const [webDate, setWebDate] = React.useState(new Date().toISOString().split('T')[0]);
   const [expiredon, id_customer, id_cooperative] = String(item).split('.');
+  // Saison agricole de CET approvisionnement (un seul lot/transaction, voir handleApprovisionnement).
+  const [saison, setSaison] = React.useState('A');
+  const [anneeSaison, setAnneeSaison] = React.useState(String(new Date().getFullYear()));
 
   // Validation schema with proper type handling - coerce strings to numbers
   const itemSchema = Yup.object().shape({
@@ -269,6 +279,8 @@ export const ApprovionnementScreen = ({ route, navigation }) => {
       id_cooperative: idcooperative,
       date_production: formatDate({ date: new Date() }),
       date_expiration: formatDate({ date: addDays({ plusDays: 5 }) }),
+      campagne: saison,
+      annee: anneeSaison ? parseInt(anneeSaison) : undefined,
       approv_by: realid,
       description: `Approvisonnement par ${nom}-${postnom}-${phone} de ${_items.length} produits pour le membre ${customer?.nom || ''} ${customer?.postnom || ''} en date du ${formatDate({ date: new Date() })}`,
       items: Array.from(_items).map(item => ({ ...item, id_member: parseInt(memberId) })),
@@ -853,6 +865,51 @@ export const ApprovionnementScreen = ({ route, navigation }) => {
                   </Text>
                 </View>
               )}
+
+              {/* === SAISON AGRICOLE (campagne) === */}
+              <View style={cardStyle}>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 16 }}>
+                  <Entypo name='leaf' size={22} color={Colors.primaryColor} />
+                  <Text style={{ fontFamily: 'mons-b', color: Colors.primaryColor, fontSize: 18 }}>Saison agricole</Text>
+                </View>
+                <View style={formRowStyle}>
+                  <View style={formFieldStyle(false)}>
+                    <Text style={labelStyle}>Campagne <Text style={requiredMark}>*</Text></Text>
+                    <View style={{ flexDirection: 'row', gap: 8 }}>
+                      {SAISON_OPTIONS.map((opt) => (
+                        <TouchableOpacity
+                          key={opt.id}
+                          onPress={() => setSaison(opt.id)}
+                          style={{
+                            flex: 1,
+                            paddingVertical: 12,
+                            borderRadius: 10,
+                            alignItems: 'center',
+                            borderWidth: 1,
+                            backgroundColor: saison === opt.id ? Colors.primaryColor : Colors.whiteColor,
+                            borderColor: saison === opt.id ? Colors.primaryColor : (Colors.borderColor || '#E0E4E8'),
+                          }}
+                        >
+                          <Text style={{ fontFamily: 'mons-b', color: saison === opt.id ? Colors.whiteColor : Colors.textColor }}>
+                            {opt.label}
+                          </Text>
+                        </TouchableOpacity>
+                      ))}
+                    </View>
+                  </View>
+                  <View style={formFieldStyle(false)}>
+                    <Text style={labelStyle}>Année</Text>
+                    <TextInput
+                      placeholder={String(new Date().getFullYear())}
+                      maxLength={4}
+                      keyboardType='numeric'
+                      value={anneeSaison}
+                      onChangeText={setAnneeSaison}
+                      style={inputStyle}
+                    />
+                  </View>
+                </View>
+              </View>
 
               {/* === NEW PRODUCT FORM === */}
               <Formik
