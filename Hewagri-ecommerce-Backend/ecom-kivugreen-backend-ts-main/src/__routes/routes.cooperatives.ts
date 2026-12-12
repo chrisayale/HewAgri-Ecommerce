@@ -27,3 +27,5 @@ __routesCooperatives.put("/cooperative/addmembers", __controllerCooperatives.add
 __routesCooperatives.put("/cooperative/:idcooperative", cooperativeIsolation.superAdminOnly, __controllerCooperatives.update)
 __routesCooperatives.delete("/cooperative/:idcooperative", cooperativeIsolation.superAdminOnly, __controllerCooperatives.delete)
 __routesCooperatives.get("/cooperative/:idcooperative", __controllerCooperatives.getonebyid)
+// Mini-dashboard complet (profil, digitalisation, KPIs, activités) - réservé au super_admin.
+__routesCooperatives.get("/cooperative/:idcooperative/dashboard", cooperativeIsolation.superAdminOnly, __controllerCooperatives.dashboard)

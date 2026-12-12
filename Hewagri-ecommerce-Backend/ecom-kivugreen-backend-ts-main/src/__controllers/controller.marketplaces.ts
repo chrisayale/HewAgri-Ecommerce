@@ -83,6 +83,11 @@ export const __controllerMarketplace = {
                     {
                         model: Produits,
                         required: true,
+                        // Ciblage défini par le super_admin (voir
+                        // controller.produits.ts) - un produit retiré du
+                        // marketplace n'apparaît plus ici même si une
+                        // coopérative en a encore du stock listé.
+                        where: { actif_marketplace: true },
                         attributes: ['id', 'produit', 'image', 'description', 'id_category']
                     },
                     {
@@ -163,6 +168,11 @@ export const __controllerMarketplace = {
                     {
                         model: Produits,
                         required: true,
+                        // Ciblage défini par le super_admin (voir
+                        // controller.produits.ts) - un produit retiré du
+                        // marketplace n'apparaît plus ici même si une
+                        // coopérative en a encore du stock listé.
+                        where: { actif_marketplace: true },
                         attributes: ['id', 'produit', 'image', 'description', 'id_category']
                     },
                     {
@@ -267,6 +277,7 @@ export const __controllerMarketplace = {
                         required: true,
                         attributes: ['id', 'produit', 'image', 'description', 'id_category'],
                         where: {
+                            actif_marketplace: true,
                             produit: {
                                 [Op.like]: `%${keyword}%`
                             }
@@ -347,6 +358,11 @@ export const __controllerMarketplace = {
                     {
                         model: Produits,
                         required: true,
+                        // Ciblage défini par le super_admin (voir
+                        // controller.produits.ts) - un produit retiré du
+                        // marketplace n'apparaît plus ici même si une
+                        // coopérative en a encore du stock listé.
+                        where: { actif_marketplace: true },
                         attributes: ['id', 'produit', 'image', 'description', 'id_category']
                     },
                     {
@@ -428,6 +444,7 @@ export const __controllerMarketplace = {
                         model: Produits,
                         required: true,
                         attributes: ['id', 'produit', 'image', 'description', 'id_category'],
+                        where: { actif_marketplace: true },
                     },
                     {
                         model: Categories,
@@ -509,6 +526,7 @@ export const __controllerMarketplace = {
                         required: true,
                         attributes: ['id', 'produit', 'image', 'description', 'id_category'],
                         where: {
+                            actif_marketplace: true,
                             id_category: parseInt(keyword)
                         }
                     },

@@ -27,6 +27,27 @@ export const Produits = connect.define<Produit>('__tbl_ecom_produits', {
     id_souscategory: DataTypes.INTEGER,
     description: DataTypes.STRING,
     createdby: DataTypes.INTEGER,
+    // Ciblage défini par le super_admin (voir controller.produits.ts) :
+    // visible sur le marketplace (vente) et/ou disponible pour
+    // l'enregistrement de production (POS). Les deux peuvent être actifs,
+    // l'un seul, ou aucun (produit retiré sans le supprimer).
+    actif_marketplace: {
+        type: DataTypes.BOOLEAN,
+        defaultValue: true,
+        allowNull: false
+    },
+    actif_production: {
+        type: DataTypes.BOOLEAN,
+        defaultValue: true,
+        allowNull: false
+    },
+    // Méthode de gestion de stock du produit - voir helper.stockallocation.ts
+    // trierLots()/allouerStock() pour son application aux sorties/allocations.
+    methode_gestion_stock: {
+        type: DataTypes.ENUM('FIFO', 'FEFO'),
+        defaultValue: 'FIFO',
+        allowNull: false
+    },
     createdAt: {
         type: DataTypes.DATE,
         defaultValue: new Date() || now({ options: {} }),

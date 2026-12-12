@@ -12,11 +12,100 @@ import { now } from "../__helpers/helper.moment"
 import { Provinces } from "../__models/model.provinces"
 import { Territoires } from "../__models/model.territoires"
 import { ServiceImage } from "../__services/services.images"
-import { checkFileType } from "../__helpers/helper.all"
+import { checkFileType, calcPriceAsSomme } from "../__helpers/helper.all"
 import { hashPWD, comparePWD, isValidPin4 } from "../__helpers/helper.passwords"
 import { Middleware } from "../__middlewares/middleware.cookies"
+import { Op } from "sequelize"
+import { Commandes } from "../__models/model.commandes"
+import { Credits } from "../__models/model.credits"
+import { Historiquesmembersstocks } from "../__models/model.histories"
+import { Stocks } from "../__models/model.stocks"
+import { DossiersCredit } from "../__models/model.dossierscredit"
+import { statusCommandes } from "../__enums/enum.statecommande"
+import { calculerCompositionCooperative, calculerTauxRemboursementInterne } from "../__helpers/helper.dossierscredit"
 
 const { POS_WEB_BASE_URL } = process.env
+
+// Moyens de paiement déclarés à la création/demande (voir model.cooperatives.ts
+// mobile_money/comptes_bancaires) - Mobile Money obligatoire (1 à 4 entrées),
+// comptes bancaires facultatifs (0 à 4 entrées).
+const OPERATEURS_MOBILE_MONEY = ['Airtel Money', 'M-Pesa', 'Orange Money', 'Afrimoney']
+
+// multer (add(), multipart) laisse les champs non-fichier en chaînes - un
+// tableau JSON doit donc être désérialisé ; demande() (JSON) reçoit déjà de
+// vrais tableaux, que cette fonction laisse passer tels quels.
+function parseJSONField(v: any): any {
+    if (typeof v !== 'string') return v
+    try { return JSON.parse(v) } catch { return null }
+}
+
+function validerMoyensPaiement(mobile_money: any, comptes_bancaires: any): string | null {
+    if (!Array.isArray(mobile_money) || mobile_money.length < 1 || mobile_money.length > 4) {
+        return "Au moins 1 et au maximum 4 moyens Mobile Money sont requis"
+    }
+    for (const mm of mobile_money) {
+        if (!mm || !OPERATEURS_MOBILE_MONEY.includes(mm.operateur) || !mm.numero || !mm.nom_compte) {
+            return "Chaque moyen Mobile Money doit avoir un opérateur valide (Airtel Money, M-Pesa, Orange Money, Afrimoney), un numéro et un nom de compte"
+        }
+    }
+    if (comptes_bancaires !== undefined && comptes_bancaires !== null) {
+        if (!Array.isArray(comptes_bancaires) || comptes_bancaires.length > 4) {
+            return "Au maximum 4 comptes bancaires sont acceptés"
+        }
+        for (const cb of comptes_bancaires) {
+            if (!cb || !cb.nom_compte || !cb.numero_compte || !cb.banque) {
+                return "Chaque compte bancaire doit avoir un nom de compte, un numéro de compte et une banque"
+            }
+        }
+    }
+    return null
+}
+
+// Comité de gestion (voir model.cooperatives.ts comite_gestion) - 0 ou
+// plusieurs membres, chacun avec un rôle de la liste ou 'Autre' + précision.
+const ROLES_COMITE = [
+    'Président/Coordonnateur', 'Vice-président/Vice-coordonnateur', 'Secrétaire général',
+    'Comptable/Trésorerie', 'Conseiller/Conseillère', 'Opérateur POS/Informaticien', 'Autre',
+]
+
+function validerComiteGestion(comite_gestion: any): string | null {
+    if (comite_gestion === undefined || comite_gestion === null) return null
+    if (!Array.isArray(comite_gestion)) return "Le comité de gestion doit être une liste de membres"
+    for (const m of comite_gestion) {
+        if (!m || !m.nom || !ROLES_COMITE.includes(m.role)) {
+            return "Chaque membre du comité doit avoir un nom et un rôle valide"
+        }
+        if (m.role === 'Autre' && !m.autre_role) {
+            return "Précisez le rôle ('autre_role') pour un membre du comité avec le rôle 'Autre'"
+        }
+    }
+    return null
+}
+
+function validerCulturesCultivees(cultures: any): string | null {
+    if (cultures === undefined || cultures === null) return null
+    if (!Array.isArray(cultures) || cultures.some((c: any) => typeof c !== 'string' || !c.trim())) {
+        return "Les cultures cultivées doivent être une liste de libellés non vides"
+    }
+    return null
+}
+
+// Parcelles communautaires (voir model.cooperatives.ts a_parcelles_communautaires/
+// parcelles_communautaires) - déclaratif à ce stade, champs alignés sur
+// model.parcelles.ts (code_parcelle, superficie_ha, adresse, culture...).
+function validerParcellesCommunautaires(a_parcelles: any, parcelles: any): string | null {
+    const aParcelles = a_parcelles === true || a_parcelles === 'true' || a_parcelles === '1' || a_parcelles === 1
+    if (!aParcelles) return null
+    if (!Array.isArray(parcelles) || parcelles.length < 1) {
+        return "Si la coopérative possède des parcelles communautaires, au moins une parcelle doit être renseignée"
+    }
+    for (const p of parcelles) {
+        if (!p || !p.code_parcelle || p.superficie_ha === undefined || p.superficie_ha === null || isNaN(parseFloat(p.superficie_ha))) {
+            return "Chaque parcelle communautaire doit avoir un code/nom et une superficie (ha) numérique"
+        }
+    }
+    return null
+}
 
 export const __controllerCooperatives = {
 
@@ -106,6 +195,90 @@ export const __controllerCooperatives = {
             return Responder(res, HttpStatusCode.InternalServerError, error)
         }
     },
+    /**
+     * Mini-dashboard complet d'une coopérative - réservé au super_admin
+     * (superAdminOnly, voir routes.cooperatives.ts). Centralise profil,
+     * progression de digitalisation, KPIs (ventes/approvisionnements/
+     * stocks/crédits), dernier dossier de crédit généré et un journal
+     * d'activités récentes. Filtre optionnel par période via
+     * ?date_debut=&date_fin= (ISO) sur commandes/crédits.
+     * NOTE : les paiements (Paiements) n'ont pas de id_cooperative direct
+     * (seulement createdby + reference de transaction) - les corréler
+     * proprement demanderait une jointure via Commandes, volontairement
+     * hors périmètre ici ; idem pour les dossiers de crédit MEMBRE (jamais
+     * id_cooperative - voir genererDossierMembre), seuls les dossiers de
+     * type 'cooperative' sont donc inclus.
+     */
+    dashboard: async (req: Request, res: Response) => {
+        const { idcooperative } = req.params as any
+        const { date_debut, date_fin } = req.query as any
+        try {
+            const coop = await Cooperatives.findOne({ where: { id: idcooperative } })
+            if (!(coop instanceof Cooperatives)) return Responder(res, HttpStatusCode.NotFound, "Coopérative introuvable !")
+            const c = coop.toJSON() as any
+
+            const whereDate: any = {}
+            if (date_debut || date_fin) {
+                whereDate.createdAt = {
+                    ...(date_debut ? { [Op.gte]: new Date(date_debut) } : {}),
+                    ...(date_fin ? { [Op.lte]: new Date(date_fin) } : {}),
+                }
+            }
+
+            const [hasmembersRows, commandesRows, approRows, stocksRows, creditsCoopRows, creditsMembreRows, dernierDossier] = await Promise.all([
+                Hasmembers.findAll({ where: { TblEcomCooperativeId: idcooperative } }),
+                Commandes.findAll({ where: { id_cooperative: idcooperative, ...whereDate } }),
+                Historiquesmembersstocks.findAll({ where: { TblEcomCooperativeId: idcooperative, ...whereDate } }),
+                Stocks.findAll({ where: { id_cooperative: idcooperative, ...whereDate } }),
+                Credits.findAll({ where: { id_cooperative: idcooperative, type_credit: 'cooperative', ...whereDate }, order: [['id', 'DESC']] }),
+                Credits.findAll({ where: { id_cooperative: idcooperative, type_credit: 'member', ...whereDate }, order: [['id', 'DESC']] }),
+                DossiersCredit.findOne({ where: { id_cooperative: idcooperative, type: 'cooperative' }, order: [['id', 'DESC']] }),
+            ])
+
+            const userIds = hasmembersRows.map(h => (h.toJSON() as any).TblEcomUserId).filter(Boolean)
+            const usersRows = userIds.length ? await Users.findAll({ where: { id: userIds }, attributes: ['id', 'sexe'] }) : []
+            const composition = calculerCompositionCooperative(usersRows.map(u => u.toJSON() as any))
+            const taux_digitalisation_membres = c.nombre_membres_declares
+                ? Math.round((composition.membres_actifs / c.nombre_membres_declares) * 100)
+                : null
+
+            const commandesJson = commandesRows.map(r => r.toJSON() as any)
+            const commandesPayees = commandesJson.filter(cmd => cmd.state === statusCommandes['payed'])
+            const creditsCoopJson = creditsCoopRows.map(r => r.toJSON() as any)
+            const creditsMembreJson = creditsMembreRows.map(r => r.toJSON() as any)
+            const taux_remboursement_interne_pct = calculerTauxRemboursementInterne(creditsMembreJson)
+            const dossierJson = dernierDossier ? (dernierDossier.toJSON() as any) : null
+
+            const activites_recentes = [
+                ...commandesJson.map(d => ({ type: 'commande', date: d.createdAt, reference: d.transaction, libelle: `Commande #${d.id} - ${d.prix_total ?? 0} ${d.currency ?? ''}`.trim(), statut: d.state })),
+                ...creditsCoopJson.map(d => ({ type: 'credit_cooperative', date: d.date_validation || d.createdAt, reference: `#${d.id}`, libelle: `Crédit coopérative - ${d.montant ?? 0} ${d.currency ?? ''}`.trim(), statut: d.statut_remboursement })),
+                ...creditsMembreJson.map(d => ({ type: 'credit_membre', date: d.date_validation || d.createdAt, reference: `#${d.id}`, libelle: `Crédit membre - ${d.montant ?? 0} ${d.currency ?? ''}`.trim(), statut: d.statut_remboursement })),
+                ...(dossierJson ? [{ type: 'dossier_credit', date: dossierJson.createdAt, reference: dossierJson.reference, libelle: `Dossier de crédit généré (score ${dossierJson.score ?? '-'}/100, classe ${dossierJson.classe ?? '-'})`, statut: dossierJson.classe }] : []),
+            ]
+                .filter(a => a.date)
+                .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime())
+                .slice(0, 20)
+
+            return Responder(res, HttpStatusCode.Ok, {
+                profil: { ...c, membres_digitalises: composition.membres_actifs, taux_digitalisation_membres },
+                membres: composition,
+                kpis: {
+                    ventes: { count: commandesPayees.length, valorisation: calcPriceAsSomme({ array: commandesPayees, column: 'prix_total' }) },
+                    approvisionnements: { count: approRows.length, quantite_totale: approRows.reduce((s, r) => s + ((r.toJSON() as any).qte || 0), 0) },
+                    stocks: { count: stocksRows.length },
+                    credits: {
+                        cooperative: { count: creditsCoopJson.length },
+                        membre: { count: creditsMembreJson.length, taux_remboursement_interne_pct },
+                    },
+                },
+                dossier_credit: dossierJson ? { reference: dossierJson.reference, score: dossierJson.score, classe: dossierJson.classe, date: dossierJson.createdAt } : null,
+                activites_recentes,
+            })
+        } catch (error) {
+            return Responder(res, HttpStatusCode.InternalServerError, error)
+        }
+    },
+
     add: async (req: Request, res: Response, next: NextFunction) => {
 
         const { isformel, pin, nombre_membres_declares } = req.body;
@@ -117,8 +290,25 @@ export const __controllerCooperatives = {
 
         if (pin !== undefined && !isValidPin4(pin)) return Responder(res, HttpStatusCode.NotAcceptable, "Le code PIN doit comporter exactement 4 chiffres !")
 
+        const mobile_money = parseJSONField(req.body.mobile_money)
+        const comptes_bancaires = parseJSONField(req.body.comptes_bancaires)
+        const comite_gestion = parseJSONField(req.body.comite_gestion)
+        const cultures_cultivees = parseJSONField(req.body.cultures_cultivees)
+        const parcelles_communautaires = parseJSONField(req.body.parcelles_communautaires)
+        const erreurValidation = validerMoyensPaiement(mobile_money, comptes_bancaires)
+            || validerComiteGestion(comite_gestion)
+            || validerCulturesCultivees(cultures_cultivees)
+            || validerParcellesCommunautaires(req.body.a_parcelles_communautaires, parcelles_communautaires)
+        if (erreurValidation) return Responder(res, HttpStatusCode.NotAcceptable, erreurValidation)
+
         let payload = { ...req.body }
         delete payload.pin
+        payload.mobile_money = mobile_money
+        payload.comptes_bancaires = comptes_bancaires ?? []
+        payload.comite_gestion = comite_gestion ?? []
+        payload.cultures_cultivees = cultures_cultivees ?? []
+        payload.a_parcelles_communautaires = req.body.a_parcelles_communautaires === true || req.body.a_parcelles_communautaires === 'true' || req.body.a_parcelles_communautaires === '1'
+        payload.parcelles_communautaires = payload.a_parcelles_communautaires ? parcelles_communautaires : []
         // Création directe par le super_admin (voir superAdminOnly sur cette
         // route) : la coopérative est active immédiatement, contrairement à
         // demande() qui crée toujours une ligne 'en_attente'.
@@ -371,9 +561,21 @@ export const __controllerCooperatives = {
     demande: async (req: Request, res: Response) => {
         const { currentuser } = req as any
         const { cooperative, phone, email, adresse, sigle, description, id_category, id_province, id_territoire,
-            coordonnees_gps, isformel, date_creation, nombre_membres_declares, pin } = req.body as any
+            coordonnees_gps, isformel, date_creation, nombre_membres_declares, pin, mobile_money, comptes_bancaires,
+            comite_gestion, cultures_cultivees, a_parcelles_communautaires, parcelles_communautaires } = req.body as any
         if (!cooperative || !phone || !adresse) return Responder(res, HttpStatusCode.NotAcceptable, "This request must have at least cooperative, phone et adresse !")
         if (pin !== undefined && !isValidPin4(pin)) return Responder(res, HttpStatusCode.NotAcceptable, "Le code PIN doit comporter exactement 4 chiffres !")
+        const mobileMoney = parseJSONField(mobile_money)
+        const comptesBancaires = parseJSONField(comptes_bancaires)
+        const comiteGestion = parseJSONField(comite_gestion)
+        const culturesCultivees = parseJSONField(cultures_cultivees)
+        const parcellesCommunautaires = parseJSONField(parcelles_communautaires)
+        const erreurValidation = validerMoyensPaiement(mobileMoney, comptesBancaires)
+            || validerComiteGestion(comiteGestion)
+            || validerCulturesCultivees(culturesCultivees)
+            || validerParcellesCommunautaires(a_parcelles_communautaires, parcellesCommunautaires)
+        if (erreurValidation) return Responder(res, HttpStatusCode.NotAcceptable, erreurValidation)
+        const aParcelles = a_parcelles_communautaires === true || a_parcelles_communautaires === 'true' || a_parcelles_communautaires === '1'
         try {
             const pin_hash = pin ? await hashPWD({ plaintext: pin }) : undefined
             const coop = await Cooperatives.create({
@@ -385,6 +587,12 @@ export const __controllerCooperatives = {
                 isformel: isformel !== undefined ? parseInt(isformel) : 0,
                 date_creation,
                 nombre_membres_declares: nombre_membres_declares !== undefined ? parseInt(nombre_membres_declares) : undefined,
+                mobile_money: mobileMoney,
+                comptes_bancaires: comptesBancaires ?? [],
+                comite_gestion: comiteGestion ?? [],
+                cultures_cultivees: culturesCultivees ?? [],
+                a_parcelles_communautaires: aParcelles,
+                parcelles_communautaires: aParcelles ? parcellesCommunautaires : [],
                 num_enregistrement: randomLongNumber({ length: 12 }),
                 statut: 'en_attente',
                 demande_par: currentuser?.__id,

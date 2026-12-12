@@ -26,12 +26,20 @@ jest.mock('../../__models/model.users', () => {
 jest.mock('../../__models/model.hasmembers', () => ({ Hasmembers: { findAll: jest.fn().mockResolvedValue([]) } }));
 jest.mock('../../__models/model.provinces', () => ({ Provinces: {} }));
 jest.mock('../../__models/model.territoires', () => ({ Territoires: {} }));
+jest.mock('../../__models/model.commandes', () => ({ Commandes: { findAll: jest.fn().mockResolvedValue([]) } }));
+jest.mock('../../__models/model.credits', () => ({ Credits: { findAll: jest.fn().mockResolvedValue([]) } }));
+jest.mock('../../__models/model.histories', () => ({ Historiquesmembersstocks: { findAll: jest.fn().mockResolvedValue([]) } }));
+jest.mock('../../__models/model.stocks', () => ({ Stocks: { findAll: jest.fn().mockResolvedValue([]) } }));
+jest.mock('../../__models/model.dossierscredit', () => ({ DossiersCredit: { findOne: jest.fn().mockResolvedValue(null) } }));
 jest.mock('../../__services/serives.all', () => ({ Services: {} }));
 jest.mock('../../__services/services.images', () => ({ ServiceImage: { onUploadImage: jest.fn() } }));
 jest.mock('../../__helpers/helper.random', () => ({ randomLongNumber: jest.fn(() => '123456789012') }));
 jest.mock('../../__helpers/helper.fillphone', () => ({ fillphone: jest.fn(({ phone }: any) => phone) }));
 jest.mock('../../__helpers/helper.moment', () => ({ now: jest.fn(() => '2025-01-01') }));
-jest.mock('../../__helpers/helper.all', () => ({ checkFileType: jest.fn(() => true) }));
+jest.mock('../../__helpers/helper.all', () => {
+  const actual = jest.requireActual('../../__helpers/helper.all');
+  return { checkFileType: jest.fn(() => true), calcPriceAsSomme: actual.calcPriceAsSomme };
+});
 jest.mock('../../__helpers/helper.passwords', () => {
   const actual = jest.requireActual('../../__helpers/helper.passwords');
   return {
@@ -52,6 +60,9 @@ jest.mock('../../__middlewares/middleware.cookies', () => ({
 import { __controllerCooperatives } from '../controller.cooperatives';
 import { Cooperatives } from '../../__models/model.cooperatives';
 import { Middleware } from '../../__middlewares/middleware.cookies';
+import { Commandes } from '../../__models/model.commandes';
+import { Credits } from '../../__models/model.credits';
+import { DossiersCredit } from '../../__models/model.dossierscredit';
 
 function mockRes(): Response {
   const res: any = {};
@@ -97,10 +108,87 @@ describe('controller.cooperatives.demande (ecommerce/mobile POS -> toujours en_a
     expect((Cooperatives as any).create).not.toHaveBeenCalled();
   });
 
+  const UN_MOBILE_MONEY = [{ operateur: 'Orange Money', numero: '+243800000000', nom_compte: 'Coop A' }];
+
+  it('rejette une demande sans mobile_money (au moins 1 obligatoire)', async () => {
+    const req = {
+      body: { cooperative: 'Coop A', phone: '+243800000000', adresse: 'Goma' },
+      currentuser: { __id: 7 },
+    } as unknown as Request;
+    const res = mockRes();
+
+    await __controllerCooperatives.demande(req, res);
+
+    expect(res.status).toHaveBeenCalledWith(406);
+    expect((Cooperatives as any).create).not.toHaveBeenCalled();
+  });
+
+  it('rejette plus de 4 entrées mobile_money', async () => {
+    const req = {
+      body: { cooperative: 'Coop A', phone: '+243800000000', adresse: 'Goma', mobile_money: Array(5).fill(UN_MOBILE_MONEY[0]) },
+      currentuser: { __id: 7 },
+    } as unknown as Request;
+    const res = mockRes();
+
+    await __controllerCooperatives.demande(req, res);
+
+    expect(res.status).toHaveBeenCalledWith(406);
+  });
+
+  it('rejette un opérateur mobile money invalide', async () => {
+    const req = {
+      body: { cooperative: 'Coop A', phone: '+243800000000', adresse: 'Goma', mobile_money: [{ operateur: 'PayPal', numero: '123', nom_compte: 'X' }] },
+      currentuser: { __id: 7 },
+    } as unknown as Request;
+    const res = mockRes();
+
+    await __controllerCooperatives.demande(req, res);
+
+    expect(res.status).toHaveBeenCalledWith(406);
+  });
+
+  it('rejette plus de 4 comptes bancaires', async () => {
+    const req = {
+      body: {
+        cooperative: 'Coop A', phone: '+243800000000', adresse: 'Goma', mobile_money: UN_MOBILE_MONEY,
+        comptes_bancaires: Array(5).fill({ nom_compte: 'X', numero_compte: '001', banque: 'Equity' }),
+      },
+      currentuser: { __id: 7 },
+    } as unknown as Request;
+    const res = mockRes();
+
+    await __controllerCooperatives.demande(req, res);
+
+    expect(res.status).toHaveBeenCalledWith(406);
+  });
+
+  it('accepte 0 compte bancaire (facultatif)', async () => {
+    (Cooperatives as any).create.mockResolvedValue(fakeCoop({ statut: 'en_attente' }));
+    const req = {
+      body: { cooperative: 'Coop A', phone: '+243800000000', adresse: 'Goma', mobile_money: UN_MOBILE_MONEY },
+      currentuser: { __id: 7 },
+    } as unknown as Request;
+    const res = mockRes();
+
+    await __controllerCooperatives.demande(req, res);
+
+    const payload = (Cooperatives as any).create.mock.calls[0][0];
+    expect(payload.comptes_bancaires).toEqual([]);
+    expect(res.status).toHaveBeenCalledWith(200);
+  });
+
   it('crée toujours la coopérative avec statut en_attente et demande_par, jamais active directement', async () => {
     (Cooperatives as any).create.mockResolvedValue(fakeCoop({ statut: 'en_attente' }));
     const req = {
-      body: { cooperative: 'Coop A', phone: '+243800000000', adresse: 'Goma', pin: '1234', nombre_membres_declares: '25' },
+      body: {
+        cooperative: 'Coop A', phone: '+243800000000', adresse: 'Goma', pin: '1234', nombre_membres_declares: '25',
+        mobile_money: UN_MOBILE_MONEY,
+        comptes_bancaires: [{ nom_compte: 'Coop A', numero_compte: '00123', banque: 'Equity BCDC' }],
+        comite_gestion: [{ nom: 'Jean K.', role: 'Président/Coordonnateur' }, { nom: 'Alice M.', role: 'Autre', autre_role: 'Animatrice' }],
+        cultures_cultivees: ['Manioc', 'Maïs'],
+        a_parcelles_communautaires: true,
+        parcelles_communautaires: [{ code_parcelle: 'Champ communautaire 1', superficie_ha: 3.5 }],
+      },
       currentuser: { __id: 7 },
     } as unknown as Request;
     const res = mockRes();
@@ -112,6 +200,89 @@ describe('controller.cooperatives.demande (ecommerce/mobile POS -> toujours en_a
     expect(payload.demande_par).toBe(7);
     expect(payload.pin_hash).toBe('HASHED:1234');
     expect(payload.nombre_membres_declares).toBe(25);
+    expect(payload.mobile_money).toEqual(UN_MOBILE_MONEY);
+    expect(payload.comptes_bancaires).toHaveLength(1);
+    expect(payload.comite_gestion).toHaveLength(2);
+    expect(payload.cultures_cultivees).toEqual(['Manioc', 'Maïs']);
+    expect(payload.a_parcelles_communautaires).toBe(true);
+    expect(payload.parcelles_communautaires).toHaveLength(1);
+    expect(res.status).toHaveBeenCalledWith(200);
+  });
+
+  it('rejette un membre du comité avec un rôle invalide', async () => {
+    const req = {
+      body: { cooperative: 'Coop A', phone: '+243800000000', adresse: 'Goma', mobile_money: UN_MOBILE_MONEY, comite_gestion: [{ nom: 'X', role: 'Chef suprême' }] },
+      currentuser: { __id: 7 },
+    } as unknown as Request;
+    const res = mockRes();
+
+    await __controllerCooperatives.demande(req, res);
+
+    expect(res.status).toHaveBeenCalledWith(406);
+    expect((Cooperatives as any).create).not.toHaveBeenCalled();
+  });
+
+  it("rejette le rôle 'Autre' sans autre_role précisé", async () => {
+    const req = {
+      body: { cooperative: 'Coop A', phone: '+243800000000', adresse: 'Goma', mobile_money: UN_MOBILE_MONEY, comite_gestion: [{ nom: 'X', role: 'Autre' }] },
+      currentuser: { __id: 7 },
+    } as unknown as Request;
+    const res = mockRes();
+
+    await __controllerCooperatives.demande(req, res);
+
+    expect(res.status).toHaveBeenCalledWith(406);
+  });
+
+  it('rejette une culture vide dans cultures_cultivees', async () => {
+    const req = {
+      body: { cooperative: 'Coop A', phone: '+243800000000', adresse: 'Goma', mobile_money: UN_MOBILE_MONEY, cultures_cultivees: ['Manioc', '  '] },
+      currentuser: { __id: 7 },
+    } as unknown as Request;
+    const res = mockRes();
+
+    await __controllerCooperatives.demande(req, res);
+
+    expect(res.status).toHaveBeenCalledWith(406);
+  });
+
+  it('rejette a_parcelles_communautaires=true sans aucune parcelle fournie', async () => {
+    const req = {
+      body: { cooperative: 'Coop A', phone: '+243800000000', adresse: 'Goma', mobile_money: UN_MOBILE_MONEY, a_parcelles_communautaires: true, parcelles_communautaires: [] },
+      currentuser: { __id: 7 },
+    } as unknown as Request;
+    const res = mockRes();
+
+    await __controllerCooperatives.demande(req, res);
+
+    expect(res.status).toHaveBeenCalledWith(406);
+  });
+
+  it('rejette une parcelle communautaire sans superficie numérique', async () => {
+    const req = {
+      body: { cooperative: 'Coop A', phone: '+243800000000', adresse: 'Goma', mobile_money: UN_MOBILE_MONEY, a_parcelles_communautaires: true, parcelles_communautaires: [{ code_parcelle: 'Champ 1' }] },
+      currentuser: { __id: 7 },
+    } as unknown as Request;
+    const res = mockRes();
+
+    await __controllerCooperatives.demande(req, res);
+
+    expect(res.status).toHaveBeenCalledWith(406);
+  });
+
+  it('accepte a_parcelles_communautaires=false sans parcelle', async () => {
+    (Cooperatives as any).create.mockResolvedValue(fakeCoop({ statut: 'en_attente' }));
+    const req = {
+      body: { cooperative: 'Coop A', phone: '+243800000000', adresse: 'Goma', mobile_money: UN_MOBILE_MONEY, a_parcelles_communautaires: false },
+      currentuser: { __id: 7 },
+    } as unknown as Request;
+    const res = mockRes();
+
+    await __controllerCooperatives.demande(req, res);
+
+    const payload = (Cooperatives as any).create.mock.calls[0][0];
+    expect(payload.a_parcelles_communautaires).toBe(false);
+    expect(payload.parcelles_communautaires).toEqual([]);
     expect(res.status).toHaveBeenCalledWith(200);
   });
 });
@@ -376,5 +547,92 @@ describe('controller.cooperatives.getonebyid (taux_digitalisation_membres)', () 
     expect(res.json).toHaveBeenCalledWith(expect.objectContaining({
       data: expect.objectContaining({ taux_digitalisation_membres: 30, membres_digitalises: 3 }),
     }));
+  });
+});
+
+describe('controller.cooperatives.dashboard (mini-dashboard, réservé au super_admin via superAdminOnly sur la route)', () => {
+  beforeEach(() => {
+    (Commandes as any).findAll.mockReset().mockResolvedValue([]);
+    (Credits as any).findAll.mockReset().mockResolvedValue([]);
+    (DossiersCredit as any).findOne.mockReset().mockResolvedValue(null);
+  });
+
+  it('404 si la coopérative est introuvable', async () => {
+    (Cooperatives as any).findOne.mockResolvedValue(null);
+    const req = { params: { idcooperative: '99' }, query: {} } as unknown as Request;
+    const res = mockRes();
+
+    await __controllerCooperatives.dashboard(req, res);
+
+    expect(res.status).toHaveBeenCalledWith(404);
+  });
+
+  it('agrège profil, digitalisation, KPIs et activités récentes', async () => {
+    (Cooperatives as any).findOne.mockResolvedValue(fakeCoop({ nombre_membres_declares: 10, __tbl_ecom_users: undefined }));
+    (Commandes as any).findAll.mockResolvedValue([
+      { toJSON: () => ({ id: 1, state: 3, prix_total: 100, currency: 'USD', createdAt: '2025-02-01' }) },
+    ]);
+    (Credits as any).findAll
+      .mockResolvedValueOnce([]) // cooperative
+      .mockResolvedValueOnce([{ toJSON: () => ({ id: 2, statut_remboursement: 'solde', montant: 50, currency: 'USD', createdAt: '2025-01-01' }) }]); // membre
+    (DossiersCredit as any).findOne.mockResolvedValue({ toJSON: () => ({ reference: 'DC-COOP-2025-1', score: 71, classe: 'B', createdAt: '2025-03-01' }) });
+
+    const req = { params: { idcooperative: '1' }, query: {} } as unknown as Request;
+    const res = mockRes();
+
+    await __controllerCooperatives.dashboard(req, res);
+
+    expect(res.status).toHaveBeenCalledWith(200);
+    const body = (res.json as jest.Mock).mock.calls[0][0].data;
+    expect(body.profil.taux_digitalisation_membres).toBe(0);
+    expect(body.kpis.ventes).toEqual({ count: 1, valorisation: { USD: 100 } });
+    expect(body.kpis.credits.membre.taux_remboursement_interne_pct).toBe(100);
+    expect(body.dossier_credit).toEqual(expect.objectContaining({ reference: 'DC-COOP-2025-1', score: 71, classe: 'B' }));
+    expect(body.activites_recentes[0].type).toBe('dossier_credit'); // le plus récent (2025-03-01)
+    expect(body.activites_recentes).toHaveLength(3);
+  });
+
+  it('erreur 500 propre si une requête échoue', async () => {
+    (Cooperatives as any).findOne.mockResolvedValue(fakeCoop({}));
+    (Commandes as any).findAll.mockRejectedValue(new Error('DB down'));
+    const req = { params: { idcooperative: '1' }, query: {} } as unknown as Request;
+    const res = mockRes();
+
+    await __controllerCooperatives.dashboard(req, res);
+
+    expect(res.status).toHaveBeenCalledWith(500);
+  });
+});
+
+describe('controller.cooperatives.add - validation des moyens de paiement (super_admin, création directe)', () => {
+  const reqAvecFichiers = (body: Record<string, any>) => ({
+    body,
+    files: { logo: [{ mimetype: 'image/png' }] },
+    currentuser: { __id: 1 },
+  } as unknown as Request);
+
+  it('rejette sans mobile_money avant même de traiter les fichiers', async () => {
+    const res = mockRes();
+    await __controllerCooperatives.add(reqAvecFichiers({ isformel: '0' }), res, (() => {}) as any);
+
+    expect(res.status).toHaveBeenCalledWith(406);
+    expect((Cooperatives as any).create).not.toHaveBeenCalled();
+  });
+
+  it('rejette un mobile_money mal formé (JSON invalide, multipart)', async () => {
+    const res = mockRes();
+    await __controllerCooperatives.add(reqAvecFichiers({ isformel: '0', mobile_money: 'pas-du-json' }), res, (() => {}) as any);
+
+    expect(res.status).toHaveBeenCalledWith(406);
+  });
+
+  it('accepte un mobile_money JSON-stringifié valide (forme multipart réelle)', async () => {
+    const res = mockRes();
+    const mobileMoneyJson = JSON.stringify([{ operateur: 'M-Pesa', numero: '+243810000000', nom_compte: 'Coop B' }]);
+    await __controllerCooperatives.add(reqAvecFichiers({ isformel: '0', id_category: '1', id_responsable: '1', id_adjoint: '1', id_territoire: '1', id_province: '1', mobile_money: mobileMoneyJson }), res, (() => {}) as any);
+
+    // Dépasse la validation moyens de paiement - atteint le flux d'upload
+    // (mocké sans résolution), donc pas de 406.
+    expect(res.status).not.toHaveBeenCalledWith(406);
   });
 });

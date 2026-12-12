@@ -115,7 +115,10 @@ export interface IProduit extends globalInterface {
     image: string,
     id_category?: number,
     id_souscategory?: number,
-    createdby?: number
+    createdby?: number,
+    actif_marketplace?: boolean,
+    actif_production?: boolean,
+    methode_gestion_stock?: 'FIFO' | 'FEFO'
 }
 
 export interface IHasmember extends globalInterface {
@@ -237,7 +240,13 @@ export interface ICooperative extends globalInterface {
     motif_rejet?: string,
     date_creation?: string,
     nombre_membres_declares?: number,
-    pin_hash?: string
+    pin_hash?: string,
+    mobile_money?: { operateur: string, numero: string, nom_compte: string }[],
+    comptes_bancaires?: { nom_compte: string, numero_compte: string, banque: string }[],
+    comite_gestion?: { nom: string, role: string, autre_role?: string }[],
+    cultures_cultivees?: string[],
+    a_parcelles_communautaires?: boolean,
+    parcelles_communautaires?: { code_parcelle: string, superficie_ha: number, adresse?: string, culture?: string, culture_libre?: string }[]
 }
 
 export interface ICategorie extends globalInterface {

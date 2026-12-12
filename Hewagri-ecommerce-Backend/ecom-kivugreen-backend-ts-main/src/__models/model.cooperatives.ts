@@ -65,6 +65,29 @@ export const Cooperatives = connect.define<Coopec>('__tbl_ecom_cooperatives', {
     // __controllerCooperatives.verifierPin. Exclu par défaut des réponses
     // (defaultScope ci-dessous).
     pin_hash: DataTypes.STRING,
+    // Moyens de paiement déclarés - voir controller.cooperatives.ts
+    // validerMoyensPaiement(). mobile_money : 1 à 4 entrées obligatoires
+    // {operateur, numero, nom_compte}. comptes_bancaires : 0 à 4 entrées
+    // facultatives {nom_compte, numero_compte, banque}.
+    mobile_money: DataTypes.JSON,
+    comptes_bancaires: DataTypes.JSON,
+    // Comité de gestion - voir controller.cooperatives.ts validerComiteGestion().
+    // Tableau {nom, role, autre_role?} - role 'Autre' nécessite autre_role.
+    comite_gestion: DataTypes.JSON,
+    // Cultures cultivées par les membres - tableau de libellés (liste
+    // prédéfinie + saisie libre côté formulaire).
+    cultures_cultivees: DataTypes.JSON,
+    // Parcelles/champs COMMUNAUTAIRES achetés par la coopérative elle-même
+    // (distincts des parcelles de chaque membre, voir model.parcelles.ts) -
+    // déclarés ici à l'enregistrement, pas encore des lignes __tbl_ecom_parcelles
+    // (pas de id_user propriétaire individuel pertinent à ce stade ; leur
+    // création formelle dans Parcelles reste un chantier séparé).
+    a_parcelles_communautaires: {
+        type: DataTypes.BOOLEAN,
+        defaultValue: false,
+        allowNull: false
+    },
+    parcelles_communautaires: DataTypes.JSON,
     createdAt: {
         type: DataTypes.DATE,
         defaultValue: new Date() || now({ options: {} }),

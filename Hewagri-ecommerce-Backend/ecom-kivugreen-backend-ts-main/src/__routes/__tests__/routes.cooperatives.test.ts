@@ -28,6 +28,11 @@ jest.mock('../../__models/model.users', () => ({ Users: mockModel() }));
 jest.mock('../../__models/model.hasmembers', () => ({ Hasmembers: mockModel() }));
 jest.mock('../../__models/model.provinces', () => ({ Provinces: {} }));
 jest.mock('../../__models/model.territoires', () => ({ Territoires: {} }));
+jest.mock('../../__models/model.commandes', () => ({ Commandes: mockModel() }));
+jest.mock('../../__models/model.credits', () => ({ Credits: mockModel() }));
+jest.mock('../../__models/model.histories', () => ({ Historiquesmembersstocks: mockModel() }));
+jest.mock('../../__models/model.stocks', () => ({ Stocks: mockModel() }));
+jest.mock('../../__models/model.dossierscredit', () => ({ DossiersCredit: mockModel() }));
 jest.mock('../../__services/serives.all', () => ({ Services: {} }));
 jest.mock('../../__services/services.images', () => ({ ServiceImage: { onUploadImage: jest.fn() } }));
 // Middleware réel (multer) non pertinent ici - on teste le câblage des
@@ -69,6 +74,7 @@ describe('routes.cooperatives.ts - câblage super_admin (création/validation)',
       ['put', '/cooperatives/cooperative/1/rejeter'],
       ['put', '/cooperatives/cooperative/1/desactiver'],
       ['post', '/cooperatives/cooperative/1/pos-access'],
+      ['get', '/cooperatives/cooperative/1/dashboard'],
     ];
 
     it.each(CAS)('%s %s : 403 un admin (rôle 2), pas seulement les rôles inférieurs', async (methode, chemin) => {
@@ -102,7 +108,7 @@ describe('routes.cooperatives.ts - câblage super_admin (création/validation)',
       const res = await request(buildApp())
         .post('/cooperatives/cooperative/demande')
         .set('x-test-currentuser', asUser({ __id: 9, roles: [5] }))
-        .send({ cooperative: 'Coop A', phone: '+243800000000', adresse: 'Goma' });
+        .send({ cooperative: 'Coop A', phone: '+243800000000', adresse: 'Goma', mobile_money: [{ operateur: 'Orange Money', numero: '+243800000000', nom_compte: 'Coop A' }] });
 
       expect(res.status).not.toBe(403);
       expect((Cooperatives as any).create.mock.calls[0][0].statut).toBe('en_attente');

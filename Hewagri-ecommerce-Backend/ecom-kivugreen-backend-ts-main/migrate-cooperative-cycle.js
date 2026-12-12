@@ -34,6 +34,17 @@ const ALTER_COLONNES = [
     "ALTER TABLE `__tbl_ecom_cooperatives` ADD COLUMN `date_creation` DATE NULL",
     "ALTER TABLE `__tbl_ecom_cooperatives` ADD COLUMN `nombre_membres_declares` INT NULL",
     "ALTER TABLE `__tbl_ecom_cooperatives` ADD COLUMN `pin_hash` VARCHAR(255) NULL",
+    // Moyens de paiement (voir controller.cooperatives.ts validerMoyensPaiement) :
+    // mobile_money (1 à 4 entrées obligatoires), comptes_bancaires (0 à 4, facultatif).
+    "ALTER TABLE `__tbl_ecom_cooperatives` ADD COLUMN `mobile_money` JSON NULL",
+    "ALTER TABLE `__tbl_ecom_cooperatives` ADD COLUMN `comptes_bancaires` JSON NULL",
+    // Comité de gestion, cultures cultivées, parcelles communautaires (voir
+    // controller.cooperatives.ts validerComiteGestion/validerCulturesCultivees/
+    // validerParcellesCommunautaires).
+    "ALTER TABLE `__tbl_ecom_cooperatives` ADD COLUMN `comite_gestion` JSON NULL",
+    "ALTER TABLE `__tbl_ecom_cooperatives` ADD COLUMN `cultures_cultivees` JSON NULL",
+    "ALTER TABLE `__tbl_ecom_cooperatives` ADD COLUMN `a_parcelles_communautaires` TINYINT(1) NOT NULL DEFAULT 0",
+    "ALTER TABLE `__tbl_ecom_cooperatives` ADD COLUMN `parcelles_communautaires` JSON NULL",
     // Idempotent même si `statut` existe déjà avec l'ENUM à 3 valeurs
     // (ajout de desactiver() après coup) - MODIFY COLUMN n'échoue pas si
     // la définition est déjà identique.

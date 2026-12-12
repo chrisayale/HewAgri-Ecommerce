@@ -9,12 +9,21 @@ import { Categories } from "../__models/model.categories";
 import { Souscategories } from "../__models/model.souscategories";
 import { Unites } from "../__models/model.unitemesures";
 
+const METHODES_GESTION_STOCK = ['FIFO', 'FEFO']
+
+// `actif_marketplace`/`actif_production` arrivent en multipart (chaînes
+// 'true'/'false') depuis le formulaire admin - jamais de booléen natif.
+const toBool = (v: any, defaut: boolean) => v === undefined ? defaut : (v === true || v === 'true' || v === '1')
+
 export const __controllerProduits = {
     add: async (req: Request, res: Response, next: NextFunction) => {
-        const { id_unity, id_category, id_souscategory, description, produit, tva } = req.body;
+        const { id_unity, id_category, id_souscategory, description, produit, tva, methode_gestion_stock } = req.body;
         const { currentuser } = req as any;
         const { __id, roles, uuid, phone } = currentuser
         if (!req.files) return Responder(res, HttpStatusCode.NotAcceptable, "Please provide the image file for the product !")
+        if (methode_gestion_stock !== undefined && !METHODES_GESTION_STOCK.includes(methode_gestion_stock)) {
+            return Responder(res, HttpStatusCode.NotAcceptable, "`methode_gestion_stock` doit être 'FIFO' ou 'FEFO' !")
+        }
         try {
             const saveas = 'as_images'
             ServiceImage.onUploadImage({
@@ -37,8 +46,11 @@ export const __controllerProduits = {
                                 id_category: parseInt(id_category),
                                 description,
                                 id_souscategory: parseInt(id_souscategory),
-                                createdby: __id
-                            })
+                                createdby: __id,
+                                actif_marketplace: toBool(req.body.actif_marketplace, true),
+                                actif_production: toBool(req.body.actif_production, true),
+                                methode_gestion_stock: methode_gestion_stock || 'FIFO',
+                            } as any)
                                 .then(prd => {
                                     if (prd instanceof Produits) return Responder(res, HttpStatusCode.Ok, prd)
                                     else return Responder(res, HttpStatusCode.BadRequest, prd)
@@ -96,7 +108,12 @@ export const __controllerProduits = {
             return Responder(res, HttpStatusCode.InternalServerError, error)
         }
     },
+    // `?scope=production` (utilisé par l'écran d'enregistrement de production,
+    // voir Appro.jsx côté POS mobile) ne renvoie que les produits que le
+    // super_admin a marqués actif_production - sans ce paramètre, la liste
+    // reste complète (utilisée par l'administration pour la gestion).
     list: async (req: Request, res: Response, next: NextFunction) => {
+        const { scope } = req.query as any
         try {
             Produits.belongsTo(Categories, { foreignKey: "id_category" })
             Produits.belongsTo(Souscategories, { foreignKey: "id_souscategory" })
@@ -105,7 +122,7 @@ export const __controllerProduits = {
                 order: [
                     ['id', 'DESC']
                 ],
-                where: {},
+                where: scope === 'production' ? { actif_production: true } : {},
                 include: [
                     {
                         model: Unites,
@@ -131,10 +148,14 @@ export const __controllerProduits = {
         const { idproduit } = req.params;
         if (!idproduit) return Responder(res, HttpStatusCode.NotAcceptable, "This request must have at least idproduit in params !")
         if (Object.keys(req.body).length <= 0) return Responder(res, HttpStatusCode.NotAcceptable, "The request of the body should not be empty !")
+        if (req.body.methode_gestion_stock !== undefined && !METHODES_GESTION_STOCK.includes(req.body.methode_gestion_stock)) {
+            return Responder(res, HttpStatusCode.NotAcceptable, "`methode_gestion_stock` doit être 'FIFO' ou 'FEFO' !")
+        }
         try {
-            Produits.update({
-                ...req.body
-            }, {
+            const payload = { ...req.body }
+            if (payload.actif_marketplace !== undefined) payload.actif_marketplace = toBool(payload.actif_marketplace, true)
+            if (payload.actif_production !== undefined) payload.actif_production = toBool(payload.actif_production, true)
+            Produits.update(payload, {
                 where: {
                     id: idproduit
                 }
