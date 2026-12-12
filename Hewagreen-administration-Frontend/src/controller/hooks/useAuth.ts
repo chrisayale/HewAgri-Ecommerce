@@ -19,6 +19,7 @@ interface UserSession {
       id?: number;
       nom?: string;
       avatar?: string;
+      __tbl_ecom_roles?: { id: number; role: string }[];
     };
   };
 }
@@ -47,6 +48,12 @@ const useAuth = () => {
   const idUser = User?.data?.user?.id;
   const nameUser = User?.data?.user?.nom;
   const avatarUser = User?.data?.user?.avatar;
+  // Rôle 1 = super_admin (voir enum.interfacemodels.ts côté backend) -
+  // utilisé pour cacher/désactiver côté UI les actions réservées (création
+  // et validation de coopérative). Le backend reste la source de vérité :
+  // ceci n'est qu'une commodité d'affichage, jamais un contrôle de sécurité.
+  const roles = User?.data?.user?.__tbl_ecom_roles?.map((r) => r.id) ?? [];
+  const isSuperAdmin = roles.includes(1);
 
   const {
     data: session,
@@ -95,6 +102,8 @@ const useAuth = () => {
     User,
     nameUser,
     avatarUser,
+    roles,
+    isSuperAdmin,
   };
 };
 

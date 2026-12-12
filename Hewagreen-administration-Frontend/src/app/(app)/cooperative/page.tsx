@@ -28,6 +28,8 @@ import { CooperativeCredentials } from "@/types";
 import Loader from "@/components/global/loader/Loader";
 import { Col, Drawer, Form, Input, Row, Select, Space } from "antd";
 import useDeleteCoop from "@/controller/tanstack/cooperative/useDeleteCoop";
+import useValiderCooperative from "@/controller/tanstack/cooperative/useValiderCooperative";
+import useRejeterCooperative from "@/controller/tanstack/cooperative/useRejeterCooperative";
 import "react-phone-input-2/lib/style.css";
 import axios from "axios";
 import { toast, useToast } from "@/components/ui/use-toast";
@@ -64,7 +66,7 @@ interface UserData {
   }
 }
 const Home = () => {
-  const { token } = useAuth();
+  const { token, isSuperAdmin } = useAuth();
   const { toast } = useToast();
   const [isModalOpen1, setIsModalOpen1] = useState(false);
   const [file, setFile] = useState('');
@@ -157,6 +159,9 @@ const Home = () => {
     file: null,
     adresse: "",
     logo: "",
+    date_creation: "",
+    nombre_membres_declares: "",
+    pin: "",
     editMode: false
   });
 
@@ -190,6 +195,15 @@ const Home = () => {
     // formData.append('file', saveFichier);
     formData.append('logo', saveFile)
     formData.append('adresse', credentials?.adresse || '');
+    if (credentials?.date_creation) formData.append('date_creation', credentials.date_creation);
+    if (credentials?.nombre_membres_declares) formData.append('nombre_membres_declares', credentials.nombre_membres_declares);
+    if (credentials?.pin) {
+      if (!/^\d{4}$/.test(credentials.pin)) {
+        toast({ variant: "destructive", description: "Le code PIN doit comporter exactement 4 chiffres !" });
+        return;
+      }
+      formData.append('pin', credentials.pin);
+    }
 
     setIsLoadingAddCoop(true)
 
@@ -452,6 +466,25 @@ const Home = () => {
     await _deleteCooperative({ useid: id, token: token! });
   };
 
+  // Cycle demande -> validation (voir controller.cooperatives.ts) - réservé
+  // au super_admin côté backend (superAdminOnly), isSuperAdmin ici ne cache
+  // que l'UI.
+  const { mutateAsync: _validerCoop } = useValiderCooperative();
+  const { mutateAsync: _rejeterCoop } = useRejeterCooperative();
+  const [rejectTarget, setRejectTarget] = useState<number | null>(null);
+  const [motifRejet, setMotifRejet] = useState("");
+
+  const handleValider = async (id: number) => {
+    await _validerCoop({ useid: id, token: token! });
+  };
+
+  const handleRejeter = async () => {
+    if (!rejectTarget) return;
+    await _rejeterCoop({ useid: rejectTarget, motif_rejet: motifRejet, token: token! });
+    setRejectTarget(null);
+    setMotifRejet("");
+  };
+
   const handleImageUpload = (event: any) => {
     const file = event.target.files[0];
     setImageDefault(URL.createObjectURL(file));
@@ -656,7 +689,12 @@ const Home = () => {
                   onSearch={(v) => setSearchedText(v)}
                   onChange={(e) => setSearchedText(e.target.value)}
                 />
-                <Button onClick={showDrawer}>Ajouter Une coopérative</Button>
+                {/* Création directe réservée au super_admin - les autres
+                    rôles passent par le cycle demande/validation (voir
+                    controller.cooperatives.ts demande()/valider()). Le
+                    backend applique le même contrôle (superAdminOnly), ceci
+                    n'est qu'un confort d'affichage. */}
+                {isSuperAdmin && <Button onClick={showDrawer}>Ajouter Une coopérative</Button>}
                 <Button onClick={() => generateCooperativePdf('Liste des cooperatives', filteredData)}><FiPrinter />Imprimer</Button>
               </div>
               <Drawer
@@ -1118,6 +1156,41 @@ const Home = () => {
                       </Form.Item>
                     </Col>
                   </Row>
+                  <Row gutter={16}>
+                    <Col span={8}>
+                      <Form.Item name="date_creation" label="Date de création réelle">
+                        <Input
+                          type="date"
+                          style={{ width: "100%" }}
+                          name="date_creation"
+                          onChange={handleChange}
+                        />
+                      </Form.Item>
+                    </Col>
+                    <Col span={8}>
+                      <Form.Item name="nombre_membres_declares" label="Effectif déclaré (membres)">
+                        <Input
+                          type="number"
+                          min={0}
+                          style={{ width: "100%" }}
+                          placeholder="Nombre de membres déclarés"
+                          name="nombre_membres_declares"
+                          onChange={handleChange}
+                        />
+                      </Form.Item>
+                    </Col>
+                    <Col span={8}>
+                      <Form.Item name="pin" label="Code PIN (4 chiffres, optionnel)">
+                        <Input
+                          maxLength={4}
+                          style={{ width: "100%" }}
+                          placeholder="1234"
+                          name="pin"
+                          onChange={handleChange}
+                        />
+                      </Form.Item>
+                    </Col>
+                  </Row>
                 </Form>
               </Drawer>
             </>
@@ -1172,40 +1245,83 @@ const Home = () => {
                         render: (_, item, _index) => <a>{item.description}</a>,
                       },
                       {
-                        title: "Modifier",
-                        key: "update",
-                        dataIndex: "update",
+                        title: "Statut",
+                        key: "statut",
+                        dataIndex: "statut",
                         align: "center",
-                        render: (_, item, _index) => (
-                          <>
-                            <Tag onClick={() => showDrawerModif(item)} color="green" className=" p-2 cursor-pointer">
-                              <EditIcon size={16} />
-                            </Tag>
-
-                          </>
-                        ),
+                        render: (_, item: any, _index) => {
+                          const statut = item?.statut || "active";
+                          const color = statut === "active" ? "green" : statut === "rejetee" ? "red" : "orange";
+                          const label = statut === "active" ? "Active" : statut === "rejetee" ? "Rejetée" : "En attente";
+                          return <Tag color={color}>{label}</Tag>;
+                        },
                       },
-                      {
-                        title: "Supprimer",
-                        key: "delete",
-                        align: "center",
-                        render: (_, item, _index) => (
-                          <>
-                            <Popconfirm
-                              placement="bottom"
-                              title="Suppression utilisateur"
-                              description="Voulez-vous vraiment supprimer cette coopérative"
-                              okText="Supprimer"
-                              cancelText="NON"
-                              onConfirm={() => handleDelete(item?.id)}
-                            >
-                              <Tag color="volcano" className=" p-2 cursor-pointer">
-                                <Trash2 size={16} />
+                      ...(isSuperAdmin
+                        ? [{
+                          title: "Validation",
+                          key: "validation",
+                          align: "center" as const,
+                          render: (_: any, item: any, _index: number) => {
+                            if ((item?.statut || "active") !== "en_attente") return null;
+                            return (
+                              <div className="flex gap-2 justify-center">
+                                <Popconfirm
+                                  placement="bottom"
+                                  title="Valider cette coopérative"
+                                  description="Elle deviendra active immédiatement."
+                                  okText="Valider"
+                                  cancelText="Non"
+                                  onConfirm={() => handleValider(item?.id)}
+                                >
+                                  <Tag color="green" className="p-2 cursor-pointer">Valider</Tag>
+                                </Popconfirm>
+                                <Tag color="red" className="p-2 cursor-pointer" onClick={() => setRejectTarget(item?.id)}>
+                                  Rejeter
+                                </Tag>
+                              </div>
+                            );
+                          },
+                        }]
+                        : []),
+                      // Modifier/Supprimer réservés au super_admin (superAdminOnly
+                      // côté backend sur ces deux routes) - voir useAuth.isSuperAdmin.
+                      ...(isSuperAdmin
+                        ? [{
+                          title: "Modifier",
+                          key: "update",
+                          dataIndex: "update",
+                          align: "center" as const,
+                          render: (_: any, item: any, _index: number) => (
+                            <>
+                              <Tag onClick={() => showDrawerModif(item)} color="green" className=" p-2 cursor-pointer">
+                                <EditIcon size={16} />
                               </Tag>
-                            </Popconfirm>
-                          </>
-                        ),
-                      },
+
+                            </>
+                          ),
+                        },
+                        {
+                          title: "Supprimer",
+                          key: "delete",
+                          align: "center" as const,
+                          render: (_: any, item: any, _index: number) => (
+                            <>
+                              <Popconfirm
+                                placement="bottom"
+                                title="Suppression utilisateur"
+                                description="Voulez-vous vraiment supprimer cette coopérative"
+                                okText="Supprimer"
+                                cancelText="NON"
+                                onConfirm={() => handleDelete(item?.id)}
+                              >
+                                <Tag color="volcano" className=" p-2 cursor-pointer">
+                                  <Trash2 size={16} />
+                                </Tag>
+                              </Popconfirm>
+                            </>
+                          ),
+                        }]
+                        : []),
                       {
                         title: "Détail",
                         key: "datail",
@@ -2066,6 +2182,23 @@ const Home = () => {
 
         </Form>
       </Drawer>
+
+      <Modal
+        title="Rejeter la demande de coopérative"
+        open={rejectTarget !== null}
+        onOk={handleRejeter}
+        onCancel={() => { setRejectTarget(null); setMotifRejet(""); }}
+        okText="Rejeter"
+        okButtonProps={{ danger: true }}
+        cancelText="Annuler"
+      >
+        <Input.TextArea
+          placeholder="Motif du rejet (visible par le demandeur)"
+          value={motifRejet}
+          onChange={(e) => setMotifRejet(e.target.value)}
+          rows={3}
+        />
+      </Modal>
 
     </div>
 

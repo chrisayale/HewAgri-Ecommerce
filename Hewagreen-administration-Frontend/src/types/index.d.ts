@@ -1316,6 +1316,16 @@ export interface CooperativeCredentials {
   file?: File | null;
   adresse?: string;
   logo?: string;
+  // Déclaré à la création/validation - voir model.cooperatives.ts et
+  // controller.dossierscredit.ts (alimente dossier.cooperative.date_creation,
+  // évite qu'il reste toujours dans _a_completer).
+  date_creation?: string;
+  // Effectif déclaré, comparé aux membres réellement digitalisés (Hasmembers)
+  // pour calculer taux_digitalisation_membres.
+  nombre_membres_declares?: string;
+  // Code PIN à 4 chiffres (authentification/accès coopérative) - jamais
+  // renvoyé par le backend, haché via bcrypt (voir helper.passwords.ts).
+  pin?: string;
   editMode: boolean
 }
 

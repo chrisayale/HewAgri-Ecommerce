@@ -93,6 +93,9 @@ export const cooperative = {
   addCooperative : `/api/cooperatives/cooperative/add`,
   updateCooperative : (id:number) => `/api/cooperatives/cooperative/${id}`,
   deleteCooperative : (id: number) => `/api/cooperatives/cooperative/${id}`,
+  getDemandes: `/api/cooperatives/list?statut=en_attente`,
+  validerCooperative: (id: number) => `/api/cooperatives/cooperative/${id}/valider`,
+  rejeterCooperative: (id: number) => `/api/cooperatives/cooperative/${id}/rejeter`,
 };
 
 export const identification = {
