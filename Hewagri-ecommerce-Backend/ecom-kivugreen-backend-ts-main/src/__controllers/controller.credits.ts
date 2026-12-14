@@ -12,6 +12,7 @@ import { fillphone } from "../__helpers/helper.fillphone";
 import { Banks } from "../__models/model.banks";
 import { Hasmembers } from "../__models/model.hasmembers";
 import { mapCreditsAnterieurs } from "../__helpers/helper.dossierscredit";
+import { determinerTypeCredit, resoudreCooperativeCible, validerDemandeCredit, normaliserBanquesCibles, estVisiblePourBanque } from "../__helpers/helper.creditrequest";
 
 export const __controllersCredits = {
     list: async (req: Request, res: Response) => {
@@ -21,11 +22,18 @@ export const __controllersCredits = {
             Credits.belongsTo(Cooperatives, { foreignKey: "id_cooperative" })
             Credits.belongsTo(Banks, { foreignKey: "validated_by_bank" })
 
+            // SECURITY : cette route n'avait AUCUNE isolation - tout
+            // utilisateur authentifié (même rôle 3/4) voyait les demandes de
+            // crédit (montants, motifs) de TOUTES les coopératives.
+            // cooperativeIsolation.listFilter (voir routes.credits.ts) injecte
+            // req.cooperativeFilter = {id_cooperative} pour un non-super_admin.
+            const where = req.cooperativeFilter ? { id_cooperative: req.cooperativeFilter.id_cooperative } : {};
+
             Credits.findAll({
                 order: [
                     ['id', 'DESC']
                 ],
-                where: {},
+                where,
                 include: [
                     {
                         model: Cooperatives,
@@ -63,10 +71,12 @@ export const __controllersCredits = {
             Credits.belongsTo(Cooperatives, { foreignKey: "id_cooperative" })
             Credits.belongsTo(Banks, { foreignKey: "validated_by_bank" })
 
+            // SECURITY : même correctif d'isolation que list() ci-dessus.
+            const where: any = { status };
+            if (req.cooperativeFilter) where.id_cooperative = req.cooperativeFilter.id_cooperative;
+
             Credits.findAndCountAll({
-                where: {
-                    status
-                },
+                where,
                 order: [
                     ['id', 'DESC']
                 ],
@@ -317,26 +327,59 @@ export const __controllersCredits = {
         }
     },
     add: async (req: Request, res: Response,) => {
-        const { id_cooperative, id_member, montant, currency, motif, periode_remboursement, type_credit } = req.body;
-        if (!id_cooperative || !montant || !currency || !motif || !periode_remboursement) return Responder(res, HttpStatusCode.NotAcceptable, "This request must have at least !id_cooperative  || !montant || !currency || !motif || !periode_remboursement")
+        const { id_member, montant, currency, motif, periode_remboursement, type_credit, campagne, annee, banques_cibles } = req.body;
+        if (!montant || !currency || !motif || !periode_remboursement) return Responder(res, HttpStatusCode.NotAcceptable, "This request must have at least !montant || !currency || !motif || !periode_remboursement")
 
-        // Determine credit type: 'cooperative' if no member specified, 'member' otherwise
-        // For cooperative credit: id_member must be null, type_credit = 'cooperative'
-        // For member credit: id_member is required, type_credit = 'member'
-        const isCooperativeCredit = !id_member || type_credit === 'cooperative';
-        const creditType = isCooperativeCredit ? 'cooperative' : 'member';
-        const finalIdMember = isCooperativeCredit ? null : parseInt(id_member);
+        // Ciblage bancaire de l'alerte (voir helper.creditrequest.ts) :
+        // null = toutes les banques partenaires (défaut), sinon uniquement
+        // celles choisies - vérifiées actives avant d'accepter la demande.
+        const decisionCiblage = normaliserBanquesCibles({ banques_cibles })
+        if (!decisionCiblage.valide) return Responder(res, HttpStatusCode.NotAcceptable, decisionCiblage.motif_rejet)
+        if (decisionCiblage.banques_cibles) {
+            const banquesActives = await Banks.findAll({ where: { id: decisionCiblage.banques_cibles, statut: 'active' }, attributes: ['id'] })
+            if (banquesActives.length !== decisionCiblage.banques_cibles.length) {
+                return Responder(res, HttpStatusCode.NotAcceptable, "Une ou plusieurs banques sélectionnées sont introuvables ou inactives.")
+            }
+        }
+
+        const { currentuser } = req as any;
+        const isSuperAdmin = (currentuser?.roles || []).includes(1);
+        const decisionCoop = resoudreCooperativeCible({
+            callerIdCooperative: currentuser?.id_cooperative,
+            bodyIdCooperative: req.body.id_cooperative ? parseInt(req.body.id_cooperative) : undefined,
+            isSuperAdmin,
+        })
+        if (!decisionCoop.autorise) return Responder(res, HttpStatusCode.Forbidden, decisionCoop.motif_rejet)
+        const id_cooperative = decisionCoop.id_cooperative as number
+
+        const validation = validerDemandeCredit({ montant: parseFloat(montant), periode_remboursement: parseInt(periode_remboursement) })
+        if (!validation.valide) return Responder(res, HttpStatusCode.NotAcceptable, validation.motif_rejet)
+
+        // Détermine 'cooperative' vs 'member' de façon cohérente (voir
+        // helper.creditrequest.ts), puis vérifie - pour une demande MEMBRE -
+        // que ce membre appartient bien à la coopérative ACTIVE de
+        // l'appelant (principale ou secondaire, multi-appartenance comprise)
+        // AVANT toute création, pour ne jamais créer un crédit sur un membre
+        // d'une autre coopérative.
+        const { type_credit: creditType, id_membre_final: finalIdMember } = determinerTypeCredit({ id_member, type_credit })
+        if (finalIdMember) {
+            const adhesion = await Hasmembers.findOne({ where: { TblEcomUserId: finalIdMember, TblEcomCooperativeId: id_cooperative } })
+            if (!adhesion) return Responder(res, HttpStatusCode.Forbidden, "Ce membre n'appartient pas à votre coopérative.")
+        }
 
         const _ = date()
         try {
             Credits.create({
-                id_cooperative: parseInt(id_cooperative),
+                id_cooperative,
                 montant: parseFloat(montant),
                 currency: String(currency).toUpperCase(),
                 motif: capitalizeWords({ text: motif }),
                 id_user: finalIdMember ?? undefined,
                 type_credit: creditType,
                 periode_remboursement: parseInt(periode_remboursement),
+                campagne: campagne || undefined,
+                annee: annee ? parseInt(annee) : new Date().getFullYear(),
+                banques_cibles: decisionCiblage.banques_cibles,
                 status: 0,
                 createdat: _ as any,
                 created_at: _ as any
@@ -546,6 +589,92 @@ export const __controllersCredits = {
                 return Responder(res, HttpStatusCode.NotFound, "Informations about bank not found !")
             }
         } catch (error) {
+            return Responder(res, HttpStatusCode.InternalServerError, error)
+        }
+    },
+
+    /**
+     * Liste des demandes de crédit pour l'espace banque (toutes coopératives
+     * confondues - une banque n'est jamais scopée à UNE coopérative, voir
+     * validate()/changestatus() ci-dessus qui suivent la même logique).
+     * Autorisation : résolution directe de la banque via id_responsable
+     * (currentuser.__id), pas de middleware d'isolation partagé avec les
+     * routes coop-scopées (/credits/list, /credits/bystatus/:status).
+     * ?status= optionnel (0 en attente, 1 validé, 2 en examen, 3 rejeté).
+     */
+    listPourBanque: async (req: Request, res: Response) => {
+        const { currentuser } = req as any
+        const { status } = req.query as any
+        try {
+            const bank = await Banks.findOne({ where: { id_responsable: currentuser?.__id } })
+            if (!(bank instanceof Banks)) return Responder(res, HttpStatusCode.Forbidden, "Aucune banque associée à votre compte.")
+            const { id: id_bank } = bank.toJSON() as any
+
+            Credits.belongsTo(Users, { foreignKey: "id_user" })
+            Credits.belongsTo(Cooperatives, { foreignKey: "id_cooperative" })
+            Credits.belongsTo(Banks, { foreignKey: "validated_by_bank" })
+
+            const where: any = {}
+            if (status !== undefined) where.status = parseInt(status)
+
+            const list = await Credits.findAll({
+                order: [['id', 'DESC']],
+                where,
+                include: [
+                    { model: Cooperatives, required: false },
+                    { model: Banks, required: false, attributes: ['id', 'bank', 'email', 'phone'] },
+                    { model: Users, required: false, attributes: ['id', 'nom', 'postnom', 'phone', 'email', 'sexe'] }
+                ]
+            })
+
+            // Visibilité : une banque ne voit que les demandes qui lui sont
+            // adressées (toutes les banques, ou explicitement ciblée) - voir
+            // helper.creditrequest.ts estVisiblePourBanque(). Le super_admin
+            // garde la vue complète via /credits/list (jamais filtré ici).
+            const visibles = list
+                .map(c => c.toJSON() as any)
+                .filter(c => estVisiblePourBanque({ banques_cibles: c.banques_cibles, id_bank }))
+
+            return Responder(res, HttpStatusCode.Ok, { count: visibles.length, rows: visibles })
+        } catch (error) {
+            log(error)
+            return Responder(res, HttpStatusCode.InternalServerError, error)
+        }
+    },
+
+    /**
+     * Dashboard/statistiques de l'espace banque : compteurs par statut et
+     * montants cumulés par devise (CDF/USD), pour les alertes (en attente)
+     * et le suivi global. Mêmes règles d'autorisation que listPourBanque().
+     */
+    dashboardBanque: async (req: Request, res: Response) => {
+        const { currentuser } = req as any
+        try {
+            const bank = await Banks.findOne({ where: { id_responsable: currentuser?.__id } })
+            if (!(bank instanceof Banks)) return Responder(res, HttpStatusCode.Forbidden, "Aucune banque associée à votre compte.")
+            const { id: id_bank } = bank.toJSON() as any
+
+            const tousRows = await Credits.findAll({ where: {}, attributes: ['id', 'status', 'montant', 'currency', 'banques_cibles'] })
+            const tous = tousRows
+                .map(c => c.toJSON() as any)
+                .filter(c => estVisiblePourBanque({ banques_cibles: c.banques_cibles, id_bank }))
+            const parStatut = { en_attente: 0, validees: 0, en_examen: 0, rejetees: 0 }
+            const montants: Record<string, number> = { CDF: 0, USD: 0 }
+
+            for (const { status, montant, currency } of tous) {
+                if (status === 0) parStatut.en_attente++
+                else if (status === 1) { parStatut.validees++; montants[currency === 'USD' ? 'USD' : 'CDF'] += parseFloat(montant) || 0 }
+                else if (status === 2) parStatut.en_examen++
+                else if (status === 3) parStatut.rejetees++
+            }
+
+            return Responder(res, HttpStatusCode.Ok, {
+                total: tous.length,
+                par_statut: parStatut,
+                montants_valides: montants,
+            })
+        } catch (error) {
+            log(error)
             return Responder(res, HttpStatusCode.InternalServerError, error)
         }
     },

@@ -40,6 +40,25 @@ export const Credits = connect.define<Credit>('__tbl_ecom_credits', {
         type: DataTypes.FLOAT, // in month
         allowNull: false
     },
+    // Saison agricole (campagne A/B/C) + année - même convention que
+    // Stocks.campagne/Stocks.annee (helper.creditrequest.ts). Optionnel :
+    // une demande de crédit coopérative peut ne viser aucune saison précise.
+    campagne: {
+        type: DataTypes.STRING,
+        allowNull: true
+    },
+    annee: {
+        type: DataTypes.INTEGER,
+        allowNull: true
+    },
+    // Ciblage bancaire de l'alerte (voir helper.creditrequest.ts
+    // estVisiblePourBanque()) : NULL/[] = toutes les banques partenaires,
+    // sinon uniquement les banques dont l'id figure dans ce tableau.
+    banques_cibles: {
+        type: DataTypes.JSON,
+        allowNull: true,
+        defaultValue: null
+    },
     created_at: {
         type: DataTypes.DATE,
         defaultValue: new Date() || now({ options: {} }),

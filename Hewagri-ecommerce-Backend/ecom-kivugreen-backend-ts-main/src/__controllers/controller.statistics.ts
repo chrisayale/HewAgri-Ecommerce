@@ -231,13 +231,21 @@ export const __controlerStatistics = {
             Historiquesmembersstocks.belongsTo(Categories)
             Historiquesmembersstocks.belongsTo(Unites)
 
+            // SECURITY (multi-appartenance) : sans ce filtre, un membre
+            // rattaché à PLUSIEURS coopératives exposait son historique
+            // d'approvisionnement de TOUTES ses coopératives à n'importe
+            // laquelle d'entre elles. On le scoping à la coopérative ACTIVE
+            // de l'appelant (celle de son token) - sauf super_admin.
+            const where: any = { TblEcomUserId: id_member }
+            if (!(roles || []).includes(1) && currentuser?.id_cooperative) {
+                where.TblEcomCooperativeId = currentuser.id_cooperative
+            }
+
             Historiquesmembersstocks.findAndCountAll({
                 order: [
                     ['id', 'DESC']
                 ],
-                where: {
-                    TblEcomUserId: id_member
-                },
+                where,
                 include: [
                     {
                         model: Cooperatives,

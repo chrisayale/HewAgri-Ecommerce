@@ -118,22 +118,63 @@ export function agregerSaisonsMembre(livraisons: LivraisonSource[]): SaisonAgreg
 
 export interface MembreSource {
     sexe?: string | null;
+    a_telephone?: boolean | null;
+}
+
+export interface StatistiquesTelephone {
+    total: number;
+    avec_telephone: number;
+    sans_telephone: number;
+    pourcentage_avec_telephone: number | null;
+    pourcentage_sans_telephone: number | null;
+}
+
+/**
+ * % de membres SANS téléphone personnel (voir model.users.ts a_telephone,
+ * helper.enrolementmembre.ts) - alimente le profil coopérative (Admin/POS/
+ * E-commerce). `a_telephone` est NOT NULL en base (défaut true) donc tout
+ * membre compte dans l'un ou l'autre groupe, jamais de "non renseigné" ici.
+ */
+export function calculerStatistiquesTelephone(membres: MembreSource[]): StatistiquesTelephone {
+    const total = membres.length;
+    const sans_telephone = membres.filter((m) => m.a_telephone === false).length;
+    const avec_telephone = total - sans_telephone;
+    return {
+        total,
+        avec_telephone,
+        sans_telephone,
+        pourcentage_avec_telephone: total > 0 ? Math.round((avec_telephone / total) * 1000) / 10 : null,
+        pourcentage_sans_telephone: total > 0 ? Math.round((sans_telephone / total) * 1000) / 10 : null,
+    };
 }
 
 export interface CompositionCooperative {
     membres_actifs: number;
+    hommes: number;
     femmes: number;
-    // null plutôt que 0 quand il n'y a aucun membre (pas de division par 0 déguisée).
+    // Membres dont `sexe` n'est ni 'M' ni 'F' (vide/autre) - isolés du
+    // dénominateur des pourcentages pour qu'ils restent exacts sur les
+    // seuls membres dont le genre est effectivement renseigné.
+    non_renseigne: number;
+    // null plutôt que 0 quand aucun membre n'a de genre renseigné (pas de
+    // division par 0 déguisée).
+    pourcentage_hommes: number | null;
     pourcentage_femmes: number | null;
 }
 
 export function calculerCompositionCooperative(membres: MembreSource[]): CompositionCooperative {
     const membres_actifs = membres.length;
+    const hommes = membres.filter((m) => m.sexe === 'M').length;
     const femmes = membres.filter((m) => m.sexe === 'F').length;
+    const non_renseigne = membres_actifs - hommes - femmes;
+    const renseignes = hommes + femmes;
     return {
         membres_actifs,
+        hommes,
         femmes,
-        pourcentage_femmes: membres_actifs > 0 ? Math.round((femmes / membres_actifs) * 1000) / 10 : null,
+        non_renseigne,
+        pourcentage_hommes: renseignes > 0 ? Math.round((hommes / renseignes) * 1000) / 10 : null,
+        pourcentage_femmes: renseignes > 0 ? Math.round((femmes / renseignes) * 1000) / 10 : null,
     };
 }
 

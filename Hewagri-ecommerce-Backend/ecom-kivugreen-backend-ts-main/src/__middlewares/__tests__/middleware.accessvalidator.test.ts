@@ -41,6 +41,22 @@ function buildApp(): Express {
   app.get('/api/territoires/list/by/3', (req, res) => {
     res.status(200).json({ ok: true });
   });
+  // Montées SANS préfixe /api, car ce harnais de test monte accessValidator
+  // avec `app.use(accessValidator)` (sans préfixe de chemin), donc req.url
+  // n'est PAS tronqué ici comme il le serait en prod par
+  // `app.use('/api', accessValidator, routes)` (voir middleware.cookies.ts
+  // isOptionalAuthRoute/isMarketplaceRoute, qui matchent des chemins SANS
+  // /api) - les routes /api/... ci-dessus passent par exludedRoutes qui a,
+  // lui, des entrées dupliquées avec et sans /api pour cette même raison.
+  app.post('/marketplace/command', (req, res) => {
+    res.status(200).json({ currentuser: (req as any).currentuser || null });
+  });
+  app.post('/commandes/commande/add', (req, res) => {
+    res.status(200).json({ currentuser: (req as any).currentuser || null });
+  });
+  app.get('/commandes/list/bytransaction/:id', (req, res) => {
+    res.status(200).json({ currentuser: (req as any).currentuser || null });
+  });
   return app;
 }
 
@@ -95,5 +111,53 @@ describe('accessValidator - "by/" bypass removal', () => {
   it('keeps /territoires/list/by/:id public (normalizes to the whitelisted /list entry)', async () => {
     const res = await request(buildApp()).get('/api/territoires/list/by/3');
     expect(res.status).toBe(200);
+  });
+});
+
+describe('accessValidator - optional-auth routes (guest checkout)', () => {
+  it('lets a guest (no auth header at all) place a marketplace order', async () => {
+    const res = await request(buildApp())
+      .post('/marketplace/command')
+      .send({ items: [], type_livraison: 1 });
+
+    expect(res.status).toBe(200);
+    expect(res.body.currentuser).toBeNull();
+  });
+
+  it('lets a guest add a commande via /commandes/commande/add', async () => {
+    const res = await request(buildApp())
+      .post('/commandes/commande/add')
+      .send({ items: [], type_livraison: 1 });
+
+    expect(res.status).toBe(200);
+    expect(res.body.currentuser).toBeNull();
+  });
+
+  it('decodes a valid token on /marketplace/command (achat avec un compte existant)', async () => {
+    const valid = encodeToken({ id: 1, roles: [4], id_cooperative: 7 }, REAL_SECRET);
+    const res = await request(buildApp())
+      .post('/marketplace/command')
+      .set(WEB_HEADER, `Bearer ${valid}`)
+      .send({ items: [], type_livraison: 1 });
+
+    expect(res.status).toBe(200);
+    expect(res.body.currentuser.id_cooperative).toBe(7);
+  });
+
+  it('rejects an invalid/expired token on /marketplace/command instead of silently falling back to guest', async () => {
+    const forged = encodeToken({ id: 1, roles: [1] }, 'not-the-real-secret');
+    const res = await request(buildApp())
+      .post('/marketplace/command')
+      .set(WEB_HEADER, `Bearer ${forged}`)
+      .send({ items: [], type_livraison: 1 });
+
+    expect(res.status).toBe(401);
+  });
+
+  it('does NOT truncate /commandes/list/bytransaction/:id down to /commandes/list, and allows a guest to track by reference', async () => {
+    const res = await request(buildApp()).get('/commandes/list/bytransaction/1234567890123');
+
+    expect(res.status).toBe(200);
+    expect(res.body.currentuser).toBeNull();
   });
 });

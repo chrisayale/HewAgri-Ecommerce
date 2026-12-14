@@ -18,12 +18,19 @@ dotenv.config()
 
 export const __controllerCommandes = {
 
+    /**
+     * Suivi de commande PUBLIC par référence de transaction (voir
+     * middleware.cookies.ts exludedRoutes) - utilisé aussi bien par un
+     * client connecté que par un client INVITÉ (pas de compte), la
+     * référence elle-même faisant office de clé d'accès. `currentuser` est
+     * donc volontairement absent ici : jamais utilisé pour filtrer.
+     * `required: false` sur Users (pas `true`) car une commande invité n'a
+     * aucune ligne Users associée (createdby NULL) - un INNER JOIN
+     * l'exclurait sinon silencieusement des résultats.
+     */
     listcommandebytransaction: async (req: Request, res: Response) => {
 
-        const { currentuser } = req as any;
-        const { __id, roles, uuid } = currentuser;
         const { idtransaction } = req.params
-        // log(req.params, req.body)
         try {
 
             Commandes.belongsTo(Produits, { foreignKey: "id_produit" })
@@ -35,7 +42,7 @@ export const __controllerCommandes = {
                 order: [
                     ['id', 'DESC']
                 ],
-                attributes: ['id', 'id_produit', 'type_livraison', 'id_unity', 'createdby', 'id_cooperative', 'transaction', 'qte', 'prix_total', 'prix_unit', 'currency', 'payament_phone', 'createdAt', 'state'],
+                attributes: ['id', 'id_produit', 'type_livraison', 'id_unity', 'createdby', 'id_cooperative', 'transaction', 'qte', 'prix_total', 'prix_unit', 'currency', 'payament_phone', 'createdAt', 'state', 'description', 'shipped_to'],
                 include: [
                     {
                         model: Produits,
@@ -54,7 +61,7 @@ export const __controllerCommandes = {
                     },
                     {
                         model: Users,
-                        required: true,
+                        required: false,
                         attributes: ['id', 'nom', 'postnom', 'phone']
                     }
                 ],
@@ -482,7 +489,12 @@ export const __controllerCommandes = {
         })
         try {
             if (cmd.length > 0 && customer instanceof Users) {
-                const { phone, nom, postnom, prenom, email } = customer.toJSON();
+                const customerData = customer.toJSON();
+                const phone: string = customerData.phone || '';
+                const nom: string = customerData.nom || '';
+                const postnom: string = customerData.postnom || '';
+                const prenom: string = customerData.prenom || '';
+                const email: string = customerData.email || '';
                 Codelivraisons.findOne({
                     where: {
                         id_transaction,

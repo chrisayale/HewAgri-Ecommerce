@@ -88,7 +88,7 @@ export const __controllerMarketplace = {
                         // marketplace n'apparaît plus ici même si une
                         // coopérative en a encore du stock listé.
                         where: { actif_marketplace: true },
-                        attributes: ['id', 'produit', 'image', 'description', 'id_category']
+                        attributes: ['id', 'produit', 'image', 'image2', 'image3', 'description', 'id_category', 'unite_mesure', 'equivalence_kg', 'qte_min_commande', 'caracteristiques']
                     },
                     {
                         model: Categories,
@@ -111,8 +111,8 @@ export const __controllerMarketplace = {
                     }
                 ],
                 where: {
-                    id: parseInt(idproduit)
-                    // qte: { [Op.gte]: 0 }
+                    id: parseInt(idproduit),
+                    est_en_ligne: true,
                 }
             })
                 .then(async (rows) => {
@@ -173,7 +173,7 @@ export const __controllerMarketplace = {
                         // marketplace n'apparaît plus ici même si une
                         // coopérative en a encore du stock listé.
                         where: { actif_marketplace: true },
-                        attributes: ['id', 'produit', 'image', 'description', 'id_category']
+                        attributes: ['id', 'produit', 'image', 'image2', 'image3', 'description', 'id_category', 'unite_mesure', 'equivalence_kg', 'qte_min_commande', 'caracteristiques']
                     },
                     {
                         model: Categories,
@@ -196,7 +196,11 @@ export const __controllerMarketplace = {
                     }
                 ],
                 where: {
-                    qte: { [Op.gte]: 0 }
+                    qte: { [Op.gte]: 0 },
+                    // Mise en ligne explicite (voir helper.marketplacepricing.ts
+                    // + controller.stocks.ts mettreEnLigne) - une livraison
+                    // n'est plus automatiquement visible sur le marketplace.
+                    est_en_ligne: true,
                 }
             })
                 .then(async (rows) => {
@@ -275,7 +279,7 @@ export const __controllerMarketplace = {
                     {
                         model: Produits,
                         required: true,
-                        attributes: ['id', 'produit', 'image', 'description', 'id_category'],
+                        attributes: ['id', 'produit', 'image', 'image2', 'image3', 'description', 'id_category', 'unite_mesure', 'equivalence_kg', 'qte_min_commande', 'caracteristiques'],
                         where: {
                             actif_marketplace: true,
                             produit: {
@@ -304,7 +308,11 @@ export const __controllerMarketplace = {
                     }
                 ],
                 where: {
-                    qte: { [Op.gte]: 0 }
+                    qte: { [Op.gte]: 0 },
+                    // Mise en ligne explicite (voir helper.marketplacepricing.ts
+                    // + controller.stocks.ts mettreEnLigne) - une livraison
+                    // n'est plus automatiquement visible sur le marketplace.
+                    est_en_ligne: true,
                 }
             })
                 .then(async (rows) => {
@@ -363,7 +371,7 @@ export const __controllerMarketplace = {
                         // marketplace n'apparaît plus ici même si une
                         // coopérative en a encore du stock listé.
                         where: { actif_marketplace: true },
-                        attributes: ['id', 'produit', 'image', 'description', 'id_category']
+                        attributes: ['id', 'produit', 'image', 'image2', 'image3', 'description', 'id_category', 'unite_mesure', 'equivalence_kg', 'qte_min_commande', 'caracteristiques']
                     },
                     {
                         model: Categories,
@@ -389,7 +397,11 @@ export const __controllerMarketplace = {
                     }
                 ],
                 where: {
-                    qte: { [Op.gte]: 0 }
+                    qte: { [Op.gte]: 0 },
+                    // Mise en ligne explicite (voir helper.marketplacepricing.ts
+                    // + controller.stocks.ts mettreEnLigne) - une livraison
+                    // n'est plus automatiquement visible sur le marketplace.
+                    est_en_ligne: true,
                 }
             })
                 .then(async (rows) => {
@@ -443,7 +455,7 @@ export const __controllerMarketplace = {
                     {
                         model: Produits,
                         required: true,
-                        attributes: ['id', 'produit', 'image', 'description', 'id_category'],
+                        attributes: ['id', 'produit', 'image', 'image2', 'image3', 'description', 'id_category', 'unite_mesure', 'equivalence_kg', 'qte_min_commande', 'caracteristiques'],
                         where: { actif_marketplace: true },
                     },
                     {
@@ -470,7 +482,11 @@ export const __controllerMarketplace = {
                     }
                 ],
                 where: {
-                    qte: { [Op.gte]: 0 }
+                    qte: { [Op.gte]: 0 },
+                    // Mise en ligne explicite (voir helper.marketplacepricing.ts
+                    // + controller.stocks.ts mettreEnLigne) - une livraison
+                    // n'est plus automatiquement visible sur le marketplace.
+                    est_en_ligne: true,
                 }
             })
                 .then(async (rows) => {
@@ -524,7 +540,7 @@ export const __controllerMarketplace = {
                     {
                         model: Produits,
                         required: true,
-                        attributes: ['id', 'produit', 'image', 'description', 'id_category'],
+                        attributes: ['id', 'produit', 'image', 'image2', 'image3', 'description', 'id_category', 'unite_mesure', 'equivalence_kg', 'qte_min_commande', 'caracteristiques'],
                         where: {
                             actif_marketplace: true,
                             id_category: parseInt(keyword)
@@ -551,7 +567,11 @@ export const __controllerMarketplace = {
                     }
                 ],
                 where: {
-                    qte: { [Op.gte]: 0 }
+                    qte: { [Op.gte]: 0 },
+                    // Mise en ligne explicite (voir helper.marketplacepricing.ts
+                    // + controller.stocks.ts mettreEnLigne) - une livraison
+                    // n'est plus automatiquement visible sur le marketplace.
+                    est_en_ligne: true,
                 }
             })
                 .then(async (rows) => {

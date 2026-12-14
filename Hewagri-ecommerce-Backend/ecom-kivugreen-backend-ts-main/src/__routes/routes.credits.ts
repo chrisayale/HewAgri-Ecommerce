@@ -9,13 +9,24 @@ export const __routesCredits = express.Router()
 // NOTE: /credit/validate/:id_credit and /credit/changestatus/:id_credit are
 // intentionally NOT coop-isolated: they are bank-side actions (the bank
 // responsible validates credits across cooperatives), not coop-scoped ones.
-__routesCredits.get("/list", __controllersCredits.list)
+// SECURITY : /list et /bystatus n'avaient AUCUNE isolation (tout
+// utilisateur authentifié voyait les crédits de TOUTES les coopératives) -
+// listFilter injecte req.cooperativeFilter, voir controller.credits.ts.
+__routesCredits.get("/list", cooperativeIsolation.listFilter, __controllersCredits.list)
 __routesCredits.post("/credit/add", onValidate(creditModelValidator),__controllersCredits.add)
 __routesCredits.put("/credit/validate/:id_credit",__controllersCredits.validate)
 __routesCredits.put("/credit/changestatus/:id_credit",__controllersCredits.changestatus)
-__routesCredits.get("/bystatus/:status",__controllersCredits.listbystatus)
-__routesCredits.get("/bymember/:id_member/:status",__controllersCredits.listbyuserandbystatus)
-__routesCredits.get("/bymember/:id_member",__controllersCredits.listbyuser)
+__routesCredits.get("/bystatus/:status", cooperativeIsolation.listFilter, __controllersCredits.listbystatus)
+// Espace banque (e-commerce) : liste/dashboard cross-coopérative, résolus
+// via id_responsable (currentuser.__id) dans le contrôleur - jamais via
+// listFilter (coop-scopé, incompatible avec une banque).
+__routesCredits.get("/banque/list", __controllersCredits.listPourBanque)
+__routesCredits.get("/banque/dashboard", __controllersCredits.dashboardBanque)
+// SECURITY : réservé au membre concerné ou à un responsable de SA
+// coopérative (financialMemberAccess) - pas à n'importe quel utilisateur
+// authentifié d'une AUTRE coopérative.
+__routesCredits.get("/bymember/:id_member/:status", cooperativeIsolation.financialMemberAccess('id_member'), __controllersCredits.listbyuserandbystatus)
+__routesCredits.get("/bymember/:id_member", cooperativeIsolation.financialMemberAccess('id_member'), __controllersCredits.listbyuser)
 __routesCredits.get("/bymembercard/:id_card",__controllersCredits.listbyidcarduser)
 __routesCredits.get("/bycooperative/:id_cooperative/:status", cooperativeIsolation.ownCooperativeParam(), __controllersCredits.listbycooperativeandbystatus)
 __routesCredits.get("/bycooperative/:id_cooperative", cooperativeIsolation.ownCooperativeParam(), __controllersCredits.listbycooperative)

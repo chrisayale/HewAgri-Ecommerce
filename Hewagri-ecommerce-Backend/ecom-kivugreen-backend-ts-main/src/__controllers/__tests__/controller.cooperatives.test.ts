@@ -26,12 +26,15 @@ jest.mock('../../__models/model.users', () => {
 jest.mock('../../__models/model.hasmembers', () => ({ Hasmembers: { findAll: jest.fn().mockResolvedValue([]) } }));
 jest.mock('../../__models/model.provinces', () => ({ Provinces: {} }));
 jest.mock('../../__models/model.territoires', () => ({ Territoires: {} }));
-jest.mock('../../__models/model.commandes', () => ({ Commandes: { findAll: jest.fn().mockResolvedValue([]) } }));
+jest.mock('../../__models/model.commandes', () => ({ Commandes: { findAll: jest.fn().mockResolvedValue([]), count: jest.fn().mockResolvedValue(0) } }));
 jest.mock('../../__models/model.credits', () => ({ Credits: { findAll: jest.fn().mockResolvedValue([]) } }));
-jest.mock('../../__models/model.histories', () => ({ Historiquesmembersstocks: { findAll: jest.fn().mockResolvedValue([]) } }));
-jest.mock('../../__models/model.stocks', () => ({ Stocks: { findAll: jest.fn().mockResolvedValue([]) } }));
+jest.mock('../../__models/model.histories', () => ({ Historiquesmembersstocks: { findAll: jest.fn().mockResolvedValue([]), belongsTo: jest.fn() } }));
+jest.mock('../../__models/model.stocks', () => ({ Stocks: { findAll: jest.fn().mockResolvedValue([]), count: jest.fn().mockResolvedValue(0) } }));
 jest.mock('../../__models/model.dossierscredit', () => ({ DossiersCredit: { findOne: jest.fn().mockResolvedValue(null) } }));
-jest.mock('../../__services/serives.all', () => ({ Services: {} }));
+jest.mock('../../__models/model.paiementsadhesion', () => ({ PaiementsAdhesion: { findAll: jest.fn().mockResolvedValue([]), create: jest.fn(), belongsTo: jest.fn() } }));
+jest.mock('../../__models/model.produits', () => ({ Produits: {} }));
+jest.mock('../../__models/model.configs', () => ({ Configs: { findOne: jest.fn().mockResolvedValue({ toJSON: () => ({ taux_change: 2800, commission_price: 2.5, prix_carte_membre: 5000 }) }) } }));
+jest.mock('../../__services/serives.all', () => ({ Services: { uploadfile: jest.fn() } }));
 jest.mock('../../__services/services.images', () => ({ ServiceImage: { onUploadImage: jest.fn() } }));
 jest.mock('../../__helpers/helper.random', () => ({ randomLongNumber: jest.fn(() => '123456789012') }));
 jest.mock('../../__helpers/helper.fillphone', () => ({ fillphone: jest.fn(({ phone }: any) => phone) }));
@@ -63,6 +66,11 @@ import { Middleware } from '../../__middlewares/middleware.cookies';
 import { Commandes } from '../../__models/model.commandes';
 import { Credits } from '../../__models/model.credits';
 import { DossiersCredit } from '../../__models/model.dossierscredit';
+import { PaiementsAdhesion } from '../../__models/model.paiementsadhesion';
+import { Hasmembers } from '../../__models/model.hasmembers';
+import { Historiquesmembersstocks } from '../../__models/model.histories';
+import { Services } from '../../__services/serives.all';
+import { checkFileType } from '../../__helpers/helper.all';
 
 function mockRes(): Response {
   const res: any = {};
@@ -283,6 +291,94 @@ describe('controller.cooperatives.demande (ecommerce/mobile POS -> toujours en_a
     const payload = (Cooperatives as any).create.mock.calls[0][0];
     expect(payload.a_parcelles_communautaires).toBe(false);
     expect(payload.parcelles_communautaires).toEqual([]);
+    expect(res.status).toHaveBeenCalledWith(200);
+  });
+
+  it('accepte une demande SANS logo (champ facultatif ici, contrairement à add())', async () => {
+    (Cooperatives as any).create.mockResolvedValue(fakeCoop({ statut: 'en_attente' }));
+    const req = {
+      body: { cooperative: 'Coop A', phone: '+243800000000', adresse: 'Goma', mobile_money: UN_MOBILE_MONEY },
+      currentuser: { __id: 7 },
+    } as unknown as Request;
+    const res = mockRes();
+
+    await __controllerCooperatives.demande(req, res);
+
+    const payload = (Cooperatives as any).create.mock.calls[0][0];
+    expect(payload.logo).toBeUndefined();
+    expect(res.status).toHaveBeenCalledWith(200);
+  });
+
+  it('upload le logo quand il est fourni et le persiste', async () => {
+    (Cooperatives as any).create.mockResolvedValue(fakeCoop({ statut: 'en_attente' }));
+    const ServiceImageMock = require('../../__services/services.images').ServiceImage;
+    (ServiceImageMock.onUploadImage as jest.Mock).mockImplementationOnce(({ callBack }: any) =>
+      callBack(undefined, { code: 200, data: { fullpath: 'as_image/logo-1.png' } })
+    );
+    const req = {
+      body: { cooperative: 'Coop A', phone: '+243800000000', adresse: 'Goma', mobile_money: UN_MOBILE_MONEY },
+      files: { logo: [{ mimetype: 'image/png' }] },
+      currentuser: { __id: 7 },
+    } as unknown as Request;
+    const res = mockRes();
+
+    await __controllerCooperatives.demande(req, res);
+
+    const payload = (Cooperatives as any).create.mock.calls[0][0];
+    expect(payload.logo).toBe('as_image/logo-1.png');
+    expect(res.status).toHaveBeenCalledWith(200);
+  });
+
+  it('406 si le logo fourni n\'est pas une image valide', async () => {
+    (checkFileType as jest.Mock).mockReturnValueOnce(false); // checkFileType est mocké true par défaut dans ce fichier (voir add())
+    const req = {
+      body: { cooperative: 'Coop A', phone: '+243800000000', adresse: 'Goma', mobile_money: UN_MOBILE_MONEY },
+      files: { logo: [{ mimetype: 'application/pdf' }] },
+      currentuser: { __id: 7 },
+    } as unknown as Request;
+    const res = mockRes();
+
+    await __controllerCooperatives.demande(req, res);
+
+    expect(res.status).toHaveBeenCalledWith(406);
+    expect((Cooperatives as any).create).not.toHaveBeenCalled();
+  });
+});
+
+describe('controller.cooperatives.updateLogo (requireManagementRole + ownCooperativeParam sur la route)', () => {
+  it('ce champ fichier est requis : logo', async () => {
+    const req = { params: { idcooperative: '5' }, files: {}, currentuser: { __id: 1, roles: [3], id_cooperative: 5 } } as unknown as Request;
+    const res = mockRes();
+
+    await __controllerCooperatives.updateLogo(req, res);
+
+    expect(res.status).toHaveBeenCalledWith(406);
+  });
+
+  it('404 si la coopérative est introuvable', async () => {
+    (Cooperatives as any).findOne.mockResolvedValue(null);
+    const req = { params: { idcooperative: '5' }, files: { logo: [{ mimetype: 'image/png' }] }, currentuser: { __id: 1, roles: [3], id_cooperative: 5 } } as unknown as Request;
+    const res = mockRes();
+
+    await __controllerCooperatives.updateLogo(req, res);
+
+    expect(res.status).toHaveBeenCalledWith(404);
+  });
+
+  it('met à jour le logo après upload', async () => {
+    const coop = fakeCoop({});
+    (coop as any).update = jest.fn().mockResolvedValue(coop);
+    (Cooperatives as any).findOne.mockResolvedValue(coop);
+    const ServiceImageMock = require('../../__services/services.images').ServiceImage;
+    (ServiceImageMock.onUploadImage as jest.Mock).mockImplementationOnce(({ callBack }: any) =>
+      callBack(undefined, { code: 200, data: { fullpath: 'as_image/logo-2.png' } })
+    );
+    const req = { params: { idcooperative: '5' }, files: { logo: [{ mimetype: 'image/png' }] }, currentuser: { __id: 1, roles: [3], id_cooperative: 5 } } as unknown as Request;
+    const res = mockRes();
+
+    await __controllerCooperatives.updateLogo(req, res);
+
+    expect((coop as any).update).toHaveBeenCalledWith({ logo: 'as_image/logo-2.png' });
     expect(res.status).toHaveBeenCalledWith(200);
   });
 });
@@ -520,6 +616,183 @@ describe('controller.cooperatives.update (bug fixé: les params étaient (res, r
     expect(coop.update).toHaveBeenCalledWith(expect.objectContaining({ pin_hash: 'HASHED:4321' }));
     expect(res.status).toHaveBeenCalledWith(200);
   });
+
+  it('configure les frais d\'adhésion et le taux de commission (super_admin)', async () => {
+    const coop = fakeCoop({});
+    (Cooperatives as any).findOne.mockResolvedValue(coop);
+    const req = {
+      params: { idcooperative: '1' },
+      body: { frais_adhesion_montant: '5000', frais_adhesion_periodicite: 'annuelle', frais_adhesion_periode_actuelle: '2026', taux_commission_vente: '12.5' },
+    } as unknown as Request;
+    const res = mockRes();
+
+    await __controllerCooperatives.update(req, res);
+    await new Promise(process.nextTick);
+
+    expect(coop.update).toHaveBeenCalledWith(expect.objectContaining({
+      frais_adhesion_montant: 5000,
+      frais_adhesion_periodicite: 'annuelle',
+      frais_adhesion_periode_actuelle: '2026',
+      taux_commission_vente: 12.5,
+    }));
+    expect(res.status).toHaveBeenCalledWith(200);
+  });
+
+  it('rejette un frais_adhesion_montant négatif', async () => {
+    const req = { params: { idcooperative: '1' }, body: { frais_adhesion_montant: '-10' } } as unknown as Request;
+    const res = mockRes();
+
+    await __controllerCooperatives.update(req, res);
+
+    expect(res.status).toHaveBeenCalledWith(406);
+    expect((Cooperatives as any).findOne).not.toHaveBeenCalled();
+  });
+
+  it('rejette une périodicité invalide', async () => {
+    const req = { params: { idcooperative: '1' }, body: { frais_adhesion_periodicite: 'hebdomadaire' } } as unknown as Request;
+    const res = mockRes();
+
+    await __controllerCooperatives.update(req, res);
+
+    expect(res.status).toHaveBeenCalledWith(406);
+  });
+
+  it('rejette un taux_commission_vente hors de [0,100]', async () => {
+    const req = { params: { idcooperative: '1' }, body: { taux_commission_vente: '150' } } as unknown as Request;
+    const res = mockRes();
+
+    await __controllerCooperatives.update(req, res);
+
+    expect(res.status).toHaveBeenCalledWith(406);
+  });
+
+  it('rejette une période datée début > fin', async () => {
+    const req = { params: { idcooperative: '1' }, body: { frais_adhesion_periode_debut: '2026-06-01', frais_adhesion_periode_fin: '2026-01-01' } } as unknown as Request;
+    const res = mockRes();
+
+    await __controllerCooperatives.update(req, res);
+
+    expect(res.status).toHaveBeenCalledWith(406);
+  });
+});
+
+describe('controller.cooperatives.payerAdhesion (responsable de gestion, requireManagementRole + ownCooperativeParam)', () => {
+  it('rejette sans id_membre ni montant', async () => {
+    const req = { params: { idcooperative: '1' }, body: {}, currentuser: { __id: 2 } } as unknown as Request;
+    const res = mockRes();
+
+    await __controllerCooperatives.payerAdhesion(req, res);
+
+    expect(res.status).toHaveBeenCalledWith(406);
+  });
+
+  it('rejette un montant <= 0', async () => {
+    const req = { params: { idcooperative: '1' }, body: { id_membre: 10, montant: 0 }, currentuser: { __id: 2 } } as unknown as Request;
+    const res = mockRes();
+
+    await __controllerCooperatives.payerAdhesion(req, res);
+
+    expect(res.status).toHaveBeenCalledWith(406);
+  });
+
+  it('404 si la coopérative est introuvable', async () => {
+    (Cooperatives as any).findOne.mockResolvedValue(null);
+    const req = { params: { idcooperative: '99' }, body: { id_membre: 10, montant: 5000 }, currentuser: { __id: 2 } } as unknown as Request;
+    const res = mockRes();
+
+    await __controllerCooperatives.payerAdhesion(req, res);
+
+    expect(res.status).toHaveBeenCalledWith(404);
+  });
+
+  it("rejette si aucune période active n'est configurée et qu'aucune `periode` n'est fournie", async () => {
+    (Cooperatives as any).findOne.mockResolvedValue(fakeCoop({ frais_adhesion_periode_actuelle: undefined }));
+    const req = { params: { idcooperative: '1' }, body: { id_membre: 10, montant: 5000 }, currentuser: { __id: 2 } } as unknown as Request;
+    const res = mockRes();
+
+    await __controllerCooperatives.payerAdhesion(req, res);
+
+    expect(res.status).toHaveBeenCalledWith(406);
+  });
+
+  it("404 si le membre n'appartient pas à cette coopérative", async () => {
+    (Cooperatives as any).findOne.mockResolvedValue(fakeCoop({ frais_adhesion_periode_actuelle: '2026' }));
+    (Hasmembers as any).findAll.mockResolvedValueOnce([]);
+    (Hasmembers as any).findOne = jest.fn().mockResolvedValue(null);
+    const req = { params: { idcooperative: '1' }, body: { id_membre: 10, montant: 5000 }, currentuser: { __id: 2 } } as unknown as Request;
+    const res = mockRes();
+
+    await __controllerCooperatives.payerAdhesion(req, res);
+
+    expect(res.status).toHaveBeenCalledWith(404);
+  });
+
+  it('enregistre le paiement pour la période active de la coopérative', async () => {
+    (Cooperatives as any).findOne.mockResolvedValue(fakeCoop({ frais_adhesion_periode_actuelle: '2026' }));
+    (Hasmembers as any).findOne = jest.fn().mockResolvedValue({ id: 1, TblEcomUserId: 10, TblEcomCooperativeId: 1 });
+    (PaiementsAdhesion as any).create.mockResolvedValue({ id: 1, periode: '2026', montant: 5000 });
+    const req = { params: { idcooperative: '1' }, body: { id_membre: 10, montant: 5000 }, currentuser: { __id: 2 } } as unknown as Request;
+    const res = mockRes();
+
+    await __controllerCooperatives.payerAdhesion(req, res);
+
+    expect((PaiementsAdhesion as any).create).toHaveBeenCalledWith(expect.objectContaining({
+      TblEcomCooperativeId: 1, TblEcomUserId: 10, montant: 5000, periode: '2026', createdby: 2,
+    }));
+    expect(res.status).toHaveBeenCalledWith(200);
+  });
+
+  it('utilise la `periode` explicite fournie plutôt que la période active de la coopérative', async () => {
+    (Cooperatives as any).findOne.mockResolvedValue(fakeCoop({ frais_adhesion_periode_actuelle: '2026' }));
+    (Hasmembers as any).findOne = jest.fn().mockResolvedValue({ id: 1, TblEcomUserId: 10, TblEcomCooperativeId: 1 });
+    (PaiementsAdhesion as any).create.mockResolvedValue({ id: 1 });
+    const req = { params: { idcooperative: '1' }, body: { id_membre: 10, montant: 5000, periode: '2026-A' }, currentuser: { __id: 2 } } as unknown as Request;
+    const res = mockRes();
+
+    await __controllerCooperatives.payerAdhesion(req, res);
+
+    expect((PaiementsAdhesion as any).create).toHaveBeenCalledWith(expect.objectContaining({ periode: '2026-A' }));
+  });
+
+  it('rejette un paiement si le membre est déjà à jour pour la période (unicité)', async () => {
+    (Cooperatives as any).findOne.mockResolvedValue(fakeCoop({ frais_adhesion_periode_actuelle: '2026', frais_adhesion_montant: 5000 }));
+    (Hasmembers as any).findOne = jest.fn().mockResolvedValue({ id: 1, TblEcomUserId: 10, TblEcomCooperativeId: 1 });
+    (PaiementsAdhesion as any).findAll.mockResolvedValue([{ toJSON: () => ({ TblEcomUserId: 10, montant: 5000 }) }]);
+    const req = { params: { idcooperative: '1' }, body: { id_membre: 10, montant: 1000 }, currentuser: { __id: 2 } } as unknown as Request;
+    const res = mockRes();
+
+    await __controllerCooperatives.payerAdhesion(req, res);
+
+    expect(res.status).toHaveBeenCalledWith(409);
+    expect((PaiementsAdhesion as any).create).not.toHaveBeenCalled();
+  });
+
+  it('rejette un paiement qui dépasserait le solde restant dû', async () => {
+    (Cooperatives as any).findOne.mockResolvedValue(fakeCoop({ frais_adhesion_periode_actuelle: '2026', frais_adhesion_montant: 5000 }));
+    (Hasmembers as any).findOne = jest.fn().mockResolvedValue({ id: 1, TblEcomUserId: 10, TblEcomCooperativeId: 1 });
+    (PaiementsAdhesion as any).findAll.mockResolvedValue([{ toJSON: () => ({ TblEcomUserId: 10, montant: 3000 }) }]); // solde restant 2000
+    const req = { params: { idcooperative: '1' }, body: { id_membre: 10, montant: 3000 }, currentuser: { __id: 2 } } as unknown as Request;
+    const res = mockRes();
+
+    await __controllerCooperatives.payerAdhesion(req, res);
+
+    expect(res.status).toHaveBeenCalledWith(406);
+    expect((PaiementsAdhesion as any).create).not.toHaveBeenCalled();
+  });
+
+  it('accepte un paiement partiel qui ne dépasse pas le solde restant dû', async () => {
+    (Cooperatives as any).findOne.mockResolvedValue(fakeCoop({ frais_adhesion_periode_actuelle: '2026', frais_adhesion_montant: 5000 }));
+    (Hasmembers as any).findOne = jest.fn().mockResolvedValue({ id: 1, TblEcomUserId: 10, TblEcomCooperativeId: 1 });
+    (PaiementsAdhesion as any).findAll.mockResolvedValue([{ toJSON: () => ({ TblEcomUserId: 10, montant: 3000 }) }]); // solde restant 2000
+    (PaiementsAdhesion as any).create.mockResolvedValue({ id: 2 });
+    const req = { params: { idcooperative: '1' }, body: { id_membre: 10, montant: 2000 }, currentuser: { __id: 2 } } as unknown as Request;
+    const res = mockRes();
+
+    await __controllerCooperatives.payerAdhesion(req, res);
+
+    expect(res.status).toHaveBeenCalledWith(200);
+    expect((PaiementsAdhesion as any).create).toHaveBeenCalledWith(expect.objectContaining({ montant: 2000 }));
+  });
 });
 
 describe('controller.cooperatives.getonebyid (taux_digitalisation_membres)', () => {
@@ -532,11 +805,36 @@ describe('controller.cooperatives.getonebyid (taux_digitalisation_membres)', () 
     await new Promise(process.nextTick);
 
     expect(res.json).toHaveBeenCalledWith(expect.objectContaining({
-      data: expect.objectContaining({ taux_digitalisation_membres: null, membres_digitalises: 2 }),
+      // Sans effectif déclaré, le ratio (60 pts) est null/0, mais le score
+      // global n'est plus null - les 4 pts "parcelles" (non applicable, donc
+      // trivialement satisfait) sont comptés (voir helper.digitalisation.ts).
+      data: expect.objectContaining({
+        membres_digitalises: 2,
+        taux_digitalisation_membres: 4,
+        digitalisation: expect.objectContaining({ ratio_membres_pct: null, score_membres: 0 }),
+      }),
     }));
   });
 
-  it('calcule le ratio membres digitalisés / effectif déclaré', async () => {
+  it('expose statistiques_telephone (membres avec/sans téléphone personnel)', async () => {
+    (Cooperatives as any).findOne.mockResolvedValue(fakeCoop({
+      nombre_membres_declares: 2,
+      __tbl_ecom_users: [{ id: 1, a_telephone: true }, { id: 2, a_telephone: false }],
+    }));
+    const req = { params: { idcooperative: '1' } } as unknown as Request;
+    const res = mockRes();
+
+    await __controllerCooperatives.getonebyid(req, res, (() => {}) as any);
+    await new Promise(process.nextTick);
+
+    expect(res.json).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({
+        statistiques_telephone: expect.objectContaining({ total: 2, avec_telephone: 1, sans_telephone: 1, pourcentage_sans_telephone: 50 }),
+      }),
+    }));
+  });
+
+  it('calcule le ratio membres digitalisés / effectif déclaré (pondéré à 60 pts)', async () => {
     (Cooperatives as any).findOne.mockResolvedValue(fakeCoop({ nombre_membres_declares: 10, __tbl_ecom_users: [{ id: 1 }, { id: 2 }, { id: 3 }] }));
     const req = { params: { idcooperative: '1' } } as unknown as Request;
     const res = mockRes();
@@ -545,8 +843,33 @@ describe('controller.cooperatives.getonebyid (taux_digitalisation_membres)', () 
     await new Promise(process.nextTick);
 
     expect(res.json).toHaveBeenCalledWith(expect.objectContaining({
-      data: expect.objectContaining({ taux_digitalisation_membres: 30, membres_digitalises: 3 }),
+      // 3/10 = 30% -> 18 pts (60 * 0.3) + 4 pts "parcelles" triviales = 22.
+      data: expect.objectContaining({
+        membres_digitalises: 3,
+        taux_digitalisation_membres: 22,
+        digitalisation: expect.objectContaining({ ratio_membres_pct: 30, score_membres: 18 }),
+      }),
     }));
+  });
+
+  it("expose l'indice de formalisation (statut, forme juridique, documents, RIB)", async () => {
+    (Cooperatives as any).findOne.mockResolvedValue(fakeCoop({
+      isformel: true,
+      forme_juridique: 'societe',
+      documents: [{ categorie: 'statuts', fichier: 'a.pdf' }, { categorie: 'rccm', fichier: 'b.pdf' }],
+      comptes_bancaires: [{ banque: 'Equity' }],
+    }));
+    const req = { params: { idcooperative: '1' } } as unknown as Request;
+    const res = mockRes();
+
+    await __controllerCooperatives.getonebyid(req, res, (() => {}) as any);
+    await new Promise(process.nextTick);
+
+    const body = (res.json as jest.Mock).mock.calls[0][0].data;
+    // 30 (statut+forme) + 15 (2/4 obligatoires * 30) + 15 (RIB) = 60.
+    expect(body.formalisation.score_total).toBe(60);
+    expect(body.formalisation.palier).toBe('Partiellement formalisé');
+    expect(body.formalisation.documents_obligatoires).toHaveLength(4);
   });
 });
 
@@ -555,6 +878,7 @@ describe('controller.cooperatives.dashboard (mini-dashboard, réservé au super_
     (Commandes as any).findAll.mockReset().mockResolvedValue([]);
     (Credits as any).findAll.mockReset().mockResolvedValue([]);
     (DossiersCredit as any).findOne.mockReset().mockResolvedValue(null);
+    (PaiementsAdhesion as any).findAll.mockReset().mockResolvedValue([]);
   });
 
   it('404 si la coopérative est introuvable', async () => {
@@ -584,8 +908,16 @@ describe('controller.cooperatives.dashboard (mini-dashboard, réservé au super_
 
     expect(res.status).toHaveBeenCalledWith(200);
     const body = (res.json as jest.Mock).mock.calls[0][0].data;
-    expect(body.profil.taux_digitalisation_membres).toBe(0);
-    expect(body.kpis.ventes).toEqual({ count: 1, valorisation: { USD: 100 } });
+    // 0 pt membres (0 enregistré/10 déclarés) + 4 pts "parcelles" triviales
+    // (complétude) + 10 pts (1 des 2 critères d'activité - la commande mockée
+    // ci-dessus, aucun approvisionnement) = 14.
+    expect(body.profil.taux_digitalisation_membres).toBe(14);
+    expect(body.kpis.ventes).toEqual({
+      count: 1,
+      valorisation: { USD: 100 },
+      commission_cooperative: { USD: 0 },
+      net_producteurs: { USD: 0 },
+    });
     expect(body.kpis.credits.membre.taux_remboursement_interne_pct).toBe(100);
     expect(body.dossier_credit).toEqual(expect.objectContaining({ reference: 'DC-COOP-2025-1', score: 71, classe: 'B' }));
     expect(body.activites_recentes[0].type).toBe('dossier_credit'); // le plus récent (2025-03-01)
@@ -601,6 +933,69 @@ describe('controller.cooperatives.dashboard (mini-dashboard, réservé au super_
     await __controllerCooperatives.dashboard(req, res);
 
     expect(res.status).toHaveBeenCalledWith(500);
+  });
+
+  it('calcule membres à jour/en attente et le total encaissé pour la période active', async () => {
+    (Cooperatives as any).findOne.mockResolvedValue(fakeCoop({ frais_adhesion_periode_actuelle: '2026' }));
+    (Hasmembers as any).findAll.mockResolvedValueOnce([
+      { toJSON: () => ({ TblEcomUserId: 10 }) },
+      { toJSON: () => ({ TblEcomUserId: 20 }) },
+      { toJSON: () => ({ TblEcomUserId: 30 }) },
+    ]);
+    (PaiementsAdhesion as any).findAll.mockResolvedValue([
+      { toJSON: () => ({ id: 1, TblEcomUserId: 10, periode: '2026', montant: 5000, createdAt: '2026-01-05' }) },
+      { toJSON: () => ({ id: 2, TblEcomUserId: 20, periode: '2025', montant: 4500, createdAt: '2025-01-05' }) }, // ancienne période, ne compte pas
+    ]);
+
+    const req = { params: { idcooperative: '1' }, query: {} } as unknown as Request;
+    const res = mockRes();
+
+    await __controllerCooperatives.dashboard(req, res);
+
+    const body = (res.json as jest.Mock).mock.calls[0][0].data;
+    expect(body.kpis.adhesions).toEqual({
+      periode_actuelle: '2026',
+      total_membres: 3,
+      membres_a_jour: 1,
+      membres_en_attente: 2,
+      total_encaisse_periode: 5000,
+    });
+  });
+
+  it("n'attribue aucun membre 'à jour' quand aucune période active n'est configurée", async () => {
+    (Cooperatives as any).findOne.mockResolvedValue(fakeCoop({ frais_adhesion_periode_actuelle: undefined }));
+    (Hasmembers as any).findAll.mockResolvedValueOnce([{ toJSON: () => ({ TblEcomUserId: 10 }) }]);
+    (PaiementsAdhesion as any).findAll.mockResolvedValue([
+      { toJSON: () => ({ id: 1, TblEcomUserId: 10, periode: '2025', montant: 1000, createdAt: '2025-01-05' }) },
+    ]);
+
+    const req = { params: { idcooperative: '1' }, query: {} } as unknown as Request;
+    const res = mockRes();
+
+    await __controllerCooperatives.dashboard(req, res);
+
+    const body = (res.json as jest.Mock).mock.calls[0][0].data;
+    expect(body.kpis.adhesions.periode_actuelle).toBeNull();
+    expect(body.kpis.adhesions.membres_a_jour).toBe(0);
+    expect(body.kpis.adhesions.membres_en_attente).toBe(1);
+  });
+
+  it('agrège la commission coopérative et le net producteur snapshotés sur les commandes payées', async () => {
+    (Cooperatives as any).findOne.mockResolvedValue(fakeCoop({}));
+    (Commandes as any).findAll.mockResolvedValue([
+      { toJSON: () => ({ id: 1, state: 3, prix_total: 1000, currency: 'CDF', createdAt: '2026-01-01', taux_commission_applique: 10, montant_commission_cooperative: 100, montant_net_producteur: 900 }) },
+      { toJSON: () => ({ id: 2, state: 3, prix_total: 500, currency: 'CDF', createdAt: '2026-01-02', taux_commission_applique: 10, montant_commission_cooperative: 50, montant_net_producteur: 450 }) },
+      { toJSON: () => ({ id: 3, state: 3, prix_total: 200, currency: 'CDF', createdAt: '2020-01-01' }) }, // antérieure au snapshot - compte pour 0
+    ]);
+
+    const req = { params: { idcooperative: '1' }, query: {} } as unknown as Request;
+    const res = mockRes();
+
+    await __controllerCooperatives.dashboard(req, res);
+
+    const body = (res.json as jest.Mock).mock.calls[0][0].data;
+    expect(body.kpis.ventes.commission_cooperative).toEqual({ CDF: 150 });
+    expect(body.kpis.ventes.net_producteurs).toEqual({ CDF: 1350 });
   });
 });
 
@@ -634,5 +1029,196 @@ describe('controller.cooperatives.add - validation des moyens de paiement (super
     // Dépasse la validation moyens de paiement - atteint le flux d'upload
     // (mocké sans résolution), donc pas de 406.
     expect(res.status).not.toHaveBeenCalledWith(406);
+  });
+
+  it('rejette une coopérative formelle sans forme juridique', async () => {
+    const res = mockRes();
+    const mobileMoneyJson = JSON.stringify([{ operateur: 'M-Pesa', numero: '+243810000000', nom_compte: 'Coop B' }]);
+    await __controllerCooperatives.add(reqAvecFichiers({ isformel: '1', mobile_money: mobileMoneyJson }), res, (() => {}) as any);
+
+    expect(res.status).toHaveBeenCalledWith(406);
+    expect((Cooperatives as any).create).not.toHaveBeenCalled();
+  });
+
+  it('accepte une coopérative formelle avec une forme juridique valide (fichier justificatif fourni)', async () => {
+    const res = mockRes();
+    const mobileMoneyJson = JSON.stringify([{ operateur: 'M-Pesa', numero: '+243810000000', nom_compte: 'Coop B' }]);
+    const req = reqAvecFichiers({ isformel: '1', forme_juridique: 'gie', mobile_money: mobileMoneyJson });
+    (req.files as any).file = [{ mimetype: 'application/pdf' }];
+    (Services as any).uploadfile.mockResolvedValue({ code: 200, data: { filename: 'statuts.pdf', fullpath: 'as_docs/statuts.pdf' } });
+    await __controllerCooperatives.add(req, res, (() => {}) as any);
+
+    expect(res.status).not.toHaveBeenCalledWith(406);
+  });
+});
+
+describe('controller.cooperatives.update (statut formel/forme juridique)', () => {
+  it('rejette isformel=true sans forme_juridique', async () => {
+    const req = { params: { idcooperative: '1' }, body: { isformel: true } } as unknown as Request;
+    const res = mockRes();
+
+    await __controllerCooperatives.update(req, res);
+
+    expect(res.status).toHaveBeenCalledWith(406);
+    expect((Cooperatives as any).findOne).not.toHaveBeenCalled();
+  });
+
+  it('accepte isformel=true avec une forme_juridique valide', async () => {
+    const coop = fakeCoop({});
+    (Cooperatives as any).findOne.mockResolvedValue(coop);
+    const req = { params: { idcooperative: '1' }, body: { isformel: true, forme_juridique: 'societe' } } as unknown as Request;
+    const res = mockRes();
+
+    await __controllerCooperatives.update(req, res);
+    await new Promise(process.nextTick);
+
+    expect(coop.update).toHaveBeenCalledWith(expect.objectContaining({ isformel: true, forme_juridique: 'societe' }));
+    expect(res.status).toHaveBeenCalledWith(200);
+  });
+
+  it("ne re-valide pas forme_juridique si isformel n'est pas inclus dans cette requête", async () => {
+    const coop = fakeCoop({});
+    (Cooperatives as any).findOne.mockResolvedValue(coop);
+    const req = { params: { idcooperative: '1' }, body: { adresse: 'Nouvelle adresse' } } as unknown as Request;
+    const res = mockRes();
+
+    await __controllerCooperatives.update(req, res);
+    await new Promise(process.nextTick);
+
+    expect(res.status).toHaveBeenCalledWith(200);
+  });
+});
+
+describe('controller.cooperatives.ajouterDocument (ajout progressif, requireManagementRole + ownCooperativeParam)', () => {
+  function reqAvecFichier(body: Record<string, any>, files: any = { fichier: {} }) {
+    return { params: { idcooperative: '1' }, body, files, currentuser: { __id: 2 } } as unknown as Request;
+  }
+
+  it('rejette une categorie manquante', async () => {
+    const res = mockRes();
+    await __controllerCooperatives.ajouterDocument(reqAvecFichier({ type: 'obligatoire' }), res);
+
+    expect(res.status).toHaveBeenCalledWith(406);
+  });
+
+  it('404 si la coopérative est introuvable', async () => {
+    (Cooperatives as any).findOne.mockResolvedValue(null);
+    const res = mockRes();
+    await __controllerCooperatives.ajouterDocument(reqAvecFichier({ categorie: 'statuts' }), res);
+
+    expect(res.status).toHaveBeenCalledWith(404);
+  });
+
+  it('ajoute le document à la liste existante (ajout progressif, un à la fois)', async () => {
+    const coop = fakeCoop({ documents: [{ categorie: 'statuts', fichier: 'old.pdf' }] });
+    (Cooperatives as any).findOne.mockResolvedValue(coop);
+    (Services as any).uploadfile.mockResolvedValue({ code: 200, data: { filename: 'rccm.pdf', fullpath: 'as_docs/rccm.pdf' } });
+    const res = mockRes();
+
+    await __controllerCooperatives.ajouterDocument(reqAvecFichier({ categorie: 'rccm', type: 'obligatoire' }), res);
+
+    expect(coop.update).toHaveBeenCalledWith({
+      documents: [
+        { categorie: 'statuts', fichier: 'old.pdf' },
+        expect.objectContaining({ categorie: 'rccm', type: 'obligatoire', fichier: 'as_docs/rccm.pdf' }),
+      ],
+    });
+    expect(res.status).toHaveBeenCalledWith(200);
+  });
+
+  it("renvoie une erreur propre si l'upload échoue", async () => {
+    const coop = fakeCoop({ documents: [] });
+    (Cooperatives as any).findOne.mockResolvedValue(coop);
+    (Services as any).uploadfile.mockResolvedValue({ code: 500 });
+    const res = mockRes();
+
+    await __controllerCooperatives.ajouterDocument(reqAvecFichier({ categorie: 'statuts' }), res);
+
+    expect(res.status).toHaveBeenCalledWith(406);
+    expect(coop.update).not.toHaveBeenCalled();
+  });
+});
+
+describe('controller.cooperatives.syntheseFinanciere (POS - adhésions + commissions, lecture seule)', () => {
+  beforeEach(() => {
+    (Hasmembers as any).findAll.mockReset().mockResolvedValue([]);
+    (PaiementsAdhesion as any).findAll.mockReset().mockResolvedValue([]);
+    (Historiquesmembersstocks as any).findAll.mockReset().mockResolvedValue([]);
+    (Commandes as any).findAll.mockReset().mockResolvedValue([]);
+  });
+
+  it('404 si la coopérative est introuvable', async () => {
+    (Cooperatives as any).findOne.mockResolvedValue(null);
+    const req = { params: { idcooperative: '99' }, query: {} } as unknown as Request;
+    const res = mockRes();
+
+    await __controllerCooperatives.syntheseFinanciere(req, res);
+
+    expect(res.status).toHaveBeenCalledWith(404);
+  });
+
+  it('calcule membres à jour/en attente et le total encaissé pour la période active', async () => {
+    (Cooperatives as any).findOne.mockResolvedValue(fakeCoop({ frais_adhesion_periode_actuelle: '2026', frais_adhesion_montant: 5000 }));
+    (Hasmembers as any).findAll.mockResolvedValue([
+      { toJSON: () => ({ TblEcomUserId: 10 }) },
+      { toJSON: () => ({ TblEcomUserId: 20 }) },
+    ]);
+    (PaiementsAdhesion as any).findAll.mockResolvedValue([
+      { toJSON: () => ({ id: 1, TblEcomUserId: 10, montant: 5000, periode: '2026' }) },
+    ]);
+    const req = { params: { idcooperative: '1' }, query: {} } as unknown as Request;
+    const res = mockRes();
+
+    await __controllerCooperatives.syntheseFinanciere(req, res);
+
+    const body = (res.json as jest.Mock).mock.calls[0][0].data;
+    expect(body.adhesions).toEqual(expect.objectContaining({
+      tarif: 5000, total_membres: 2, membres_a_jour: 1, membres_en_attente: 1, total_encaisse: 5000,
+    }));
+  });
+
+  it('agrège les commissions coopérative/KivuGreen des approvisionnements filtrés par saison', async () => {
+    (Cooperatives as any).findOne.mockResolvedValue(fakeCoop({}));
+    (Historiquesmembersstocks as any).findAll.mockResolvedValue([
+      { toJSON: () => ({ id: 1, montant_commission_cooperative: 1000, montant_commission_kivugreen: 500, statut_validation_kivugreen: 'en_attente' }) },
+      { toJSON: () => ({ id: 2, montant_commission_cooperative: 2000, montant_commission_kivugreen: 800, statut_validation_kivugreen: 'payee' }) },
+    ]);
+    const req = { params: { idcooperative: '1' }, query: { campagne: 'A', annee: '2026' } } as unknown as Request;
+    const res = mockRes();
+
+    await __controllerCooperatives.syntheseFinanciere(req, res);
+
+    const call = (Historiquesmembersstocks as any).findAll.mock.calls[0][0];
+    expect(call.include[0].where).toEqual({ campagne: 'A', annee: 2026 });
+
+    const body = (res.json as jest.Mock).mock.calls[0][0].data;
+    expect(body.commissions_cooperative.cumul.approvisionnements).toBe(3000);
+    expect(body.commissions_kivugreen.cumul).toEqual({ en_attente: 500, validee: 0, payee: 800 });
+  });
+
+  it('agrège aussi la commission coopérative des ventes payées (hors saison, par date)', async () => {
+    (Cooperatives as any).findOne.mockResolvedValue(fakeCoop({}));
+    (Commandes as any).findAll.mockResolvedValue([
+      { toJSON: () => ({ id: 1, state: 3, montant_commission_cooperative: 400 }) },
+      { toJSON: () => ({ id: 2, state: 0, montant_commission_cooperative: 999 }) }, // non payée - exclue
+    ]);
+    const req = { params: { idcooperative: '1' }, query: {} } as unknown as Request;
+    const res = mockRes();
+
+    await __controllerCooperatives.syntheseFinanciere(req, res);
+
+    const body = (res.json as jest.Mock).mock.calls[0][0].data;
+    expect(body.commissions_cooperative.cumul.ventes).toBe(400);
+  });
+
+  it('erreur 500 propre si une requête échoue', async () => {
+    (Cooperatives as any).findOne.mockResolvedValue(fakeCoop({}));
+    (Historiquesmembersstocks as any).findAll.mockRejectedValue(new Error('DB down'));
+    const req = { params: { idcooperative: '1' }, query: {} } as unknown as Request;
+    const res = mockRes();
+
+    await __controllerCooperatives.syntheseFinanciere(req, res);
+
+    expect(res.status).toHaveBeenCalledWith(500);
   });
 });

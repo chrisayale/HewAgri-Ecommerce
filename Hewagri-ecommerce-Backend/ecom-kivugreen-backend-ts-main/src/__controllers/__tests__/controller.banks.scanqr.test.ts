@@ -1,0 +1,125 @@
+import { Request, Response } from 'express';
+
+jest.mock('../../__databases/connecte', () => ({
+  connect: { define: jest.fn(() => class {}) },
+}));
+
+function mockModel(methods: Record<string, any> = {}) {
+  class M { static belongsTo = jest.fn(); }
+  Object.assign(M, { findOne: jest.fn(), findAll: jest.fn(), ...methods });
+  return M;
+}
+
+jest.mock('../../__models/model.banks', () => ({ Banks: mockModel() }));
+jest.mock('../../__models', () => ({ Users: mockModel() }));
+jest.mock('../../__models/model.cooperatives', () => ({ Cooperatives: mockModel() }));
+jest.mock('../../__models/model.hasmembers', () => ({ Hasmembers: mockModel() }));
+jest.mock('../../__models/model.credits', () => ({ Credits: mockModel() }));
+jest.mock('../../__models/model.histories', () => ({ Historiquesmembersstocks: mockModel() }));
+jest.mock('../../__models/model.depensesproduction', () => ({ DepensesProduction: mockModel() }));
+jest.mock('../controller.cooperatives', () => ({
+  __controllerCooperatives: { dashboard: jest.fn((req: any, res: any) => res.status(200).json({ data: 'dashboard-delegue', idcooperative: req.params.idcooperative })) },
+}));
+
+import { __controllerBanks } from '../controller.banks';
+import { Banks } from '../../__models/model.banks';
+import { Users } from '../../__models';
+import { Cooperatives } from '../../__models/model.cooperatives';
+import { Hasmembers } from '../../__models/model.hasmembers';
+import { Credits } from '../../__models/model.credits';
+import { Historiquesmembersstocks } from '../../__models/model.histories';
+import { DepensesProduction } from '../../__models/model.depensesproduction';
+import { __controllerCooperatives } from '../controller.cooperatives';
+
+function mockRes(): Response {
+  const res: any = {};
+  res.setHeader = jest.fn().mockReturnValue(res);
+  res.status = jest.fn().mockReturnValue(res);
+  res.json = jest.fn().mockReturnValue(res);
+  return res as Response;
+}
+
+function instanceOf(Model: any, data: Record<string, any>) {
+  const row: any = new Model();
+  row.toJSON = () => data;
+  return row;
+}
+
+beforeEach(() => jest.clearAllMocks());
+
+describe('controller.banks.scanQr - contrôle d\'accès banque', () => {
+  it("403 si l'appelant n'est responsable d'aucune banque", async () => {
+    (Banks.findOne as jest.Mock).mockResolvedValue(null);
+    const req = { params: { code: 'ABC123' }, query: {}, currentuser: { __id: 1 } } as unknown as Request;
+    const res = mockRes();
+
+    await __controllerBanks.scanQr(req, res);
+
+    expect(res.status).toHaveBeenCalledWith(403);
+    expect(Cooperatives.findOne).not.toHaveBeenCalled();
+  });
+});
+
+describe('controller.banks.scanQr - carte coopérative', () => {
+  it('délègue à __controllerCooperatives.dashboard quand le code correspond à un num_enregistrement', async () => {
+    (Banks.findOne as jest.Mock).mockResolvedValue(instanceOf(Banks, { id: 9 }));
+    (Cooperatives.findOne as jest.Mock).mockResolvedValue(instanceOf(Cooperatives, { id: 42, num_enregistrement: '123456789012' }));
+
+    const req = { params: { code: '123456789012' }, query: {}, currentuser: { __id: 1 } } as unknown as Request;
+    const res = mockRes();
+
+    await __controllerBanks.scanQr(req, res);
+
+    expect(__controllerCooperatives.dashboard).toHaveBeenCalled();
+    expect((req.params as any).idcooperative).toBe('42');
+    expect(res.status).toHaveBeenCalledWith(200);
+    expect(Hasmembers.findOne).not.toHaveBeenCalled();
+  });
+});
+
+describe('controller.banks.scanQr - carte agriculteur (multi-coopératives)', () => {
+  it("retourne uniquement les coopératives dont l'agriculteur est membre, jamais une autre", async () => {
+    (Banks.findOne as jest.Mock).mockResolvedValue(instanceOf(Banks, { id: 9 }));
+    (Cooperatives.findOne as jest.Mock).mockResolvedValue(null);
+    (Hasmembers.findOne as jest.Mock).mockResolvedValue(instanceOf(Hasmembers, { TblEcomUserId: 77, carte: 'CARTE-77' }));
+    (Users.findOne as jest.Mock).mockResolvedValue(instanceOf(Users, { id: 77, nom: 'Mukeba', postnom: 'Jean', phone: '+243800000001' }));
+    (Hasmembers.findAll as jest.Mock).mockResolvedValue([
+      instanceOf(Hasmembers, { TblEcomCooperativeId: 5, statut: 'active', est_principale: true, is_payed: 1, date_adhesion: '2024-01-01' }),
+      instanceOf(Hasmembers, { TblEcomCooperativeId: 6, statut: 'active', est_principale: false, is_payed: 0, date_adhesion: '2025-01-01' }),
+    ]);
+    (Cooperatives.findAll as jest.Mock).mockResolvedValue([
+      instanceOf(Cooperatives, { id: 5, cooperative: 'Coop A', sigle: 'CA' }),
+      instanceOf(Cooperatives, { id: 6, cooperative: 'Coop B', sigle: 'CB' }),
+    ]);
+    (Credits.findAll as jest.Mock).mockResolvedValue([
+      instanceOf(Credits, { id: 1, id_cooperative: 5, montant: 1000, currency: 'CDF', status: 1, statut_remboursement: 'solde' }),
+    ]);
+    (Historiquesmembersstocks.findAll as jest.Mock).mockResolvedValue([]);
+    (DepensesProduction.findAll as jest.Mock).mockResolvedValue([]);
+
+    const req = { params: { code: 'CARTE-77' }, query: {}, currentuser: { __id: 1 } } as unknown as Request;
+    const res = mockRes();
+
+    await __controllerBanks.scanQr(req, res);
+
+    const payload = (res.json as jest.Mock).mock.calls[0][0].data;
+    expect(payload.type).toBe('agriculteur');
+    expect(payload.cooperatives).toHaveLength(2);
+    expect(payload.cooperatives.map((c: any) => c.cooperative.id).sort()).toEqual([5, 6]);
+    // Jamais une coopérative absente de ses adhésions (ex. id 7, non membre).
+    expect(payload.cooperatives.some((c: any) => c.cooperative.id === 7)).toBe(false);
+  });
+
+  it('404 si le code ne correspond ni à une coopérative ni à une carte membre', async () => {
+    (Banks.findOne as jest.Mock).mockResolvedValue(instanceOf(Banks, { id: 9 }));
+    (Cooperatives.findOne as jest.Mock).mockResolvedValue(null);
+    (Hasmembers.findOne as jest.Mock).mockResolvedValue(null);
+
+    const req = { params: { code: 'inconnu' }, query: {}, currentuser: { __id: 1 } } as unknown as Request;
+    const res = mockRes();
+
+    await __controllerBanks.scanQr(req, res);
+
+    expect(res.status).toHaveBeenCalledWith(404);
+  });
+});

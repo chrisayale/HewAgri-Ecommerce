@@ -32,6 +32,7 @@ jest.mock('../../__models/model.configs', () => ({ Configs: mockModel() }));
 jest.mock('../../__models/model.histories', () => ({ Historiquesmembersstocks: mockModel() }));
 jest.mock('../../__models/model.parcelles', () => ({ Parcelles: mockModel() }));
 jest.mock('../../__models/model.dossierscredit', () => ({ DossiersCredit: mockModel() }));
+jest.mock('../../__models/model.banks', () => ({ Banks: mockModel() }));
 jest.mock('../../__helpers/helper.kivugreenRapport', () => {
   const actual = jest.requireActual('../../__helpers/helper.kivugreenRapport');
   return { ...actual, genererDossier: jest.fn().mockResolvedValue({ reference: 'X', score: 1, classe: 'A', empreinte: 'Y', recommandation: {}, format: 'json', encodage: 'utf8', contenu: '{}' }) };
@@ -39,6 +40,7 @@ jest.mock('../../__helpers/helper.kivugreenRapport', () => {
 
 import { __routesCredits } from '../routes.credits';
 import { Hasmembers } from '../../__models/model.hasmembers';
+import { Credits } from '../../__models/model.credits';
 
 // Stub d'authentification : remplace accessValidator (déjà testé séparément
 // dans middleware.accessvalidator.test.ts) par un en-tête de test qui pose
@@ -131,6 +133,42 @@ describe('routes.credits.ts - câblage des endpoints de préparation bancaire', 
       // routes ci-dessus ne passerait, celle-ci doit répondre normalement
       // (200 avec {valide:false} par défaut faute de mock DossiersCredit).
       expect(res.status).toBe(200);
+    });
+  });
+
+  describe('GET /credits/list et /credits/bystatus/:status - isolation (listFilter, régression)', () => {
+    beforeEach(() => {
+      (Credits as any).belongsTo = jest.fn();
+      (Credits.findAll as jest.Mock).mockReset().mockResolvedValue([]);
+      (Credits as any).findAndCountAll = jest.fn().mockResolvedValue({ rows: [], count: 0 });
+    });
+
+    it("/list : un manager (rôle 3) ne voit QUE sa propre coopérative (req.cooperativeFilter appliqué)", async () => {
+      await request(buildApp())
+        .get('/credits/list')
+        .set('x-test-currentuser', asUser({ __id: 1, roles: [3], id_cooperative: 5 }));
+
+      const where = (Credits.findAll as jest.Mock).mock.calls[0][0].where;
+      expect(where.id_cooperative).toBe(5);
+    });
+
+    it('/list : le super_admin voit TOUTES les coopératives (pas de filtre)', async () => {
+      await request(buildApp())
+        .get('/credits/list')
+        .set('x-test-currentuser', asUser({ __id: 1, roles: [1] }));
+
+      const where = (Credits.findAll as jest.Mock).mock.calls[0][0].where;
+      expect(where.id_cooperative).toBeUndefined();
+    });
+
+    it("/bystatus/:status : scoping à la coopérative de l'appelant (rôle 3)", async () => {
+      await request(buildApp())
+        .get('/credits/bystatus/0')
+        .set('x-test-currentuser', asUser({ __id: 1, roles: [3], id_cooperative: 5 }));
+
+      const where = ((Credits as any).findAndCountAll as jest.Mock).mock.calls[0][0].where;
+      expect(where.id_cooperative).toBe(5);
+      expect(where.status).toBe('0');
     });
   });
 });

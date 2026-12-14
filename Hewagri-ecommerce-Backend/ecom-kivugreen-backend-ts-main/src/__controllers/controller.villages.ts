@@ -4,6 +4,7 @@ import { Responder } from "../__helpers/helper.responseserver";
 import { Villages } from "../__models/model.villages";
 import { NextFunction, Request, Response } from "express";
 import { Provinces } from "../__models/model.provinces";
+import { Groupements } from "../__models/model.groupements";
 
 export const __controllerVillages = {
     getvillagebyid: async (req: Request, res: Response, next: NextFunction) => {
@@ -61,5 +62,37 @@ export const __controllerVillages = {
                 return Responder(res, HttpStatusCode.Ok, { count, rows })
             })
             .catch(err => Responder(res, HttpStatusCode.InternalServerError, err))
+    },
+    listbygroupement: async (req: Request, res: Response, next: NextFunction) => {
+        const { idgroupement } = req.params
+        if (!idgroupement) return Responder(res, HttpStatusCode.NotAcceptable, "This request must have at least ! idgroupement")
+        Villages.findAndCountAll({
+            order: [
+                ['village', 'ASC']
+            ],
+            where: {
+                idgroupement: parseInt(idgroupement)
+            }
+        })
+            .then(({ count, rows }) => {
+                return Responder(res, HttpStatusCode.Ok, { count, rows })
+            })
+            .catch(err => Responder(res, HttpStatusCode.Conflict, err))
+    },
+    listbyprovince: async (req: Request, res: Response, next: NextFunction) => {
+        const { idprovince } = req.params
+        if (!idprovince) return Responder(res, HttpStatusCode.NotAcceptable, "This request must have at least ! idprovince")
+        Villages.findAndCountAll({
+            order: [
+                ['village', 'ASC']
+            ],
+            where: {
+                idprovince: parseInt(idprovince)
+            }
+        })
+            .then(({ count, rows }) => {
+                return Responder(res, HttpStatusCode.Ok, { count, rows })
+            })
+            .catch(err => Responder(res, HttpStatusCode.Conflict, err))
     },
 }

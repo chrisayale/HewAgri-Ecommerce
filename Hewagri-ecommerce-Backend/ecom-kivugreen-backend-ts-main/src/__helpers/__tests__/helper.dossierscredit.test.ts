@@ -1,4 +1,4 @@
-import { mapCreditsAnterieurs, determinerSaison, agregerSaisonsMembre, agregerSaisonsCooperative, calculerCompositionCooperative, calculerTauxRemboursementInterne, appliquerCompletion, verifierCompletudeGeneration } from '../helper.dossierscredit';
+import { mapCreditsAnterieurs, determinerSaison, agregerSaisonsMembre, agregerSaisonsCooperative, calculerCompositionCooperative, calculerTauxRemboursementInterne, appliquerCompletion, verifierCompletudeGeneration, calculerStatistiquesTelephone } from '../helper.dossierscredit';
 
 describe('mapCreditsAnterieurs (pont vers credits_anterieurs de kivugreen_rapport_credit)', () => {
   it('ignore les crédits non validés (status !== 1)', () => {
@@ -106,14 +106,50 @@ describe('agregerSaisonsMembre (jamais de montant fabriqué)', () => {
 });
 
 describe('calculerCompositionCooperative', () => {
-  it('compte les membres et les femmes (sexe === "F" exactement)', () => {
+  it('compte hommes/femmes et calcule leur % (sexe === "M"/"F" exactement)', () => {
     expect(calculerCompositionCooperative([{ sexe: 'F' }, { sexe: 'M' }, { sexe: 'F' }])).toEqual({
-      membres_actifs: 3, femmes: 2, pourcentage_femmes: 66.7,
+      membres_actifs: 3, hommes: 1, femmes: 2, non_renseigne: 0, pourcentage_hommes: 33.3, pourcentage_femmes: 66.7,
     });
   });
 
   it('renvoie null (pas 0) quand il n\'y a aucun membre', () => {
-    expect(calculerCompositionCooperative([])).toEqual({ membres_actifs: 0, femmes: 0, pourcentage_femmes: null });
+    expect(calculerCompositionCooperative([])).toEqual({
+      membres_actifs: 0, hommes: 0, femmes: 0, non_renseigne: 0, pourcentage_hommes: null, pourcentage_femmes: null,
+    });
+  });
+
+  it('isole les membres au genre non renseigné du dénominateur des pourcentages', () => {
+    // 2 renseignés (1H/1F) + 2 non renseignés (null, valeur inattendue) -
+    // le % doit rester 50/50 sur les seuls renseignés, pas 25/25 sur les 4.
+    expect(calculerCompositionCooperative([{ sexe: 'M' }, { sexe: 'F' }, { sexe: null }, { sexe: 'Autre' }])).toEqual({
+      membres_actifs: 4, hommes: 1, femmes: 1, non_renseigne: 2, pourcentage_hommes: 50, pourcentage_femmes: 50,
+    });
+  });
+
+  it('renvoie null quand aucun membre n\'a de genre renseigné', () => {
+    expect(calculerCompositionCooperative([{ sexe: null }, { sexe: undefined }])).toEqual({
+      membres_actifs: 2, hommes: 0, femmes: 0, non_renseigne: 2, pourcentage_hommes: null, pourcentage_femmes: null,
+    });
+  });
+});
+
+describe('calculerStatistiquesTelephone (membres sans téléphone personnel)', () => {
+  it('compte avec/sans téléphone et calcule leur %', () => {
+    expect(calculerStatistiquesTelephone([{ a_telephone: true }, { a_telephone: false }, { a_telephone: true }, { a_telephone: false }])).toEqual({
+      total: 4, avec_telephone: 2, sans_telephone: 2, pourcentage_avec_telephone: 50, pourcentage_sans_telephone: 50,
+    });
+  });
+
+  it('renvoie null quand il n\'y a aucun membre', () => {
+    expect(calculerStatistiquesTelephone([])).toEqual({
+      total: 0, avec_telephone: 0, sans_telephone: 0, pourcentage_avec_telephone: null, pourcentage_sans_telephone: null,
+    });
+  });
+
+  it('compte tout le monde "avec téléphone" par défaut (a_telephone non explicitement false)', () => {
+    expect(calculerStatistiquesTelephone([{}, { a_telephone: true }])).toEqual({
+      total: 2, avec_telephone: 2, sans_telephone: 0, pourcentage_avec_telephone: 100, pourcentage_sans_telephone: 0,
+    });
   });
 });
 

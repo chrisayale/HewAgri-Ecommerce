@@ -44,6 +44,53 @@ export const Users = connect.define<User>('__tbl_ecom_users', {
         type: DataTypes.INTEGER,
         allowNull: true,
     },
+    idpays: {
+        type: DataTypes.INTEGER,
+        allowNull: true,
+    },
+    idchefferie: {
+        type: DataTypes.INTEGER,
+        allowNull: true,
+    },
+    idgroupement: {
+        type: DataTypes.INTEGER,
+        allowNull: true,
+    },
+    // Coopérative principale (multi-appartenance) - fixée une seule fois à
+    // la première inscription (controller.users.ts register()), jamais
+    // réécrite par un rattachement secondaire (controller.members.ts
+    // attacher()). Pas de référence FK déclarée ici pour éviter un import
+    // circulaire avec model.cooperatives.ts (même convention qu'idprovince).
+    cooperative_principale_id: {
+        type: DataTypes.INTEGER,
+        allowNull: true,
+    },
+    // Agriculteur sans téléphone personnel (voir controller.users.ts
+    // register()) : son compte @kivugreen.cd reste son seul identifiant de
+    // connexion unique ; `phone` (ci-dessus) reste alors NULL - jamais
+    // rempli avec telephone_proche, qui peut être PARTAGÉ entre plusieurs
+    // membres d'une même famille et romprait l'unicité de `phone`.
+    a_telephone: {
+        type: DataTypes.BOOLEAN,
+        allowNull: false,
+        defaultValue: true
+    },
+    lien_proche: {
+        type: DataTypes.STRING,
+        allowNull: true,
+    },
+    lien_proche_autre: {
+        type: DataTypes.STRING,
+        allowNull: true,
+    },
+    nom_proche: {
+        type: DataTypes.STRING,
+        allowNull: true,
+    },
+    telephone_proche: {
+        type: DataTypes.STRING,
+        allowNull: true,
+    },
     hectare_cultive: {
         type: DataTypes.STRING,
         defaultValue: 0
@@ -69,6 +116,13 @@ export const Users = connect.define<User>('__tbl_ecom_users', {
         defaultValue: uuidv4()
     },
     password: DataTypes.STRING,
+    // Code PIN (4 chiffres) pour la connexion rapide par scan de carte membre
+    // (voir controller.users.ts definirpin()/loginparcarte()) - optionnel,
+    // distinct du mot de passe, jamais défini par défaut à l'inscription.
+    pin_hash: {
+        type: DataTypes.STRING,
+        allowNull: true,
+    },
 
     // === KYC Extended Fields ===
     // Civil status: celibataire, marie, divorce, veuf

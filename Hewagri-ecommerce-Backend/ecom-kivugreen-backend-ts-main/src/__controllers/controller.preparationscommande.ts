@@ -1,0 +1,272 @@
+import { Request, Response } from "express";
+import { PreparationsCommande } from "../__models/model.preparationscommande";
+import { Commandes } from "../__models/model.commandes";
+import { Configs } from "../__models/model.configs";
+import { Cooperatives } from "../__models/model.cooperatives";
+import { Transporteurs } from "../__models/model.transporteurs";
+import { HttpStatusCode } from "../__enums/enum.httpsstatuscode";
+import { Responder } from "../__helpers/helper.responseserver";
+import { Services } from "../__services/serives.all";
+import { log } from "console";
+import {
+    peutAccepterOuRefuser,
+    peutProposerPreparation,
+    peutValiderPreparation,
+    peutConfirmerPret,
+    peutPreparerTransfert,
+    peutDemarrerTransfert,
+    calculerRisquePenalite,
+    doitEnvoyerRappel,
+} from "../__helpers/helper.preparationcommande";
+
+/**
+ * Workflow de préparation/transfert d'une commande marketplace (POS côté
+ * coopérative, validation côté KivuGreen/Admin) - voir
+ * helper.preparationcommande.ts pour les transitions et
+ * model.preparationscommande.ts pour le schéma. Une ligne = une expédition
+ * (transaction, id_cooperative), jamais une ligne Commandes individuelle.
+ */
+
+function resoudreIdCooperativeAppelant(req: Request): number | undefined {
+    const { currentuser } = req as any;
+    const roles: number[] = currentuser?.roles || [];
+    if (roles.includes(1)) return parseInt(req.body.id_cooperative || req.query.id_cooperative as any) || currentuser?.id_cooperative;
+    return currentuser?.id_cooperative;
+}
+
+async function chargerAvecLignes(preparation: InstanceType<typeof PreparationsCommande>) {
+    const { transaction, id_cooperative } = preparation.toJSON() as any
+    const lignes = await Commandes.findAll({ where: { transaction, id_cooperative } })
+    return { ...preparation.toJSON() as any, lignes: lignes.map(l => l.toJSON()) }
+}
+
+export const __controllerPreparationsCommande = {
+    /** Liste POS (coopérative ACTIVE de l'appelant) - "notification" nouvelle commande = etape 'nouvelle'. */
+    list: async (req: Request, res: Response) => {
+        const { etape } = req.query as any
+        try {
+            const id_cooperative = resoudreIdCooperativeAppelant(req)
+            if (!id_cooperative) return Responder(res, HttpStatusCode.Forbidden, "Aucune coopérative associée à votre compte.")
+
+            const rows = await PreparationsCommande.findAll({
+                where: { id_cooperative, ...(etape ? { etape } : {}) },
+                order: [['id', 'DESC']],
+            })
+            const avecLignesEtRisque = await Promise.all(rows.map(async (r) => {
+                const data = await chargerAvecLignes(r)
+                return { ...data, risque_penalite: calculerRisquePenalite({ date_fin_preparation_proposee: data.date_fin_preparation_proposee, etape: data.etape }) }
+            }))
+            return Responder(res, HttpStatusCode.Ok, { count: avecLignesEtRisque.length, rows: avecLignesEtRisque })
+        } catch (error) {
+            log(error)
+            return Responder(res, HttpStatusCode.InternalServerError, error)
+        }
+    },
+
+    accepter: async (req: Request, res: Response) => {
+        const { id } = req.params as any
+        try {
+            const id_cooperative = resoudreIdCooperativeAppelant(req)
+            if (!id_cooperative) return Responder(res, HttpStatusCode.Forbidden, "Aucune coopérative associée à votre compte.")
+            const prepa = await PreparationsCommande.findOne({ where: { id: parseInt(id), id_cooperative } })
+            if (!prepa) return Responder(res, HttpStatusCode.NotFound, "Commande introuvable pour votre coopérative.")
+            const decision = peutAccepterOuRefuser({ etape: (prepa.toJSON() as any).etape })
+            if (!decision.autorise) return Responder(res, HttpStatusCode.NotAcceptable, decision.motif_rejet)
+            await prepa.update({ etape: 'acceptee' })
+            return Responder(res, HttpStatusCode.Ok, prepa)
+        } catch (error) {
+            return Responder(res, HttpStatusCode.InternalServerError, error)
+        }
+    },
+
+    /** Refus de la commande : motif obligatoire + pénalité (Configs.penalite_refus_commande). */
+    refuser: async (req: Request, res: Response) => {
+        const { id } = req.params as any
+        const { motif_refus } = req.body as any
+        if (!motif_refus) return Responder(res, HttpStatusCode.NotAcceptable, "Le motif de refus est requis.")
+        try {
+            const id_cooperative = resoudreIdCooperativeAppelant(req)
+            if (!id_cooperative) return Responder(res, HttpStatusCode.Forbidden, "Aucune coopérative associée à votre compte.")
+            const prepa = await PreparationsCommande.findOne({ where: { id: parseInt(id), id_cooperative } })
+            if (!prepa) return Responder(res, HttpStatusCode.NotFound, "Commande introuvable pour votre coopérative.")
+            const decision = peutAccepterOuRefuser({ etape: (prepa.toJSON() as any).etape })
+            if (!decision.autorise) return Responder(res, HttpStatusCode.NotAcceptable, decision.motif_rejet)
+
+            const config = await Configs.findOne({ order: [['id', 'DESC']] })
+            const penalite_appliquee = (config?.toJSON() as any)?.penalite_refus_commande ?? 10000
+
+            await prepa.update({ etape: 'refusee', motif_refus, penalite_appliquee })
+            return Responder(res, HttpStatusCode.Ok, prepa)
+        } catch (error) {
+            return Responder(res, HttpStatusCode.InternalServerError, error)
+        }
+    },
+
+    /** POS propose un créneau de fin de préparation (jour+heure) - soumis à validation KivuGreen/Admin. */
+    proposerPreparation: async (req: Request, res: Response) => {
+        const { id } = req.params as any
+        const { date_fin_preparation_proposee } = req.body as any
+        if (!date_fin_preparation_proposee) return Responder(res, HttpStatusCode.NotAcceptable, "La date/heure de fin de préparation est requise.")
+        try {
+            const id_cooperative = resoudreIdCooperativeAppelant(req)
+            if (!id_cooperative) return Responder(res, HttpStatusCode.Forbidden, "Aucune coopérative associée à votre compte.")
+            const prepa = await PreparationsCommande.findOne({ where: { id: parseInt(id), id_cooperative } })
+            if (!prepa) return Responder(res, HttpStatusCode.NotFound, "Commande introuvable pour votre coopérative.")
+            const decision = peutProposerPreparation({ etape: (prepa.toJSON() as any).etape })
+            if (!decision.autorise) return Responder(res, HttpStatusCode.NotAcceptable, decision.motif_rejet)
+
+            await prepa.update({
+                date_fin_preparation_proposee: new Date(date_fin_preparation_proposee),
+                statut_validation_preparation: 'en_attente',
+                motif_refus_preparation: null,
+                dernier_rappel_le: null,
+            })
+            return Responder(res, HttpStatusCode.Ok, prepa)
+        } catch (error) {
+            return Responder(res, HttpStatusCode.InternalServerError, error)
+        }
+    },
+
+    /** KivuGreen/Admin valide le créneau proposé. */
+    validerPreparation: async (req: Request, res: Response) => {
+        const { id } = req.params as any
+        try {
+            const prepa = await PreparationsCommande.findOne({ where: { id: parseInt(id) } })
+            if (!prepa) return Responder(res, HttpStatusCode.NotFound, "Préparation introuvable.")
+            const { date_fin_preparation_proposee, statut_validation_preparation } = prepa.toJSON() as any
+            const decision = peutValiderPreparation({ date_fin_preparation_proposee, statut_validation_preparation })
+            if (!decision.autorise) return Responder(res, HttpStatusCode.NotAcceptable, decision.motif_rejet)
+            await prepa.update({ statut_validation_preparation: 'validee', motif_refus_preparation: null })
+            return Responder(res, HttpStatusCode.Ok, prepa)
+        } catch (error) {
+            return Responder(res, HttpStatusCode.InternalServerError, error)
+        }
+    },
+
+    /** KivuGreen/Admin refuse le créneau proposé (motif obligatoire) - la coopérative doit reproposer. */
+    refuserPreparation: async (req: Request, res: Response) => {
+        const { id } = req.params as any
+        const { motif_refus_preparation } = req.body as any
+        if (!motif_refus_preparation) return Responder(res, HttpStatusCode.NotAcceptable, "Le motif de refus du créneau est requis.")
+        try {
+            const prepa = await PreparationsCommande.findOne({ where: { id: parseInt(id) } })
+            if (!prepa) return Responder(res, HttpStatusCode.NotFound, "Préparation introuvable.")
+            const { date_fin_preparation_proposee, statut_validation_preparation } = prepa.toJSON() as any
+            const decision = peutValiderPreparation({ date_fin_preparation_proposee, statut_validation_preparation })
+            if (!decision.autorise) return Responder(res, HttpStatusCode.NotAcceptable, decision.motif_rejet)
+            await prepa.update({ statut_validation_preparation: 'refusee', motif_refus_preparation })
+            return Responder(res, HttpStatusCode.Ok, prepa)
+        } catch (error) {
+            return Responder(res, HttpStatusCode.InternalServerError, error)
+        }
+    },
+
+    /** Liste Admin/KivuGreen des créneaux en attente de validation, toutes coopératives confondues. */
+    listPourAdmin: async (req: Request, res: Response) => {
+        try {
+            const rows = await PreparationsCommande.findAll({ where: { statut_validation_preparation: 'en_attente' }, order: [['id', 'ASC']] })
+            return Responder(res, HttpStatusCode.Ok, { count: rows.length, rows: rows.map(r => r.toJSON()) })
+        } catch (error) {
+            return Responder(res, HttpStatusCode.InternalServerError, error)
+        }
+    },
+
+    /** POS confirme que tout est prêt (créneau déjà validé) -> passage au transfert. */
+    confirmerPret: async (req: Request, res: Response) => {
+        const { id } = req.params as any
+        try {
+            const id_cooperative = resoudreIdCooperativeAppelant(req)
+            if (!id_cooperative) return Responder(res, HttpStatusCode.Forbidden, "Aucune coopérative associée à votre compte.")
+            const prepa = await PreparationsCommande.findOne({ where: { id: parseInt(id), id_cooperative } })
+            if (!prepa) return Responder(res, HttpStatusCode.NotFound, "Commande introuvable pour votre coopérative.")
+            const { etape, statut_validation_preparation } = prepa.toJSON() as any
+            const decision = peutConfirmerPret({ etape, statut_validation_preparation })
+            if (!decision.autorise) return Responder(res, HttpStatusCode.NotAcceptable, decision.motif_rejet)
+            await prepa.update({ etape: 'prete_transfert' })
+            return Responder(res, HttpStatusCode.Ok, prepa)
+        } catch (error) {
+            return Responder(res, HttpStatusCode.InternalServerError, error)
+        }
+    },
+
+    /** Saisie chauffeur + plaque (+ transporteur partenaire optionnel) pour le transfert. */
+    preparerTransfert: async (req: Request, res: Response) => {
+        const { id } = req.params as any
+        const { chauffeur_nom, vehicule_plaque, id_transporteur } = req.body as any
+        if (!chauffeur_nom || !vehicule_plaque) return Responder(res, HttpStatusCode.NotAcceptable, "Le chauffeur et la plaque du véhicule sont requis.")
+        try {
+            const id_cooperative = resoudreIdCooperativeAppelant(req)
+            if (!id_cooperative) return Responder(res, HttpStatusCode.Forbidden, "Aucune coopérative associée à votre compte.")
+            const prepa = await PreparationsCommande.findOne({ where: { id: parseInt(id), id_cooperative } })
+            if (!prepa) return Responder(res, HttpStatusCode.NotFound, "Commande introuvable pour votre coopérative.")
+            const decision = peutPreparerTransfert({ etape: (prepa.toJSON() as any).etape })
+            if (!decision.autorise) return Responder(res, HttpStatusCode.NotAcceptable, decision.motif_rejet)
+
+            if (id_transporteur) {
+                const transporteur = await Transporteurs.findOne({ where: { id: id_transporteur, statut: 'active' } })
+                if (!transporteur) return Responder(res, HttpStatusCode.NotAcceptable, "Transporteur partenaire introuvable ou inactif.")
+            }
+
+            await prepa.update({ chauffeur_nom, vehicule_plaque, id_transporteur: id_transporteur || null, etape: 'transfert_prepare' })
+            return Responder(res, HttpStatusCode.Ok, prepa)
+        } catch (error) {
+            return Responder(res, HttpStatusCode.InternalServerError, error)
+        }
+    },
+
+    /** Bouton "Départ" : horodate le départ, marchandise en route vers KivuGreen. */
+    demarrerDepart: async (req: Request, res: Response) => {
+        const { id } = req.params as any
+        try {
+            const id_cooperative = resoudreIdCooperativeAppelant(req)
+            if (!id_cooperative) return Responder(res, HttpStatusCode.Forbidden, "Aucune coopérative associée à votre compte.")
+            const prepa = await PreparationsCommande.findOne({ where: { id: parseInt(id), id_cooperative } })
+            if (!prepa) return Responder(res, HttpStatusCode.NotFound, "Commande introuvable pour votre coopérative.")
+            const { etape, chauffeur_nom, vehicule_plaque } = prepa.toJSON() as any
+            const decision = peutDemarrerTransfert({ etape, chauffeur_nom, vehicule_plaque })
+            if (!decision.autorise) return Responder(res, HttpStatusCode.NotAcceptable, decision.motif_rejet)
+            await prepa.update({ etape: 'en_route', date_depart: new Date() })
+            return Responder(res, HttpStatusCode.Ok, prepa)
+        } catch (error) {
+            return Responder(res, HttpStatusCode.InternalServerError, error)
+        }
+    },
+
+    /**
+     * Rappels "quasi quotidiens" - appelé par le POS (ex. à l'ouverture de
+     * l'écran) : renvoie les expéditions de SA coopérative nécessitant un
+     * rappel maintenant, envoie un SMS et horodate dernier_rappel_le (au
+     * plus un par 24h glissantes, voir helper.preparationcommande.ts).
+     */
+    rappels: async (req: Request, res: Response) => {
+        try {
+            const id_cooperative = resoudreIdCooperativeAppelant(req)
+            if (!id_cooperative) return Responder(res, HttpStatusCode.Forbidden, "Aucune coopérative associée à votre compte.")
+            const rows = await PreparationsCommande.findAll({ where: { id_cooperative, etape: 'acceptee' } })
+            const relances = []
+            for (const r of rows) {
+                const data = r.toJSON() as any
+                if (doitEnvoyerRappel({ date_fin_preparation_proposee: data.date_fin_preparation_proposee, dernier_rappel_le: data.dernier_rappel_le, etape: data.etape })) {
+                    await r.update({ dernier_rappel_le: new Date() })
+                    const risque_penalite = calculerRisquePenalite({ date_fin_preparation_proposee: data.date_fin_preparation_proposee, etape: data.etape })
+                    const coop = await Cooperatives.findOne({ where: { id: id_cooperative }, attributes: ['phone', 'cooperative'] })
+                    const { phone, cooperative } = (coop?.toJSON() as any) || {}
+                    if (phone) {
+                        Services.onSendSMS({
+                            is_flash: false,
+                            to: phone,
+                            content: risque_penalite
+                                ? `Bonjour ${cooperative}, le créneau de préparation de la commande ${data.transaction} est dépassé sans confirmation. Risque de pénalité, veuillez confirmer rapidement.`
+                                : `Bonjour ${cooperative}, rappel : confirmez la préparation de la commande ${data.transaction} avant l'échéance prévue.`,
+                        }).then(() => { }).catch((err: any) => log(err))
+                    }
+                    relances.push({ id: data.id, transaction: data.transaction, risque_penalite })
+                }
+            }
+            return Responder(res, HttpStatusCode.Ok, { count: relances.length, rows: relances })
+        } catch (error) {
+            log(error)
+            return Responder(res, HttpStatusCode.InternalServerError, error)
+        }
+    },
+}

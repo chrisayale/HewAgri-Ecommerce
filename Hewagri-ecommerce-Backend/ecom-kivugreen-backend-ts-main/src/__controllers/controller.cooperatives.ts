@@ -22,7 +22,13 @@ import { Historiquesmembersstocks } from "../__models/model.histories"
 import { Stocks } from "../__models/model.stocks"
 import { DossiersCredit } from "../__models/model.dossierscredit"
 import { statusCommandes } from "../__enums/enum.statecommande"
-import { calculerCompositionCooperative, calculerTauxRemboursementInterne } from "../__helpers/helper.dossierscredit"
+import { calculerCompositionCooperative, calculerTauxRemboursementInterne, calculerStatistiquesTelephone } from "../__helpers/helper.dossierscredit"
+import { calculerIndiceDigitalisation } from "../__helpers/helper.digitalisation"
+import { calculerIndiceFormalisation, validerFormalisation, validerNouveauDocument } from "../__helpers/helper.formalisation"
+import { PaiementsAdhesion } from "../__models/model.paiementsadhesion"
+import { Produits } from "../__models/model.produits"
+import { Configs } from "../__models/model.configs"
+import { determinerStatutCarte, calculerPrixCarteDevise } from "../__helpers/helper.cartemembre"
 
 const { POS_WEB_BASE_URL } = process.env
 
@@ -107,6 +113,30 @@ function validerParcellesCommunautaires(a_parcelles: any, parcelles: any): strin
     return null
 }
 
+// Frais d'adhésion (montant, périodicité, période active/datée) et taux de
+// commission prélevé par la coopérative sur chaque vente - voir
+// model.cooperatives.ts et PaiementsAdhesion (suivi des paiements).
+const PERIODICITES_ADHESION = ['unique', 'mensuelle', 'saisonniere', 'annuelle', 'datee']
+
+function validerConfigFinanciere(body: any): string | null {
+    if (body.frais_adhesion_montant !== undefined && !(parseFloat(body.frais_adhesion_montant) >= 0)) {
+        return "`frais_adhesion_montant` doit être un nombre supérieur ou égal à 0 !"
+    }
+    if (body.frais_adhesion_periodicite !== undefined && !PERIODICITES_ADHESION.includes(body.frais_adhesion_periodicite)) {
+        return `\`frais_adhesion_periodicite\` doit être l'une de : ${PERIODICITES_ADHESION.join(', ')} !`
+    }
+    if (body.taux_commission_vente !== undefined) {
+        const taux = parseFloat(body.taux_commission_vente)
+        if (isNaN(taux) || taux < 0 || taux > 100) return "`taux_commission_vente` doit être compris entre 0 et 100 !"
+    }
+    if (body.frais_adhesion_periode_debut && body.frais_adhesion_periode_fin) {
+        if (new Date(body.frais_adhesion_periode_debut) > new Date(body.frais_adhesion_periode_fin)) {
+            return "`frais_adhesion_periode_debut` doit être antérieure ou égale à `frais_adhesion_periode_fin` !"
+        }
+    }
+    return null
+}
+
 export const __controllerCooperatives = {
 
     // `?statut=en_attente` permet à l'admin de lister uniquement les
@@ -150,47 +180,67 @@ export const __controllerCooperatives = {
             Cooperatives.belongsTo(Provinces, { foreignKey: "id_province" });
             Cooperatives.belongsTo(Territoires, { foreignKey: "id_territoire" });
 
-            Cooperatives.findOne({
-                where: {
-                    id: idcooperative
-                },
-                include: [
-                    {
-                        model: Provinces,
-                        required: false,
-                        // attributes: ['id', 'nom', 'postnom', 'prenom', 'phone', 'email']
+            // Profil coopérative unifié (POS mobile/Admin/E-commerce consomment
+            // tous ce même endpoint) : digitalisation + composition genre
+            // calculées ICI, une seule fois - voir helper.digitalisation.ts.
+            const [row, nbApprovisionnements, nbCommandes] = await Promise.all([
+                Cooperatives.findOne({
+                    where: {
+                        id: idcooperative
                     },
-                    {
-                        model: Territoires,
-                        required: false,
-                        // attributes: ['id', 'nom', 'postnom', 'prenom', 'phone', 'email']
-                    },
-                    {
-                        model: Users,
-                        required: false,
-                        attributes: ['id', 'nom', 'postnom', 'prenom', 'phone', 'email']
-                    }
-                ]
-            })
-                .then((row) => {
-                    if (row instanceof Cooperatives) {
-                        const coop = row.toJSON() as any
-                        // Progression de digitalisation : membres réellement
-                        // enregistrés (Hasmembers, via l'include Users
-                        // ci-dessus) vs effectif déclaré par la coopérative.
-                        // null si l'effectif n'a pas été déclaré (jamais 0/0).
-                        const membres_digitalises = Array.isArray(coop.__tbl_ecom_users) ? coop.__tbl_ecom_users.length : 0
-                        const taux_digitalisation_membres = coop.nombre_membres_declares
-                            ? Math.round((membres_digitalises / coop.nombre_membres_declares) * 100)
-                            : null
-                        return Responder(res, HttpStatusCode.Ok, { ...coop, membres_digitalises, taux_digitalisation_membres })
-                    } else {
-                        return Responder(res, HttpStatusCode.NotFound, row)
-                    }
+                    include: [
+                        {
+                            model: Provinces,
+                            required: false,
+                        },
+                        {
+                            model: Territoires,
+                            required: false,
+                        },
+                        {
+                            model: Users,
+                            required: false,
+                            attributes: ['id', 'nom', 'postnom', 'prenom', 'phone', 'email', 'sexe', 'a_telephone', 'lien_proche', 'lien_proche_autre', 'nom_proche', 'telephone_proche']
+                        }
+                    ]
+                }),
+                Stocks.count({ where: { id_cooperative: idcooperative } }),
+                Commandes.count({ where: { id_cooperative: idcooperative } }),
+            ])
+
+            if (row instanceof Cooperatives) {
+                const coop = row.toJSON() as any
+                const membresRows = Array.isArray(coop.__tbl_ecom_users) ? coop.__tbl_ecom_users : []
+                const composition = calculerCompositionCooperative(membresRows)
+                const statistiques_telephone = calculerStatistiquesTelephone(membresRows)
+                const digitalisation = calculerIndiceDigitalisation({
+                    membres_declares: coop.nombre_membres_declares,
+                    membres_reels: composition.membres_actifs,
+                    profil: coop,
+                    a_approvisionnements: nbApprovisionnements > 0,
+                    a_commandes: nbCommandes > 0,
                 })
-                .catch(err => {
-                    return Responder(res, HttpStatusCode.Conflict, err)
+                const formalisation = calculerIndiceFormalisation({
+                    isformel: coop.isformel,
+                    forme_juridique: coop.forme_juridique,
+                    documents: coop.documents,
+                    comptes_bancaires: coop.comptes_bancaires,
+                    compte_mobile_money_business: coop.compte_mobile_money_business,
                 })
+                return Responder(res, HttpStatusCode.Ok, {
+                    ...coop,
+                    membres_digitalises: composition.membres_actifs,
+                    composition_genre: composition,
+                    statistiques_telephone,
+                    // Champ historique conservé (score global), désormais la
+                    // formule pondérée 60/20/20 plutôt que le simple ratio.
+                    taux_digitalisation_membres: digitalisation.score_total,
+                    digitalisation,
+                    formalisation,
+                })
+            } else {
+                return Responder(res, HttpStatusCode.NotFound, row)
+            }
         } catch (error) {
             return Responder(res, HttpStatusCode.InternalServerError, error)
         }
@@ -225,7 +275,7 @@ export const __controllerCooperatives = {
                 }
             }
 
-            const [hasmembersRows, commandesRows, approRows, stocksRows, creditsCoopRows, creditsMembreRows, dernierDossier] = await Promise.all([
+            const [hasmembersRows, commandesRows, approRows, stocksRows, creditsCoopRows, creditsMembreRows, dernierDossier, paiementsAdhesionRows] = await Promise.all([
                 Hasmembers.findAll({ where: { TblEcomCooperativeId: idcooperative } }),
                 Commandes.findAll({ where: { id_cooperative: idcooperative, ...whereDate } }),
                 Historiquesmembersstocks.findAll({ where: { TblEcomCooperativeId: idcooperative, ...whereDate } }),
@@ -233,14 +283,29 @@ export const __controllerCooperatives = {
                 Credits.findAll({ where: { id_cooperative: idcooperative, type_credit: 'cooperative', ...whereDate }, order: [['id', 'DESC']] }),
                 Credits.findAll({ where: { id_cooperative: idcooperative, type_credit: 'member', ...whereDate }, order: [['id', 'DESC']] }),
                 DossiersCredit.findOne({ where: { id_cooperative: idcooperative, type: 'cooperative' }, order: [['id', 'DESC']] }),
+                PaiementsAdhesion.findAll({ where: { TblEcomCooperativeId: idcooperative } }),
             ])
 
             const userIds = hasmembersRows.map(h => (h.toJSON() as any).TblEcomUserId).filter(Boolean)
-            const usersRows = userIds.length ? await Users.findAll({ where: { id: userIds }, attributes: ['id', 'sexe'] }) : []
-            const composition = calculerCompositionCooperative(usersRows.map(u => u.toJSON() as any))
-            const taux_digitalisation_membres = c.nombre_membres_declares
-                ? Math.round((composition.membres_actifs / c.nombre_membres_declares) * 100)
-                : null
+            const usersRows = userIds.length ? await Users.findAll({ where: { id: userIds }, attributes: ['id', 'sexe', 'a_telephone'] }) : []
+            const usersJson = usersRows.map(u => u.toJSON() as any)
+            const composition = calculerCompositionCooperative(usersJson)
+            const statistiques_telephone = calculerStatistiquesTelephone(usersJson)
+            const digitalisation = calculerIndiceDigitalisation({
+                membres_declares: c.nombre_membres_declares,
+                membres_reels: composition.membres_actifs,
+                profil: c,
+                a_approvisionnements: approRows.length > 0,
+                a_commandes: commandesRows.length > 0,
+            })
+            const taux_digitalisation_membres = digitalisation.score_total
+            const formalisation = calculerIndiceFormalisation({
+                isformel: c.isformel,
+                forme_juridique: c.forme_juridique,
+                documents: c.documents,
+                comptes_bancaires: c.comptes_bancaires,
+                compte_mobile_money_business: c.compte_mobile_money_business,
+            })
 
             const commandesJson = commandesRows.map(r => r.toJSON() as any)
             const commandesPayees = commandesJson.filter(cmd => cmd.state === statusCommandes['payed'])
@@ -249,26 +314,60 @@ export const __controllerCooperatives = {
             const taux_remboursement_interne_pct = calculerTauxRemboursementInterne(creditsMembreJson)
             const dossierJson = dernierDossier ? (dernierDossier.toJSON() as any) : null
 
+            // Frais d'adhésion : "à jour" = au moins un paiement enregistré
+            // pour la période active déclarée (frais_adhesion_periode_actuelle).
+            // Sans période active configurée, le suivi reste vide (rien à
+            // comparer) plutôt que de deviner une période.
+            const paiementsAdhesionJson = paiementsAdhesionRows.map(r => r.toJSON() as any)
+            const periodeActuelle = c.frais_adhesion_periode_actuelle
+            const paiementsPeriodeActuelle = periodeActuelle ? paiementsAdhesionJson.filter(p => p.periode === periodeActuelle) : []
+            const membresAJourIds = new Set(paiementsPeriodeActuelle.map(p => p.TblEcomUserId))
+            const totalMembres = hasmembersRows.length
+            const membresAJour = periodeActuelle ? hasmembersRows.filter(h => membresAJourIds.has((h.toJSON() as any).TblEcomUserId)).length : 0
+            const total_encaisse_periode = paiementsPeriodeActuelle.reduce((s, p) => s + (p.montant || 0), 0)
+
+            // Commission coopérative : montants snapshotés sur chaque Commandes
+            // payée (voir Services.placecommande) - jamais recalculés après coup.
+            // Les commandes antérieures à l'ajout de ce champ (NULL) comptent
+            // pour 0 dans l'agrégat plutôt que de fausser la somme (NaN).
+            const avecMontantPar0SiAbsent = (col: string) => commandesPayees.map(c => ({ ...c, [col]: c[col] || 0 }))
+            const commission_cooperative = calcPriceAsSomme({ array: avecMontantPar0SiAbsent('montant_commission_cooperative'), column: 'montant_commission_cooperative' })
+            const net_producteurs = calcPriceAsSomme({ array: avecMontantPar0SiAbsent('montant_net_producteur'), column: 'montant_net_producteur' })
+
             const activites_recentes = [
                 ...commandesJson.map(d => ({ type: 'commande', date: d.createdAt, reference: d.transaction, libelle: `Commande #${d.id} - ${d.prix_total ?? 0} ${d.currency ?? ''}`.trim(), statut: d.state })),
                 ...creditsCoopJson.map(d => ({ type: 'credit_cooperative', date: d.date_validation || d.createdAt, reference: `#${d.id}`, libelle: `Crédit coopérative - ${d.montant ?? 0} ${d.currency ?? ''}`.trim(), statut: d.statut_remboursement })),
                 ...creditsMembreJson.map(d => ({ type: 'credit_membre', date: d.date_validation || d.createdAt, reference: `#${d.id}`, libelle: `Crédit membre - ${d.montant ?? 0} ${d.currency ?? ''}`.trim(), statut: d.statut_remboursement })),
                 ...(dossierJson ? [{ type: 'dossier_credit', date: dossierJson.createdAt, reference: dossierJson.reference, libelle: `Dossier de crédit généré (score ${dossierJson.score ?? '-'}/100, classe ${dossierJson.classe ?? '-'})`, statut: dossierJson.classe }] : []),
+                ...paiementsAdhesionJson.map(d => ({ type: 'paiement_adhesion', date: d.createdAt, reference: `#${d.id}`, libelle: `Paiement adhésion (${d.periode}) - ${d.montant ?? 0}`, statut: d.periode })),
             ]
                 .filter(a => a.date)
                 .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime())
                 .slice(0, 20)
 
             return Responder(res, HttpStatusCode.Ok, {
-                profil: { ...c, membres_digitalises: composition.membres_actifs, taux_digitalisation_membres },
+                profil: { ...c, membres_digitalises: composition.membres_actifs, taux_digitalisation_membres, digitalisation, formalisation },
                 membres: composition,
+                statistiques_telephone,
                 kpis: {
-                    ventes: { count: commandesPayees.length, valorisation: calcPriceAsSomme({ array: commandesPayees, column: 'prix_total' }) },
+                    ventes: {
+                        count: commandesPayees.length,
+                        valorisation: calcPriceAsSomme({ array: commandesPayees, column: 'prix_total' }),
+                        commission_cooperative,
+                        net_producteurs,
+                    },
                     approvisionnements: { count: approRows.length, quantite_totale: approRows.reduce((s, r) => s + ((r.toJSON() as any).qte || 0), 0) },
                     stocks: { count: stocksRows.length },
                     credits: {
                         cooperative: { count: creditsCoopJson.length },
                         membre: { count: creditsMembreJson.length, taux_remboursement_interne_pct },
+                    },
+                    adhesions: {
+                        periode_actuelle: periodeActuelle || null,
+                        total_membres: totalMembres,
+                        membres_a_jour: membresAJour,
+                        membres_en_attente: periodeActuelle ? totalMembres - membresAJour : totalMembres,
+                        total_encaisse_periode,
                     },
                 },
                 dossier_credit: dossierJson ? { reference: dossierJson.reference, score: dossierJson.score, classe: dossierJson.classe, date: dossierJson.createdAt } : null,
@@ -299,6 +398,8 @@ export const __controllerCooperatives = {
             || validerComiteGestion(comite_gestion)
             || validerCulturesCultivees(cultures_cultivees)
             || validerParcellesCommunautaires(req.body.a_parcelles_communautaires, parcelles_communautaires)
+            || validerConfigFinanciere(req.body)
+            || validerFormalisation(isformel, req.body.forme_juridique)
         if (erreurValidation) return Responder(res, HttpStatusCode.NotAcceptable, erreurValidation)
 
         let payload = { ...req.body }
@@ -309,6 +410,12 @@ export const __controllerCooperatives = {
         payload.cultures_cultivees = cultures_cultivees ?? []
         payload.a_parcelles_communautaires = req.body.a_parcelles_communautaires === true || req.body.a_parcelles_communautaires === 'true' || req.body.a_parcelles_communautaires === '1'
         payload.parcelles_communautaires = payload.a_parcelles_communautaires ? parcelles_communautaires : []
+        if (payload.frais_adhesion_montant !== undefined) payload.frais_adhesion_montant = parseFloat(payload.frais_adhesion_montant)
+        if (payload.taux_commission_vente !== undefined) payload.taux_commission_vente = parseFloat(payload.taux_commission_vente)
+        // Documents ajoutés progressivement (voir ajouterDocument()) - jamais
+        // directement ici, toujours [] à la création.
+        payload.documents = []
+        payload.compte_mobile_money_business = req.body.compte_mobile_money_business === true || req.body.compte_mobile_money_business === 'true' || req.body.compte_mobile_money_business === '1'
         // Création directe par le super_admin (voir superAdminOnly sur cette
         // route) : la coopérative est active immédiatement, contrairement à
         // demande() qui crée toujours une ligne 'en_attente'.
@@ -516,8 +623,18 @@ export const __controllerCooperatives = {
         const { idcooperative } = req.params
         if (!idcooperative) return Responder(res, HttpStatusCode.NotAcceptable, "This request must have at least idccoperative !")
         if (Object.keys(req.body).length <= 0) return Responder(res, HttpStatusCode.NotAcceptable, "The body should not be empty !");
-        const { id_territoire, id_province, coordonnees_gps, adresse, phone, email, num_enregistrement, isformel, sigle, cooperative, id_adjoint, id_responsable, description, id_category, date_creation, nombre_membres_declares, pin } = req.body as any
+        const { id_territoire, id_province, coordonnees_gps, adresse, phone, email, num_enregistrement, isformel, forme_juridique, compte_mobile_money_business, sigle, cooperative, id_adjoint, id_responsable, description, id_category, date_creation, nombre_membres_declares, pin,
+            frais_adhesion_montant, frais_adhesion_periodicite, frais_adhesion_periode_actuelle, frais_adhesion_periode_debut, frais_adhesion_periode_fin, taux_commission_vente } = req.body as any
         if (pin !== undefined && !isValidPin4(pin)) return Responder(res, HttpStatusCode.NotAcceptable, "Le code PIN doit comporter exactement 4 chiffres !")
+        const erreurConfigFinanciere = validerConfigFinanciere(req.body)
+        if (erreurConfigFinanciere) return Responder(res, HttpStatusCode.NotAcceptable, erreurConfigFinanciere)
+        // Validé seulement si `isformel` est explicitement inclus dans CETTE
+        // requête (mise à jour partielle - ne force pas la ressaisie de
+        // forme_juridique si seul un autre champ est modifié).
+        if (isformel !== undefined) {
+            const erreurFormalisation = validerFormalisation(isformel, forme_juridique)
+            if (erreurFormalisation) return Responder(res, HttpStatusCode.NotAcceptable, erreurFormalisation)
+        }
         try {
             const coop = await Cooperatives.findOne({ where: { id: idcooperative } })
             if (!(coop instanceof Cooperatives)) {
@@ -533,6 +650,10 @@ export const __controllerCooperatives = {
                 email,
                 num_enregistrement,
                 isformel,
+                forme_juridique,
+                compte_mobile_money_business: compte_mobile_money_business !== undefined
+                    ? (compte_mobile_money_business === true || compte_mobile_money_business === 'true' || compte_mobile_money_business === '1')
+                    : undefined,
                 sigle,
                 cooperative,
                 id_adjoint,
@@ -541,10 +662,49 @@ export const __controllerCooperatives = {
                 id_category,
                 date_creation,
                 nombre_membres_declares: nombre_membres_declares !== undefined ? parseInt(nombre_membres_declares) : undefined,
+                frais_adhesion_montant: frais_adhesion_montant !== undefined ? parseFloat(frais_adhesion_montant) : undefined,
+                frais_adhesion_periodicite,
+                frais_adhesion_periode_actuelle,
+                frais_adhesion_periode_debut,
+                frais_adhesion_periode_fin,
+                taux_commission_vente: taux_commission_vente !== undefined ? parseFloat(taux_commission_vente) : undefined,
                 ...(pin_hash ? { pin_hash } : {})
             })
                 .then(U => Responder(res, HttpStatusCode.Ok, U))
                 .catch(Err => Responder(res, HttpStatusCode.InternalServerError, Err))
+        } catch (error) {
+            return Responder(res, HttpStatusCode.InternalServerError, error)
+        }
+    },
+
+    /**
+     * Mise à jour du LOGO uniquement - endpoint dédié, léger, utilisable par
+     * un responsable de SA PROPRE coopérative (requireManagementRole +
+     * ownCooperativeParam, voir routes.cooperatives.ts), contrairement à
+     * update() ci-dessus qui reste superAdminOnly pour les champs plus
+     * sensibles (num_enregistrement, taux de commission, etc.).
+     */
+    updateLogo: async (req: Request, res: Response) => {
+        const { idcooperative } = req.params as any
+        const logoFile = (req.files as any)?.logo?.[0]
+        if (!logoFile) return Responder(res, HttpStatusCode.NotAcceptable, "Ce champ fichier est requis : logo.")
+        const { mimetype } = logoFile
+        const type: false | any = checkFileType({ as: 'img', mimetype })
+        if (!type) return Responder(res, HttpStatusCode.NotAcceptable, "Le logo doit être une image valide (jpg, png, webp).")
+        try {
+            const coop = await Cooperatives.findOne({ where: { id: idcooperative } })
+            if (!(coop instanceof Cooperatives)) return Responder(res, HttpStatusCode.NotFound, "Coopérative introuvable !")
+
+            const uploadResult: any = await new Promise((resolve) => {
+                ServiceImage.onUploadImage({
+                    inputs: { file: req, saveas: 'as_image', type: 'logo' },
+                    callBack: (err: any, done: any) => resolve(done),
+                })
+            })
+            if (uploadResult?.code !== 200) return Responder(res, HttpStatusCode.NotAcceptable, "Erreur lors du téléversement du logo.")
+
+            await coop.update({ logo: uploadResult.data.fullpath })
+            return Responder(res, HttpStatusCode.Ok, coop)
         } catch (error) {
             return Responder(res, HttpStatusCode.InternalServerError, error)
         }
@@ -561,7 +721,7 @@ export const __controllerCooperatives = {
     demande: async (req: Request, res: Response) => {
         const { currentuser } = req as any
         const { cooperative, phone, email, adresse, sigle, description, id_category, id_province, id_territoire,
-            coordonnees_gps, isformel, date_creation, nombre_membres_declares, pin, mobile_money, comptes_bancaires,
+            coordonnees_gps, isformel, forme_juridique, compte_mobile_money_business, date_creation, nombre_membres_declares, pin, mobile_money, comptes_bancaires,
             comite_gestion, cultures_cultivees, a_parcelles_communautaires, parcelles_communautaires } = req.body as any
         if (!cooperative || !phone || !adresse) return Responder(res, HttpStatusCode.NotAcceptable, "This request must have at least cooperative, phone et adresse !")
         if (pin !== undefined && !isValidPin4(pin)) return Responder(res, HttpStatusCode.NotAcceptable, "Le code PIN doit comporter exactement 4 chiffres !")
@@ -574,17 +734,41 @@ export const __controllerCooperatives = {
             || validerComiteGestion(comiteGestion)
             || validerCulturesCultivees(culturesCultivees)
             || validerParcellesCommunautaires(a_parcelles_communautaires, parcellesCommunautaires)
+            || validerFormalisation(isformel, forme_juridique)
         if (erreurValidation) return Responder(res, HttpStatusCode.NotAcceptable, erreurValidation)
         const aParcelles = a_parcelles_communautaires === true || a_parcelles_communautaires === 'true' || a_parcelles_communautaires === '1'
         try {
+            // Logo FACULTATIF ici (contrairement à add(), réservé au
+            // super_admin) - demande() reste un formulaire léger utilisable
+            // depuis l'e-commerce (/devenir-cooperative) ou le POS.
+            let logoPath: string | undefined
+            const logoFile = (req.files as any)?.logo?.[0]
+            if (logoFile) {
+                const { mimetype } = logoFile
+                const type: false | any = checkFileType({ as: 'img', mimetype })
+                if (!type) return Responder(res, HttpStatusCode.NotAcceptable, "Le logo doit être une image valide (jpg, png, webp).")
+                const uploadResult: any = await new Promise((resolve) => {
+                    ServiceImage.onUploadImage({
+                        inputs: { file: req, saveas: 'as_image', type: 'logo' },
+                        callBack: (err: any, done: any) => resolve(done),
+                    })
+                })
+                if (uploadResult?.code === 200) logoPath = uploadResult.data.fullpath
+                else return Responder(res, HttpStatusCode.NotAcceptable, "Erreur lors du téléversement du logo.")
+            }
+
             const pin_hash = pin ? await hashPWD({ plaintext: pin }) : undefined
             const coop = await Cooperatives.create({
+                ...(logoPath ? { logo: logoPath } : {}),
                 cooperative, phone, email, adresse, sigle, description,
                 id_category: id_category !== undefined ? parseInt(id_category) : undefined,
                 id_province: id_province !== undefined ? parseInt(id_province) : undefined,
                 id_territoire: id_territoire !== undefined ? parseInt(id_territoire) : undefined,
                 coordonnees_gps,
                 isformel: isformel !== undefined ? parseInt(isformel) : 0,
+                forme_juridique: forme_juridique || null,
+                compte_mobile_money_business: compte_mobile_money_business === true || compte_mobile_money_business === 'true' || compte_mobile_money_business === '1',
+                documents: [],
                 date_creation,
                 nombre_membres_declares: nombre_membres_declares !== undefined ? parseInt(nombre_membres_declares) : undefined,
                 mobile_money: mobileMoney,
@@ -730,6 +914,265 @@ export const __controllerCooperatives = {
             if (!pin_hash || statut !== 'active') return Responder(res, HttpStatusCode.Ok, { valide: false })
             const ok = await comparePWD({ plaintext: pin, hashedtext: pin_hash }).catch(() => false)
             return Responder(res, HttpStatusCode.Ok, ok ? { valide: true, id_cooperative: id, cooperative } : { valide: false })
+        } catch (error) {
+            return Responder(res, HttpStatusCode.InternalServerError, error)
+        }
+    },
+
+    /**
+     * Enregistre le paiement des frais d'adhésion d'un membre pour une
+     * période - opération courante (POS/admin), réservée aux responsables de
+     * gestion (requireManagementRole + ownCooperativeParam, voir
+     * routes.cooperatives.ts), contrairement à la CONFIGURATION du montant/
+     * taux (update(), superAdminOnly).
+     */
+    /**
+     * Synthèse financière POS (frais d'adhésion + commissions coopérative/
+     * KivuGreen-HewAgri) - réservée aux responsables de gestion de LEUR
+     * PROPRE coopérative (requireManagementRole + ownCooperativeParam, voir
+     * routes.cooperatives.ts) ; super_admin peut consulter n'importe
+     * laquelle. Lecture seule - ne permet jamais de modifier un taux (voir
+     * update(), superAdminOnly). Filtrable par saison (?campagne=&annee=,
+     * dimension des approvisionnements/lots) et par date pour les ventes
+     * (?date_debut=&date_fin=, les commandes n'ayant pas de saison propre) ;
+     * ?periode= cible une période d'adhésion précise, sinon la période
+     * active de la coopérative.
+     */
+    syntheseFinanciere: async (req: Request, res: Response) => {
+        const { idcooperative } = req.params as any
+        const { campagne, annee, periode, date_debut, date_fin } = req.query as any
+        try {
+            const coop = await Cooperatives.findOne({ where: { id: idcooperative } })
+            if (!(coop instanceof Cooperatives)) return Responder(res, HttpStatusCode.NotFound, "Coopérative introuvable !")
+            const c = coop.toJSON() as any
+
+            Historiquesmembersstocks.belongsTo(Stocks)
+            Historiquesmembersstocks.belongsTo(Produits)
+            Historiquesmembersstocks.belongsTo(Users)
+            PaiementsAdhesion.belongsTo(Users)
+
+            const periodeFiltre = periode || c.frais_adhesion_periode_actuelle
+            const whereStock: any = {}
+            if (campagne) whereStock.campagne = campagne
+            if (annee) whereStock.annee = parseInt(annee)
+            const whereCommande: any = { id_cooperative: idcooperative }
+            if (date_debut || date_fin) {
+                whereCommande.createdAt = {
+                    ...(date_debut ? { [Op.gte]: new Date(date_debut) } : {}),
+                    ...(date_fin ? { [Op.lte]: new Date(date_fin) } : {}),
+                }
+            }
+
+            const [hasmembersRows, paiementsRows, approRows, commandesRows, configRow] = await Promise.all([
+                Hasmembers.findAll({ where: { TblEcomCooperativeId: idcooperative } }),
+                periodeFiltre
+                    ? PaiementsAdhesion.findAll({
+                        where: { TblEcomCooperativeId: idcooperative, periode: periodeFiltre },
+                        include: [{ model: Users, required: false, attributes: ['id', 'nom', 'postnom', 'prenom'] }],
+                        order: [['id', 'DESC']],
+                    })
+                    : Promise.resolve([]),
+                Historiquesmembersstocks.findAll({
+                    where: { TblEcomCooperativeId: idcooperative },
+                    include: [
+                        { model: Stocks, required: true, where: whereStock, attributes: ['id', 'campagne', 'annee'] },
+                        { model: Produits, required: false, attributes: ['id', 'produit'] },
+                        { model: Users, required: false, attributes: ['id', 'nom', 'postnom', 'prenom'] },
+                    ],
+                    order: [['id', 'DESC']],
+                }),
+                Commandes.findAll({ where: whereCommande, order: [['id', 'DESC']] }),
+                Configs.findOne({ order: [['id', 'DESC']] }),
+            ])
+
+            // --- Frais d'adhésion : cumul par membre pour déterminer à jour/en attente ---
+            const paiementsJson = paiementsRows.map(r => r.toJSON() as any)
+            const tarif = parseFloat(c.frais_adhesion_montant) || 0
+            const cumulParMembre: Record<number, number> = {}
+            for (const p of paiementsJson) {
+                cumulParMembre[p.TblEcomUserId] = (cumulParMembre[p.TblEcomUserId] || 0) + (Number(p.montant) || 0)
+            }
+            const totalMembres = hasmembersRows.length
+            const membresAJour = tarif > 0
+                ? hasmembersRows.filter(h => (cumulParMembre[(h.toJSON() as any).TblEcomUserId] || 0) >= tarif).length
+                : 0
+            const totalEncaisse = paiementsJson.reduce((s, p) => s + (Number(p.montant) || 0), 0)
+
+            // --- Commissions coopérative/KivuGreen : approvisionnements (saison) ---
+            const approJson = approRows.map(r => r.toJSON() as any)
+            const cumulCommissionCoopAppro = approJson.reduce((s, d) => s + (Number(d.montant_commission_cooperative) || 0), 0)
+            const cumulKivugreenParStatut: Record<string, number> = { en_attente: 0, validee: 0, payee: 0 }
+            for (const d of approJson) {
+                const statut = d.statut_validation_kivugreen || 'en_attente'
+                cumulKivugreenParStatut[statut] = (cumulKivugreenParStatut[statut] || 0) + (Number(d.montant_commission_kivugreen) || 0)
+            }
+
+            // --- Commissions coopérative : ventes (date, pas de saison propre) ---
+            const commandesJson = commandesRows.map(r => r.toJSON() as any)
+            const commandesPayees = commandesJson.filter(d => d.state === statusCommandes['payed'])
+            const cumulCommissionCoopVentes = commandesPayees.reduce((s, d) => s + (Number(d.montant_commission_cooperative) || 0), 0)
+
+            // --- Cartes membres PVC (tableau de bord POS) ---
+            const { taux_change, commission_price, prix_carte_membre } = (configRow?.toJSON() as any) || { taux_change: 2800, commission_price: 0, prix_carte_membre: 5000 }
+            const hasmembersJson = hasmembersRows.map(r => r.toJSON() as any)
+            const statutsCartes = hasmembersJson.map(h => determinerStatutCarte({ date_achat_carte: h.date_achat_carte, date_expiration_carte: h.date_expiration_carte }))
+            const cartes = {
+                actives: statutsCartes.filter(s => s === 'active').length,
+                expirees: statutsCartes.filter(s => s === 'expiree').length,
+                a_commander: statutsCartes.filter(s => s === 'non_achetee').length,
+                prix: {
+                    CDF: calculerPrixCarteDevise({ prix_carte_cdf: prix_carte_membre || 5000, devise: 'CDF', taux_change }),
+                    USD: calculerPrixCarteDevise({ prix_carte_cdf: prix_carte_membre || 5000, devise: 'USD', taux_change }),
+                },
+            }
+
+            return Responder(res, HttpStatusCode.Ok, {
+                taux_change, commission_price,
+                cartes,
+                profil: { id: c.id, cooperative: c.cooperative, sigle: c.sigle, taux_commission_vente: c.taux_commission_vente },
+                filtre: { campagne: campagne || null, annee: annee ? parseInt(annee) : null, periode_adhesion: periodeFiltre || null, date_debut: date_debut || null, date_fin: date_fin || null },
+                adhesions: {
+                    tarif,
+                    periodicite: c.frais_adhesion_periodicite,
+                    periode_active: c.frais_adhesion_periode_actuelle,
+                    total_membres: totalMembres,
+                    membres_a_jour: membresAJour,
+                    membres_en_attente: totalMembres - membresAJour,
+                    total_encaisse: totalEncaisse,
+                    historique: paiementsJson,
+                },
+                commissions_cooperative: {
+                    cumul: {
+                        approvisionnements: cumulCommissionCoopAppro,
+                        ventes: cumulCommissionCoopVentes,
+                        total: cumulCommissionCoopAppro + cumulCommissionCoopVentes,
+                    },
+                    historique_approvisionnements: approJson.map(d => ({
+                        id: d.id,
+                        produit: d.__tbl_ecom_produit?.produit,
+                        membre: d.__tbl_ecom_user,
+                        qte: d.qte,
+                        montant_brut: (d.qte || 0) * (d.prix_unitaire || 0),
+                        montant_commission_cooperative: d.montant_commission_cooperative,
+                        campagne: d.__tbl_ecom_stock?.campagne,
+                        annee: d.__tbl_ecom_stock?.annee,
+                        date: d.createdAt,
+                    })),
+                    historique_ventes: commandesPayees.map(d => ({
+                        id: d.id,
+                        montant_brut: d.prix_total,
+                        taux_commission_applique: d.taux_commission_applique,
+                        montant_commission_cooperative: d.montant_commission_cooperative,
+                        date: d.createdAt,
+                    })),
+                },
+                commissions_kivugreen: {
+                    cumul: cumulKivugreenParStatut,
+                    historique: approJson.map(d => {
+                        const dateLimite = d.date_validation_qualite
+                            ? new Date(new Date(d.date_validation_qualite).getTime() + 7 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10)
+                            : null
+                        return {
+                            id: d.id,
+                            produit: d.__tbl_ecom_produit?.produit,
+                            montant_commission_kivugreen: d.montant_commission_kivugreen,
+                            statut_validation_kivugreen: d.statut_validation_kivugreen || 'en_attente',
+                            date_validation_qualite: d.date_validation_qualite || null,
+                            date_paiement_kivugreen: d.date_paiement_kivugreen || null,
+                            date_limite_paiement: dateLimite,
+                            date: d.createdAt,
+                        }
+                    }),
+                },
+            })
+        } catch (error) {
+            return Responder(res, HttpStatusCode.InternalServerError, error)
+        }
+    },
+
+    /**
+     * Ajout PROGRESSIF d'un document (pièce obligatoire, additionnelle,
+     * import-export ou bancaire - voir helper.formalisation.ts) - un seul
+     * document à la fois, jamais un lot complet imposé d'un coup. Réservé
+     * aux responsables de gestion de LEUR PROPRE coopérative
+     * (requireManagementRole + ownCooperativeParam, voir routes.cooperatives.ts),
+     * comme payerAdhesion() ci-dessous.
+     */
+    ajouterDocument: async (req: Request, res: Response) => {
+        const { idcooperative } = req.params as any
+        const { categorie, type, libelle } = req.body as any
+        const fichierUpload = (req.files as any)?.fichier
+        const erreur = validerNouveauDocument(categorie, type, fichierUpload)
+        if (erreur) return Responder(res, HttpStatusCode.NotAcceptable, erreur)
+        try {
+            const coop = await Cooperatives.findOne({ where: { id: idcooperative } })
+            if (!(coop instanceof Cooperatives)) return Responder(res, HttpStatusCode.NotFound, "Coopérative introuvable !")
+
+            const { code, data } = await Services.uploadfile({ inputs: { file: req, saveas: 'as_docs', type: 'fichier' } })
+            if (code !== 200) return Responder(res, HttpStatusCode.NotAcceptable, "Échec de l'upload du document !")
+            const { fullpath } = data
+
+            const documentsActuels = Array.isArray((coop.toJSON() as any).documents) ? (coop.toJSON() as any).documents : []
+            const documents = [...documentsActuels, {
+                categorie,
+                type: type || 'additionnel',
+                libelle: libelle || undefined,
+                fichier: fullpath,
+                date_ajout: new Date().toISOString().slice(0, 10),
+            }]
+            await coop.update({ documents })
+            return Responder(res, HttpStatusCode.Ok, { documents })
+        } catch (error) {
+            return Responder(res, HttpStatusCode.InternalServerError, error)
+        }
+    },
+
+    payerAdhesion: async (req: Request, res: Response) => {
+        const { idcooperative } = req.params as any
+        const { id_membre, montant, periode, date_paiement } = req.body as any
+        const { currentuser } = req as any
+        if (!id_membre || montant === undefined || !(parseFloat(montant) > 0)) {
+            return Responder(res, HttpStatusCode.NotAcceptable, "This request must have at least id_membre et montant (> 0) !")
+        }
+        try {
+            const coop = await Cooperatives.findOne({ where: { id: idcooperative } })
+            if (!(coop instanceof Cooperatives)) return Responder(res, HttpStatusCode.NotFound, "Coopérative introuvable !")
+            const { frais_adhesion_periode_actuelle, frais_adhesion_montant } = coop.toJSON() as any
+
+            const periodeAppliquee = periode || frais_adhesion_periode_actuelle
+            if (!periodeAppliquee) return Responder(res, HttpStatusCode.NotAcceptable, "Aucune période active n'est configurée pour cette coopérative (frais_adhesion_periode_actuelle) - précisez `periode` ou configurez-la au préalable.")
+
+            const membre = await Hasmembers.findOne({ where: { TblEcomUserId: id_membre, TblEcomCooperativeId: idcooperative } })
+            if (!membre) return Responder(res, HttpStatusCode.NotFound, "Ce membre n'appartient pas à cette coopérative !")
+
+            // Unicité/solde : le tarif (frais_adhesion_montant) est le montant dû
+            // pour LA période - un membre déjà à jour ne peut pas repayer, et un
+            // paiement ne peut jamais faire dépasser le solde restant dû (évite
+            // les doublons/erreurs de saisie au POS).
+            const tarif = parseFloat(frais_adhesion_montant) || 0
+            if (tarif > 0) {
+                const paiementsExistants = await PaiementsAdhesion.findAll({
+                    where: { TblEcomUserId: id_membre, TblEcomCooperativeId: idcooperative, periode: periodeAppliquee }
+                })
+                const montantDejaPaye = paiementsExistants.reduce((s, p) => s + (Number((p.toJSON() as any).montant) || 0), 0)
+                const soldeRestant = tarif - montantDejaPaye
+                if (soldeRestant <= 0) {
+                    return Responder(res, HttpStatusCode.Conflict, `Ce membre est déjà à jour des frais d'adhésion pour la période ${periodeAppliquee}.`)
+                }
+                if (parseFloat(montant) > soldeRestant) {
+                    return Responder(res, HttpStatusCode.NotAcceptable, `Le montant (${montant}) dépasse le solde restant dû pour cette période (${soldeRestant}).`)
+                }
+            }
+
+            const paiement = await PaiementsAdhesion.create({
+                TblEcomCooperativeId: parseInt(idcooperative),
+                TblEcomUserId: parseInt(id_membre),
+                montant: parseFloat(montant),
+                periode: periodeAppliquee,
+                date_paiement: date_paiement || new Date().toISOString().slice(0, 10),
+                createdby: currentuser?.__id,
+            } as any)
+            return Responder(res, HttpStatusCode.Ok, paiement)
         } catch (error) {
             return Responder(res, HttpStatusCode.InternalServerError, error)
         }

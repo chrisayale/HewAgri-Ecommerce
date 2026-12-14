@@ -6,6 +6,9 @@ import { Provinces } from './model.provinces';
 import { Territoires } from './model.territoires';
 import { Villages } from './model.villages';
 import { Parcelles } from './model.parcelles';
+import { Pays } from './model.pays';
+import { Chefferies } from './model.chefferies';
+import { Groupements } from './model.groupements';
 
 import { Op } from 'sequelize';
 import * as connect from '../__databases/connecte'
@@ -20,5 +23,8 @@ export {
     Provinces,
     Territoires,
     Villages,
-    Parcelles
+    Parcelles,
+    Pays,
+    Chefferies,
+    Groupements
 }

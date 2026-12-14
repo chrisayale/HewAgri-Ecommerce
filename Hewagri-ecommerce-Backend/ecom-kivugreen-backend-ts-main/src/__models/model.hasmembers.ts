@@ -54,6 +54,50 @@ export const Hasmembers = connect.define<Hasmember>('__tbl_ecom_hasmembers', {
             key: 'id'
         }
     },
+    // Multi-appartenance : une seule ligne par membre a est_principale=true
+    // (sa coopérative principale, fixée à la première inscription - voir
+    // controller.users.ts register()) ; toutes les autres adhésions du même
+    // membre à d'autres coopératives (rattachement via QR - voir
+    // controller.members.ts attacher()) ont est_principale=false. Jamais
+    // utilisé pour filtrer les comptages/agrégats d'une coopérative : TOUT
+    // membre ayant une ligne Hasmembers pour une coopérative (principale ou
+    // non) compte pour cette coopérative (voir Cooperatives.belongsToMany).
+    est_principale: {
+        type: DataTypes.BOOLEAN,
+        allowNull: false,
+        defaultValue: false
+    },
+    date_adhesion: {
+        type: DataTypes.DATE,
+        allowNull: true
+    },
+    statut: {
+        type: DataTypes.STRING,
+        allowNull: false,
+        defaultValue: 'actif'
+    },
+    // Carte PVC physique (achat payant, distinct de `carte` qui est juste
+    // l'identifiant QR généré gratuitement à l'enrôlement - voir
+    // helper.cartemembre.ts). Validité 1 an : date_expiration_carte =
+    // date_achat_carte + 1 an, fixée au moment où le paiement FlexPay est
+    // confirmé (controller.cartesmembres.ts verifierPaiementCarte()).
+    date_achat_carte: {
+        type: DataTypes.DATE,
+        allowNull: true
+    },
+    date_expiration_carte: {
+        type: DataTypes.DATE,
+        allowNull: true
+    },
+    statut_paiement_carte: {
+        type: DataTypes.STRING,
+        allowNull: false,
+        defaultValue: 'non_commandee' // non_commandee | en_attente | payee | echouee
+    },
+    reference_paiement_carte: {
+        type: DataTypes.STRING,
+        allowNull: true
+    },
     createdAt: {
         type: DataTypes.DATE,
         defaultValue: new Date() || now({ options: {} }),

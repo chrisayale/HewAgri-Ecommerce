@@ -11,10 +11,27 @@ export const Territoires = connect.define<Territoire>('__tbl_ecom_territoires', 
         autoIncrement: true,
         allowNull: true,
     },
-    idprovince: DataTypes.INTEGER,
+    idprovince: {
+        type: DataTypes.INTEGER,
+        allowNull: false,
+        references: {
+            model: '__tbl_ecom_provinces',
+            key: 'id'
+        }
+    },
     territoire: DataTypes.STRING,
-
-}, { paranoid: true, timestamps: false });
+    latitude: {
+        type: DataTypes.DECIMAL(10, 8),
+        allowNull: true,
+    },
+    longitude: {
+        type: DataTypes.DECIMAL(11, 8),
+        allowNull: true,
+    },
+}, { paranoid: true, timestamps: true, freezeTableName: true, indexes: [
+    { fields: ['idprovince'] },
+    { fields: ['territoire'] },
+] });
 
 // Territoires.sync({ alter: true })
 //     .then(() => {

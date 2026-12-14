@@ -21,7 +21,17 @@ export const Produits = connect.define<Produit>('__tbl_ecom_produits', {
         type: DataTypes.STRING,
         unique: true
     },
+    // Image principale (inchangée, lue par tous les écrans existants) +
+    // jusqu'à 2 images additionnelles, facultatives (galerie fiche produit).
     image: DataTypes.STRING,
+    image2: {
+        type: DataTypes.STRING,
+        allowNull: true,
+    },
+    image3: {
+        type: DataTypes.STRING,
+        allowNull: true,
+    },
     id_unity: DataTypes.INTEGER,
     id_category: DataTypes.INTEGER,
     id_souscategory: DataTypes.INTEGER,
@@ -47,6 +57,36 @@ export const Produits = connect.define<Produit>('__tbl_ecom_produits', {
         type: DataTypes.ENUM('FIFO', 'FEFO'),
         defaultValue: 'FIFO',
         allowNull: false
+    },
+    // Unité de mesure principale d'affichage/vente (ex. sac, caisse, bidon,
+    // tonne, kg) + son équivalence en kg (ex. 1 sac = 170 kg) - distinct du
+    // catalogue __tbl_ecom_unitesmesures (id_unity, déjà utilisé par le
+    // stock/les commandes) : ce sont des champs déclaratifs propres au
+    // produit, affichés sur sa fiche (voir controller.produits.ts).
+    unite_mesure: {
+        type: DataTypes.STRING,
+        defaultValue: 'kg',
+        allowNull: false
+    },
+    equivalence_kg: {
+        type: DataTypes.FLOAT,
+        defaultValue: 1,
+        allowNull: false
+    },
+    // Quantité minimum que l'e-commerce doit accepter pour ce produit - voir
+    // Services.placecommande (serives.all.ts), qui rejette toute ligne de
+    // commande en-dessous de ce seuil.
+    qte_min_commande: {
+        type: DataTypes.INTEGER,
+        defaultValue: 1,
+        allowNull: false
+    },
+    // Fiche technique déclarative : { variete?, origine?, qualite?,
+    // conditionnement?, conservation?, libres?: {cle,valeur}[] } - voir
+    // validerCaracteristiques() dans controller.produits.ts.
+    caracteristiques: {
+        type: DataTypes.JSON,
+        allowNull: true,
     },
     createdAt: {
         type: DataTypes.DATE,

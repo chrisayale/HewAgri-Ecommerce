@@ -14,6 +14,10 @@ __routesUsers.put("/user/recoverypassword", __controllerUsers.recoverypassword)
 __routesUsers.post("/user/auth", limiterSignin as any, onValidate(userModelOnSignin), __controllerUsers.auth)
 __routesUsers.post("/user/auth/bank", limiterSignin as any, onValidate(userModelOnSignin), __controllerUsers.authbank)
 __routesUsers.post("/user/signin", limiterSignin as any, onValidate(userModelOnSignin), __controllerUsers.signin)
+// Connexion agriculteur par scan de carte + PIN (voir controller.users.ts
+// loginparcarte()) - même protection anti-bruteforce que signin().
+__routesUsers.post("/user/loginparcarte", limiterSignin as any, __controllerUsers.loginparcarte)
+__routesUsers.put("/user/definirpin", __controllerUsers.definirpin)
 __routesUsers.post("/user/signup", limiterSignup as any, __controllerUsers.signup) //
 __routesUsers.post("/user/register", onValidate(userModelValidator), __controllerUsers.register)
 __routesUsers.post("/user/add", onValidate(userModelValidator), __controllerUsers.register)

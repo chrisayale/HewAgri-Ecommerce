@@ -8,6 +8,9 @@ import { NextFunction, Request, Response } from "express";
 import { Categories } from "../__models/model.categories";
 import { Souscategories } from "../__models/model.souscategories";
 import { Unites } from "../__models/model.unitemesures";
+import { Hasproducts } from "../__models/model.hasproducts";
+import { Commandes } from "../__models/model.commandes";
+import { Op } from "sequelize";
 
 const METHODES_GESTION_STOCK = ['FIFO', 'FEFO']
 
@@ -15,97 +18,108 @@ const METHODES_GESTION_STOCK = ['FIFO', 'FEFO']
 // 'true'/'false') depuis le formulaire admin - jamais de booléen natif.
 const toBool = (v: any, defaut: boolean) => v === undefined ? defaut : (v === true || v === 'true' || v === '1')
 
+// Upload d'un champ fichier optionnel ('image'/'image2'/'image3') -
+// promisifie ServiceImage.onUploadImage (callback) pour pouvoir gérer les 3
+// images d'un produit sans empiler les callbacks. Renvoie undefined si le
+// champ n'a pas été envoyé (image2/image3 sont facultatives).
+const uploadProductImage = (req: Request, field: string): Promise<string | undefined> => {
+    const files = req.files as any
+    if (!files || !files[field]) return Promise.resolve(undefined)
+    return new Promise((resolve, reject) => {
+        ServiceImage.onUploadImage({
+            inputs: { file: req, type: field, saveas: 'as_images' },
+            callBack: (err: any, done: any) => {
+                log(`On upload Image (${field}) ==> `, done, err)
+                if (done && done.code === 200) return resolve(done.data.fullpath)
+                return reject(new Error(`Échec de l'upload de l'image '${field}'`))
+            }
+        })
+    })
+}
+
+const MAX_CARACTERISTIQUES_LIBRES = 10
+
+// Les champs JSON déclaratifs (caracteristiques) arrivent en chaîne quand le
+// body est multipart (express-fileupload) - jamais en JSON natif.
+const parseJSONField = (v: any): any => {
+    if (typeof v !== 'string') return v
+    try { return JSON.parse(v) } catch { return null }
+}
+
+const validerCaracteristiques = (c: any): string | null => {
+    if (c === undefined || c === null) return null
+    if (typeof c !== 'object' || Array.isArray(c)) return "`caracteristiques` doit être un objet !"
+    for (const champ of ['variete', 'origine', 'qualite', 'conditionnement', 'conservation']) {
+        if (c[champ] !== undefined && typeof c[champ] !== 'string') {
+            return `\`caracteristiques.${champ}\` doit être une chaîne !`
+        }
+    }
+    if (c.libres !== undefined) {
+        if (!Array.isArray(c.libres)) return "`caracteristiques.libres` doit être un tableau !"
+        if (c.libres.length > MAX_CARACTERISTIQUES_LIBRES) return `\`caracteristiques.libres\` ne peut pas dépasser ${MAX_CARACTERISTIQUES_LIBRES} entrées !`
+        for (const l of c.libres) {
+            if (!l || typeof l.cle !== 'string' || !l.cle.trim() || typeof l.valeur !== 'string' || !l.valeur.trim()) {
+                return "chaque entrée de `caracteristiques.libres` doit avoir `cle` et `valeur` non vides !"
+            }
+        }
+    }
+    return null
+}
+
+const validerChampsProduit = (body: any): string | null => {
+    if (body.methode_gestion_stock !== undefined && !METHODES_GESTION_STOCK.includes(body.methode_gestion_stock)) {
+        return "`methode_gestion_stock` doit être 'FIFO' ou 'FEFO' !"
+    }
+    if (body.equivalence_kg !== undefined && !(parseFloat(body.equivalence_kg) > 0)) {
+        return "`equivalence_kg` doit être un nombre supérieur à 0 !"
+    }
+    if (body.qte_min_commande !== undefined && !(parseInt(body.qte_min_commande) >= 1)) {
+        return "`qte_min_commande` doit être un entier supérieur ou égal à 1 !"
+    }
+    const erreurCaracteristiques = validerCaracteristiques(parseJSONField(body.caracteristiques))
+    if (erreurCaracteristiques) return erreurCaracteristiques
+    return null
+}
+
 export const __controllerProduits = {
     add: async (req: Request, res: Response, next: NextFunction) => {
-        const { id_unity, id_category, id_souscategory, description, produit, tva, methode_gestion_stock } = req.body;
+        const { id_unity, id_category, id_souscategory, description, produit, tva, methode_gestion_stock, unite_mesure, equivalence_kg, qte_min_commande } = req.body;
         const { currentuser } = req as any;
-        const { __id, roles, uuid, phone } = currentuser
-        if (!req.files) return Responder(res, HttpStatusCode.NotAcceptable, "Please provide the image file for the product !")
-        if (methode_gestion_stock !== undefined && !METHODES_GESTION_STOCK.includes(methode_gestion_stock)) {
-            return Responder(res, HttpStatusCode.NotAcceptable, "`methode_gestion_stock` doit être 'FIFO' ou 'FEFO' !")
-        }
+        const { __id } = currentuser
+        if (!req.files || !(req.files as any)['image']) return Responder(res, HttpStatusCode.NotAcceptable, "Please provide the image file for the product !")
+        const erreur = validerChampsProduit(req.body)
+        if (erreur) return Responder(res, HttpStatusCode.NotAcceptable, erreur)
         try {
-            const saveas = 'as_images'
-            ServiceImage.onUploadImage({
-                inputs: {
-                    file: req,
-                    type: 'image',
-                    saveas
-                },
-                callBack: (err: any, done: any) => {
-                    log("On upload Image ==> ", done, err)
-                    if (done) {
-                        const { code, message, data } = done;
-                        if (code === 200) {
-                            const { filename, fullpath: slink } = data
-                            Produits.create({
-                                tva: tva ? (tva / 100) : .16,
-                                produit: capitalizeWords({ text: produit }),
-                                image: slink,
-                                id_unity: parseInt(id_unity),
-                                id_category: parseInt(id_category),
-                                description,
-                                id_souscategory: parseInt(id_souscategory),
-                                createdby: __id,
-                                actif_marketplace: toBool(req.body.actif_marketplace, true),
-                                actif_production: toBool(req.body.actif_production, true),
-                                methode_gestion_stock: methode_gestion_stock || 'FIFO',
-                            } as any)
-                                .then(prd => {
-                                    if (prd instanceof Produits) return Responder(res, HttpStatusCode.Ok, prd)
-                                    else return Responder(res, HttpStatusCode.BadRequest, prd)
-                                })
-                                .catch(err => {
-                                    return Responder(res, HttpStatusCode.Conflict, err)
-                                })
-                            return false
-                            ServiceImage.onRemoveBGFromImage({
-                                inputs: {
-                                    ...data,
-                                    saveas,
-                                    directory: saveas
-                                },
-                                callBack: (er: any, success: any) => {
-                                    log("On remove Bg ==> ", success, er)
-                                    if (success) {
-                                        const { code, message, data } = success;
-                                        if (code === 200) {
-                                            const { filename, path } = data
-                                            Produits.create({
-                                                tva: (tva / 100),
-                                                produit: capitalizeWords({ text: produit }),
-                                                image: path,
-                                                id_unity: parseInt(id_unity),
-                                                id_category: parseInt(id_category),
-                                                description,
-                                                id_souscategory: parseInt(id_souscategory),
-                                                createdby: __id
-                                            })
-                                                .then(prd => {
-                                                    if (prd instanceof Produits) return Responder(res, HttpStatusCode.Ok, prd)
-                                                    else return Responder(res, HttpStatusCode.BadRequest, prd)
-                                                })
-                                                .catch(err => {
-                                                    return Responder(res, HttpStatusCode.Conflict, err)
-                                                })
-                                        } else {
-                                            return Responder(res, HttpStatusCode.BadRequest, "Failed to remove bg to the file sorry !")
-                                        }
-                                    } else {
-                                        return Responder(res, HttpStatusCode.BadRequest, er)
-                                    }
-                                }
-                            })
-                        } else {
-                            return Responder(res, HttpStatusCode.BadRequest, "Failed to upload product !")
-                        }
-                    } else {
-                        return Responder(res, HttpStatusCode.BadRequest, "Bad request was sent into procedur !")
-                    }
-                }
-            })
+            const [image, image2, image3] = await Promise.all([
+                uploadProductImage(req, 'image'),
+                uploadProductImage(req, 'image2'),
+                uploadProductImage(req, 'image3'),
+            ])
+
+            const prd = await Produits.create({
+                tva: tva ? (tva / 100) : .16,
+                produit: capitalizeWords({ text: produit }),
+                image,
+                image2,
+                image3,
+                id_unity: parseInt(id_unity),
+                id_category: parseInt(id_category),
+                description,
+                id_souscategory: parseInt(id_souscategory),
+                createdby: __id,
+                actif_marketplace: toBool(req.body.actif_marketplace, true),
+                actif_production: toBool(req.body.actif_production, true),
+                methode_gestion_stock: methode_gestion_stock || 'FIFO',
+                unite_mesure: unite_mesure || 'kg',
+                equivalence_kg: equivalence_kg !== undefined ? parseFloat(equivalence_kg) : 1,
+                qte_min_commande: qte_min_commande !== undefined ? parseInt(qte_min_commande) : 1,
+                caracteristiques: parseJSONField(req.body.caracteristiques) || undefined,
+            } as any)
+
+            if (prd instanceof Produits) return Responder(res, HttpStatusCode.Ok, prd)
+            else return Responder(res, HttpStatusCode.BadRequest, prd)
         } catch (error) {
-            return Responder(res, HttpStatusCode.InternalServerError, error)
+            return Responder(res, HttpStatusCode.Conflict, error)
         }
     },
     // `?scope=production` (utilisé par l'écran d'enregistrement de production,
@@ -147,23 +161,31 @@ export const __controllerProduits = {
     update: async (req: Request, res: Response, next: NextFunction) => {
         const { idproduit } = req.params;
         if (!idproduit) return Responder(res, HttpStatusCode.NotAcceptable, "This request must have at least idproduit in params !")
-        if (Object.keys(req.body).length <= 0) return Responder(res, HttpStatusCode.NotAcceptable, "The request of the body should not be empty !")
-        if (req.body.methode_gestion_stock !== undefined && !METHODES_GESTION_STOCK.includes(req.body.methode_gestion_stock)) {
-            return Responder(res, HttpStatusCode.NotAcceptable, "`methode_gestion_stock` doit être 'FIFO' ou 'FEFO' !")
-        }
+        const aDesFichiers = !!req.files && Object.keys(req.files).length > 0
+        if (Object.keys(req.body).length <= 0 && !aDesFichiers) return Responder(res, HttpStatusCode.NotAcceptable, "The request of the body should not be empty !")
+        const erreur = validerChampsProduit(req.body)
+        if (erreur) return Responder(res, HttpStatusCode.NotAcceptable, erreur)
         try {
-            const payload = { ...req.body }
+            const payload: any = { ...req.body }
             if (payload.actif_marketplace !== undefined) payload.actif_marketplace = toBool(payload.actif_marketplace, true)
             if (payload.actif_production !== undefined) payload.actif_production = toBool(payload.actif_production, true)
-            Produits.update(payload, {
-                where: {
-                    id: idproduit
-                }
-            })
-                .then(prd => {
-                    return Responder(res, HttpStatusCode.Ok, "Item updated successfuly !")
-                })
-                .catch(err => Responder(res, HttpStatusCode.InternalServerError, err))
+            if (payload.equivalence_kg !== undefined) payload.equivalence_kg = parseFloat(payload.equivalence_kg)
+            if (payload.qte_min_commande !== undefined) payload.qte_min_commande = parseInt(payload.qte_min_commande)
+            if (payload.caracteristiques !== undefined) payload.caracteristiques = parseJSONField(payload.caracteristiques)
+
+            if (aDesFichiers) {
+                const [image, image2, image3] = await Promise.all([
+                    uploadProductImage(req, 'image'),
+                    uploadProductImage(req, 'image2'),
+                    uploadProductImage(req, 'image3'),
+                ])
+                if (image) payload.image = image
+                if (image2) payload.image2 = image2
+                if (image3) payload.image3 = image3
+            }
+
+            await Produits.update(payload, { where: { id: idproduit } })
+            return Responder(res, HttpStatusCode.Ok, "Item updated successfuly !")
         } catch (error) {
             return Responder(res, HttpStatusCode.InternalServerError, error)
         }
@@ -172,17 +194,21 @@ export const __controllerProduits = {
         const { idproduit } = req.params;
         if (!idproduit) return Responder(res, HttpStatusCode.NotAcceptable, "This request must have at least idproduit in params !")
         try {
-            Produits.destroy({
-                where: {
-                    id: idproduit
-                }
-            })
-                .then(prd => {
-                    if (prd !== 0)
-                        return Responder(res, HttpStatusCode.Ok, "Item updated successfuly !")
-                    else return Responder(res, HttpStatusCode.NotFound, `Item with ${idproduit} was not found `)
-                })
-                .catch(err => Responder(res, HttpStatusCode.InternalServerError, err))
+            // FIABILISATION : supprimer un produit encore référencé laissait
+            // orphelins le stock des coopératives (Hasproducts) et l'historique
+            // des commandes (Commandes.id_produit) - le produit disparaissait du
+            // catalogue (soft delete, paranoid:true) sans que ces dépendances
+            // soient jamais signalées. Un produit en usage doit être désactivé
+            // (actif_marketplace/actif_production via update()), pas supprimé.
+            const stockActif = await Hasproducts.findOne({ where: { TblEcomProduitId: idproduit, qte: { [Op.gt]: 0 } } })
+            if (stockActif) return Responder(res, HttpStatusCode.Conflict, "Ce produit a encore du stock chez au moins une coopérative : désactivez-le (marketplace/production) au lieu de le supprimer.")
+
+            const commandeExistante = await Commandes.findOne({ where: { id_produit: idproduit } })
+            if (commandeExistante) return Responder(res, HttpStatusCode.Conflict, "Ce produit est référencé par au moins une commande existante : désactivez-le au lieu de le supprimer, pour préserver l'historique.")
+
+            const prd = await Produits.destroy({ where: { id: idproduit } })
+            if (prd !== 0) return Responder(res, HttpStatusCode.Ok, "Item deleted successfuly !")
+            else return Responder(res, HttpStatusCode.NotFound, `Item with ${idproduit} was not found `)
         } catch (error) {
             return Responder(res, HttpStatusCode.InternalServerError, error)
         }

@@ -40,6 +40,27 @@ export const Hasproducts = connect.define<Hasproduit>('__tbl_ecom_hasproducts', 
         defaultValue: 0.0
     },
     currency: DataTypes.STRING,
+    // Mise en ligne marketplace (voir helper.marketplacepricing.ts) : une
+    // livraison n'est plus visible automatiquement - seule une action
+    // explicite "Mettre en ligne" (POS) publie une quantité/prix choisis.
+    est_en_ligne: {
+        type: DataTypes.BOOLEAN,
+        allowNull: false,
+        defaultValue: false
+    },
+    qte_en_ligne: {
+        type: DataTypes.INTEGER,
+        allowNull: false,
+        defaultValue: 0
+    },
+    // Coût d'approvisionnement de référence (prix_unitaire au moment de la
+    // toute PREMIÈRE livraison de ce produit pour cette coopérative) -
+    // snapshot immuable, jamais réécrit par une édition de prix de vente
+    // marketplace, pour pouvoir toujours détecter une vente sous le coût.
+    cout_approvisionnement: {
+        type: DataTypes.FLOAT,
+        allowNull: true
+    },
     TblEcomProduitId: {
         type: DataTypes.INTEGER,
         references: {

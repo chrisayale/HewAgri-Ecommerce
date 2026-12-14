@@ -13,5 +13,5 @@ export const __routesProduits = express.Router()
 // côté POS mobile), elles n'en créent jamais.
 __routesProduits.post('/produit/add', cooperativeIsolation.superAdminOnly, ...fileUploadMiddlewares.product, onValidate(produitValidator), __controllerProduits.add)
 __routesProduits.get('/list', __controllerProduits.list)
-__routesProduits.put('/produit/:idproduit', cooperativeIsolation.superAdminOnly, __controllerProduits.update)
+__routesProduits.put('/produit/:idproduit', cooperativeIsolation.superAdminOnly, ...fileUploadMiddlewares.product, __controllerProduits.update)
 __routesProduits.delete('/produit/:idproduit', cooperativeIsolation.superAdminOnly, __controllerProduits.delete)

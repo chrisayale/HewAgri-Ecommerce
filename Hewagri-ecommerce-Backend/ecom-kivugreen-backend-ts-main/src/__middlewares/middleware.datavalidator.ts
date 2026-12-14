@@ -133,6 +133,9 @@ export const produitValidator = [
     body('id_unity').notEmpty().isNumeric().withMessage("`id_unity` is required and it can not be empty !"),
     body('id_category').notEmpty().isNumeric().withMessage("`id_category` is required and it can not be empty !"),
     body('id_souscategory').optional().isNumeric().withMessage("`id_souscategory` is required and it can not be empty !"),
+    body('unite_mesure').optional().isString().notEmpty().withMessage("`unite_mesure` ne peut pas être vide !"),
+    body('equivalence_kg').optional().isFloat({ gt: 0 }).withMessage("`equivalence_kg` doit être un nombre supérieur à 0 !"),
+    body('qte_min_commande').optional().isInt({ min: 1 }).withMessage("`qte_min_commande` doit être un entier supérieur ou égal à 1 !"),
 ];
 
 // .isStrongPassword()

@@ -18,6 +18,10 @@ import { Historiquesmembersstocks } from '../__models/model.histories';
 import { Users } from '../__models/model.users';
 import { Services } from '../__services/serives.all';
 import { cooperativeIsolation } from '../__middlewares/middleware.cooperativeIsolation';
+import { calculerDeductionsApprovisionnement } from '../__helpers/helper.deductionsapprovisionnement';
+import { calculerPrixProposeAutomatique, calculerVentilationPrixVente, validerMiseEnLigne } from '../__helpers/helper.marketplacepricing';
+import { regrouperLotsParProduit } from '../__helpers/helper.stockparproduit';
+import { Op } from 'sequelize';
 
 export const __controllerStocks = {
     historiqueapprovisionnementpartransaction: async (req: Request, res: Response, next: NextFunction) => {
@@ -331,6 +335,12 @@ export const __controllerStocks = {
 
             const { taux_change, commission_price } = configs.toJSON() as any;
 
+            // Taux de commission coopérative (voir model.cooperatives.ts
+            // taux_commission_vente) - lu UNE FOIS pour tout le lot, snapshoté
+            // sur chaque ligne d'historique (voir calculerDeductionsApprovisionnement).
+            const coopRow = await Cooperatives.findOne({ where: { id: id_cooperative }, attributes: ['id', 'taux_commission_vente'] });
+            const { taux_commission_vente } = (coopRow?.toJSON() as any) || {};
+
             // Début de la transaction
             const transaction = await connect.transaction();
 
@@ -411,6 +421,13 @@ export const __controllerStocks = {
                                 tva,
                                 qte_critique: qte_critique || 0,
                                 prix_unitaire,
+                                // Coût de référence immuable (voir
+                                // helper.marketplacepricing.ts) - fixé UNIQUEMENT
+                                // à la première livraison de ce produit pour
+                                // cette coopérative, jamais réécrit ensuite
+                                // (ni par les livraisons suivantes, ni par une
+                                // édition de prix de vente marketplace).
+                                cout_approvisionnement: prix_unitaire,
                                 date_production: asdate_production,
                                 TblEcomCategoryId: id_category,
                                 TblEcomCooperativeId: id_cooperative,
@@ -443,6 +460,16 @@ export const __controllerStocks = {
                         // livraison, avec le prix réel de CETTE transaction
                         // (jamais rétrofabriqué pour les lignes déjà existantes).
                         const montant_cdf = currency === 'CDF' ? qte * prix_unitaire : qte * prix_unitaire * taux_change;
+                        // Déductions (reçu agriculteur) : appliquées sur le montant brut
+                        // DANS LA DEVISE DE LA LIVRAISON (pas le montant converti en CDF),
+                        // pour rester lisible pour l'agriculteur dans sa devise de référence.
+                        const montant_brut = qte * prix_unitaire;
+                        const deductions = calculerDeductionsApprovisionnement({
+                            montant_brut,
+                            commission_price,
+                            taux_commission_vente,
+                            retenue: item.retenue,
+                        });
                         await Historiquesmembersstocks.create(
                             {
                                 TblEcomUserId: id_member,
@@ -460,11 +487,14 @@ export const __controllerStocks = {
                                 prix_unitaire,
                                 currency,
                                 montant_cdf,
+                                montant_commission_kivugreen: deductions.montant_commission_kivugreen,
+                                montant_commission_cooperative: deductions.montant_commission_cooperative,
+                                montant_net_producteur: deductions.montant_net,
                             },
                             { transaction }
                         );
 
-                        treated.push({...item, total_price: value, produit, unity});
+                        treated.push({...item, total_price: value, produit, unity, deductions});
                     } catch (error) {
                         console.error("Error processing item:", item, error);
                         notTreated.push(item);
@@ -842,6 +872,284 @@ export const __controllerStocks = {
 
         } catch (error) {
             await transaction.rollback()
+            return Responder(res, HttpStatusCode.InternalServerError, error)
+        }
+    },
+
+    /**
+     * Regroupe le stock d'une coopérative PAR PRODUIT (écran de gestion des
+     * stocks POS) : quantité totale disponible (unité + équivalence kg),
+     * méthode FIFO/FEFO active, lot prioritaire, détail des lots par
+     * saison/année - voir helper.stockparproduit.ts. Basé sur
+     * Historiquesmembersstocks.qte_restante (le ledger réellement consommé
+     * par Services.consommerStockLots), pas Hasproducts.qte (agrégat
+     * marketplace) - source de vérité FIFO/FEFO.
+     */
+    parProduit: async (req: Request, res: Response) => {
+        const { idcooperative } = req.params as any
+        if (!idcooperative) return Responder(res, HttpStatusCode.NotAcceptable, "Ce paramètre est requis : idcooperative.")
+        try {
+            Historiquesmembersstocks.belongsTo(Stocks)
+            Historiquesmembersstocks.belongsTo(Produits)
+            Historiquesmembersstocks.belongsTo(Unites)
+
+            const [lignes, hasproducts] = await Promise.all([
+                Historiquesmembersstocks.findAll({
+                    where: { TblEcomCooperativeId: idcooperative, qte_restante: { [Op.gt]: 0 } },
+                    include: [
+                        { model: Stocks, required: false, attributes: ['id', 'date_expiration', 'campagne', 'annee'] },
+                        { model: Produits, required: true, attributes: ['id', 'produit', 'methode_gestion_stock'] },
+                        { model: Unites, required: false, attributes: ['id', 'unity', 'equival_kgs'] },
+                    ],
+                    order: [['id', 'DESC']],
+                }),
+                // Pour exposer id_hasproduct/qte_en_ligne/est_en_ligne au POS
+                // (nécessaire pour "Mettre en ligne" - voir mettreEnLigne()).
+                Hasproducts.findAll({ where: { TblEcomCooperativeId: idcooperative } }),
+            ])
+            const hasproductParProduit = new Map<number, any>()
+            for (const h of hasproducts) {
+                const hj = h.toJSON() as any
+                hasproductParProduit.set(hj.TblEcomProduitId, hj)
+            }
+
+            const parProduitMap = new Map<number, { produit: string, methode: 'FIFO' | 'FEFO', unity: string, equival_kgs: number, lots: any[] }>()
+            for (const ligne of lignes) {
+                const l = ligne.toJSON() as any
+                const idProduit = l.TblEcomProduitId
+                if (!parProduitMap.has(idProduit)) {
+                    parProduitMap.set(idProduit, {
+                        produit: l.__tbl_ecom_produit?.produit,
+                        methode: l.__tbl_ecom_produit?.methode_gestion_stock === 'FEFO' ? 'FEFO' : 'FIFO',
+                        unity: l.__tbl_ecom_unitesmesure?.unity,
+                        equival_kgs: l.__tbl_ecom_unitesmesure?.equival_kgs,
+                        lots: [],
+                    })
+                }
+                parProduitMap.get(idProduit)!.lots.push({
+                    id: l.id,
+                    qte: l.qte_restante,
+                    date_entree: l.date_production,
+                    date_expiration: l.__tbl_ecom_stock?.date_expiration,
+                    campagne: l.__tbl_ecom_stock?.campagne,
+                    annee: l.__tbl_ecom_stock?.annee,
+                })
+            }
+
+            const resultat = Array.from(parProduitMap.entries()).map(([id_produit, info]) => {
+                const hp = hasproductParProduit.get(id_produit)
+                return {
+                    produit: info.produit,
+                    unity: info.unity,
+                    ...regrouperLotsParProduit({ id_produit, lots: info.lots, methode: info.methode, equival_kgs: info.equival_kgs }),
+                    id_hasproduct: hp?.id ?? null,
+                    est_en_ligne: !!hp?.est_en_ligne,
+                    qte_en_ligne: hp?.qte_en_ligne ?? 0,
+                    prix_en_ligne: hp?.prix_plus_commission ?? null,
+                    currency_en_ligne: hp?.currency ?? null,
+                }
+            })
+
+            return Responder(res, HttpStatusCode.Ok, { count: resultat.length, rows: resultat })
+        } catch (error) {
+            log(error)
+            return Responder(res, HttpStatusCode.InternalServerError, error)
+        }
+    },
+
+    /**
+     * Prix de vente proposé automatiquement pour UN produit en stock (voir
+     * helper.marketplacepricing.ts) - basé sur son coût d'approvisionnement
+     * de référence (Hasproducts.cout_approvisionnement) et les taux de
+     * commission courants (Configs.commission_price, Cooperatives.
+     * taux_commission_vente). Le POS reste libre d'ignorer cette
+     * proposition - jamais imposée.
+     */
+    proposerPrixVente: async (req: Request, res: Response) => {
+        const { idhasproduct } = req.params as any
+        if (!idhasproduct) return Responder(res, HttpStatusCode.NotAcceptable, "Ce paramètre est requis : idhasproduct.")
+        try {
+            const hasproduct = await Hasproducts.findOne({ where: { id: idhasproduct } })
+            if (!hasproduct) return Responder(res, HttpStatusCode.NotFound, "Produit en stock introuvable.")
+            const { cout_approvisionnement, prix_unitaire, qte, TblEcomCooperativeId } = hasproduct.toJSON() as any
+
+            const { currentuser } = req as any
+            const roles: number[] = currentuser?.roles || []
+            if (!roles.includes(1) && currentuser?.id_cooperative !== TblEcomCooperativeId) {
+                return Responder(res, HttpStatusCode.Forbidden, "Ce produit en stock n'appartient pas à votre coopérative.")
+            }
+            const cout = cout_approvisionnement ?? prix_unitaire
+
+            const [config, coop] = await Promise.all([
+                Configs.findOne({ order: [['id', 'DESC']] }),
+                Cooperatives.findOne({ where: { id: TblEcomCooperativeId }, attributes: ['id', 'taux_commission_vente'] }),
+            ])
+            const { commission_price } = (config?.toJSON() as any) || {}
+            const { taux_commission_vente } = (coop?.toJSON() as any) || {}
+
+            const prix_propose = calculerPrixProposeAutomatique({ cout_unitaire: cout, commission_price, taux_commission_vente })
+
+            return Responder(res, HttpStatusCode.Ok, {
+                cout_approvisionnement: cout,
+                qte_disponible: qte,
+                taux_commission_kivugreen: commission_price || 0,
+                taux_commission_cooperative: taux_commission_vente || 0,
+                prix_propose,
+                ventilation: calculerVentilationPrixVente({ prix_vente: prix_propose, cout_unitaire: cout, commission_price, taux_commission_vente }),
+            })
+        } catch (error) {
+            log(error)
+            return Responder(res, HttpStatusCode.InternalServerError, error)
+        }
+    },
+
+    /**
+     * "Mettre en ligne" : publie une quantité choisie (<= stock disponible)
+     * à un prix choisi (proposé automatiquement mais librement modifiable)
+     * sur le marketplace - voir controller.marketplaces.ts (filtre
+     * désormais est_en_ligne=true). Isolation : id_cooperative forcé depuis
+     * le token (jamais depuis le body), même convention que
+     * editpriceonmarketplaec ci-dessus.
+     */
+    mettreEnLigne: async (req: Request, res: Response) => {
+        const { id_hasproduct, prix_vente, qte_en_ligne, currency } = req.body
+        if (!id_hasproduct || !prix_vente || !qte_en_ligne) return Responder(res, HttpStatusCode.NotAcceptable, "Ces champs sont requis : id_hasproduct, prix_vente, qte_en_ligne.")
+        let id_cooperative: number
+        try {
+            id_cooperative = cooperativeIsolation.enforceCooperativeId(req)
+        } catch (error: any) {
+            return Responder(res, HttpStatusCode.Forbidden, error.message)
+        }
+        try {
+            const hasproduct = await Hasproducts.findOne({ where: { id: id_hasproduct, TblEcomCooperativeId: id_cooperative } })
+            if (!hasproduct) return Responder(res, HttpStatusCode.NotFound, "Produit en stock introuvable pour votre coopérative.")
+            const { qte, cout_approvisionnement, prix_unitaire, est_en_ligne } = hasproduct.toJSON() as any
+            if (est_en_ligne) return Responder(res, HttpStatusCode.Conflict, "Ce produit est déjà en ligne - utilisez la modification pour changer le prix/la quantité.")
+
+            const decision = validerMiseEnLigne({ qte_en_ligne: parseFloat(qte_en_ligne), qte_disponible: qte, prix_vente: parseFloat(prix_vente) })
+            if (!decision.autorise) return Responder(res, HttpStatusCode.NotAcceptable, decision.motif_rejet)
+
+            await hasproduct.update({
+                est_en_ligne: true,
+                qte_en_ligne: parseFloat(qte_en_ligne),
+                prix_plus_commission: parseFloat(prix_vente),
+                currency: currency || undefined,
+            })
+
+            const config = await Configs.findOne({ order: [['id', 'DESC']] })
+            const { commission_price } = (config?.toJSON() as any) || {}
+            const coop = await Cooperatives.findOne({ where: { id: id_cooperative }, attributes: ['id', 'taux_commission_vente'] })
+            const { taux_commission_vente } = (coop?.toJSON() as any) || {}
+
+            return Responder(res, HttpStatusCode.Ok, {
+                hasproduct,
+                ventilation: calculerVentilationPrixVente({ prix_vente: parseFloat(prix_vente), cout_unitaire: cout_approvisionnement ?? prix_unitaire, commission_price, taux_commission_vente }),
+            })
+        } catch (error) {
+            log(error)
+            return Responder(res, HttpStatusCode.InternalServerError, error)
+        }
+    },
+
+    /**
+     * Modifie le prix et/ou la quantité d'un produit DÉJÀ en ligne - mise à
+     * jour immédiate côté marketplace (la lecture e-commerce lit toujours
+     * Hasproducts directement, jamais une copie figée).
+     */
+    modifierEnLigne: async (req: Request, res: Response) => {
+        const { id_hasproduct, prix_vente, qte_en_ligne } = req.body
+        if (!id_hasproduct) return Responder(res, HttpStatusCode.NotAcceptable, "Ce champ est requis : id_hasproduct.")
+        let id_cooperative: number
+        try {
+            id_cooperative = cooperativeIsolation.enforceCooperativeId(req)
+        } catch (error: any) {
+            return Responder(res, HttpStatusCode.Forbidden, error.message)
+        }
+        try {
+            const hasproduct = await Hasproducts.findOne({ where: { id: id_hasproduct, TblEcomCooperativeId: id_cooperative } })
+            if (!hasproduct) return Responder(res, HttpStatusCode.NotFound, "Produit en stock introuvable pour votre coopérative.")
+            const { qte, est_en_ligne } = hasproduct.toJSON() as any
+            if (!est_en_ligne) return Responder(res, HttpStatusCode.Conflict, "Ce produit n'est pas en ligne - utilisez \"Mettre en ligne\" d'abord.")
+
+            const decision = validerMiseEnLigne({
+                qte_en_ligne: qte_en_ligne !== undefined ? parseFloat(qte_en_ligne) : (hasproduct.toJSON() as any).qte_en_ligne,
+                qte_disponible: qte,
+                prix_vente: prix_vente !== undefined ? parseFloat(prix_vente) : (hasproduct.toJSON() as any).prix_plus_commission,
+            })
+            if (!decision.autorise) return Responder(res, HttpStatusCode.NotAcceptable, decision.motif_rejet)
+
+            await hasproduct.update({
+                ...(prix_vente !== undefined ? { prix_plus_commission: parseFloat(prix_vente) } : {}),
+                ...(qte_en_ligne !== undefined ? { qte_en_ligne: parseFloat(qte_en_ligne) } : {}),
+            })
+            return Responder(res, HttpStatusCode.Ok, hasproduct)
+        } catch (error) {
+            log(error)
+            return Responder(res, HttpStatusCode.InternalServerError, error)
+        }
+    },
+
+    /**
+     * Retire un produit de la ligne (dépublication) - redevient invisible
+     * sur le marketplace immédiatement (filtre est_en_ligne).
+     */
+    retirerDeLigne: async (req: Request, res: Response) => {
+        const { id_hasproduct } = req.body
+        if (!id_hasproduct) return Responder(res, HttpStatusCode.NotAcceptable, "Ce champ est requis : id_hasproduct.")
+        let id_cooperative: number
+        try {
+            id_cooperative = cooperativeIsolation.enforceCooperativeId(req)
+        } catch (error: any) {
+            return Responder(res, HttpStatusCode.Forbidden, error.message)
+        }
+        try {
+            const hasproduct = await Hasproducts.findOne({ where: { id: id_hasproduct, TblEcomCooperativeId: id_cooperative } })
+            if (!hasproduct) return Responder(res, HttpStatusCode.NotFound, "Produit en stock introuvable pour votre coopérative.")
+            await hasproduct.update({ est_en_ligne: false, qte_en_ligne: 0 })
+            return Responder(res, HttpStatusCode.Ok, hasproduct)
+        } catch (error) {
+            log(error)
+            return Responder(res, HttpStatusCode.InternalServerError, error)
+        }
+    },
+
+    /**
+     * Transitions du statut de paiement KivuGreen-HewAgri -> coopérative sur
+     * une ligne d'approvisionnement (voir reçu : paiement après validation
+     * qualité/quantité, sous 7 jours). Réservées platformAdminOnly (jamais la
+     * coopérative elle-même, qui ne fait que consulter via
+     * __controllerCooperatives.syntheseFinanciere).
+     */
+    validerQualiteKivugreen: async (req: Request, res: Response) => {
+        const { idhistorique } = req.params as any
+        if (!idhistorique) return Responder(res, HttpStatusCode.NotAcceptable, "This request must have at least idhistorique in params !")
+        try {
+            const ligne = await Historiquesmembersstocks.findOne({ where: { id: idhistorique } })
+            if (!ligne) return Responder(res, HttpStatusCode.NotFound, "Ligne d'approvisionnement introuvable !")
+            const { statut_validation_kivugreen } = ligne.toJSON() as any
+            if (statut_validation_kivugreen !== 'en_attente') {
+                return Responder(res, HttpStatusCode.Conflict, `Cette ligne est déjà au statut '${statut_validation_kivugreen}'.`)
+            }
+            await ligne.update({ statut_validation_kivugreen: 'validee', date_validation_qualite: new Date().toISOString().slice(0, 10) })
+            return Responder(res, HttpStatusCode.Ok, ligne)
+        } catch (error) {
+            return Responder(res, HttpStatusCode.InternalServerError, error)
+        }
+    },
+
+    payerKivugreen: async (req: Request, res: Response) => {
+        const { idhistorique } = req.params as any
+        if (!idhistorique) return Responder(res, HttpStatusCode.NotAcceptable, "This request must have at least idhistorique in params !")
+        try {
+            const ligne = await Historiquesmembersstocks.findOne({ where: { id: idhistorique } })
+            if (!ligne) return Responder(res, HttpStatusCode.NotFound, "Ligne d'approvisionnement introuvable !")
+            const { statut_validation_kivugreen } = ligne.toJSON() as any
+            if (statut_validation_kivugreen !== 'validee') {
+                return Responder(res, HttpStatusCode.Conflict, "La qualité/quantité doit être validée avant tout paiement (statut 'validee' requis).")
+            }
+            await ligne.update({ statut_validation_kivugreen: 'payee', date_paiement_kivugreen: new Date().toISOString().slice(0, 10) })
+            return Responder(res, HttpStatusCode.Ok, ligne)
+        } catch (error) {
             return Responder(res, HttpStatusCode.InternalServerError, error)
         }
     }

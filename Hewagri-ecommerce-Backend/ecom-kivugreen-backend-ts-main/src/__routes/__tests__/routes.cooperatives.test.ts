@@ -18,11 +18,12 @@ jest.mock('../../__databases/connecte', () => ({
 }));
 
 function mockModel(methods: Record<string, any> = {}) {
-  class M { static scope = jest.fn(() => M); }
+  class M { static scope = jest.fn(() => M); static belongsTo = jest.fn(); }
   Object.assign(M, { findOne: jest.fn(), findAll: jest.fn(), findAndCountAll: jest.fn(), create: jest.fn(), findByPk: jest.fn(), ...methods });
   return M;
 }
 
+jest.mock('../../__models/model.produits', () => ({ Produits: mockModel() }));
 jest.mock('../../__models/model.cooperatives', () => ({ Cooperatives: mockModel() }));
 jest.mock('../../__models/model.users', () => ({ Users: mockModel() }));
 jest.mock('../../__models/model.hasmembers', () => ({ Hasmembers: mockModel() }));
@@ -33,12 +34,17 @@ jest.mock('../../__models/model.credits', () => ({ Credits: mockModel() }));
 jest.mock('../../__models/model.histories', () => ({ Historiquesmembersstocks: mockModel() }));
 jest.mock('../../__models/model.stocks', () => ({ Stocks: mockModel() }));
 jest.mock('../../__models/model.dossierscredit', () => ({ DossiersCredit: mockModel() }));
+jest.mock('../../__models/model.paiementsadhesion', () => ({ PaiementsAdhesion: mockModel() }));
 jest.mock('../../__services/serives.all', () => ({ Services: {} }));
 jest.mock('../../__services/services.images', () => ({ ServiceImage: { onUploadImage: jest.fn() } }));
 // Middleware réel (multer) non pertinent ici - on teste le câblage des
 // gardes de rôle, pas l'upload de fichiers.
 jest.mock('../../__middlewares/middleware.fileupload', () => ({
-  fileUploadMiddlewares: { cooperative: [(req: any, res: any, next: any) => next()] },
+  fileUploadMiddlewares: {
+    cooperative: [(req: any, res: any, next: any) => next()],
+    cooperativeLogoOptionnel: [(req: any, res: any, next: any) => next()],
+    generic: [(req: any, res: any, next: any) => next()],
+  },
 }));
 
 import { __routesCooperatives } from '../routes.cooperatives';
@@ -121,6 +127,154 @@ describe('routes.cooperatives.ts - câblage super_admin (création/validation)',
       const res = await request(buildApp())
         .post('/cooperatives/cooperative/verifierpin')
         .send({ id_cooperative: 1, pin: '1234' });
+
+      expect(res.status).not.toBe(403);
+    });
+  });
+
+  describe("POST /cooperatives/cooperative/:idcooperative/adhesion/payer (requireManagementRole + ownCooperativeParam, PAS superAdminOnly)", () => {
+    it('403 un agent/livreur (rôle 4)', async () => {
+      const res = await request(buildApp())
+        .post('/cooperatives/cooperative/1/adhesion/payer')
+        .set('x-test-currentuser', asUser({ __id: 1, roles: [4], id_cooperative: 1 }))
+        .send({ id_membre: 10, montant: 5000 });
+
+      expect(res.status).toBe(403);
+    });
+
+    it('403 un manager (rôle 3) ciblant une AUTRE coopérative que la sienne', async () => {
+      const res = await request(buildApp())
+        .post('/cooperatives/cooperative/2/adhesion/payer')
+        .set('x-test-currentuser', asUser({ __id: 1, roles: [3], id_cooperative: 1 }))
+        .send({ id_membre: 10, montant: 5000 });
+
+      expect(res.status).toBe(403);
+    });
+
+    it('PAS 403 un manager (rôle 3) sur SA PROPRE coopérative', async () => {
+      (Cooperatives as any).findOne.mockResolvedValue({ toJSON: () => ({ frais_adhesion_periode_actuelle: '2026' }) });
+      const res = await request(buildApp())
+        .post('/cooperatives/cooperative/1/adhesion/payer')
+        .set('x-test-currentuser', asUser({ __id: 1, roles: [3], id_cooperative: 1 }))
+        .send({ id_membre: 10, montant: 5000 });
+
+      expect(res.status).not.toBe(403);
+    });
+
+    it('PAS 403 pour le super_admin, quelle que soit la coopérative', async () => {
+      (Cooperatives as any).findOne.mockResolvedValue({ toJSON: () => ({ frais_adhesion_periode_actuelle: '2026' }) });
+      const res = await request(buildApp())
+        .post('/cooperatives/cooperative/2/adhesion/payer')
+        .set('x-test-currentuser', asUser({ __id: 1, roles: [1] }))
+        .send({ id_membre: 10, montant: 5000 });
+
+      expect(res.status).not.toBe(403);
+    });
+  });
+
+  describe("GET /cooperatives/cooperative/:idcooperative/synthese-financiere (requireManagementRole + ownCooperativeParam, PAS superAdminOnly)", () => {
+    it('403 un agent/livreur (rôle 4)', async () => {
+      const res = await request(buildApp())
+        .get('/cooperatives/cooperative/1/synthese-financiere')
+        .set('x-test-currentuser', asUser({ __id: 1, roles: [4], id_cooperative: 1 }));
+
+      expect(res.status).toBe(403);
+    });
+
+    it('403 un manager (rôle 3) ciblant une AUTRE coopérative que la sienne (isolation inter-coopératives)', async () => {
+      const res = await request(buildApp())
+        .get('/cooperatives/cooperative/2/synthese-financiere')
+        .set('x-test-currentuser', asUser({ __id: 1, roles: [3], id_cooperative: 1 }));
+
+      expect(res.status).toBe(403);
+    });
+
+    it('PAS 403 un manager (rôle 3) sur SA PROPRE coopérative', async () => {
+      (Cooperatives as any).findOne.mockResolvedValue({ toJSON: () => ({ frais_adhesion_periode_actuelle: '2026', frais_adhesion_montant: 0, taux_commission_vente: 10 }) });
+      const res = await request(buildApp())
+        .get('/cooperatives/cooperative/1/synthese-financiere')
+        .set('x-test-currentuser', asUser({ __id: 1, roles: [3], id_cooperative: 1 }));
+
+      expect(res.status).not.toBe(403);
+    });
+
+    it('PAS 403 pour le super_admin, quelle que soit la coopérative', async () => {
+      (Cooperatives as any).findOne.mockResolvedValue({ toJSON: () => ({ frais_adhesion_periode_actuelle: '2026', frais_adhesion_montant: 0, taux_commission_vente: 10 }) });
+      const res = await request(buildApp())
+        .get('/cooperatives/cooperative/2/synthese-financiere')
+        .set('x-test-currentuser', asUser({ __id: 1, roles: [1] }));
+
+      expect(res.status).not.toBe(403);
+    });
+  });
+
+  describe("POST /cooperatives/cooperative/:idcooperative/documents (requireManagementRole + ownCooperativeParam, PAS superAdminOnly)", () => {
+    it('403 un agent/livreur (rôle 4)', async () => {
+      const res = await request(buildApp())
+        .post('/cooperatives/cooperative/1/documents')
+        .set('x-test-currentuser', asUser({ __id: 1, roles: [4], id_cooperative: 1 }))
+        .send({ categorie: 'statuts' });
+
+      expect(res.status).toBe(403);
+    });
+
+    it('403 un manager (rôle 3) ciblant une AUTRE coopérative que la sienne', async () => {
+      const res = await request(buildApp())
+        .post('/cooperatives/cooperative/2/documents')
+        .set('x-test-currentuser', asUser({ __id: 1, roles: [3], id_cooperative: 1 }))
+        .send({ categorie: 'statuts' });
+
+      expect(res.status).toBe(403);
+    });
+
+    it('PAS 403 un manager (rôle 3) sur SA PROPRE coopérative', async () => {
+      const res = await request(buildApp())
+        .post('/cooperatives/cooperative/1/documents')
+        .set('x-test-currentuser', asUser({ __id: 1, roles: [3], id_cooperative: 1 }))
+        .send({ categorie: 'statuts' });
+
+      expect(res.status).not.toBe(403);
+    });
+
+    it('PAS 403 pour le super_admin, quelle que soit la coopérative', async () => {
+      const res = await request(buildApp())
+        .post('/cooperatives/cooperative/2/documents')
+        .set('x-test-currentuser', asUser({ __id: 1, roles: [1] }))
+        .send({ categorie: 'statuts' });
+
+      expect(res.status).not.toBe(403);
+    });
+  });
+
+  describe("PUT /cooperatives/cooperative/:idcooperative/logo (requireManagementRole + ownCooperativeParam, PAS superAdminOnly)", () => {
+    it('403 un agent/livreur (rôle 4)', async () => {
+      const res = await request(buildApp())
+        .put('/cooperatives/cooperative/1/logo')
+        .set('x-test-currentuser', asUser({ __id: 1, roles: [4], id_cooperative: 1 }));
+
+      expect(res.status).toBe(403);
+    });
+
+    it('403 un manager (rôle 3) ciblant une AUTRE coopérative que la sienne', async () => {
+      const res = await request(buildApp())
+        .put('/cooperatives/cooperative/2/logo')
+        .set('x-test-currentuser', asUser({ __id: 1, roles: [3], id_cooperative: 1 }));
+
+      expect(res.status).toBe(403);
+    });
+
+    it('PAS 403 un manager (rôle 3) sur SA PROPRE coopérative', async () => {
+      const res = await request(buildApp())
+        .put('/cooperatives/cooperative/1/logo')
+        .set('x-test-currentuser', asUser({ __id: 1, roles: [3], id_cooperative: 1 }));
+
+      expect(res.status).not.toBe(403);
+    });
+
+    it('PAS 403 pour le super_admin, quelle que soit la coopérative', async () => {
+      const res = await request(buildApp())
+        .put('/cooperatives/cooperative/2/logo')
+        .set('x-test-currentuser', asUser({ __id: 1, roles: [1] }));
 
       expect(res.status).not.toBe(403);
     });

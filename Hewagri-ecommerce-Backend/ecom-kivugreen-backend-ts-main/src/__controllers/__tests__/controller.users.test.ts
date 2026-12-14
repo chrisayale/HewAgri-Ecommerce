@@ -15,6 +15,7 @@ jest.mock('../../__databases/connecte', () => ({
 jest.mock('../../__models/model.users', () => {
   class Users { }
   (Users as any).findOne = jest.fn();
+  (Users as any).create = jest.fn();
   return { Users };
 });
 jest.mock('../../__models/model.cooperatives', () => {
@@ -23,9 +24,18 @@ jest.mock('../../__models/model.cooperatives', () => {
   return { Cooperatives };
 });
 jest.mock('../../__models/model.hasroles', () => ({ Hasroles: { destroy: jest.fn() } }));
-jest.mock('../../__models/model.hasmembers', () => ({ Hasmembers: { destroy: jest.fn() } }));
-jest.mock('../../__models/model.extras', () => ({ Extras: { destroy: jest.fn() } }));
-jest.mock('../../__helpers/helper.passwords', () => ({ comparePWD: jest.fn(), hashPWD: jest.fn() }));
+jest.mock('../../__models/model.hasmembers', () => ({ Hasmembers: { destroy: jest.fn(), findOne: jest.fn() } }));
+jest.mock('../../__models/model.extras', () => {
+  class Extras { }
+  (Extras as any).destroy = jest.fn();
+  (Extras as any).create = jest.fn();
+  return { Extras };
+});
+jest.mock('../../__helpers/helper.passwords', () => ({
+  comparePWD: jest.fn(),
+  hashPWD: jest.fn(),
+  isValidPin4: (pin: unknown) => typeof pin === 'string' && /^\d{4}$/.test(pin),
+}));
 jest.mock('../../__middlewares/middleware.cookies', () => ({ Middleware: { onSignin: jest.fn(), onVerify: jest.fn() } }));
 jest.mock('../../__services/serives.all', () => ({ Services: { onSendSMS: jest.fn().mockResolvedValue(undefined), addRoleToUser: jest.fn() } }));
 
@@ -35,8 +45,9 @@ import { Cooperatives } from '../../__models/model.cooperatives';
 import { Hasroles } from '../../__models/model.hasroles';
 import { Hasmembers } from '../../__models/model.hasmembers';
 import { Extras } from '../../__models/model.extras';
-import { comparePWD } from '../../__helpers/helper.passwords';
+import { comparePWD, hashPWD, isValidPin4 } from '../../__helpers/helper.passwords';
 import { Middleware } from '../../__middlewares/middleware.cookies';
+import { Services } from '../../__services/serives.all';
 
 function mockRes(): Response {
   const res: any = {};
@@ -385,5 +396,188 @@ describe('controller.users.signin (POST /user/signin - public e-commerce login)'
     await new Promise(process.nextTick);
 
     expect(Middleware.onSignin).toHaveBeenCalled();
+  });
+});
+
+describe('controller.users.signup (POST /user/signup - e-commerce client registration)', () => {
+  function fakeNewUser() {
+    const user: any = new (Users as any)();
+    user.id = 7;
+    user.toJSON = () => ({
+      id: 7, nom: 'Jean', postnom: 'Kalala', phone: '0810000000', email: 'jean@mail.com',
+      idprovince: 1, idterritoire: 1, idvillage: 1, isvalidated: 0, password: 'hashed',
+    });
+    return user;
+  }
+
+  function fakeExtras() {
+    const extras: any = new (Extras as any)();
+    extras.id = 1;
+    return extras;
+  }
+
+  const validBody = {
+    nom: 'Jean', postnom: 'Kalala', phone: '0810000000', password: 'secret123',
+  };
+
+  beforeEach(() => {
+    ((Users as any).findOne as jest.Mock).mockReset().mockResolvedValue(null);
+    ((Users as any).create as jest.Mock).mockReset();
+    ((Extras as any).create as jest.Mock).mockReset().mockResolvedValue(fakeExtras());
+    (hashPWD as jest.Mock).mockReset().mockResolvedValue('hashed');
+    (Services.addRoleToUser as jest.Mock).mockReset().mockImplementation(
+      ({ cb }: any) => cb(null, { code: 200 })
+    );
+    (Services.onSendSMS as jest.Mock).mockReset().mockResolvedValue({ code: 200 });
+  });
+
+  it('rejects a duplicate phone with a clear French message, without touching Users.create', async () => {
+    const dup: any = new (Users as any)();
+    dup.toJSON = () => ({ phone: '0810000000', email: 'other@mail.com' });
+    ((Users as any).findOne as jest.Mock).mockResolvedValue(dup);
+
+    const req = { body: validBody } as unknown as Request;
+    const res = mockRes();
+    await __controllerUsers.signup(req, res, jest.fn());
+    await new Promise(process.nextTick);
+
+    expect(res.status).toHaveBeenCalledWith(409);
+    expect((res.json as jest.Mock).mock.calls[0][0].data).toMatch(/téléphone/i);
+    expect((Users as any).create).not.toHaveBeenCalled();
+  });
+
+  it('rejects a duplicate email with a clear French message distinct from the phone case', async () => {
+    const dup: any = new (Users as any)();
+    dup.toJSON = () => ({ phone: '0899999999', email: 'jean@mail.com' });
+    ((Users as any).findOne as jest.Mock).mockResolvedValue(dup);
+
+    const req = { body: { ...validBody, email: 'jean@mail.com' } } as unknown as Request;
+    const res = mockRes();
+    await __controllerUsers.signup(req, res, jest.fn());
+    await new Promise(process.nextTick);
+
+    expect(res.status).toHaveBeenCalledWith(409);
+    expect((res.json as jest.Mock).mock.calls[0][0].data).toMatch(/email/i);
+    expect((Users as any).create).not.toHaveBeenCalled();
+  });
+
+  it('creates the account, sends the OTP, and responds 201 on success (no token yet - see verify())', async () => {
+    ((Users as any).create as jest.Mock).mockResolvedValue(fakeNewUser());
+
+    const req = { body: validBody } as unknown as Request;
+    const res = mockRes();
+    await __controllerUsers.signup(req, res, jest.fn());
+    await new Promise(process.nextTick);
+    await new Promise(process.nextTick);
+
+    expect(res.status).toHaveBeenCalledWith(201);
+    expect(Services.onSendSMS).toHaveBeenCalled();
+  });
+
+  it('on a DB error without a populated .errors array, rolls back exactly once and responds instead of hanging (regression)', async () => {
+    const dbError = new Error('ER_LOCK_WAIT_TIMEOUT');
+    ((Users as any).create as jest.Mock).mockRejectedValue(dbError);
+    const transaction = { commit: jest.fn(), rollback: jest.fn().mockResolvedValue(undefined) };
+    (require('../../__databases/connecte').connect.transaction as jest.Mock).mockResolvedValueOnce(transaction);
+
+    const req = { body: validBody } as unknown as Request;
+    const res = mockRes();
+    await __controllerUsers.signup(req, res, jest.fn());
+    await new Promise(process.nextTick);
+    await new Promise(process.nextTick);
+
+    expect(res.status).toHaveBeenCalledWith(409);
+    expect(transaction.rollback).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('controller.users.definirpin / loginparcarte (connexion agriculteur par scan de carte + PIN)', () => {
+  beforeEach(() => {
+    ((Users as any).findOne as jest.Mock).mockReset();
+    (Hasmembers.findOne as jest.Mock).mockReset();
+    (comparePWD as jest.Mock).mockReset();
+    (hashPWD as jest.Mock).mockReset();
+    (Middleware.onSignin as jest.Mock).mockReset().mockImplementation((opts: any, cb: Function) => cb(null, 'fake.jwt.token'));
+  });
+
+  it('definirpin rejette un PIN qui ne fait pas 4 chiffres', async () => {
+    const req = { body: { pin: '123' }, currentuser: { __id: 1 } } as unknown as Request;
+    const res = mockRes();
+    await __controllerUsers.definirpin(req, res);
+    expect(res.status).toHaveBeenCalledWith(406);
+    expect((Users as any).findOne).not.toHaveBeenCalled();
+  });
+
+  it('definirpin hash et enregistre le PIN sur son propre compte', async () => {
+    const user = fakeDbUser({ roles: [5] });
+    (user as any).update = jest.fn().mockResolvedValue(true);
+    ((Users as any).findOne as jest.Mock).mockResolvedValue(user);
+    (hashPWD as jest.Mock).mockResolvedValue('hashed-pin');
+
+    const req = { body: { pin: '1234' }, currentuser: { __id: 42 } } as unknown as Request;
+    const res = mockRes();
+    await __controllerUsers.definirpin(req, res);
+    await new Promise(process.nextTick);
+
+    expect((user as any).update).toHaveBeenCalledWith({ pin_hash: 'hashed-pin' });
+    expect(res.status).toHaveBeenCalledWith(200);
+  });
+
+  it('loginparcarte : carte introuvable -> 404, jamais de token émis', async () => {
+    (Hasmembers.findOne as jest.Mock).mockResolvedValue(null);
+    const req = { body: { carte: 'xxx', pin: '1234' } } as unknown as Request;
+    const res = mockRes();
+    await __controllerUsers.loginparcarte(req, res);
+    await new Promise(process.nextTick);
+    expect(res.status).toHaveBeenCalledWith(404);
+    expect(Middleware.onSignin).not.toHaveBeenCalled();
+  });
+
+  it("loginparcarte : 406 si le compte n'a pas encore défini de PIN", async () => {
+    (Hasmembers.findOne as jest.Mock).mockResolvedValue({ toJSON: () => ({ TblEcomUserId: 42 }) });
+    const user = fakeDbUser({ roles: [5] });
+    ((Users as any).findOne as jest.Mock).mockResolvedValue(user);
+
+    const req = { body: { carte: 'abc123', pin: '1234' } } as unknown as Request;
+    const res = mockRes();
+    await __controllerUsers.loginparcarte(req, res);
+    await new Promise(process.nextTick);
+
+    expect(res.status).toHaveBeenCalledWith(406);
+    expect(Middleware.onSignin).not.toHaveBeenCalled();
+  });
+
+  it('loginparcarte : PIN incorrect -> 403', async () => {
+    (Hasmembers.findOne as jest.Mock).mockResolvedValue({ toJSON: () => ({ TblEcomUserId: 42 }) });
+    const user = fakeDbUser({ roles: [5] });
+    (user as any).toJSON = () => ({ pin_hash: 'hashed-pin-reel', isvalidated: 1, __tbl_ecom_roles: [{ id: 5 }] });
+    ((Users as any).findOne as jest.Mock).mockResolvedValue(user);
+    (comparePWD as jest.Mock).mockResolvedValue(false);
+
+    const req = { body: { carte: 'abc123', pin: '0000' } } as unknown as Request;
+    const res = mockRes();
+    await __controllerUsers.loginparcarte(req, res);
+    await new Promise(process.nextTick);
+
+    expect(res.status).toHaveBeenCalledWith(403);
+    expect(Middleware.onSignin).not.toHaveBeenCalled();
+  });
+
+  it('loginparcarte : carte + PIN corrects -> émet un token (même format que signin)', async () => {
+    (Hasmembers.findOne as jest.Mock).mockResolvedValue({ toJSON: () => ({ TblEcomUserId: 42 }) });
+    const user = fakeDbUser({ roles: [5] });
+    (user as any).toJSON = () => ({ pin_hash: 'hashed-pin', isvalidated: 1, __tbl_ecom_roles: [{ id: 5 }] });
+    ((Users as any).findOne as jest.Mock).mockResolvedValue(user);
+    (comparePWD as jest.Mock).mockResolvedValue(true);
+
+    const req = { body: { carte: 'abc123', pin: '1234' } } as unknown as Request;
+    const res = mockRes();
+    await __controllerUsers.loginparcarte(req, res);
+    await new Promise(process.nextTick);
+
+    expect(Middleware.onSignin).toHaveBeenCalled();
+    const signedData = (Middleware.onSignin as jest.Mock).mock.calls[0][0].data;
+    expect(signedData.roles).toEqual([5]);
+    expect(res.status).toHaveBeenCalledWith(200);
   });
 });

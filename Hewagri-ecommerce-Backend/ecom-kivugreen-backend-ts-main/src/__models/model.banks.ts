@@ -43,6 +43,23 @@ export const Banks = connect.define<Bank>('__tbl_ecom_banks', {
         allowNull: false,
         unique: true
     },
+    // Cycle demande -> validation (voir controller.banks.ts, même
+    // convention que Cooperatives.statut) : une demande de partenariat
+    // crée une ligne 'en_attente' ; creerCompte() (super_admin) la fait
+    // passer à 'active' en créant le compte de connexion (PIN + SMS).
+    statut: {
+        type: DataTypes.ENUM('en_attente', 'active', 'rejetee', 'inactive'),
+        allowNull: false,
+        defaultValue: 'en_attente'
+    },
+    motif_rejet: {
+        type: DataTypes.STRING,
+        allowNull: true,
+    },
+    demande_par: {
+        type: DataTypes.INTEGER,
+        allowNull: true,
+    },
     createdAt: {
         type: DataTypes.DATE,
         defaultValue: new Date() || now({ options: {} }),

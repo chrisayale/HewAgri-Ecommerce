@@ -19,6 +19,7 @@ jest.mock('../../__models/model.hasproducts', () => ({ Hasproducts: mockModel() 
 jest.mock('../../__models/model.configs', () => ({ Configs: mockModel() }));
 jest.mock('../../__models/model.unitemesures', () => ({ Unites: mockModel() }));
 jest.mock('../../__models/model.histories', () => ({ Historiquesmembersstocks: mockModel() }));
+jest.mock('../../__models/model.cooperatives', () => ({ Cooperatives: mockModel() }));
 jest.mock('../../__services/serives.all', () => ({ Services: { calcProductPrice: jest.fn().mockResolvedValue(1200) } }));
 
 import { __controllerStocks } from '../controller.stocks';
@@ -28,6 +29,7 @@ import { Hasproducts } from '../../__models/model.hasproducts';
 import { Configs } from '../../__models/model.configs';
 import { Unites } from '../../__models/model.unitemesures';
 import { Historiquesmembersstocks } from '../../__models/model.histories';
+import { Cooperatives } from '../../__models/model.cooperatives';
 
 function mockRes(): Response {
   const res: any = {};
@@ -53,6 +55,7 @@ describe('controller.stocks.in - historique créé à CHAQUE livraison (régress
     ((Produits as any).findOne as jest.Mock).mockReset().mockResolvedValue(row({ produit: 'Maïs', id_unity: 1, id_category: 2, tva: 16 }));
     ((Unites as any).findOne as jest.Mock).mockReset().mockResolvedValue(row({ unity: 'kg' }));
     ((Historiquesmembersstocks as any).create as jest.Mock).mockReset().mockResolvedValue({});
+    ((Cooperatives as any).findOne as jest.Mock).mockReset().mockResolvedValue(row({ taux_commission_vente: 10 }));
   });
 
   function fakeReq() {
@@ -139,5 +142,53 @@ describe('controller.stocks.in - historique créé à CHAQUE livraison (régress
     const payload = (Stocks.create as jest.Mock).mock.calls[0][0];
     expect(payload.campagne).toBeUndefined();
     expect(payload.annee).toBeUndefined();
+  });
+
+  it('snapshote les déductions (commission KivuGreen + commission coopérative) sur la ligne d\'historique', async () => {
+    ((Hasproducts as any).findOrCreate as jest.Mock).mockResolvedValue([
+      row({ qte: 10 }, { update: jest.fn().mockResolvedValue(true) }),
+      false,
+    ]);
+
+    await __controllerStocks.in(fakeReq(), mockRes());
+
+    // qte:100 * prix_unitaire:500 = 50000 brut ; commission_price:0.1 (Configs) ;
+    // taux_commission_vente:10 (Cooperatives, voir beforeEach).
+    const payload = (Historiquesmembersstocks.create as jest.Mock).mock.calls[0][0];
+    expect(payload.montant_commission_kivugreen).toBe(5000);
+    expect(payload.montant_commission_cooperative).toBe(5000);
+    expect(payload.montant_net_producteur).toBe(40000);
+  });
+
+  it("renvoie le détail des déductions par produit dans la réponse (pour le reçu)", async () => {
+    ((Hasproducts as any).findOrCreate as jest.Mock).mockResolvedValue([
+      row({ qte: 10 }, { update: jest.fn().mockResolvedValue(true) }),
+      false,
+    ]);
+    const res = mockRes();
+
+    await __controllerStocks.in(fakeReq(), res);
+
+    const body = (res.json as jest.Mock).mock.calls[0][0].data;
+    expect(body.produits[0].deductions).toEqual(expect.objectContaining({
+      montant_brut: 50000,
+      montant_commission_kivugreen: 5000,
+      montant_commission_cooperative: 5000,
+      montant_net: 40000,
+    }));
+  });
+
+  it("applique une retenue éventuelle fournie par item", async () => {
+    ((Hasproducts as any).findOrCreate as jest.Mock).mockResolvedValue([
+      row({ qte: 10 }, { update: jest.fn().mockResolvedValue(true) }),
+      false,
+    ]);
+    const req = fakeReq();
+    (req.body as any).items = [{ ...item, retenue: 500 }];
+
+    await __controllerStocks.in(req, mockRes());
+
+    const payload = (Historiquesmembersstocks.create as jest.Mock).mock.calls[0][0];
+    expect(payload.montant_net_producteur).toBe(50000 - 5000 - 5000 - 500);
   });
 });

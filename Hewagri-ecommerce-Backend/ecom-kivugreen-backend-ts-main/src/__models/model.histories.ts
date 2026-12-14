@@ -89,6 +89,40 @@ export const Historiquesmembersstocks = connect.define<IHistoriesstocks>('__tbl_
         type: DataTypes.FLOAT,
         allowNull: true
     },
+    // Déductions snapshotées à LA LIVRAISON (voir helper.deductionsapprovisionnement.ts
+    // et controller.stocks.ts in()) - jamais recalculées après coup, même si
+    // Configs.commission_price ou Cooperatives.taux_commission_vente changent
+    // ensuite. NULL pour les lignes créées avant l'ajout de ces champs.
+    montant_commission_kivugreen: {
+        type: DataTypes.FLOAT,
+        allowNull: true,
+    },
+    montant_commission_cooperative: {
+        type: DataTypes.FLOAT,
+        allowNull: true,
+    },
+    montant_net_producteur: {
+        type: DataTypes.FLOAT,
+        allowNull: true,
+    },
+    // Suivi du paiement KivuGreen-HewAgri -> coopérative (voir reçu
+    // approvisionnement : paiement après validation qualité/quantité, sous
+    // 7 jours). Transition via controller.stocks.ts validerQualiteKivugreen()/
+    // payerKivugreen() - réservé platformAdminOnly (jamais la coopérative
+    // elle-même, voir cooperativeIsolation.platformAdminOnly).
+    statut_validation_kivugreen: {
+        type: DataTypes.ENUM('en_attente', 'validee', 'payee'),
+        defaultValue: 'en_attente',
+        allowNull: false,
+    },
+    date_validation_qualite: {
+        type: DataTypes.DATEONLY,
+        allowNull: true,
+    },
+    date_paiement_kivugreen: {
+        type: DataTypes.DATEONLY,
+        allowNull: true,
+    },
     createdAt: {
         type: DataTypes.DATE,
         defaultValue: new Date() || now({ options: {} }),

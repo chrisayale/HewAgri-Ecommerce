@@ -88,6 +88,89 @@ export const Cooperatives = connect.define<Coopec>('__tbl_ecom_cooperatives', {
         allowNull: false
     },
     parcelles_communautaires: DataTypes.JSON,
+    // Frais d'adhésion configurables - voir controller.cooperatives.ts
+    // validerConfigFinanciere() et PaiementsAdhesion (suivi des paiements
+    // par membre/période).
+    frais_adhesion_montant: {
+        type: DataTypes.FLOAT,
+        defaultValue: 0,
+        allowNull: false
+    },
+    frais_adhesion_periodicite: {
+        type: DataTypes.ENUM('unique', 'mensuelle', 'saisonniere', 'annuelle', 'datee'),
+        defaultValue: 'annuelle',
+        allowNull: false
+    },
+    // Libellé de la période active (ex. '2026', '2026-A', '2026-03') -
+    // déclaré explicitement par le responsable, comparé à
+    // PaiementsAdhesion.periode pour déterminer qui est à jour.
+    frais_adhesion_periode_actuelle: {
+        type: DataTypes.STRING,
+        allowNull: true,
+    },
+    // Fenêtre de validité explicite, utilisée surtout pour periodicite='datee'.
+    frais_adhesion_periode_debut: {
+        type: DataTypes.DATEONLY,
+        allowNull: true,
+    },
+    frais_adhesion_periode_fin: {
+        type: DataTypes.DATEONLY,
+        allowNull: true,
+    },
+    // Taux (%) prélevé par la coopérative sur chaque vente - voir
+    // Services.placecommande (serives.all.ts), qui snapshote ce taux sur
+    // chaque Commandes au moment de la vente.
+    taux_commission_vente: {
+        type: DataTypes.FLOAT,
+        defaultValue: 0,
+        allowNull: false
+    },
+    // Statut formel/informel - voir isformel (existant) + forme juridique
+    // (droit congolais/OHADA) et documents, voir helper.formalisation.ts.
+    // Requise si isformel=true (validerFormalisation()).
+    forme_juridique: {
+        type: DataTypes.ENUM('societe', 'gie', 'asbl_ong'),
+        allowNull: true,
+    },
+    // Pièces ajoutées PROGRESSIVEMENT (voir controller.cooperatives.ts
+    // ajouterDocument()) - {categorie, type, libelle?, fichier, date_ajout}[].
+    // Jamais écrit directement par add()/update() - uniquement via
+    // ajouterDocument(), un document à la fois.
+    documents: {
+        type: DataTypes.JSON,
+        defaultValue: [],
+        allowNull: true,
+    },
+    // Au moins un des comptes Mobile Money déclarés (voir mobile_money) est
+    // un compte business enregistré - alternative au RIB bancaire pour
+    // l'indice de formalisation (voir helper.formalisation.ts score_rib).
+    compte_mobile_money_business: {
+        type: DataTypes.BOOLEAN,
+        defaultValue: false,
+        allowNull: false
+    },
+    // Carte coopérative PVC (achat payant, validité 1 an) - voir
+    // controller.cartecooperative.ts / helper.cartemembre.ts (fonctions
+    // génériques réutilisées telles quelles). Le QR de la carte réutilise
+    // num_enregistrement (déjà unique, généré à la création) : pas de
+    // nouvelle colonne "carte" dédiée.
+    date_achat_carte: {
+        type: DataTypes.DATE,
+        allowNull: true
+    },
+    date_expiration_carte: {
+        type: DataTypes.DATE,
+        allowNull: true
+    },
+    statut_paiement_carte: {
+        type: DataTypes.STRING,
+        allowNull: false,
+        defaultValue: 'non_commandee' // non_commandee | en_attente | payee | echouee
+    },
+    reference_paiement_carte: {
+        type: DataTypes.STRING,
+        allowNull: true
+    },
     createdAt: {
         type: DataTypes.DATE,
         defaultValue: new Date() || now({ options: {} }),

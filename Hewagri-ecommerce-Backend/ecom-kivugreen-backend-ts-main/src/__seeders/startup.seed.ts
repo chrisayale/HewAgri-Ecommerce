@@ -17,6 +17,7 @@ import { Historiquesmembersstocks } from '../__models/model.histories';
 import { Typelivraisons } from '../__models/model.typelivraison';
 import { Credits } from '../__models/model.credits';
 import { Configs } from '../__models/model.configs';
+import { Pays } from '../__models/model.pays';
 import { hashPWD } from '../__helpers/helper.passwords';
 import { fillphone } from '../__helpers/helper.fillphone';
 import { randomLongNumber } from '../__helpers/helper.random';
@@ -265,6 +266,30 @@ async function seedConfigs(): Promise<void> {
 }
 
 /**
+ * Seed Pays - République Démocratique du Congo (idempotent)
+ * Ensures the RDC country exists for the geographical hierarchy
+ */
+async function seedPays(): Promise<void> {
+    logSeed('Seeding Pays (RDC)...');
+
+    const [pays, created] = await Pays.findOrCreate({
+        where: { code: 'CD' },
+        defaults: {
+            code: 'CD',
+            nom: 'République Démocratique du Congo',
+            code_iso2: 'CD',
+            code_iso3: 'COD',
+        },
+    });
+
+    if (created) {
+        logSeed('✅ Created Pays: République Démocratique du Congo (CD)');
+    } else {
+        logSeed('✅ Pays already exists: République Démocratique du Congo (CD)');
+    }
+}
+
+/**
  * Idempotent startup seed routine
  * Runs after DB connection is established
  * Uses findOrCreate / upsert patterns to avoid duplicates
@@ -285,10 +310,13 @@ export async function runStartupSeed(): Promise<void> {
         // 0. Seed System Configs (idempotent) - Must be first for stock/price calculations
         await seedConfigs();
 
-        // 1. Seed Cooperative Categories (idempotent)
+        // 1. Seed Pays - République Démocratique du Congo (idempotent)
+        await seedPays();
+
+        // 2. Seed Cooperative Categories (idempotent)
         await seedCoopCategories();
 
-        // 2. Seed Roles (idempotent)
+        // 3. Seed Roles (idempotent)
         await seedRoles();
 
         // 3. Seed Cooperative (idempotent)
@@ -397,6 +425,9 @@ async function seedRoles(): Promise<void> {
         { id: 3, role: 'manager', description: 'Manager' },
         { id: 4, role: 'agent', description: 'Agent / Livreur' },
         { id: 5, role: 'client', description: 'E-commerce client' },
+        { id: 6, role: 'banque_partenaire', description: 'Responsable banque partenaire' },
+        { id: 7, role: 'partenaire', description: 'Responsable autre partenaire (ONG, fournisseur, etc.)' },
+        { id: 8, role: 'transporteur_partenaire', description: 'Responsable transporteur partenaire' },
     ];
 
     for (const roleData of defaultRoles) {
@@ -2726,7 +2757,7 @@ async function seedSales(): Promise<void> {
             const currency = hp.currency || 'CDF';
 
             // Client phone (for payment)
-            const paymentPhone = client.phone;
+            const paymentPhone = client.phone || '';
             const clientId = client.id;
             if (clientId === undefined) continue;
 
@@ -2755,7 +2786,7 @@ async function seedSales(): Promise<void> {
                     prix_total: finalTotalPrice,
                     prix_unit: unitPrice,
                     currency,
-                    payament_phone: paymentPhone,
+                    payament_phone: paymentPhone || '',
                     type_livraison: deliveryTypeId,
                     id_unity: productUnityId,
                     id_cooperative: coopId,
@@ -2777,8 +2808,8 @@ async function seedSales(): Promise<void> {
                 defaults: {
                     reference: paymentRef,
                     realref: transactionRef,
-                    customer_phone: paymentPhone,
-                    phone: paymentPhone,
+                    customer_phone: paymentPhone || '',
+                    phone: paymentPhone || '',
                     amount: finalTotalPrice,
                     currency,
                     category: 1, // vente category

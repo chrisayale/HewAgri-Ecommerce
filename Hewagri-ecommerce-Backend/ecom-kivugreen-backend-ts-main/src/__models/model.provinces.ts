@@ -11,11 +11,34 @@ export const Provinces = connect.define<Province>('__tbl_ecom_provinces', {
         autoIncrement: true,
         allowNull: true,
     },
+    idpays: {
+        type: DataTypes.INTEGER,
+        allowNull: true,
+        references: {
+            model: '__tbl_ecom_pays',
+            key: 'id'
+        }
+    },
     province: DataTypes.STRING,
+    code: {
+        type: DataTypes.STRING(50),
+        allowNull: true,
+    },
+    latitude: {
+        type: DataTypes.DECIMAL(10, 8),
+        allowNull: true,
+    },
+    longitude: {
+        type: DataTypes.DECIMAL(11, 8),
+        allowNull: true,
+    },
     createdon: DataTypes.STRING,
     status: DataTypes.INTEGER,
 
-}, { paranoid: true, timestamps: false, freezeTableName: true });
+}, { paranoid: true, timestamps: true, freezeTableName: true, indexes: [
+    { fields: ['idpays'] },
+    { fields: ['province'] },
+] });
 
 // Provinces.sync({ alter: true })
 //     .then(() => {

@@ -82,7 +82,9 @@ export const __controllerServices = {
     addcarousel: async (req: Request, res: Response, next: NextFunction) => {
         const { title, description, sub_title } = req.body;
         if (!req.files) return Responder(res, HttpStatusCode.NotAcceptable, "This request must have at least image of carousel !")
-        if (!req.files.carousel) return Responder(res, HttpStatusCode.NotAcceptable, "This request must have at least image of carousel !")
+        const files = req.files as { [fieldname: string]: any[] };
+        const carouselFile = files?.carousel?.[0];
+        if (!carouselFile) return Responder(res, HttpStatusCode.NotAcceptable, "This request must have at least image of carousel !")
         if (!title || !description) return Responder(res, HttpStatusCode.NotAcceptable, "This request must have at least title, description, sub_title !")
         const { currentuser } = req as any;
         const { __id, roles, uuid } = currentuser;

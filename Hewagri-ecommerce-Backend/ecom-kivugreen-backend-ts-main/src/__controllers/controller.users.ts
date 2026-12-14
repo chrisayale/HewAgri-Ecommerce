@@ -9,7 +9,7 @@ import { Request, Response, NextFunction, } from 'express'
 import { Territoires } from '../__models/model.territoires';
 import { Villages } from '../__models/model.villages';
 import { Op } from 'sequelize';
-import { comparePWD, hashPWD } from '../__helpers/helper.passwords';
+import { comparePWD, hashPWD, isValidPin4 } from '../__helpers/helper.passwords';
 import { randomLongNumber } from '../__helpers/helper.random';
 import { Responder } from '../__helpers/helper.responseserver';
 import { HttpStatusCode } from '../__enums/enum.httpsstatuscode';
@@ -23,7 +23,9 @@ import { Hasmembers } from '../__models/model.hasmembers';
 import { Cooperatives } from '../__models/model.cooperatives';
 import { now } from '../__helpers/helper.moment';
 import { Banks } from '../__models/model.banks';
+import { Transporteurs } from '../__models/model.transporteurs';
 import { Parcelles } from '../__models/model.parcelles';
+import { validerDeclarationTelephone, construireEmailKivugreenCandidat, construireMessageCreationCompte } from '../__helpers/helper.enrolementmembre';
 
 dotenv.config()
 
@@ -118,7 +120,10 @@ export const __controllerUsers = {
                         })
                             .then(async newuser => {
                                 if (newuser instanceof Users) {
-                                    const { nom, phone: asphone, id } = newuser?.toJSON()
+                                    const newUserData = newuser?.toJSON();
+                                const nom: string = newUserData?.nom || '';
+                                const asphone: string = newUserData?.phone || '';
+                                const id: number = newUserData?.id || 0;
                                     Services.addRoleToUser({
                                         inputs: {
                                             idroles,
@@ -241,6 +246,23 @@ export const __controllerUsers = {
                         as: 'village',
                         required: false,
                         attributes: ['id', 'village']
+                    },
+                    {
+                        // Permet au front (ecommerce) de détecter une banque
+                        // partenaire et de router vers /espace-banque - voir
+                        // associations.ts Users.hasOne(Banks, {as:'bank'}).
+                        model: Banks,
+                        as: 'bank',
+                        required: false,
+                        attributes: ['id', 'bank', 'statut']
+                    },
+                    {
+                        // Idem pour un transporteur partenaire -> /espace-transporteur,
+                        // voir associations.ts Users.hasOne(Transporteurs, {as:'transporteur'}).
+                        model: Transporteurs,
+                        as: 'transporteur',
+                        required: false,
+                        attributes: ['id', 'nom', 'statut']
                     }
                 ]
             });
@@ -303,6 +325,72 @@ export const __controllerUsers = {
             return Responder(res, HttpStatusCode.InternalServerError, error.message);
         }
     },
+
+    /**
+     * Définit/change son propre code PIN (4 chiffres) pour la connexion
+     * rapide par scan de carte membre (voir loginparcarte() ci-dessous) -
+     * en libre-service, authentifié, jamais défini par défaut à l'inscription.
+     */
+    definirpin: async (req: Request, res: Response) => {
+        const { pin } = req.body as any
+        const { currentuser } = req as any
+        if (!isValidPin4(pin)) return Responder(res, HttpStatusCode.NotAcceptable, "Le code PIN doit comporter exactement 4 chiffres !")
+        try {
+            const user = await Users.findOne({ where: { id: currentuser?.__id } })
+            if (!(user instanceof Users)) return Responder(res, HttpStatusCode.NotFound, "Utilisateur introuvable.")
+            const pin_hash = await hashPWD({ plaintext: pin })
+            await user.update({ pin_hash })
+            return Responder(res, HttpStatusCode.Ok, { message: "Code PIN défini avec succès." })
+        } catch (error) {
+            return Responder(res, HttpStatusCode.InternalServerError, error)
+        }
+    },
+
+    /**
+     * Connexion agriculteur par scan de carte (Hasmembers.carte, QR généré
+     * gratuitement à l'enrôlement - voir helper.multiappartenance.ts) + code
+     * PIN (Users.pin_hash, voir definirpin() ci-dessus) - alternative à
+     * signin() (phone+password), public (whitelisted dans
+     * middleware.cookies.ts), même format de token/réponse que signin().
+     */
+    loginparcarte: async (req: Request, res: Response) => {
+        const { carte, pin } = req.body as any
+        if (!carte || !isValidPin4(pin)) return Responder(res, HttpStatusCode.NotAcceptable, "Ces champs sont requis : carte, et pin (4 chiffres).")
+        try {
+            const adhesion = await Hasmembers.findOne({ where: { carte } })
+            if (!adhesion) return Responder(res, HttpStatusCode.NotFound, "Carte introuvable.")
+            const { TblEcomUserId } = adhesion.toJSON() as any
+
+            const user = await Users.findOne({
+                where: { id: TblEcomUserId },
+                include: [{ model: Roles, required: true, attributes: ['id', 'role'] }]
+            })
+            if (!(user instanceof Users)) return Responder(res, HttpStatusCode.NotFound, "Compte introuvable pour cette carte.")
+            const userJson = user.toJSON() as any
+            const { pin_hash, isvalidated, __tbl_ecom_roles } = userJson
+            if (!pin_hash) return Responder(res, HttpStatusCode.NotAcceptable, "Aucun code PIN défini pour ce compte. Connectez-vous avec votre mot de passe puis définissez-en un.")
+            if (isvalidated !== 1) return Responder(res, HttpStatusCode.NotAcceptable, "Compte non validé.")
+
+            const matched = await comparePWD({ hashedtext: pin_hash, plaintext: pin }).catch(() => false)
+            if (!matched) return Responder(res, HttpStatusCode.Forbidden, "Code PIN incorrect.")
+
+            const roles = __tbl_ecom_roles.map((role: any) => role['id'])
+            Middleware.onSignin({
+                expiresIn: APP_EXIPRES_IN_ALL || '45d',
+                data: { phone: user.phone, uuid: user.uuid, __id: user.id, roles }
+            }, (reject: string, token: string) => {
+                if (!token) return Responder(res, HttpStatusCode.Forbidden, "Erreur lors de la génération du token.")
+                if (user.hasOwnProperty('isvalidated')) delete user.isvalidated
+                if (user.hasOwnProperty('password')) delete user.password
+                if (user.hasOwnProperty('pin_hash')) delete user.pin_hash
+                return Responder(res, HttpStatusCode.Ok, { token, user })
+            })
+        } catch (error) {
+            log(error)
+            return Responder(res, HttpStatusCode.InternalServerError, error)
+        }
+    },
+
     changepassword: async (req: Request, res: Response,) => {
         const { oldpassword, newpassword } = req.body;
         const { currentuser } = req as any;
@@ -527,6 +615,15 @@ export const __controllerUsers = {
             return Responder(res, HttpStatusCode.NotAcceptable, "This request must have at least ==> nom & postnom & phone & password")
         if (!validatePhoneNumber({ phoneNumber: completeCodeCountryToPhoneNumber({ phone, withoutplus: false }) }))
             return Responder(res, HttpStatusCode.NotAcceptable, "Please provide a valide phone number !")
+
+        const existing = await Users.findOne({ where: { [Op.or]: [{ phone: fillphone({ phone }) }, ...(email ? [{ email }] : [])] } });
+        if (existing instanceof Users) {
+            const dup = existing.toJSON();
+            if (dup.phone === fillphone({ phone }))
+                return Responder(res, HttpStatusCode.Conflict, "Ce numéro de téléphone est déjà utilisé par un compte existant.")
+            return Responder(res, HttpStatusCode.Conflict, "Cette adresse email est déjà utilisée par un compte existant.")
+        }
+
         const code_ = randomLongNumber({ length: 6 })
         const idroles: number[] = [5]
         const transaction = await connect.transaction();
@@ -620,12 +717,10 @@ export const __controllerUsers = {
                     }
                 })
                 .catch(async err => {
-                    transaction.rollback()
-                    const { name, errors } = err;
-                    const { message } = errors[0];
                     log(err)
                     await transaction.rollback()
-                    return Responder(res, HttpStatusCode.Conflict, { name, error: message })
+                    const message = err?.errors?.[0]?.message || err?.message || "Une erreur est survenue lors de la création du compte."
+                    return Responder(res, HttpStatusCode.Conflict, { name: err?.name, error: message })
                 })
         } catch (error) {
             log(error)
@@ -910,8 +1005,18 @@ export const __controllerUsers = {
           // KYC Photos
           photo_kyc, photo_carte_identite,
           // Client UUID for offline idempotence
-          client_uuid
+          client_uuid,
+          // Agriculteur sans téléphone personnel (voir helper.enrolementmembre.ts)
+          a_telephone, lien_proche, lien_proche_autre, nom_proche, telephone_proche
         } = req.body;
+
+        // a_telephone absent (ex. création de compte staff, /user/add) :
+        // comportement historique inchangé, considéré "a un téléphone".
+        const aTelephone = a_telephone === undefined ? true : (a_telephone === true || a_telephone === 'true' || a_telephone === '1');
+        if (id_cooperative) {
+            const decisionTelephone = validerDeclarationTelephone({ a_telephone: aTelephone, phone, lien_proche, lien_proche_autre, nom_proche, telephone_proche });
+            if (!decisionTelephone.autorise) return Responder(res, HttpStatusCode.NotAcceptable, decisionTelephone.motif_rejet);
+        }
 
         // SECURITY: idroles used to be forwarded straight to
         // Services.addRoleToUser with no check on the CALLER's own roles,
@@ -934,16 +1039,45 @@ export const __controllerUsers = {
         const transaction = await connect.transaction();
 
         try {
-            const pwd = await hashPWD({ plaintext: password })
+            // Enrôlement membre (id_cooperative fourni) : code PIN aléatoire
+            // (jamais le mot de passe envoyé par le client) - voir
+            // helper.enrolementmembre.ts. Hors enrôlement (ex. compte
+            // staff via /user/add) : comportement historique inchangé.
+            const pinGenere = id_cooperative ? randomLongNumber({ length: 4 }) : undefined;
+            const identifiantConnexion = pinGenere || password;
+            const pwd = await hashPWD({ plaintext: identifiantConnexion })
             const uuid = uuidv4();
+
+            // Adresse @kivugreen.cd générée UNIQUEMENT si aucun email fourni
+            // (remplace l'ancien repli sur le numéro de téléphone comme
+            // "email", qui empêchait aussi tout agriculteur sans téléphone
+            // d'avoir le moindre identifiant). Boucle d'unicité réelle : un
+            // même telephone_proche partagé entre plusieurs membres d'une
+            // famille ne doit jamais produire deux fois le même identifiant.
+            let emailFinal = email;
+            if (!emailFinal) {
+                for (let tentative = 0; tentative < 5; tentative++) {
+                    const candidat = construireEmailKivugreenCandidat({ prenom, nom, tentative });
+                    const existant = await Users.findOne({ where: { email: candidat }, transaction });
+                    if (!existant) { emailFinal = candidat; break; }
+                }
+                if (!emailFinal) emailFinal = construireEmailKivugreenCandidat({ prenom, nom, tentative: Date.now() });
+            }
 
             Users.create({
                 uuid,
                 nom: capitalizeWords({ text: nom }),
                 postnom: capitalizeWords({ text: postnom }),
                 prenom: prenom ? capitalizeWords({ text: prenom }) : APP_ESCAPESTRING,
-                email: email || fillphone({ phone }),
-                phone: phone ? fillphone({ phone }) : undefined,
+                email: emailFinal,
+                // a_telephone=false : jamais telephone_proche ici (il peut être
+                // PARTAGÉ entre plusieurs membres - romprait l'unicité de `phone`).
+                phone: aTelephone && phone ? fillphone({ phone }) : undefined,
+                a_telephone: aTelephone,
+                lien_proche: !aTelephone ? lien_proche : undefined,
+                lien_proche_autre: !aTelephone ? (lien_proche_autre || undefined) : undefined,
+                nom_proche: !aTelephone ? nom_proche : undefined,
+                telephone_proche: !aTelephone ? fillphone({ phone: telephone_proche }) : undefined,
                 idprovince,
                 idterritoire,
                 idvillage,
@@ -951,6 +1085,11 @@ export const __controllerUsers = {
                 sexe: genre,
                 password: pwd,
                 isvalidated: 1,
+                // Multi-appartenance (voir helper.multiappartenance.ts) :
+                // coopérative principale fixée une seule fois ici, à la
+                // création du compte - jamais réécrite ensuite par un
+                // rattachement secondaire (controller.members.ts attacher()).
+                cooperative_principale_id: id_cooperative || undefined,
                 // KYC Extended fields
                 etat_civil,
                 taille_menage: taille_menage || 1,
@@ -988,6 +1127,23 @@ export const __controllerUsers = {
                         delete user['idvillage'];
                         delete user['isvalidated'];
                         const { id } = user as any
+
+                        // Notification SMS de création de compte (PIN
+                        // aléatoire + identifiant @kivugreen.cd) - envoyée au
+                        // numéro personnel si a_telephone, sinon à
+                        // telephone_proche (voir helper.enrolementmembre.ts).
+                        if (pinGenere) {
+                            const numeroNotification = aTelephone ? phone : telephone_proche;
+                            if (numeroNotification) {
+                                Services.onSendSMS({
+                                    is_flash: false,
+                                    to: fillphone({ phone: numeroNotification }),
+                                    content: construireMessageCreationCompte({ nom: capitalizeWords({ text: nom }), identifiant: emailFinal, pin: pinGenere }),
+                                })
+                                    .then(() => { })
+                                    .catch(() => { })
+                            }
+                        }
 
                         // Create parcelles if provided
                         if (parcelles && Array.isArray(parcelles) && parcelles.length > 0) {
@@ -1065,7 +1221,11 @@ export const __controllerUsers = {
                                                                     idmember: id,
                                                                     card,
                                                                     expiresIn: expiresInString,
-                                                                    expiresInUnix: expiresInUnix.toString()
+                                                                    expiresInUnix: expiresInUnix.toString(),
+                                                                    // Première inscription : toujours la coopérative
+                                                                    // principale (voir helper.multiappartenance.ts).
+                                                                    est_principale: true,
+                                                                    date_adhesion: new Date(),
                                                                 },
                                                                 transaction: transaction,
                                                                 cb: async (err: any, done: any) => {
@@ -1217,7 +1377,10 @@ export const __controllerUsers = {
             })
                 .then(user => {
                     if (user instanceof Users) {
-                        const { password: aspassword, isvalidated, phone, date_naiss, nom } = user?.toJSON()
+                        const userData = user?.toJSON();
+                        const phone: string = userData?.phone || '';
+                        const nom: string = userData?.nom || '';
+                        const isvalidated = userData?.isvalidated;
                         if (isvalidated !== 1) {
                             user.update({
                                 isvalidated: 1
