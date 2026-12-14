@@ -138,6 +138,16 @@ const WebDatePicker = ({ open, date, onConfirm, onCancel, ...props }) => {
     </View>
   );
 };
+// Saison agricole (campagne A/B/C) + année - même convention que
+// Approvisionnement/Approvisionnnement.jsx (SAISON_OPTIONS/ANNEES_OPTIONS).
+const SAISON_OPTIONS = [
+  { id: "A", label: "Saison A", mois: "Septembre à Janvier" },
+  { id: "B", label: "Saison B", mois: "Février à Juin" },
+  { id: "C", label: "Saison C", mois: "Juillet à Août" },
+];
+const ANNEE_COURANTE = new Date().getFullYear();
+const ANNEES_OPTIONS = [0, 1, 2, 3, 4].map((offset) => ANNEE_COURANTE - offset);
+
 export const CreditsScreen = ({ route, navigation }) => {
   const { width, height } = useWindowDimensions();
   const isWeb = Platform.OS === "web";
@@ -180,7 +190,30 @@ export const CreditsScreen = ({ route, navigation }) => {
   const [customer, setcustomer] = React.useState({});
   const [open, setOpen] = React.useState(false);
   const [date, setDate] = React.useState(new Date());
+  // Saison/année de la demande (optionnel) + taux de change plateforme
+  // (affichage d'un équivalent CDF/USD à titre indicatif - voir
+  // /configurations/get, même convention que la commande de carte membre).
+  const [campagne, setCampagne] = React.useState("");
+  const [anneeCredit, setAnneeCredit] = React.useState(ANNEE_COURANTE);
+  const [tauxChange, setTauxChange] = React.useState(null);
+  // Ciblage bancaire de l'alerte (voir controller.credits.ts add()) :
+  // par défaut toutes les banques partenaires actives reçoivent l'alerte ;
+  // modeBanques='select' permet de n'en cibler qu'une ou plusieurs.
+  const [banquesActives, setBanquesActives] = React.useState([]);
+  const [modeBanques, setModeBanques] = React.useState("toutes");
+  const [banquesCiblees, setBanquesCiblees] = React.useState([]);
+  React.useEffect(() => {
+    onRunExternalRQST({ method: "GET", url: "/banks/list/actifs" }, (err, done) => {
+      if (done && done.status === 200) setBanquesActives(done.data?.rows || []);
+    });
+  }, []);
   const ref = React.useRef();
+
+  React.useEffect(() => {
+    onRunExternalRQST({ method: "GET", url: "/configurations/get" }, (err, done) => {
+      if (done && done.status === 200) setTauxChange(done.data?.taux_change || null);
+    });
+  }, []);
 
   // Scanner state
   const [showScanner, setShowScanner] = React.useState(false);
@@ -373,7 +406,22 @@ export const CreditsScreen = ({ route, navigation }) => {
       type_credit: isCooperativeCredit ? 'cooperative' : 'member',
       periode_remboursement: parseInt(periode_remboursement),
       montant: parseFloat(montant),
+      campagne: campagne || undefined,
+      annee: anneeCredit,
+      // 'toutes' (défaut) -> banques_cibles=undefined, le backend stocke
+      // alors null (voir helper.creditrequest.ts normaliserBanquesCibles).
+      banques_cibles: modeBanques === "select" ? banquesCiblees : undefined,
     };
+
+    if (modeBanques === "select" && banquesCiblees.length === 0) {
+      Snackbar.show({
+        text: "Veuillez sélectionner au moins une banque, ou choisir \"Toutes les banques\".",
+        duration: Snackbar.LENGTH_LONG,
+        backgroundColor: Colors.dangerColor,
+      });
+      setisloading(false);
+      return;
+    }
 
     // Ensure id_member is explicitly null for cooperative credits
     if (isCooperativeCredit) {
@@ -1858,6 +1906,49 @@ export const CreditsScreen = ({ route, navigation }) => {
                               {errors.montant || errors.currency}
                             </Text>
                           )}
+                          {!!(tauxChange && values.montant && values.currency) && (
+                            <Text style={{ fontFamily: "mons-e", fontSize: 11, color: Colors.greyColor, marginTop: 2 }}>
+                              ≈ {values.currency === "USD"
+                                ? `${(parseFloat(values.montant) * tauxChange).toFixed(0)} CDF`
+                                : `${(parseFloat(values.montant) / tauxChange).toFixed(2)} USD`} (taux: 1$ = {tauxChange} CDF)
+                            </Text>
+                          )}
+
+                          <View style={fieldGroup}>
+                            <Text style={[inputLabel, { fontSize: labelFontSize }]}>Saison & année (optionnel)</Text>
+                            <View style={{ flexDirection: "row", gap: Spacing.sm, flexWrap: "wrap", marginTop: Spacing.xs }}>
+                              {SAISON_OPTIONS.map((opt) => (
+                                <TouchableOpacity
+                                  key={opt.id}
+                                  onPress={() => setCampagne(campagne === opt.id ? "" : opt.id)}
+                                  style={[
+                                    campagne === opt.id ? btnPrimary : btnOutline,
+                                    { paddingHorizontal: Spacing.md, paddingVertical: Spacing.xs },
+                                  ]}
+                                >
+                                  <Text style={{ fontFamily: "mons-b", fontSize: 12, color: campagne === opt.id ? Colors.whiteColor : Colors.primary[500] }}>
+                                    {opt.label}
+                                  </Text>
+                                </TouchableOpacity>
+                              ))}
+                            </View>
+                            <View style={{ flexDirection: "row", gap: Spacing.sm, flexWrap: "wrap", marginTop: Spacing.sm }}>
+                              {ANNEES_OPTIONS.map((an) => (
+                                <TouchableOpacity
+                                  key={an}
+                                  onPress={() => setAnneeCredit(an)}
+                                  style={[
+                                    anneeCredit === an ? btnPrimary : btnOutline,
+                                    { paddingHorizontal: Spacing.md, paddingVertical: Spacing.xs },
+                                  ]}
+                                >
+                                  <Text style={{ fontFamily: "mons-b", fontSize: 12, color: anneeCredit === an ? Colors.whiteColor : Colors.primary[500] }}>
+                                    {an}{an === ANNEE_COURANTE ? " (en cours)" : ""}
+                                  </Text>
+                                </TouchableOpacity>
+                              ))}
+                            </View>
+                          </View>
 
                           <View style={fieldGroup}>
                             <Text
@@ -2014,6 +2105,58 @@ export const CreditsScreen = ({ route, navigation }) => {
                             >
                               {errors.periode_remboursement}
                             </Text>
+                          )}
+                        </View>
+
+                        {/* Ciblage bancaire de l'alerte - voir controller.credits.ts add() */}
+                        <View style={{ width: "100%", marginTop: Spacing.md }}>
+                          <Text style={{ fontFamily: "mons-b", fontSize: 13, marginBottom: 6 }}>
+                            Banques destinataires de l'alerte
+                          </Text>
+                          <View style={{ flexDirection: "row", gap: Spacing.sm, marginBottom: Spacing.sm }}>
+                            <TouchableOpacity
+                              onPress={() => setModeBanques("toutes")}
+                              style={[modeBanques === "toutes" ? btnPrimary : btnOutline, { flex: 1 }]}
+                            >
+                              <Text style={{ fontFamily: "mons-b", fontSize: 12, color: modeBanques === "toutes" ? Colors.whiteColor : Colors.primaryColor, textAlign: "center" }}>
+                                Toutes les banques (défaut)
+                              </Text>
+                            </TouchableOpacity>
+                            <TouchableOpacity
+                              onPress={() => setModeBanques("select")}
+                              style={[modeBanques === "select" ? btnPrimary : btnOutline, { flex: 1 }]}
+                            >
+                              <Text style={{ fontFamily: "mons-b", fontSize: 12, color: modeBanques === "select" ? Colors.whiteColor : Colors.primaryColor, textAlign: "center" }}>
+                                Sélectionner
+                              </Text>
+                            </TouchableOpacity>
+                          </View>
+                          {modeBanques === "select" && (
+                            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: Spacing.sm }}>
+                              {banquesActives.map((b) => {
+                                const selectionnee = banquesCiblees.includes(b.id);
+                                return (
+                                  <TouchableOpacity
+                                    key={b.id}
+                                    onPress={() =>
+                                      setBanquesCiblees((prev) =>
+                                        selectionnee ? prev.filter((id) => id !== b.id) : [...prev, b.id],
+                                      )
+                                    }
+                                    style={selectionnee ? btnPrimary : btnOutline}
+                                  >
+                                    <Text style={{ fontFamily: "mons-b", fontSize: 12, color: selectionnee ? Colors.whiteColor : Colors.primaryColor }}>
+                                      {b.bank}
+                                    </Text>
+                                  </TouchableOpacity>
+                                );
+                              })}
+                              {banquesActives.length === 0 && (
+                                <Text style={{ fontFamily: "mons", fontSize: 12, color: Colors.greyColor }}>
+                                  Aucune banque partenaire active.
+                                </Text>
+                              )}
+                            </View>
                           )}
                         </View>
 

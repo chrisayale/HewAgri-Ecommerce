@@ -11,7 +11,10 @@ import {
   RefreshControl,
   Image,
   SafeAreaView,
+  Modal,
+  TextInput,
 } from 'react-native';
+import { MemberCardPreview, generateMemberCardHTML } from '../../components/MemberCard/MemberCardComponent';
 import { Title } from '../../components/Title/Title';
 import { routes } from '../../assets/helper/helper.routes';
 import { onRunExternalRQST } from '../../services/communications';
@@ -86,6 +89,20 @@ export const MemberMiniDashboard = ({ route, navigation }) => {
   const [activityFeed, setActivityFeed] = React.useState([]);
   const [alerts, setAlerts] = React.useState([]);
   const [error, setError] = React.useState(null);
+
+  // Coopérative (principale/secondaire) + carte membre PVC - voir
+  // /members/:id/profilcooperatif et /cartesmembres/:id/statut (backend).
+  const [profilCooperatif, setProfilCooperatif] = React.useState(null);
+  const [carteStatut, setCarteStatut] = React.useState(null);
+  const [showCardModal, setShowCardModal] = React.useState(false);
+  const [cardFace, setCardFace] = React.useState('recto');
+  const [cardOrientation, setCardOrientation] = React.useState('horizontal');
+  const [showCommanderModal, setShowCommanderModal] = React.useState(false);
+  const [devise, setDevise] = React.useState('CDF');
+  const [modeNumero, setModeNumero] = React.useState('moi');
+  const [numeroAutre, setNumeroAutre] = React.useState('');
+  const [isCommanding, setIsCommanding] = React.useState(false);
+  const [enAttenteConfirmation, setEnAttenteConfirmation] = React.useState(false);
 
   const dialogbox = React.useRef(null);
 
@@ -330,6 +347,75 @@ export const MemberMiniDashboard = ({ route, navigation }) => {
     setIsRefreshing(false);
   }, [member]);
 
+  // Coopérative active (principale/secondaire) + statut de la carte PVC -
+  // isolés de la coopérative de l'appelant côté backend, jamais les
+  // données d'une AUTRE coopérative de ce même membre (multi-appartenance).
+  const fetchCarteEtCooperative = React.useCallback((memberId) => {
+    onRunExternalRQST({ method: 'GET', url: `/members/${memberId}/profilcooperatif` }, (err, done) => {
+      if (done && done.status === 200) setProfilCooperatif(done.data);
+    });
+    onRunExternalRQST({ method: 'GET', url: `/cartesmembres/${memberId}/statut` }, (err, done) => {
+      if (done && done.status === 200) setCarteStatut(done.data);
+    });
+  }, []);
+
+  React.useEffect(() => {
+    if (member?.id) fetchCarteEtCooperative(member.id);
+  }, [member?.id, fetchCarteEtCooperative]);
+
+  const __onLancerCommandeCarte = () => {
+    if (modeNumero === 'autre' && !numeroAutre.trim()) {
+      Snackbar.show({ text: 'Précisez le numéro à utiliser pour ce paiement.', duration: Snackbar.LENGTH_LONG, backgroundColor: Colors.dangerColor });
+      return;
+    }
+    setIsCommanding(true);
+    onRunExternalRQST({
+      method: 'POST',
+      url: `/cartesmembres/commander`,
+      data: { id_membre: member.id, devise, mode_numero: modeNumero, numero_autre: numeroAutre.trim() || undefined }
+    }, (err, done) => {
+      setIsCommanding(false);
+      if (done && done.status === 200) {
+        setEnAttenteConfirmation(true);
+        Snackbar.show({ text: done?.data?.message || 'Paiement lancé, veuillez valider sur le téléphone concerné.', duration: Snackbar.LENGTH_LONG, backgroundColor: Colors.successColor });
+      } else {
+        Snackbar.show({ text: done?.data?.message || 'Erreur lors du lancement du paiement.', duration: Snackbar.LENGTH_LONG, backgroundColor: Colors.dangerColor });
+      }
+    });
+  };
+
+  const __onVerifierPaiementCarte = () => {
+    onRunExternalRQST({ method: 'GET', url: `/cartesmembres/${member.id}/verifierpaiement` }, (err, done) => {
+      if (done && done.status === 200 && done.data?.statut_paiement_carte === 'payee') {
+        setEnAttenteConfirmation(false);
+        setShowCommanderModal(false);
+        fetchCarteEtCooperative(member.id);
+        Snackbar.show({ text: 'Carte membre activée (valide 1 an) !', duration: Snackbar.LENGTH_LONG, backgroundColor: Colors.successColor });
+      } else {
+        Snackbar.show({ text: 'Paiement toujours en attente, réessayez dans un instant.', duration: Snackbar.LENGTH_LONG, backgroundColor: Colors.warningColor || Colors.primary[500] });
+      }
+    });
+  };
+
+  const __onImprimerCarte = async () => {
+    if (Platform.OS !== 'web') {
+      Snackbar.show({ text: "Impression disponible depuis la version web du POS pour l'instant.", duration: Snackbar.LENGTH_LONG, backgroundColor: Colors.primary[500] });
+      return;
+    }
+    const html = await generateMemberCardHTML({
+      nom: member.nom, postnom: member.postnom, prenom: member.prenom,
+      carte_qr: profilCooperatif?.carte_qr,
+      date_achat: carteStatut?.date_achat_carte,
+      date_expiration: carteStatut?.date_expiration_carte,
+      orientation: cardOrientation,
+    });
+    const fenetre = window.open('', '_blank');
+    if (fenetre) {
+      fenetre.document.write(html);
+      fenetre.document.close();
+    }
+  };
+
   React.useEffect(() => {
     if (member?.id) {
       loadAllData();
@@ -363,6 +449,8 @@ export const MemberMiniDashboard = ({ route, navigation }) => {
     } else if (action === 'view_stats') {
       // Navigate to detailed stats screen
       navigation.navigate(routes['memberdetailedstats'], { memberData: member });
+    } else if (action === 'depenses_production') {
+      navigation.navigate(routes['depensesproduction'], { memberId: member.id });
     } else if (action?.screen) {
       navigation.navigate(action.screen, action.params);
     }
@@ -525,6 +613,66 @@ export const MemberMiniDashboard = ({ route, navigation }) => {
           </View>
         </View>
 
+        {/* Coopérative (principale/secondaire) & Carte membre PVC */}
+        <View style={[cardElevated, { margin: Spacing.md, padding: Spacing.lg }]}>
+          <Text style={styles.sectionTitle}>Coopérative & carte membre</Text>
+          {profilCooperatif && (
+            <View style={{ marginTop: Spacing.sm }}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: Spacing.sm }}>
+                <View style={profilCooperatif.est_principale ? badgeSuccess : badgeNeutral}>
+                  <Text style={{ fontFamily: 'mons-b', fontSize: 11 }}>{profilCooperatif.est_principale ? 'Coopérative principale' : 'Coopérative secondaire'}</Text>
+                </View>
+                <View style={badgePrimary}>
+                  <Text style={{ fontFamily: 'mons-b', fontSize: 11 }}>Adhésion: {profilCooperatif.statut_adhesion || '---'}</Text>
+                </View>
+              </View>
+              {profilCooperatif.cooperative_principale && (
+                <Text style={{ fontFamily: 'mons', fontSize: 12, color: Colors.greyColor, marginTop: 6 }}>
+                  Coopérative principale de ce membre : {profilCooperatif.cooperative_principale.cooperative}
+                </Text>
+              )}
+              {profilCooperatif.a_telephone === false && profilCooperatif.proche && (
+                <View style={[badgeWarning, { marginTop: 8, alignSelf: 'flex-start' }]}>
+                  <Text style={{ fontFamily: 'mons-b', fontSize: 11 }}>
+                    Sans téléphone (via {profilCooperatif.proche.lien || '---'} : {profilCooperatif.proche.nom || '---'} - {profilCooperatif.proche.telephone || '---'})
+                  </Text>
+                </View>
+              )}
+            </View>
+          )}
+
+          {carteStatut && (
+            <View style={{ marginTop: Spacing.md, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: Spacing.sm }}>
+                <View style={
+                  carteStatut.statut_carte === 'active' ? badgeSuccess
+                    : carteStatut.statut_carte === 'expiree' ? badgeDanger
+                      : badgeWarning
+                }>
+                  <Text style={{ fontFamily: 'mons-b', fontSize: 11 }}>
+                    {carteStatut.statut_carte === 'active' ? 'Carte active' : carteStatut.statut_carte === 'expiree' ? 'Carte expirée' : 'Carte non achetée'}
+                  </Text>
+                </View>
+                {carteStatut.date_expiration_carte && (
+                  <Text style={{ fontFamily: 'mons', fontSize: 11, color: Colors.greyColor }}>Exp: {new Date(carteStatut.date_expiration_carte).toLocaleDateString('fr-FR')}</Text>
+                )}
+              </View>
+              <View style={{ flexDirection: 'row', gap: Spacing.sm }}>
+                {carteStatut.statut_carte === 'active' && (
+                  <TouchableOpacity onPress={() => setShowCardModal(true)} style={[btnOutline, { paddingHorizontal: Spacing.md }]}>
+                    <Text style={{ fontFamily: 'mons-b', fontSize: 12, color: Colors.primary[500] }}>Voir la carte</Text>
+                  </TouchableOpacity>
+                )}
+                {carteStatut.peut_commander && (
+                  <TouchableOpacity onPress={() => setShowCommanderModal(true)} style={[btnPrimary, { paddingHorizontal: Spacing.md }]}>
+                    <Text style={{ fontFamily: 'mons-b', fontSize: 12, color: Colors.whiteColor }}>Commander la carte</Text>
+                  </TouchableOpacity>
+                )}
+              </View>
+            </View>
+          )}
+        </View>
+
         {/* KPIs Grid */}
         <View style={styles.sectionContainer}>
           <View style={styles.sectionHeader}>
@@ -645,6 +793,7 @@ export const MemberMiniDashboard = ({ route, navigation }) => {
               { id: 'view_productions', icon: 'visibility', label: 'Voir productions', color: Colors.success.main, bgColor: Colors.success.main + '15' },
               { id: 'view_ventes', icon: 'shopping-cart', label: 'Voir ventes', color: Colors.info.main, bgColor: Colors.info.main + '15' },
               { id: 'view_stats', icon: 'analytics', label: 'Voir statistiques', color: Colors.secondaryColor, bgColor: Colors.secondaryColor + '15' },
+              { id: 'depenses_production', icon: 'receipt-long', label: 'Dépenses & cash flow', color: Colors.danger.main, bgColor: Colors.danger.main + '15' },
             ].map((action, index) => (
               <TouchableOpacity
                 key={action.id}
@@ -753,6 +902,86 @@ export const MemberMiniDashboard = ({ route, navigation }) => {
 
         <View style={{ height: 40 }} />
       </ScrollView>
+
+      {/* Aperçu carte membre - recto/verso, vertical/horizontal + impression */}
+      <Modal visible={showCardModal} transparent animationType="slide" onRequestClose={() => setShowCardModal(false)}>
+        <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.6)', justifyContent: 'center', alignItems: 'center' }}>
+          <View style={{ backgroundColor: Colors.whiteColor, borderRadius: 16, padding: Spacing.lg, width: '92%', maxWidth: 420, alignItems: 'center' }}>
+            <MemberCardPreview
+              member={member}
+              carteInfo={{ carte_qr: profilCooperatif?.carte_qr, date_achat_carte: carteStatut?.date_achat_carte, date_expiration_carte: carteStatut?.date_expiration_carte }}
+              orientation={cardOrientation}
+              face={cardFace}
+              onToggleFace={() => setCardFace(cardFace === 'recto' ? 'verso' : 'recto')}
+              onToggleOrientation={() => setCardOrientation(cardOrientation === 'horizontal' ? 'vertical' : 'horizontal')}
+            />
+            <TouchableOpacity onPress={__onImprimerCarte} style={[btnPrimaryLg, { marginTop: Spacing.lg, width: '100%' }]}>
+              <Text style={{ fontFamily: 'mons-b', color: Colors.whiteColor }}>Imprimer la carte</Text>
+            </TouchableOpacity>
+            <TouchableOpacity onPress={() => setShowCardModal(false)} style={{ marginTop: Spacing.sm }}>
+              <Text style={{ fontFamily: 'mons-e', color: Colors.greyColor }}>Fermer</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      </Modal>
+
+      {/* Commande de carte - devise CDF/USD + mon numéro / autre numéro + FlexPay */}
+      <Modal visible={showCommanderModal} transparent animationType="slide" onRequestClose={() => setShowCommanderModal(false)}>
+        <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.6)', justifyContent: 'center', alignItems: 'center' }}>
+          <View style={{ backgroundColor: Colors.whiteColor, borderRadius: 16, padding: Spacing.lg, width: '92%', maxWidth: 420 }}>
+            <Text style={{ fontFamily: 'mons-b', fontSize: 16, marginBottom: Spacing.sm }}>Commander la carte membre</Text>
+            <Text style={{ fontFamily: 'mons', fontSize: 12, color: Colors.greyColor, marginBottom: Spacing.md }}>
+              Prix : {carteStatut?.prix?.CDF?.montant} CDF (≈ {carteStatut?.prix?.USD?.montant} USD) - validité 1 an à partir de la date d'achat.
+            </Text>
+
+            <Text style={{ fontFamily: 'mons-b', fontSize: 13, marginBottom: 6 }}>Devise</Text>
+            <View style={{ flexDirection: 'row', gap: Spacing.sm, marginBottom: Spacing.md }}>
+              {['CDF', 'USD'].map((d) => (
+                <TouchableOpacity key={d} onPress={() => setDevise(d)} style={[devise === d ? btnPrimary : btnOutline, { flex: 1 }]}>
+                  <Text style={{ fontFamily: 'mons-b', color: devise === d ? Colors.whiteColor : Colors.primary[500], textAlign: 'center' }}>{d}</Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+
+            <Text style={{ fontFamily: 'mons-b', fontSize: 13, marginBottom: 6 }}>Numéro à débiter</Text>
+            <View style={{ flexDirection: 'row', gap: Spacing.sm, marginBottom: Spacing.sm }}>
+              <TouchableOpacity onPress={() => setModeNumero('moi')} style={[modeNumero === 'moi' ? btnPrimary : btnOutline, { flex: 1 }]}>
+                <Text style={{ fontFamily: 'mons-b', color: modeNumero === 'moi' ? Colors.whiteColor : Colors.primary[500], textAlign: 'center' }}>Mon numéro</Text>
+              </TouchableOpacity>
+              <TouchableOpacity onPress={() => setModeNumero('autre')} style={[modeNumero === 'autre' ? btnPrimary : btnOutline, { flex: 1 }]}>
+                <Text style={{ fontFamily: 'mons-b', color: modeNumero === 'autre' ? Colors.whiteColor : Colors.primary[500], textAlign: 'center' }}>Autre numéro</Text>
+              </TouchableOpacity>
+            </View>
+            {modeNumero === 'autre' && (
+              <TextInput
+                placeholder="ex: +243800000000"
+                value={numeroAutre}
+                onChangeText={setNumeroAutre}
+                keyboardType="phone-pad"
+                style={{ borderColor: Colors.primary[500], borderWidth: 1, borderRadius: 8, padding: Spacing.sm, marginBottom: Spacing.md }}
+              />
+            )}
+
+            {!enAttenteConfirmation ? (
+              <TouchableOpacity onPress={__onLancerCommandeCarte} disabled={isCommanding} style={[btnPrimaryLg, { marginTop: Spacing.sm }]}>
+                {isCommanding ? <ActivityIndicator color={Colors.whiteColor} /> : <Text style={{ fontFamily: 'mons-b', color: Colors.whiteColor }}>Lancer le paiement FlexPay</Text>}
+              </TouchableOpacity>
+            ) : (
+              <>
+                <Text style={{ fontFamily: 'mons', fontSize: 12, color: Colors.greyColor, marginBottom: Spacing.sm, textAlign: 'center' }}>
+                  En attente de confirmation du paiement...
+                </Text>
+                <TouchableOpacity onPress={__onVerifierPaiementCarte} style={[btnPrimaryLg]}>
+                  <Text style={{ fontFamily: 'mons-b', color: Colors.whiteColor }}>Vérifier le paiement</Text>
+                </TouchableOpacity>
+              </>
+            )}
+            <TouchableOpacity onPress={() => { setShowCommanderModal(false); setEnAttenteConfirmation(false); }} style={{ marginTop: Spacing.sm }}>
+              <Text style={{ fontFamily: 'mons-e', color: Colors.greyColor, textAlign: 'center' }}>Fermer</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      </Modal>
 
       <DialogBox ref={dialogbox} isOverlayClickClose={false} />
     </SafeAreaView>

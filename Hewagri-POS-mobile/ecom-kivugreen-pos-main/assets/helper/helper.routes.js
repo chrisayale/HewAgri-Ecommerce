@@ -45,4 +45,9 @@ export const routes = {
     nfcreader: 'app-nfc-reader',
     memberdashboard: 'app-member-mini-dashboard',
     memberdetailedstats: 'app-member-detailed-stats',
+    financecooperative: 'app-finance-cooperative',
+    caisseretribution: 'app-caisse-retribution',
+    depensesproduction: 'app-depenses-production',
+    preparationscommande: 'app-preparations-commande',
+    detailspreparationcommande: 'app-detail-preparation-commande',
 }

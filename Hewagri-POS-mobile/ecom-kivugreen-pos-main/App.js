@@ -31,6 +31,8 @@ import { StockScreen } from './screens/Stock/Stocklisteproduits';
 import { DetailsApproviionnement } from './screens/Stock/DetailsStockItem';
 import { StockFinishedScreen } from './screens/Stock/StocklistStockItemsFinished';
 import { CommandeslisteScreen } from './screens/Commandes/Commandesin';
+import { PreparationsCommandeScreen } from './screens/PreparationsCommande/PreparationsCommandeScreen';
+import { DetailsPreparationCommandeScreen } from './screens/PreparationsCommande/DetailsPreparationCommandeScreen';
 import { DetailscommandeScreen } from './screens/Detailscommande/Detailscommandes';
 import { CommandeslistebystateScreen } from './screens/Commandes/Commandebystate';
 import { HomeLivreurScreen } from './screens/Home/Homelivreur.screen';
@@ -47,6 +49,9 @@ import { ApprovionnementScreen } from './screens/Approvisionnement/Approvisionnn
 import { StoreStateScreen } from './screens/Stock/Storestate';
 import { MemberMiniDashboard } from './screens/MemberDashboard/MemberMiniDashboard';
 import { MemberDetailedStats } from './screens/MemberDashboard/MemberDetailedStats';
+import { DepensesProductionScreen } from './screens/Depenses/DepensesProduction';
+import { FinanceCooperativeScreen } from './screens/Finance/FinanceCooperative';
+import { CaisseRetributionScreen } from './screens/Finance/CaisseRetribution';
 
 const Stack = createNativeStackNavigator();
 
@@ -84,6 +89,8 @@ export default function App() {
           <Stack.Screen name={routes['storagefinished']} component={StockFinishedScreen} />
           <Stack.Screen name={routes['storagedetails']} component={DetailsApproviionnement} />
           <Stack.Screen name={routes['commandes']} component={CommandeslisteScreen} />
+          <Stack.Screen name={routes['preparationscommande']} component={PreparationsCommandeScreen} />
+          <Stack.Screen name={routes['detailspreparationcommande']} component={DetailsPreparationCommandeScreen} />
           <Stack.Screen name={routes['commandesall']} component={CommandeslistalleScreen} />
           <Stack.Screen name={routes['commandesdone']} component={CommandeslistebystateScreen} />
           <Stack.Screen name={routes['detailscommande']} component={DetailscommandeScreen} />
@@ -103,6 +110,9 @@ export default function App() {
           <Stack.Screen name={routes['storagestate']} component={StoreStateScreen} />
           <Stack.Screen name={routes['memberdashboard']} component={MemberMiniDashboard} />
           <Stack.Screen name={routes['memberdetailedstats']} component={MemberDetailedStats} />
+          <Stack.Screen name={routes['depensesproduction']} component={DepensesProductionScreen} />
+          <Stack.Screen name={routes['financecooperative']} component={FinanceCooperativeScreen} />
+          <Stack.Screen name={routes['caisseretribution']} component={CaisseRetributionScreen} />
         </Stack.Navigator>
       </NavigationContainer>
       <Toast config={toastConfig} />

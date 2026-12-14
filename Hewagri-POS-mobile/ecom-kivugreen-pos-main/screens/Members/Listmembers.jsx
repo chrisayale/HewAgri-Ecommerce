@@ -20,6 +20,15 @@ import { Shadows } from '../../assets/tokens/DesignTokens';
 
 const ITEM_HEIGHT = 50;
 
+// Carte PVC payante (distincte de `carte`, le QR gratuit) - même convention
+// que helper.cartemembre.ts côté backend (determinerStatutCarte).
+const statutCarteBadge = ({ date_achat_carte, date_expiration_carte }) => {
+    if (!date_achat_carte || !date_expiration_carte) return { label: 'Carte non achetée', color: Colors.warningColor || '#F57F17' };
+    const expire = new Date(date_expiration_carte).getTime();
+    if (expire >= Date.now()) return { label: 'Carte active', color: Colors.successColor || '#2E7D32' };
+    return { label: 'Carte expirée', color: Colors.dangerColor };
+};
+
 export const Memberslist = ({ route, navigation }) => {
     const [list, setlist] = React.useState([]);
     const [temps, settemps] = React.useState([]);
@@ -37,7 +46,8 @@ export const Memberslist = ({ route, navigation }) => {
         try {
             if (!item || !item.__tbl_ecom_hasmembers) return null;
             const { __tbl_ecom_hasmembers, email, id, nom, postnom, phone, prenom } = item || {};
-            const { carte, createdAt, date_expiration, date_expiration_unix, id: asid, updatedAt } = __tbl_ecom_hasmembers || {};
+            const { carte, createdAt, date_expiration, date_expiration_unix, id: asid, updatedAt, est_principale, date_achat_carte, date_expiration_carte } = __tbl_ecom_hasmembers || {};
+            const badgeCarte = statutCarteBadge({ date_achat_carte, date_expiration_carte });
 
             // Prepare member data in the same format as QR code flow
             const memberData = {
@@ -100,6 +110,16 @@ export const Memberslist = ({ route, navigation }) => {
                         <View style={{ width: "100%" }}>
                             <Text style={{ fontFamily: "mons-e", fontSize: 12 }}>Nom complet <Text style={{ fontFamily: "mons-b" }}>{`${nom || "---"} ${postnom || "---"} ${prenom || "---"}`}</Text></Text>
                             <Text style={{ fontFamily: "mons-e", fontSize: 12 }}>Téléphone: <Text style={{ fontFamily: "mons-b" }}>{`${phone || "---"}`}</Text></Text>
+                            <View style={{ flexDirection: "row", gap: 8, marginTop: 6 }}>
+                                <View style={{ paddingVertical: 3, paddingHorizontal: 8, borderRadius: 6, backgroundColor: est_principale ? "#E8F5E9" : "#E3F2FD" }}>
+                                    <Text style={{ fontFamily: "mons-b", fontSize: 10, color: est_principale ? (Colors.successColor || "#2E7D32") : "#1565C0" }}>
+                                        {est_principale ? "Principale" : "Secondaire"}
+                                    </Text>
+                                </View>
+                                <View style={{ paddingVertical: 3, paddingHorizontal: 8, borderRadius: 6, backgroundColor: badgeCarte.color + "22" }}>
+                                    <Text style={{ fontFamily: "mons-b", fontSize: 10, color: badgeCarte.color }}>{badgeCarte.label}</Text>
+                                </View>
+                            </View>
                             {/* <Text style={{ fontFamily: "mons-e", fontSize: 12 }}>Prenom: <Text style={{ fontFamily: "mons-b" }}>{`${prenom || "---"}`}</Text></Text> */}
                         </View>
                         {/* <Divider />
@@ -156,7 +176,12 @@ export const Memberslist = ({ route, navigation }) => {
                             date_expiration_unix: item.date_expiration_unix,
                             is_payed: item.is_payed,
                             createdAt: item.createdAt,
-                            updatedAt: item.updatedAt
+                            updatedAt: item.updatedAt,
+                            est_principale: item.est_principale,
+                            // Carte PVC payante (distincte de `carte`, le QR gratuit) -
+                            // voir helper.cartemembre.ts côté backend.
+                            date_achat_carte: item.date_achat_carte,
+                            date_expiration_carte: item.date_expiration_carte,
                         }
                     }));
                     setlist(transformed)

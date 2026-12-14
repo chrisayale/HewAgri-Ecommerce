@@ -171,6 +171,50 @@ export const ProfileScreen = ({ navigation }) => {
                             style={{ flexDirection: "row", alignItems: "center" }}
                             underlayColor={"transparent"}
                             onPress={() => {
+                                navigation.navigate(routes['financecooperative'])
+                            }
+                            }
+                        >
+                            <>
+                                <View style={{ padding: 8, backgroundColor: Colors.primaryColor }}>
+                                    <MaterialIcons name="account-balance-wallet" size={Dims.iconsize} color={Colors.whiteColor} />
+                                </View>
+                                <View style={{ paddingHorizontal: 10 }}>
+                                    <Text style={{ fontFamily: "mons-b", fontSize: Dims.subtitletextsize }}>Finance coopérative (adhésions & commissions) </Text>
+                                </View>
+                                <View>
+                                    {/* <Text>&nbsp; </Text> */}
+                                </View>
+                            </>
+                        </TouchableHighlight>
+                    </View>
+                    <View style={{ padding: 5, marginTop: 4, backgroundColor: Colors.whiteColor }}>
+                        <TouchableHighlight
+                            style={{ flexDirection: "row", alignItems: "center" }}
+                            underlayColor={"transparent"}
+                            onPress={() => {
+                                navigation.navigate(routes['caisseretribution'])
+                            }
+                            }
+                        >
+                            <>
+                                <View style={{ padding: 8, backgroundColor: Colors.primaryColor }}>
+                                    <MaterialIcons name="payments" size={Dims.iconsize} color={Colors.whiteColor} />
+                                </View>
+                                <View style={{ paddingHorizontal: 10 }}>
+                                    <Text style={{ fontFamily: "mons-b", fontSize: Dims.subtitletextsize }}>Caisse de rétribution membre </Text>
+                                </View>
+                                <View>
+                                    {/* <Text>&nbsp; </Text> */}
+                                </View>
+                            </>
+                        </TouchableHighlight>
+                    </View>
+                    <View style={{ padding: 5, marginTop: 4, backgroundColor: Colors.whiteColor }}>
+                        <TouchableHighlight
+                            style={{ flexDirection: "row", alignItems: "center" }}
+                            underlayColor={"transparent"}
+                            onPress={() => {
                                 navigation.navigate(routes['demandecooperative'])
                             }
                             }

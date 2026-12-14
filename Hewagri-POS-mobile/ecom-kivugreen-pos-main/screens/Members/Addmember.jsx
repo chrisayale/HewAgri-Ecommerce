@@ -70,12 +70,20 @@ import { ErrorBoundary } from '../../components/ErrorBoundary/ErrorBoundary';
 import { KYCPhotoPicker } from '../../components/KYCPhotoPicker/KYCPhotoPicker';
 import { AdminLocationPicker } from '../../components/AdminLocationPicker/AdminLocationPicker';
 import { ParcellesManager, getFarmingTypeLabel } from '../../components/ParcellesManager/ParcellesManager';
+import { BarcodereaderComponenent } from '../../components/Scanner/ScannerComponent';
 
 // Stepper steps configuration
 const STEPS = [
   { key: 0, title: 'Informations personnelles', icon: 'user-outline', subtitle: 'Photo KYC, identité, contact, état civil' },
   { key: 1, title: 'Localisation agriculteur', icon: 'map-outline', subtitle: 'Adresse administrative, parcours coopératif' },
   { key: 2, title: 'Profil & Parcelles', icon: 'grid-outline', subtitle: 'Cultures, types agriculture, parcelles cultivées' },
+];
+
+// Liens de parenté/proximité pour le proche (agriculteur sans téléphone
+// personnel) - même liste que helper.enrolementmembre.ts (LIENS_PROCHE).
+const LIENS_PROCHE = [
+  "Mon conjoint(e)", "Père", "Mère", "Ami(e)", "Frère", "Sœur",
+  "Belle-mère", "Beau-père", "Mon enfant", "Cousin(e)", "Oncle", "Tante", "Autre",
 ];
 
 // Marital status options
@@ -165,6 +173,16 @@ export const AddmemberScreen = ({ route, navigation }) => {
   const [keyword, setkeyword] = React.useState("");
   const [villages, setvillages] = React.useState([])
 
+  // Multi-appartenance (mode 'existing') : agriculteur déjà enregistré dans
+  // une autre coopérative, identifié par scan de carte QR (ou, à défaut,
+  // par téléphone) puis rattaché comme membre SECONDAIRE de la coopérative
+  // courante - voir /members/identite et /members/attacher (backend).
+  const [showScanner, setShowScanner] = React.useState(false);
+  const [identiteTrouvee, setIdentiteTrouvee] = React.useState(null);
+  const [manualPhone, setManualPhone] = React.useState('');
+  const [isAttaching, setIsAttaching] = React.useState(false);
+  const [rechercheError, setRechercheError] = React.useState('');
+
   // Track step completion status for progressive validation
   const [stepStatus, setStepStatus] = React.useState({
     0: 'pending', // 'pending' | 'complete' | 'has-errors'
@@ -193,6 +211,14 @@ export const AddmemberScreen = ({ route, navigation }) => {
   const [idgroupement, setIdgroupement] = React.useState('');
   const [idvillage, setIdvillage] = React.useState('');
   const [adresse_lieu_dit, setAdresseLieuDit] = React.useState('');
+
+  // Agriculteur sans téléphone personnel (voir helper.enrolementmembre.ts
+  // côté backend) : "L'agriculteur a-t-il un téléphone ?" Oui/Non.
+  const [aTelephone, setATelephone] = React.useState(true);
+  const [lienProche, setLienProche] = React.useState('');
+  const [lienProcheAutre, setLienProcheAutre] = React.useState('');
+  const [nomProche, setNomProche] = React.useState('');
+  const [telephoneProche, setTelephoneProche] = React.useState('');
 
   // Computed values from parcelles
   const totalSuperficie = React.useMemo(() => {
@@ -384,6 +410,21 @@ export const AddmemberScreen = ({ route, navigation }) => {
   const __handleSubmit = async (values, { resetForm, setErrors }) => {
     const { password, nom, postnom, date_production_d, date_production_m, date_production_y } = values;
 
+    // L'agriculteur a-t-il un téléphone ? (voir helper.enrolementmembre.ts
+    // côté backend - même validation répétée ici pour un retour immédiat).
+    if (aTelephone && !values.phone) {
+      setoutput("Le téléphone personnel est requis (ou répondez \"Non\" à la question du téléphone).");
+      setstep(0);
+      return;
+    }
+    if (!aTelephone) {
+      if (!lienProche || (lienProche === 'Autre' && !lienProcheAutre) || !nomProche || !telephoneProche) {
+        setoutput("Renseignez le lien de parenté, le nom et le téléphone du proche.");
+        setstep(0);
+        return;
+      }
+    }
+
     // Validate ALL steps before final submission
     let firstInvalidStep = -1;
     for (let i = 0; i < STEPS.length; i++) {
@@ -462,7 +503,15 @@ export const AddmemberScreen = ({ route, navigation }) => {
     const data = {
       ...values,
       idroles: [4, 5],
-      password,
+      // Pas de mot de passe fixe envoyé ici : le backend génère un code PIN
+      // aléatoire et l'envoie par SMS (voir helper.enrolementmembre.ts).
+      ...(password ? { password } : {}),
+      // Agriculteur sans téléphone personnel (voir helper.enrolementmembre.ts) :
+      a_telephone: aTelephone,
+      lien_proche: !aTelephone ? lienProche : undefined,
+      lien_proche_autre: !aTelephone && lienProche === 'Autre' ? lienProcheAutre : undefined,
+      nom_proche: !aTelephone ? nomProche : undefined,
+      telephone_proche: !aTelephone ? telephoneProche : undefined,
       date_naiss: String(date_production_d).padStart(2, '0').concat('/').concat(String(date_production_m).padStart(2, '0')).concat('/').concat(String(date_production_y)),
       // Champs KYC étendus
       etat_civil: values.etat_civil,
@@ -522,7 +571,9 @@ export const AddmemberScreen = ({ route, navigation }) => {
         const { status, data, message } = done;
         if (status === 200) {
           Snackbar.show({
-            text: "Enregistrement effectué avec succès !",
+            text: aTelephone
+              ? "Membre enregistré ! Son code PIN de connexion a été envoyé par SMS."
+              : "Membre enregistré ! Son code PIN de connexion a été envoyé par SMS au proche renseigné.",
             duration: Snackbar.LENGTH_LONG,
             backgroundColor: Colors.successColor
           });
@@ -538,6 +589,11 @@ export const AddmemberScreen = ({ route, navigation }) => {
           setIdgroupement('')
           setIdvillage('')
           setAdresseLieuDit('')
+          setATelephone(true)
+          setLienProche('')
+          setLienProcheAutre('')
+          setNomProche('')
+          setTelephoneProche('')
           setstep(0)
         } else {
           Snackbar.show({
@@ -686,6 +742,62 @@ export const AddmemberScreen = ({ route, navigation }) => {
       }
     })
   }
+
+  // Multi-appartenance : identifie un agriculteur déjà enregistré ailleurs
+  // par carte (scan QR) ou téléphone (repli manuel), SANS jamais exposer
+  // ses données financières/stock/production - voir /members/identite.
+  const __onRechercherIdentite = ({ carte, phone }) => {
+    setisloading(true);
+    setRechercheError('');
+    setIdentiteTrouvee(null);
+    const qs = carte ? `carte=${encodeURIComponent(carte)}` : `phone=${encodeURIComponent(phone)}`;
+    onRunExternalRQST({
+      method: "GET",
+      url: `/members/identite?${qs}`
+    }, (err, done) => {
+      setisloading(false);
+      if (done && done.status === 200) {
+        setIdentiteTrouvee(done.data);
+      } else {
+        setIdentiteTrouvee(null);
+        setRechercheError((done && done.data && done.data.message) || "Agriculteur introuvable. Vérifiez la carte ou le numéro.");
+      }
+    });
+  };
+
+  const __onCarteScannee = ({ data }) => {
+    setShowScanner(false);
+    __onRechercherIdentite({ carte: data });
+  };
+
+  // Bouton "Ajouter comme notre nouveau membre" : rattache l'agriculteur
+  // identifié ci-dessus à la coopérative courante comme membre SECONDAIRE,
+  // sans jamais recréer son profil (voir /members/attacher - backend).
+  const __onAttacherMembre = () => {
+    if (!identiteTrouvee || identiteTrouvee.deja_membre_ici) return;
+    setIsAttaching(true);
+    onRunExternalRQST({
+      method: "POST",
+      url: `/members/attacher`,
+      data: { id_user: identiteTrouvee.id }
+    }, (err, done) => {
+      setIsAttaching(false);
+      if (done && done.status === 200) {
+        Snackbar.show({
+          text: `${identiteTrouvee.nom} ${identiteTrouvee.postnom || ''} a bien été ajouté(e) comme nouveau membre.`,
+          duration: Snackbar.LENGTH_LONG,
+          backgroundColor: Colors.successColor
+        });
+        setIdentiteTrouvee({ ...identiteTrouvee, deja_membre_ici: true });
+      } else {
+        Snackbar.show({
+          text: (done && done.data && done.data.message) || "Erreur lors du rattachement de ce membre.",
+          duration: Snackbar.LENGTH_LONG,
+          backgroundColor: Colors.dangerColor
+        });
+      }
+    });
+  };
 
   const __onLoadVillages = async () => {
     setisloading(true)
@@ -907,7 +1019,7 @@ export const AddmemberScreen = ({ route, navigation }) => {
                     <CustomDropdown
                       data={[...genders]}
                       value={values.genre}
-                      onChange={(val) => handleChange('genre')(val)}
+                      onChange={(val) => { setFieldValue('genre', val); setFieldTouched('genre', true); }}
                       onBlur={() => handleBlurWithTracking('genre')}
                       placeholder="Sélectionner le sexe"
                       itemKey="id"
@@ -933,7 +1045,7 @@ export const AddmemberScreen = ({ route, navigation }) => {
                     <CustomDropdown
                       data={[...MARITAL_STATUSES]}
                       value={values.etat_civil}
-                      onChange={(val) => handleChange('etat_civil')(val)}
+                      onChange={(val) => { setFieldValue('etat_civil', val); setFieldTouched('etat_civil', true); }}
                       onBlur={() => handleBlurWithTracking('etat_civil')}
                       placeholder="Sélectionner l'état civil"
                       itemKey="id"
@@ -1036,7 +1148,7 @@ export const AddmemberScreen = ({ route, navigation }) => {
                     <CustomDropdown
                       data={[...ID_DOCUMENT_TYPES]}
                       value={values.type_piece_identite}
-                      onChange={(val) => handleChange('type_piece_identite')(val)}
+                      onChange={(val) => { setFieldValue('type_piece_identite', val); setFieldTouched('type_piece_identite', true); }}
                       onBlur={() => handleBlurWithTracking('type_piece_identite')}
                       placeholder="Sélectionner le type de pièce"
                       itemKey="id"
@@ -1115,17 +1227,85 @@ export const AddmemberScreen = ({ route, navigation }) => {
           </View>
         </View>
         <View style={styles.cardContent}>
+          <View style={fieldGroup}>
+            <Text style={[inputLabel, { fontSize: labelFontSize }]}>L'agriculteur a-t-il un téléphone ? <Text style={{ color: Colors.danger.main }}>*</Text></Text>
+            <View style={{ flexDirection: 'row', gap: Spacing.sm, marginTop: Spacing.xs }}>
+              <TouchableOpacity
+                onPress={() => setATelephone(true)}
+                style={[aTelephone ? styles.modeButtonActive : styles.modeButtonInactive, { flex: 1, paddingVertical: Spacing.sm, alignItems: 'center' }]}
+              >
+                <Text style={aTelephone ? styles.modeButtonTextActive : styles.modeButtonTextInactive}>Oui</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                onPress={() => setATelephone(false)}
+                style={[!aTelephone ? styles.modeButtonActive : styles.modeButtonInactive, { flex: 1, paddingVertical: Spacing.sm, alignItems: 'center' }]}
+              >
+                <Text style={!aTelephone ? styles.modeButtonTextActive : styles.modeButtonTextInactive}>Non</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+
+          {!aTelephone && (
+            <View style={{ padding: Spacing.sm, backgroundColor: Colors.surface.primary, borderRadius: BorderRadius.md, marginBottom: Spacing.md }}>
+              <Text style={[inputLabel, { fontSize: labelFontSize }]}>Lien de parenté/proximité du proche <Text style={{ color: Colors.danger.main }}>*</Text></Text>
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.xs, marginTop: Spacing.xs, marginBottom: Spacing.sm }}>
+                {LIENS_PROCHE.map((lien) => (
+                  <TouchableOpacity
+                    key={lien}
+                    onPress={() => setLienProche(lien)}
+                    style={{
+                      paddingVertical: 6, paddingHorizontal: 10, borderRadius: 14,
+                      backgroundColor: lienProche === lien ? Colors.primary[500] : Colors.surface.secondary || '#eee',
+                    }}
+                  >
+                    <Text style={{ fontFamily: Typography.fontFamily.medium, fontSize: 12, color: lienProche === lien ? Colors.whiteColor : Colors.primary[500] }}>{lien}</Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
+              {lienProche === 'Autre' && (
+                <TextInput
+                  value={lienProcheAutre}
+                  onChangeText={setLienProcheAutre}
+                  placeholder="Précisez le lien"
+                  maxLength={100}
+                  style={[input, { fontFamily: Typography.fontFamily.regular, width: '100%', height: inputHeight, fontSize: inputFontSize, marginBottom: Spacing.sm }]}
+                />
+              )}
+              <Text style={[inputLabel, { fontSize: labelFontSize }]}>Nom complet du proche <Text style={{ color: Colors.danger.main }}>*</Text></Text>
+              <TextInput
+                value={nomProche}
+                onChangeText={setNomProche}
+                placeholder="Nom complet"
+                maxLength={150}
+                style={[input, { fontFamily: Typography.fontFamily.regular, width: '100%', height: inputHeight, fontSize: inputFontSize, marginVertical: Spacing.xs }]}
+              />
+              <Text style={[inputLabel, { fontSize: labelFontSize }]}>Téléphone du proche <Text style={{ color: Colors.danger.main }}>*</Text></Text>
+              <TextInput
+                value={telephoneProche}
+                onChangeText={setTelephoneProche}
+                placeholder="+243 81 23 45 67"
+                maxLength={50}
+                keyboardType="number-pad"
+                style={[input, { fontFamily: Typography.fontFamily.regular, width: '100%', height: inputHeight, fontSize: inputFontSize, marginTop: Spacing.xs }]}
+              />
+              <Text style={{ fontFamily: Typography.fontFamily.regular, fontSize: 11, color: Colors.text.tertiary, marginTop: Spacing.sm }}>
+                Le code PIN de connexion sera envoyé par SMS à ce numéro.
+              </Text>
+            </View>
+          )}
+
           <ResponsiveFieldRow>
             <FieldRowItem>
               <View style={fieldGroup}>
-                <Text style={[inputLabel, { fontSize: labelFontSize }]}>Téléphone <Text style={{ color: Colors.text.tertiary, fontWeight: 'normal' }}> (optionnel)</Text></Text>
+                <Text style={[inputLabel, { fontSize: labelFontSize }]}>Téléphone personnel {aTelephone ? <Text style={{ color: Colors.danger.main }}>*</Text> : <Text style={{ color: Colors.text.tertiary, fontWeight: 'normal' }}> (sans objet)</Text>}</Text>
                 <TextInput
                   value={values.phone}
                   placeholder='+243 81 23 45 67'
                   maxLength={50}
                   keyboardType={"number-pad"}
+                  editable={aTelephone}
                   onChangeText={(t) => handleChange('phone')(`${t}`)}
-                  style={[input, { fontFamily: Typography.fontFamily.regular, width: "100%", height: inputHeight, fontSize: inputFontSize }]}
+                  style={[input, { fontFamily: Typography.fontFamily.regular, width: "100%", height: inputHeight, fontSize: inputFontSize, opacity: aTelephone ? 1 : 0.5 }]}
                 />
                 {(isStep1Submitted || touchedFields.phone) && errors.phone && <Text style={[inputErrorText, { fontSize: Typography.fontSize.xs, marginTop: Spacing.xs }]}>{errors.phone}</Text>}
               </View>
@@ -1172,7 +1352,7 @@ export const AddmemberScreen = ({ route, navigation }) => {
                       <CustomDropdown
                         data={[...MOBILE_MONEY_OPERATORS]}
                         value={values.operateur_mobile_money}
-                        onChange={(val) => handleChange('operateur_mobile_money')(val)}
+                        onChange={(val) => { setFieldValue('operateur_mobile_money', val); setFieldTouched('operateur_mobile_money', true); }}
                         onBlur={() => handleBlurWithTracking('operateur_mobile_money')}
                         placeholder="Sélectionner l'opérateur"
                         itemKey="id"
@@ -1762,7 +1942,7 @@ export const AddmemberScreen = ({ route, navigation }) => {
                     <CustomDropdown
                       data={anneeAdhesionOptions}
                       value={values.annee_adhesion}
-                      onChange={(val) => handleChange('annee_adhesion')(val)}
+                      onChange={(val) => { setFieldValue('annee_adhesion', val); setFieldTouched('annee_adhesion', true); }}
                       onBlur={() => handleBlurWithTracking('annee_adhesion')}
                       placeholder="Sélectionner l'année d'adhésion"
                       itemKey="value"
@@ -1929,9 +2109,9 @@ export const AddmemberScreen = ({ route, navigation }) => {
             onPress={() => {
               setMode('existing');
               setoutput("");
-              if (list.length === 0) {
-                __onLoad();
-              }
+              setIdentiteTrouvee(null);
+              setRechercheError('');
+              setManualPhone('');
             }}
             activeOpacity={0.8}
           >
@@ -1940,7 +2120,7 @@ export const AddmemberScreen = ({ route, navigation }) => {
               styles.modeButtonText,
               mode === 'existing' ? styles.modeButtonTextActive : styles.modeButtonTextInactive
             ]}>
-              Membre existant
+              Déjà dans une autre coopérative
             </Text>
           </TouchableOpacity>
         </View>
@@ -1962,7 +2142,7 @@ export const AddmemberScreen = ({ route, navigation }) => {
               date_production_d: '',
               date_production_m: '',
               date_production_y: '',
-              password: '123456',
+              password: '',
               idprovince: '',
               idterritoire: '',
               idvillage: '',
@@ -2127,7 +2307,9 @@ export const AddmemberScreen = ({ route, navigation }) => {
           </Formik>
         )}
 
-        {/* Mode: Membre existant - Search & List */}
+        {/* Mode: Déjà dans une autre coopérative - scan QR obligatoire (ou
+            téléphone en repli) + identité de base uniquement + rattachement
+            secondaire sans doublon. */}
         {mode === 'existing' && (
           <KeyboardAvoidingView
             behavior={isWeb ? 'padding' : Platform.OS === 'ios' ? 'padding' : 'height'}
@@ -2140,30 +2322,36 @@ export const AddmemberScreen = ({ route, navigation }) => {
               showsVerticalScrollIndicator={!isWeb}
               keyboardShouldPersistTaps="handled"
               keyboardDismissMode={isWeb ? 'none' : 'on-drag'}
-              refreshControl={<RefreshControl
-                colors={[Colors.primary[500]]}
-                refreshing={isloading}
-                onRefresh={__onLoad}
-              />}
             >
               <View style={{ width: formMaxWidth, alignSelf: 'center', marginTop: isWeb ? Spacing.md : Spacing.lg, flex: 1, minWidth: 0 }}>
                 <View style={styles.card}>
                   <View style={styles.cardHeader}>
-                    <SafeIcon IconComponent={Ionicons} name="search-outline" size={24} color={Colors.primary[500]} style={styles.cardIcon} />
+                    <SafeIcon IconComponent={Ionicons} name="qr-code-outline" size={24} color={Colors.primary[500]} style={styles.cardIcon} />
                     <View style={styles.cardTitleContainer}>
-                      <Text style={styles.cardTitle}>Rechercher un membre existant</Text>
-                      <Text style={styles.cardSubtitle}>Entrez un nom pour rechercher dans la base de données</Text>
+                      <Text style={styles.cardTitle}>Cet agriculteur est-il déjà enregistré dans une autre coopérative ?</Text>
+                      <Text style={styles.cardSubtitle}>Scannez sa carte de membre (QR) pour l'identifier - ou, à défaut, saisissez son numéro de téléphone.</Text>
                     </View>
                   </View>
                   <View style={styles.cardContent}>
+                    <TouchableHighlight
+                      underlayColor={Colors.primary[600]}
+                      onPress={() => setShowScanner(true)}
+                      style={[btnPrimaryLg, { backgroundColor: Colors.primary[500], marginBottom: Spacing.md, height: buttonHeight, ...Shadows.shadow.md }]}
+                      activeOpacity={0.9}
+                    >
+                      <View style={{ flexDirection: "row", alignContent: "center", alignItems: "center", justifyContent: "center", paddingVertical: Spacing.xs, height: "100%" }}>
+                        <SafeIcon IconComponent={Ionicons} name='qr-code-outline' color={Colors.whiteColor} size={22} />
+                        <Text style={{ fontFamily: Typography.fontFamily.bold, color: Colors.whiteColor, paddingLeft: Spacing.sm, fontSize: inputFontSize, fontWeight: '600' }}>Scanner la carte du membre</Text>
+                      </View>
+                    </TouchableHighlight>
+
                     <View style={fieldGroup}>
                       <TextInput
-                        placeholder="ex: Daudi"
-                        maxLength={60}
-                        enterKeyHint="next"
-                        onChangeText={text => {
-                          __onSearch({ k: text })
-                        }}
+                        placeholder="Ou son numéro de téléphone"
+                        maxLength={20}
+                        keyboardType="phone-pad"
+                        value={manualPhone}
+                        onChangeText={setManualPhone}
                         style={{
                           borderColor: Colors.primary[500],
                           borderWidth: 1,
@@ -2179,28 +2367,79 @@ export const AddmemberScreen = ({ route, navigation }) => {
                       />
                     </View>
                     <TouchableHighlight
-                      underlayColor={Colors.primary[600]}
-                      style={[btnPrimaryLg, { backgroundColor: Colors.primary[500], marginVertical: Spacing.md, height: buttonHeight, ...Shadows.shadow.md }]}
+                      underlayColor={Colors.border.main}
+                      onPress={() => manualPhone.trim() && __onRechercherIdentite({ phone: manualPhone.trim() })}
+                      style={[btnOutlineLg, { marginVertical: Spacing.md, height: buttonHeight }]}
                       activeOpacity={0.9}
+                      disabled={!manualPhone.trim() || isloading}
                     >
                       <View style={{ flexDirection: "row", alignContent: "center", alignItems: "center", justifyContent: "center", paddingVertical: Spacing.xs, height: "100%" }}>
-                        <SafeIcon IconComponent={Ionicons} name='search' color={Colors.whiteColor} size={22} />
-                        <Text style={{ fontFamily: Typography.fontFamily.bold, color: Colors.whiteColor, paddingLeft: Spacing.sm, fontSize: inputFontSize, fontWeight: '600' }}>Chercher</Text>
+                        <SafeIcon IconComponent={Ionicons} name='search' color={Colors.primary[500]} size={20} />
+                        <Text style={{ fontFamily: Typography.fontFamily.bold, color: Colors.primary[500], paddingLeft: Spacing.sm, fontSize: inputFontSize, fontWeight: '600' }}>Rechercher par téléphone</Text>
                       </View>
                     </TouchableHighlight>
-                    <View style={{ width: "100%", marginTop: Spacing.md }}>
-                      <FlatList
-                        contentContainerStyle={{ paddingBottom: Spacing.xl }}
-                        ListEmptyComponent={<EmptyList />}
-                        data={list}
-                        renderItem={renderItem}
-                      />
-                    </View>
+
+                    {isloading && <Loader />}
+
+                    {!!rechercheError && (
+                      <Text style={{ fontFamily: Typography.fontFamily.regular, fontSize: Typography.fontSize.sm, color: Colors.danger.main, textAlign: "center", marginTop: Spacing.sm }}>
+                        {rechercheError}
+                      </Text>
+                    )}
+
+                    {identiteTrouvee && (
+                      <View style={{ marginTop: Spacing.lg, padding: Spacing.lg, backgroundColor: Colors.surface.primary, borderRadius: BorderRadius.md, ...Shadows.shadow.md }}>
+                        <Text style={{ fontFamily: Typography.fontFamily.bold, fontSize: Typography.fontSize.lg, color: Colors.primary[500] }}>
+                          {identiteTrouvee.nom} {identiteTrouvee.postnom} {identiteTrouvee.prenom}
+                        </Text>
+                        <Text style={{ fontFamily: Typography.fontFamily.medium, marginTop: Spacing.xs }}>Téléphone: {identiteTrouvee.phone || '---'}</Text>
+                        <Text style={{ fontFamily: Typography.fontFamily.medium }}>Genre: {identiteTrouvee.sexe || '---'}</Text>
+                        <Text style={{ fontFamily: Typography.fontFamily.regular, fontSize: Typography.fontSize.sm, color: Colors.text.tertiary, marginTop: Spacing.sm }}>
+                          Identité de base uniquement - aucune donnée financière, de stock ou de production des autres coopératives n'est affichée ici.
+                        </Text>
+
+                        {identiteTrouvee.deja_membre_ici ? (
+                          <View style={{ marginTop: Spacing.md, padding: Spacing.sm, backgroundColor: '#FDEDEC', borderRadius: BorderRadius.md }}>
+                            <Text style={{ fontFamily: Typography.fontFamily.bold, color: Colors.dangerColor, textAlign: 'center' }}>
+                              Déjà membre de cette coopérative
+                            </Text>
+                          </View>
+                        ) : (
+                          <TouchableHighlight
+                            underlayColor={Colors.primary[600]}
+                            onPress={__onAttacherMembre}
+                            disabled={isAttaching}
+                            style={[btnPrimaryLg, { backgroundColor: Colors.primary[500], marginTop: Spacing.md, height: buttonHeight, ...Shadows.shadow.md }]}
+                            activeOpacity={0.9}
+                          >
+                            <View style={{ flexDirection: "row", alignContent: "center", alignItems: "center", justifyContent: "center", paddingVertical: Spacing.xs, height: "100%" }}>
+                              {isAttaching ? <Loader /> : (
+                                <>
+                                  <SafeIcon IconComponent={Ionicons} name='person-add-outline' color={Colors.whiteColor} size={20} />
+                                  <Text style={{ fontFamily: Typography.fontFamily.bold, color: Colors.whiteColor, paddingLeft: Spacing.sm, fontSize: inputFontSize, fontWeight: '600' }}>Ajouter comme notre nouveau membre</Text>
+                                </>
+                              )}
+                            </View>
+                          </TouchableHighlight>
+                        )}
+                      </View>
+                    )}
                   </View>
                 </View>
               </View>
             </ScrollView>
           </KeyboardAvoidingView>
+        )}
+
+        {showScanner && (
+          <View style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, zIndex: 1000 }}>
+            <BarcodereaderComponenent
+              navigation={{ goBack: () => setShowScanner(false) }}
+              cb={__onCarteScannee}
+              instructionTitle="Scanner la carte du membre"
+              instructionMessage="Cadrez le QR code de la carte de membre de l'agriculteur"
+            />
+          </View>
         )}
       </View>
     </View>

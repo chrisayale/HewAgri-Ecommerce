@@ -12,7 +12,9 @@ export const DetailsCreditScreen = ({ navigation, route }) => {
     const { params } = route
     const { item } = params
 
-    const { createdat, montant, currency, motif, periode_remboursement, __tbl_ecom_cooperative = {}, __tbl_ecom_user = {}, __tbl_ecom_bank = {}, status } = item
+    const { createdat, montant, currency, motif, periode_remboursement, campagne, annee, type_credit, id_user, __tbl_ecom_cooperative = {}, __tbl_ecom_user = {}, __tbl_ecom_bank = {}, status } = item
+    const estMembre = type_credit === 'member' || id_user !== null;
+    const STATUT_COULEUR = { 0: Colors.warningColor || '#F57F17', 1: Colors.successColor || '#2E7D32', 2: Colors.primaryColor, 3: Colors.dangerColor };
     const { logo, adresse, phone, email, num_enregistrement, sigle, cooperative } = __tbl_ecom_cooperative || {}
     const { nom, avatar, postnom, prenom, phone: as_user_phone, email: as_email_user, date_naiss, sexe, id } = __tbl_ecom_user || {}
     const { bank, email: as_email_bank, phone: as_phone_bank } = __tbl_ecom_bank || {}
@@ -61,12 +63,30 @@ export const DetailsCreditScreen = ({ navigation, route }) => {
                     <>
                         <View style={{ marginTop: 10 }}>
                             <Text style={{ fontFamily: "mons-e" }}>Etat de la démande</Text>
-                            <View>
-                                <Text style={{ color: status ? Colors.primaryColor : Colors.darkColor, fontFamily: "mons", fontSize: Dims.titletextsize }}>{returnStatus({ status })}</Text>
+                            <View style={{ flexDirection: "row", gap: 8, marginTop: 4 }}>
+                                <View style={{ paddingVertical: 4, paddingHorizontal: 10, borderRadius: 8, backgroundColor: (STATUT_COULEUR[status] || Colors.darkColor) + "22" }}>
+                                    <Text style={{ fontFamily: "mons-b", fontSize: 13, color: STATUT_COULEUR[status] || Colors.darkColor }}>{returnStatus({ status })}</Text>
+                                </View>
+                                <View style={{ paddingVertical: 4, paddingHorizontal: 10, borderRadius: 8, backgroundColor: estMembre ? '#FFF3E0' : '#EDE7F6' }}>
+                                    <Text style={{ fontFamily: "mons-b", fontSize: 13, color: estMembre ? '#E65100' : '#4527A0' }}>{estMembre ? 'Membre' : 'Coopérative'}</Text>
+                                </View>
                             </View>
                         </View>
                     </>
                     <Divider style={{ marginVertical: 10 }} />
+                    {(campagne || annee) && (
+                        <>
+                            <View style={{ marginTop: 10 }}>
+                                <Text style={{ fontFamily: "mons-e" }}>Saison & année</Text>
+                                <View>
+                                    <Text style={{ color: Colors.primaryColor, fontFamily: "mons", fontSize: Dims.titletextsize }}>
+                                        {campagne ? `Saison ${campagne}` : '---'}{annee ? ` · ${annee}` : ''}
+                                    </Text>
+                                </View>
+                            </View>
+                            <Divider style={{ marginVertical: 10 }} />
+                        </>
+                    )}
                     <>
                         <View style={{ marginTop: 10 }}>
                             <Text style={{ fontFamily: "mons-e" }}>Date de création</Text>

@@ -27,11 +27,35 @@ const isTablet = screenWidth >= 768;
 const isDesktop = screenWidth >= 1024;
 
 // Même convention de saison agricole que ParcellesManager.jsx (campagne A/B/C + année).
+// Mois indicatifs (agriculture Kivu/Est RDC, saisons bimodales + saison sèche) -
+// affichés à titre d'explication, pas une règle stricte.
 const SAISON_OPTIONS = [
-  { id: 'A', label: 'Saison A' },
-  { id: 'B', label: 'Saison B' },
-  { id: 'C', label: 'Saison C' },
+  { id: 'A', label: 'Saison A', mois: 'Septembre à Janvier' },
+  { id: 'B', label: 'Saison B', mois: 'Février à Juin' },
+  { id: 'C', label: 'Saison C', mois: 'Juillet à Août' },
 ];
+
+// Année courante par défaut + 4 années écoulées (rattrapage d'une production passée).
+const ANNEE_COURANTE = new Date().getFullYear();
+const ANNEES_OPTIONS = [0, 1, 2, 3, 4].map((offset) => ANNEE_COURANTE - offset);
+
+// QR code du reçu : généré en pur JS (paquet `qrcode`, entrée navigateur
+// explicitement ciblée - lib/browser.js - pour ne jamais embarquer le
+// moteur serveur basé sur `fs`/canvas, incompatible avec Metro/Hermes).
+// Retourne un <svg>...</svg> directement embarquable dans le HTML du reçu.
+const genererQrCodeSvg = (donnees, taille = 110) => {
+  return new Promise((resolve) => {
+    try {
+      // eslint-disable-next-line global-require
+      const QRCode = require('qrcode/lib/browser.js');
+      QRCode.toString(donnees, { type: 'svg', width: taille, margin: 1 }, (err, svg) => {
+        resolve(err ? '' : svg);
+      });
+    } catch (e) {
+      resolve('');
+    }
+  });
+};
 
 // Responsive container styles
 const containerStyle = {
@@ -478,36 +502,111 @@ export const ApprovionnementScreen = ({ route, navigation }) => {
   };
 
   // Generate HTML receipt for Web printing
-  const generateReceiptHTML = ({ item }) => {
+  // Construit le contenu d'UNE copie du reçu (appelé 2 fois - Agriculteur
+  // puis Coopérative - voir generateReceiptHTML). `qrSvg` est un <svg>...</svg>
+  // déjà généré (voir genererQrCodeSvg), identique sur les 2 copies.
+  const construireCopieRecu = ({ titreCopie, infos, lignesProduits, qrSvg, dernierePage }) => {
+    const {
+      coopName, coopAddress, coopPhone, coopNumEnreg,
+      memberName, memberPhone, memberCard, date, transaction,
+      saisonLabel, operateur,
+      totalBrut, totalCommissionKivugreen, totalCommissionCooperative, totalRetenue, totalNet,
+    } = infos;
+
+    return `
+  <div class="copie" style="${dernierePage ? '' : 'page-break-after: always;'}">
+    <div class="copie-tag">${titreCopie}</div>
+    <div class="header">
+      <h2>${coopName}</h2>
+      ${coopAddress ? `<p>${coopAddress}</p>` : ''}
+      ${coopPhone ? `<p>Tél: ${coopPhone}</p>` : ''}
+      ${coopNumEnreg ? `<p>N° Enreg: ${coopNumEnreg}</p>` : ''}
+    </div>
+
+    <div class="divider"></div>
+
+    <div class="info-row"><span class="info-label">REÇU APPROVISIONNEMENT</span><span class="info-value">#${transaction || 'N/A'}</span></div>
+    <div class="info-row"><span class="info-label">Date</span><span class="info-value">${date}</span></div>
+    <div class="info-row"><span class="info-label">Saison</span><span class="info-value">${saisonLabel}</span></div>
+    <div class="info-row"><span class="info-label">Membre</span><span class="info-value">${memberName}</span></div>
+    ${memberPhone ? `<div class="info-row"><span class="info-label">Tél</span><span class="info-value">${memberPhone}</span></div>` : ''}
+    ${memberCard ? `<div class="info-row"><span class="info-label">Carte</span><span class="info-value">#${memberCard}</span></div>` : ''}
+    <div class="info-row"><span class="info-label">Opérateur</span><span class="info-value">${operateur}</span></div>
+
+    <div class="divider"></div>
+
+    <table>
+      <thead><tr><th>#</th><th>Produit</th><th>Qté</th><th>P.U.</th><th>Total</th></tr></thead>
+      <tbody>${lignesProduits || '<tr><td colspan="5" style="text-align:center;padding:10px;">Aucun produit</td></tr>'}</tbody>
+    </table>
+
+    <div class="divider"></div>
+
+    <div class="info-row"><span class="info-label">Montant brut</span><span class="info-value">${totalBrut.toLocaleString()} CDF</span></div>
+    <div class="info-row"><span class="info-label">- Commission KivuGreen-HewAgri</span><span class="info-value">- ${totalCommissionKivugreen.toLocaleString()} CDF</span></div>
+    <div class="info-row"><span class="info-label">- Commission coopérative</span><span class="info-value">- ${totalCommissionCooperative.toLocaleString()} CDF</span></div>
+    ${totalRetenue > 0 ? `<div class="info-row"><span class="info-label">- Retenue(s) éventuelle(s)</span><span class="info-value">- ${totalRetenue.toLocaleString()} CDF</span></div>` : ''}
+
+    <div class="total-row"><span>MONTANT NET À PERCEVOIR</span><span>${totalNet.toLocaleString()} CDF</span></div>
+
+    <div class="divider"></div>
+
+    <div class="mention">
+      KivuGreen procède au paiement après réception des produits et validation de la qualité et de la quantité, dans un délai maximum d'une semaine (7 jours) après validation.
+    </div>
+    <div class="mention mention-nb">
+      NB : Lors du paiement, présentez-vous avec ce reçu à la coopérative. La coopérative est responsable du paiement à l'agriculteur. KivuGreen-HewAgri est responsable du paiement à la coopérative ainsi que des frais de transfert ou de retrait.
+    </div>
+
+    ${qrSvg ? `<div class="qr-wrap">${qrSvg}</div>` : ''}
+
+    <div class="divider"></div>
+
+    <div class="signatures">
+      <div class="signature-box">
+        <div class="signature-line"></div>
+        <div class="signature-label">Signature Agriculteur</div>
+      </div>
+      <div class="signature-box">
+        <div class="signature-line"></div>
+        <div class="signature-label">Signature Coopérative</div>
+      </div>
+    </div>
+
+    <div class="footer">
+      <p>Merci pour votre confiance</p>
+      <p>Powered by KivuGreen-HewAgri</p>
+    </div>
+  </div>
+    `;
+  };
+
+  const generateReceiptHTML = async ({ item }) => {
     const {
       createdAt,
       transaction,
-      valorisation,
       produits,
       __tbl_ecom_cooperative,
-      membre
+      membre,
+      campagne,
+      annee,
     } = item;
 
     const coopec = __tbl_ecom_cooperative || {};
-    const coopName = coopec.cooperative || coopec.sigle || 'COOPÉRATIVE';
-    const coopAddress = coopec.adresse || '';
-    const coopPhone = coopec.phone || '';
-    const coopNumEnreg = coopec.num_enregistrement || '';
-
     const memberName = membre
       ? `${membre.nom || ''} ${membre.postnom || ''} ${membre.prenom || ''}`.trim()
       : 'Client non identifié';
-    const memberPhone = membre?.phone || '';
-    const memberCard = membre?.__tbl_ecom_hasmember?.id || '';
 
     const date = createdAt ? new Date(createdAt).toLocaleString('fr-FR') : new Date().toLocaleString('fr-FR');
-    // Calculate line totals from raw qte * prix_unitaire (base price, without TVA/commission)
-    const productLines = (produits || []).map((p, idx) => {
+    const saisonOpt = SAISON_OPTIONS.find((o) => o.id === campagne);
+    const saisonLabel = campagne ? `${campagne} ${annee || ''} (${saisonOpt?.mois || ''})` : 'Non renseignée';
+
+    const lignesProduits = (produits || []).map((p, idx) => {
       const name = p.produit || `Produit #${p.id_produit}`;
       const qte = Number(p.qte || 0);
       const unity = p.unity || p.__tbl_ecom_unitesmesure?.unity || 'UN';
       const unitPrice = Number(p.prix_unitaire || 0);
-      const total = qte * unitPrice; // Raw base price, no TVA/commission
+      const total = qte * unitPrice;
       return `
         <tr>
           <td style="padding: 4px 8px; border-bottom: 1px solid #eee; text-align: center;">${idx + 1}</td>
@@ -519,8 +618,36 @@ export const ApprovionnementScreen = ({ route, navigation }) => {
       `;
     }).join('');
 
-    // Grand total = sum of raw line totals (qte * prix_unitaire)
-    const totalAmount = produits?.reduce((sum, p) => sum + (Number(p.qte || 0) * Number(p.prix_unitaire || 0)), 0) || 0;
+    // Déductions : sommées depuis `deductions` calculé par le backend pour
+    // CHAQUE produit (voir controller.stocks.ts in() /
+    // helper.deductionsapprovisionnement.ts) - jamais recalculées côté mobile.
+    const sommeDeduction = (champ) => (produits || []).reduce((s, p) => s + Number(p.deductions?.[champ] || 0), 0);
+    const totalBrut = sommeDeduction('montant_brut');
+    const totalCommissionKivugreen = sommeDeduction('montant_commission_kivugreen');
+    const totalCommissionCooperative = sommeDeduction('montant_commission_cooperative');
+    const totalRetenue = sommeDeduction('retenue');
+    const totalNet = sommeDeduction('montant_net');
+
+    const infos = {
+      coopName: coopec.cooperative || coopec.sigle || 'COOPÉRATIVE',
+      coopAddress: coopec.adresse || '',
+      coopPhone: coopec.phone || '',
+      coopNumEnreg: coopec.num_enregistrement || '',
+      memberName,
+      memberPhone: membre?.phone || '',
+      memberCard: membre?.__tbl_ecom_hasmember?.id || '',
+      date,
+      transaction,
+      saisonLabel,
+      operateur: `${global.user?.nom || ''} ${global.user?.postnom || ''}`,
+      totalBrut, totalCommissionKivugreen, totalCommissionCooperative, totalRetenue, totalNet,
+    };
+
+    // QR du reçu : référence compacte, pas la totalité des données sensibles.
+    const qrSvg = await genererQrCodeSvg(`${transaction}.${membre?.id || ''}.${coopec.id || ''}.${Math.round(totalNet)}`);
+
+    const copieAgriculteur = construireCopieRecu({ titreCopie: 'COPIE AGRICULTEUR', infos, lignesProduits, qrSvg, dernierePage: false });
+    const copieCooperative = construireCopieRecu({ titreCopie: 'COPIE COOPÉRATIVE', infos, lignesProduits, qrSvg, dernierePage: true });
 
     return `
 <!DOCTYPE html>
@@ -542,13 +669,24 @@ export const ApprovionnementScreen = ({ route, navigation }) => {
       margin: 0 auto;
       padding: 10px;
     }
+    .copie { margin-bottom: 20px; }
+    .copie-tag {
+      text-align: center;
+      font-weight: bold;
+      font-size: 12px;
+      background: #000;
+      color: #fff;
+      padding: 4px;
+      margin-bottom: 8px;
+      letter-spacing: 1px;
+    }
     .header { text-align: center; margin-bottom: 10px; }
     .header h2 { margin: 0 0 4px 0; font-size: 14px; font-weight: bold; }
     .header p { margin: 2px 0; font-size: 10px; }
     .divider { border-top: 1px dashed #000; margin: 8px 0; }
-    .info-row { display: flex; justify-content: space-between; margin: 4px 0; font-size: 10px; }
+    .info-row { display: flex; justify-content: space-between; margin: 4px 0; font-size: 10px; gap: 8px; }
     .info-label { color: #666; }
-    .info-value { font-weight: bold; }
+    .info-value { font-weight: bold; text-align: right; }
     table { width: 100%; border-collapse: collapse; margin: 8px 0; }
     th {
       text-align: left;
@@ -570,6 +708,13 @@ export const ApprovionnementScreen = ({ route, navigation }) => {
       padding-top: 8px;
       border-top: 2px solid #000;
     }
+    .mention { font-size: 9px; color: #333; margin-top: 8px; line-height: 1.5; text-align: justify; }
+    .mention-nb { font-weight: bold; margin-top: 6px; }
+    .qr-wrap { text-align: center; margin: 12px 0; }
+    .signatures { display: flex; justify-content: space-between; margin-top: 24px; gap: 16px; }
+    .signature-box { flex: 1; text-align: center; }
+    .signature-line { border-top: 1px solid #000; margin-bottom: 4px; height: 36px; }
+    .signature-label { font-size: 9px; color: #333; }
     .footer { text-align: center; margin-top: 15px; font-size: 9px; color: #666; }
     .btn-print {
       display: block;
@@ -588,74 +733,10 @@ export const ApprovionnementScreen = ({ route, navigation }) => {
   </style>
 </head>
 <body>
-  <div class="header">
-    <h2>${coopName}</h2>
-    ${coopAddress ? `<p>${coopAddress}</p>` : ''}
-    ${coopPhone ? `<p>Tél: ${coopPhone}</p>` : ''}
-    ${coopNumEnreg ? `<p>N° Enreg: ${coopNumEnreg}</p>` : ''}
-  </div>
+  ${copieAgriculteur}
+  ${copieCooperative}
 
-  <div class="divider"></div>
-
-  <div class="info-row">
-    <span class="info-label">REÇU APPROVISIONNEMENT</span>
-    <span class="info-value">#${transaction || 'N/A'}</span>
-  </div>
-  <div class="info-row">
-    <span class="info-label">Date</span>
-    <span class="info-value">${date}</span>
-  </div>
-  <div class="info-row">
-    <span class="info-label">Membre</span>
-    <span class="info-value">${memberName}</span>
-  </div>
-  ${memberPhone ? `
-  <div class="info-row">
-    <span class="info-label">Tél</span>
-    <span class="info-value">${memberPhone}</span>
-  </div>` : ''}
-  ${memberCard ? `
-  <div class="info-row">
-    <span class="info-label">Carte</span>
-    <span class="info-value">#${memberCard}</span>
-  </div>` : ''}
-  <div class="info-row">
-    <span class="info-label">Opérateur</span>
-    <span class="info-value">${global.user?.nom || ''} ${global.user?.postnom || ''}</span>
-  </div>
-
-  <div class="divider"></div>
-
-  <table>
-    <thead>
-      <tr>
-        <th>#</th>
-        <th>Produit</th>
-        <th>Qté</th>
-        <th>P.U.</th>
-        <th>Total</th>
-      </tr>
-    </thead>
-    <tbody>
-      ${productLines || '<tr><td colspan="5" style="text-align:center;padding:10px;">Aucun produit</td></tr>'}
-    </tbody>
-  </table>
-
-  <div class="divider"></div>
-
-  <div class="total-row">
-    <span>TOTAL</span>
-    <span>${totalAmount.toLocaleString()} CDF</span>
-  </div>
-
-  <div class="divider"></div>
-
-  <div class="footer">
-    <p>Merci pour votre confiance</p>
-    <p>Powered by KivuGreen-HewAgri</p>
-  </div>
-
-  <button class="btn-print no-print" onclick="window.print()">🖨 Imprimer / Enregistrer PDF</button>
+  <button class="btn-print no-print" onclick="window.print()">🖨 Imprimer / Enregistrer PDF (2 copies)</button>
 
   <script>
     // Auto-trigger print dialog on load
@@ -672,7 +753,7 @@ export const ApprovionnementScreen = ({ route, navigation }) => {
     // Web platform: generate HTML receipt and use window.print()
     if (Platform.OS === 'web') {
       try {
-        const html = generateReceiptHTML({ item });
+        const html = await generateReceiptHTML({ item });
 
         // Open new window for printing
         const printWindow = window.open('', '_blank', 'width=400,height=600');
@@ -873,7 +954,7 @@ export const ApprovionnementScreen = ({ route, navigation }) => {
                   <Text style={{ fontFamily: 'mons-b', color: Colors.primaryColor, fontSize: 18 }}>Saison agricole</Text>
                 </View>
                 <View style={formRowStyle}>
-                  <View style={formFieldStyle(false)}>
+                  <View style={formFieldStyle(true)}>
                     <Text style={labelStyle}>Campagne <Text style={requiredMark}>*</Text></Text>
                     <View style={{ flexDirection: 'row', gap: 8 }}>
                       {SAISON_OPTIONS.map((opt) => (
@@ -896,17 +977,37 @@ export const ApprovionnementScreen = ({ route, navigation }) => {
                         </TouchableOpacity>
                       ))}
                     </View>
+                    <Text style={{ fontFamily: 'mons-e', color: Colors.greyColor, fontSize: 12, marginTop: 6 }}>
+                      {`Saison ${saison} ${anneeSaison} : couvre indicativement ${SAISON_OPTIONS.find(o => o.id === saison)?.mois || ''}`}
+                    </Text>
                   </View>
-                  <View style={formFieldStyle(false)}>
-                    <Text style={labelStyle}>Année</Text>
-                    <TextInput
-                      placeholder={String(new Date().getFullYear())}
-                      maxLength={4}
-                      keyboardType='numeric'
-                      value={anneeSaison}
-                      onChangeText={setAnneeSaison}
-                      style={inputStyle}
-                    />
+                </View>
+                <View style={formRowStyle}>
+                  <View style={formFieldStyle(true)}>
+                    <Text style={labelStyle}>Année <Text style={requiredMark}>*</Text></Text>
+                    <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap' }}>
+                      {ANNEES_OPTIONS.map((an) => (
+                        <TouchableOpacity
+                          key={an}
+                          onPress={() => setAnneeSaison(String(an))}
+                          style={{
+                            paddingVertical: 10,
+                            paddingHorizontal: 16,
+                            borderRadius: 10,
+                            borderWidth: 1,
+                            backgroundColor: anneeSaison === String(an) ? Colors.primaryColor : Colors.whiteColor,
+                            borderColor: anneeSaison === String(an) ? Colors.primaryColor : (Colors.borderColor || '#E0E4E8'),
+                          }}
+                        >
+                          <Text style={{ fontFamily: 'mons-b', color: anneeSaison === String(an) ? Colors.whiteColor : Colors.textColor }}>
+                            {an}{an === ANNEE_COURANTE ? ' (en cours)' : ''}
+                          </Text>
+                        </TouchableOpacity>
+                      ))}
+                    </View>
+                    <Text style={{ fontFamily: 'mons-e', color: Colors.greyColor, fontSize: 12, marginTop: 6 }}>
+                      Rattrapage possible d'une production d'une saison déjà écoulée.
+                    </Text>
                   </View>
                 </View>
               </View>

@@ -1,5 +1,5 @@
 import * as React from 'react';
-import { StatusBar, View, Text, Animated, Pressable, Modal, TextInput, Keyboard, ScrollView, RefreshControl, Platform, Dimensions, ActivityIndicator } from 'react-native';
+import { StatusBar, View, Text, Animated, Pressable, Modal, TextInput, Keyboard, ScrollView, RefreshControl, Platform, Dimensions, ActivityIndicator, Image } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
 import { Dims } from '../../assets/dimensions/Dimemensions';
 import { SafeIcon, AntDesign, Entypo, Ionicons, Feather, MaterialIcons, MaterialCommunityIcons, FontAwesome6 } from '../../components/Icon/Icon';
@@ -9,9 +9,18 @@ import Snackbar from 'react-native-snackbar';
 import { onRunExternalRQST, isNetworkError } from '../../services/communications';
 import { btnHeader, btnHome, Colors } from '../../assets/styles/Styles';
 import { Layout, Responsive } from '../../assets/tokens/DesignTokens';
-import { isLocalDevMode } from '../../assets/configs/configs';
+import { isLocalDevMode, endpoint } from '../../assets/configs/configs';
 import { useWindowDimensions } from 'react-native';
 // global is a built-in JavaScript global object (like window on web)
+
+// Même convention que l'e-commerce (resolveImageUrl.ts) : chemin déjà
+// absolu renvoyé tel quel, sinon préfixé par la racine backend.
+const resolveLogoUrl = (chemin) => {
+  if (!chemin) return null
+  const c = String(chemin).trim()
+  if (/^https?:\/\//i.test(c) || c.startsWith('data:')) return c
+  return `${endpoint}/${c}`
+}
 
 export const HomeScreen = ({ navigation }) => {
 
@@ -74,6 +83,10 @@ export const HomeScreen = ({ navigation }) => {
   const ref = React.useRef(null);
   const [inf, setinf] = React.useState({});
   const [isloading, setisloading] = React.useState(false)
+  // Tableau de bord POS : membres, cartes (actives/expirées/à commander),
+  // adhésions, commissions, taux CDF/USD - voir
+  // GET /cooperatives/cooperative/:id/synthese-financiere (backend).
+  const [dashboard, setDashboard] = React.useState(null);
   const tooltipRef = React.useRef(null);
   // Track if initial data has been loaded to prevent repeated API calls on focus
   const hasLoadedInitialData = React.useRef(false);
@@ -141,6 +154,17 @@ export const HomeScreen = ({ navigation }) => {
         fetchMemberCount(idcooperative)
       ]);
 
+      // Tableau de bord (membres/cartes/adhésions/commissions/taux) - réservé
+      // requireManagementRole côté backend, donc pas pour un livreur (rôle 4).
+      if (!isLivreur) {
+        onRunExternalRQST({
+          method: "GET",
+          url: `/cooperatives/cooperative/${idcooperative}/synthese-financiere`
+        }, (err, done) => {
+          if (done && done.status === 200) setDashboard(done.data);
+        });
+      }
+
       const { err, done } = coopDone;
       console.log('[HomeScreen] Cooperative fetch response:', { err, done });
 
@@ -160,6 +184,7 @@ export const HomeScreen = ({ navigation }) => {
             cooperative = data.nom || data.cooperative_nom || data.raison_sociale,
             adresse,
             email = data.mail,
+            logo,
             __tbl_ecom_user = {},
             id: coopId,
             idcooperative: coopIdCoop
@@ -181,6 +206,7 @@ export const HomeScreen = ({ navigation }) => {
             cooperative,
             adresse,
             email,
+            logo,
             nombre_membres: memberCount
           });
         } else {
@@ -291,6 +317,7 @@ export const HomeScreen = ({ navigation }) => {
     { id: 'members', label: 'Liste des membres', icon: 'users', iconLib: 'Feather', route: routes['members'] },
     { id: 'storage', label: 'Stock disponible', icon: 'store', iconLib: 'MaterialCommunityIcons', route: routes['storage'] },
     { id: 'commandes', label: 'Toutes les commandes', icon: 'cart-arrow-down', iconLib: 'MaterialCommunityIcons', route: routes['commandes'] },
+    { id: 'preparationscommande', label: 'Commandes à traiter', icon: 'truck-fast', iconLib: 'MaterialCommunityIcons', route: routes['preparationscommande'] },
     { id: 'storagefinished', label: 'Stock écoulé', icon: 'store-check', iconLib: 'MaterialCommunityIcons', route: routes['storagefinished'] },
     { id: 'commandesdone', label: 'Commandes effectuées', icon: 'cart-arrow-up', iconLib: 'MaterialCommunityIcons', route: routes['commandesdone'] },
     { id: 'listecredits', label: 'Liste demandes de crédits', icon: 'credit', iconLib: 'Entypo', route: routes['listecredits'] },
@@ -320,6 +347,12 @@ export const HomeScreen = ({ navigation }) => {
                 ]}
               >
                 <View style={{ flexDirection: "row", alignContent: "center", alignItems: "center", flexWrap: 'wrap' }}>
+                  {inf?.logo && (
+                    <Image
+                      source={{ uri: resolveLogoUrl(inf.logo) }}
+                      style={{ width: 32, height: 32, borderRadius: 16, marginRight: 8, backgroundColor: Colors.whiteColor }}
+                    />
+                  )}
                   <Text style={{ fontSize: isDesktop ? 20 : 18, color: Colors.whiteColor, fontFamily: "mons", textTransform: "capitalize", flex: 1, flexShrink: 1, minWidth: 0 }}>
                     {inf && inf['cooperative'] ? String(inf['cooperative']) : '---'}
                   </Text>
@@ -423,6 +456,29 @@ export const HomeScreen = ({ navigation }) => {
             keyboardShouldPersistTaps: 'handled',
           })}
         >
+          {dashboard && (
+            <View style={{ marginTop: 16, width: "100%", paddingHorizontal: cardHorizontalPadding / 2 }}>
+              <Text style={{ fontFamily: "mons-b", fontSize: 14, color: Colors.primaryColor, marginBottom: 8 }}>Tableau de bord</Text>
+              <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+                {[
+                  { label: "Membres", value: inf?.nombre_membres ?? '—', color: Colors.primaryColor },
+                  { label: "Cartes actives", value: dashboard?.cartes?.actives ?? 0, color: Colors.successColor || '#2E7D32' },
+                  { label: "Cartes expirées", value: dashboard?.cartes?.expirees ?? 0, color: Colors.dangerColor },
+                  { label: "Cartes à commander", value: dashboard?.cartes?.a_commander ?? 0, color: Colors.warningColor || '#F57F17' },
+                  { label: "Adhésions à jour", value: `${dashboard?.adhesions?.membres_a_jour ?? 0}/${dashboard?.adhesions?.total_membres ?? 0}`, color: Colors.primaryColor },
+                  { label: "Commission coop", value: `${dashboard?.commissions_cooperative?.cumul?.total ?? 0} CDF`, color: Colors.primaryColor },
+                  { label: "Commission KivuGreen (en attente)", value: `${dashboard?.commissions_kivugreen?.cumul?.en_attente ?? 0} CDF`, color: Colors.warningColor || '#F57F17' },
+                  { label: "Taux (1$)", value: `${dashboard?.taux_change ?? '—'} CDF`, color: Colors.primaryColor },
+                ].map((kpi, idx) => (
+                  <View key={idx} style={{ minWidth: isDesktop ? 180 : isTablet ? 160 : '47%', padding: 10, borderRadius: 10, backgroundColor: Colors.whiteColor, borderWidth: 0.6, borderColor: kpi.color }}>
+                    <Text style={{ fontFamily: "mons-b", fontSize: 15, color: kpi.color }}>{kpi.value}</Text>
+                    <Text style={{ fontFamily: "mons-e", fontSize: 10, color: Colors.greyColor, marginTop: 2 }}>{kpi.label}</Text>
+                  </View>
+                ))}
+              </View>
+            </View>
+          )}
+
           <View style={{ marginTop: 16, width: "100%" }}>
             {menuItems.map((item, index) => {
               const colIndex = index % columns;
