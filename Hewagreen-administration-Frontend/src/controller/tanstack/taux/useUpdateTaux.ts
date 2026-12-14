@@ -7,7 +7,7 @@ const useUpdateTaux = () => {
   const { toast } = useToast();
   const queryClient = useQueryClient();
   return useMutation(
-    (data: { credentials: { taux_change: number; commission_price: number; prix_carte_membre?: number; prix_carte_cooperative?: number }; token: string }) =>
+    (data: { credentials: { taux_change: number; commission_price: number; prix_carte_membre?: number; prix_carte_cooperative?: number; prix_livraison_entrepot?: number; prix_livraison_proximite?: number; prix_livraison_domicile?: number }; token: string }) =>
       _updateTaux(data.credentials, data.token),
     {
       onSuccess: () => {

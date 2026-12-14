@@ -40,6 +40,9 @@ const HomeTaux = () => {
   const [commissionPrice, setCommissionPrice] = React.useState("");
   const [prixCarteMembre, setPrixCarteMembre] = React.useState("");
   const [prixCarteCooperative, setPrixCarteCooperative] = React.useState("");
+  const [prixLivraisonEntrepot, setPrixLivraisonEntrepot] = React.useState("");
+  const [prixLivraisonProximite, setPrixLivraisonProximite] = React.useState("");
+  const [prixLivraisonDomicile, setPrixLivraisonDomicile] = React.useState("");
 
   React.useEffect(() => {
     if (dataTaux?.data) {
@@ -47,6 +50,9 @@ const HomeTaux = () => {
       setCommissionPrice(String(dataTaux.data.commission_price ?? ""));
       setPrixCarteMembre(String(dataTaux.data.prix_carte_membre ?? ""));
       setPrixCarteCooperative(String(dataTaux.data.prix_carte_cooperative ?? ""));
+      setPrixLivraisonEntrepot(String(dataTaux.data.prix_livraison_entrepot ?? ""));
+      setPrixLivraisonProximite(String(dataTaux.data.prix_livraison_proximite ?? ""));
+      setPrixLivraisonDomicile(String(dataTaux.data.prix_livraison_domicile ?? ""));
     }
   }, [dataTaux]);
 
@@ -58,6 +64,9 @@ const HomeTaux = () => {
         commission_price: parseFloat(commissionPrice),
         prix_carte_membre: prixCarteMembre ? parseFloat(prixCarteMembre) : undefined,
         prix_carte_cooperative: prixCarteCooperative ? parseFloat(prixCarteCooperative) : undefined,
+        prix_livraison_entrepot: prixLivraisonEntrepot ? parseFloat(prixLivraisonEntrepot) : undefined,
+        prix_livraison_proximite: prixLivraisonProximite ? parseFloat(prixLivraisonProximite) : undefined,
+        prix_livraison_domicile: prixLivraisonDomicile ? parseFloat(prixLivraisonDomicile) : undefined,
       },
       token,
     });
@@ -134,6 +143,48 @@ const HomeTaux = () => {
                         </dd>
                       </div>
 
+                      <div>
+                        <dt className="text-sm font-medium text-gray-500">
+                          Prix de livraison - retrait entrepôt (CDF)
+                        </dt>
+                        <dd className="mt-1">
+                          <Input
+                            type="number"
+                            value={prixLivraisonEntrepot}
+                            onChange={(e) => setPrixLivraisonEntrepot(e.target.value)}
+                            placeholder="ex: 0"
+                          />
+                        </dd>
+                      </div>
+
+                      <div>
+                        <dt className="text-sm font-medium text-gray-500">
+                          Prix de livraison - proximité (CDF)
+                        </dt>
+                        <dd className="mt-1">
+                          <Input
+                            type="number"
+                            value={prixLivraisonProximite}
+                            onChange={(e) => setPrixLivraisonProximite(e.target.value)}
+                            placeholder="ex: 2000"
+                          />
+                        </dd>
+                      </div>
+
+                      <div>
+                        <dt className="text-sm font-medium text-gray-500">
+                          Prix de livraison - domicile (CDF)
+                        </dt>
+                        <dd className="mt-1">
+                          <Input
+                            type="number"
+                            value={prixLivraisonDomicile}
+                            onChange={(e) => setPrixLivraisonDomicile(e.target.value)}
+                            placeholder="ex: 5000"
+                          />
+                        </dd>
+                      </div>
+
                       <Button
                         className="w-full"
                         disabled={isSaving || !tauxChange || !commissionPrice}
@@ -189,6 +240,24 @@ const HomeTaux = () => {
                     dataIndex: "prix_carte_cooperative",
                     key: "prix_carte_cooperative",
                     render: (_, item) => <a>{item?.prix_carte_cooperative ?? "—"}</a>,
+                  },
+                  {
+                    title: "Livraison entrepôt (CDF)",
+                    dataIndex: "prix_livraison_entrepot",
+                    key: "prix_livraison_entrepot",
+                    render: (_, item) => <a>{item?.prix_livraison_entrepot ?? "—"}</a>,
+                  },
+                  {
+                    title: "Livraison proximité (CDF)",
+                    dataIndex: "prix_livraison_proximite",
+                    key: "prix_livraison_proximite",
+                    render: (_, item) => <a>{item?.prix_livraison_proximite ?? "—"}</a>,
+                  },
+                  {
+                    title: "Livraison domicile (CDF)",
+                    dataIndex: "prix_livraison_domicile",
+                    key: "prix_livraison_domicile",
+                    render: (_, item) => <a>{item?.prix_livraison_domicile ?? "—"}</a>,
                   },
                 ]}
               />

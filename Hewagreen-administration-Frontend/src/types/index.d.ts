@@ -1112,6 +1112,9 @@ export interface DataTaux {
   commission_price: number
   prix_carte_membre?: number
   prix_carte_cooperative?: number
+  prix_livraison_entrepot?: number
+  prix_livraison_proximite?: number
+  prix_livraison_domicile?: number
 }
 
 export interface ResponseProfile {

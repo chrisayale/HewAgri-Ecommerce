@@ -29,7 +29,7 @@ export const _taux = async (itemToke: string): Promise<ResponseTaux | undefined>
 };
 
 export const _updateTaux = async (
-  credentials: { taux_change: number; commission_price: number; prix_carte_membre?: number; prix_carte_cooperative?: number },
+  credentials: { taux_change: number; commission_price: number; prix_carte_membre?: number; prix_carte_cooperative?: number; prix_livraison_entrepot?: number; prix_livraison_proximite?: number; prix_livraison_domicile?: number },
   itemToke: string
 ): Promise<ResponseTaux | undefined> => {
   try {

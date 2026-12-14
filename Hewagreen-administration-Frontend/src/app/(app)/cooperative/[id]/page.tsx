@@ -6,6 +6,7 @@ import { Breadcrumb, Tabs, Tag, Avatar, Empty, Spin, DatePicker, Popconfirm, Tab
 import useAuth from "@/controller/hooks/useAuth";
 import { _cooperativeDashboard, _rejeterCooperative } from "@/controller/tanstack/cooperative/getCooperative.service";
 import { _recapitulatifReversements, _reversementManuel, _reversementAutomatique } from "@/controller/tanstack/reversements/getReversements.service";
+import { _listerFraisTransfert, _configurerFraisTransfert } from "@/controller/tanstack/fraistransfert/getFraisTransfert.service";
 import useValiderCooperative from "@/controller/tanstack/cooperative/useValiderCooperative";
 import useRejeterCooperative from "@/controller/tanstack/cooperative/useRejeterCooperative";
 import useDesactiverCooperative from "@/controller/tanstack/cooperative/useDesactiverCooperative";
@@ -101,6 +102,36 @@ export default function CooperativeDashboardPage() {
       toast({ description: error?.message || "Erreur lors du paiement automatique à la coopérative." });
     } finally {
       setAutoLoading(false);
+    }
+  };
+
+  const {
+    data: fraisTransfertData,
+    isLoading: fraisTransfertLoading,
+    refetch: refetchFraisTransfert,
+  } = useQuery(
+    ["fraistransfert", id],
+    () => _listerFraisTransfert(id, token!),
+    { enabled: Boolean(token) && Boolean(id) && isSuperAdmin }
+  );
+  const [fraisEnEdition, setFraisEnEdition] = useState<Record<number, string>>({});
+  const [fraisLoadingId, setFraisLoadingId] = useState<number | null>(null);
+
+  const handleConfigurerFraisTransfert = async (idproduit: number) => {
+    const montant = parseFloat(fraisEnEdition[idproduit]);
+    if (isNaN(montant) || montant < 0) {
+      toast({ description: "Montant invalide." });
+      return;
+    }
+    setFraisLoadingId(idproduit);
+    try {
+      await _configurerFraisTransfert(id, idproduit, montant, token!);
+      toast({ description: "Frais de transfert enregistré avec succès." });
+      refetchFraisTransfert();
+    } catch (error: any) {
+      toast({ description: error?.message || "Erreur lors de l'enregistrement du frais de transfert." });
+    } finally {
+      setFraisLoadingId(null);
     }
   };
 
@@ -467,6 +498,57 @@ export default function CooperativeDashboardPage() {
                         {
                           title: "Statut", dataIndex: "statut", render: (s: string) => (
                             <Tag color={s === "reussi" ? "green" : s === "echoue" ? "red" : "orange"}>{s}</Tag>
+                          ),
+                        },
+                      ]}
+                    />
+                  </div>
+                ),
+              },
+              {
+                key: "fraistransfert",
+                label: "Frais de transfert",
+                children: fraisTransfertLoading ? (
+                  <div className="flex justify-center py-10"><Spin /></div>
+                ) : (
+                  <div className="flex flex-col gap-4">
+                    {!!fraisTransfertData?.nombre_non_configures && (
+                      <div className="bg-orange-50 border border-orange-300 text-orange-700 rounded-md p-3 text-sm">
+                        ⚠ {fraisTransfertData.nombre_non_configures} produit(s) sans frais de transfert configuré - leur prix e-commerce n&apos;inclut encore que le prix coopérative.
+                      </div>
+                    )}
+                    <p className="text-xs text-gray-400">
+                      Trajet coopérative → entrepôt KivuGreen, par produit, selon son unité de mesure principale. Prix e-commerce = Prix coopérative + Frais de transfert.
+                    </p>
+                    <Table
+                      rowKey="id_produit"
+                      dataSource={fraisTransfertData?.produits || []}
+                      locale={{ emptyText: <Empty description="Cette coopérative n'a encore aucun produit mis en ligne" /> }}
+                      pagination={false}
+                      columns={[
+                        { title: "Produit", dataIndex: "produit" },
+                        { title: "Unité de mesure principale", dataIndex: "unite_mesure" },
+                        {
+                          title: "Frais de transfert (CDF / unité)", key: "montant_cdf", render: (_, p: any) => (
+                            <input
+                              className="border rounded px-2 py-1 w-32"
+                              type="number"
+                              placeholder={p.montant_cdf ?? "Non configuré"}
+                              defaultValue={p.montant_cdf ?? ""}
+                              onChange={(e) => setFraisEnEdition((f) => ({ ...f, [p.id_produit]: e.target.value }))}
+                            />
+                          ),
+                        },
+                        {
+                          title: "Statut", key: "configure", render: (_, p: any) => (
+                            <Tag color={p.configure ? "green" : "orange"}>{p.configure ? "Configuré" : "Non configuré"}</Tag>
+                          ),
+                        },
+                        {
+                          title: "Action", key: "action", render: (_, p: any) => (
+                            <Button size="sm" disabled={fraisLoadingId === p.id_produit} onClick={() => handleConfigurerFraisTransfert(p.id_produit)}>
+                              {fraisLoadingId === p.id_produit ? "..." : "Enregistrer"}
+                            </Button>
                           ),
                         },
                       ]}

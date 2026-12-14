@@ -177,6 +177,11 @@ export const reversements = {
   automatique : `api/reversements/automatique`,
 }
 
+export const fraistransfert = {
+  lister : (idcooperative: number) => `api/fraistransfert/cooperative/${idcooperative}`,
+  configurer : (idcooperative: number, idproduit: number) => `api/fraistransfert/cooperative/${idcooperative}/produit/${idproduit}`,
+}
+
 export const stocks = {
   addStocks : `api/stocks/stock/in`,
   stockUser : (id : number) => `api/stocks/byuser/historiques/${id}`,
