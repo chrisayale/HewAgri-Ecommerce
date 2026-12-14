@@ -47,6 +47,7 @@ export const routes = {
     memberdetailedstats: 'app-member-detailed-stats',
     financecooperative: 'app-finance-cooperative',
     caisseretribution: 'app-caisse-retribution',
+    livraisonscan: 'app-livraison-scan',
     depensesproduction: 'app-depenses-production',
     preparationscommande: 'app-preparations-commande',
     detailspreparationcommande: 'app-detail-preparation-commande',

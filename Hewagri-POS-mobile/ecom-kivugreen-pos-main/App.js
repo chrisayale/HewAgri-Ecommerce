@@ -52,6 +52,7 @@ import { MemberDetailedStats } from './screens/MemberDashboard/MemberDetailedSta
 import { DepensesProductionScreen } from './screens/Depenses/DepensesProduction';
 import { FinanceCooperativeScreen } from './screens/Finance/FinanceCooperative';
 import { CaisseRetributionScreen } from './screens/Finance/CaisseRetribution';
+import { LivraisonScanScreen } from './screens/Livraison/LivraisonScan';
 
 const Stack = createNativeStackNavigator();
 
@@ -113,6 +114,7 @@ export default function App() {
           <Stack.Screen name={routes['depensesproduction']} component={DepensesProductionScreen} />
           <Stack.Screen name={routes['financecooperative']} component={FinanceCooperativeScreen} />
           <Stack.Screen name={routes['caisseretribution']} component={CaisseRetributionScreen} />
+          <Stack.Screen name={routes['livraisonscan']} component={LivraisonScanScreen} />
         </Stack.Navigator>
       </NavigationContainer>
       <Toast config={toastConfig} />

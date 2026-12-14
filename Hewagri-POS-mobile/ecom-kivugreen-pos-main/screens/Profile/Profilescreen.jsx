@@ -215,6 +215,28 @@ export const ProfileScreen = ({ navigation }) => {
                             style={{ flexDirection: "row", alignItems: "center" }}
                             underlayColor={"transparent"}
                             onPress={() => {
+                                navigation.navigate(routes['livraisonscan'])
+                            }
+                            }
+                        >
+                            <>
+                                <View style={{ padding: 8, backgroundColor: Colors.primaryColor }}>
+                                    <MaterialIcons name="local-shipping" size={Dims.iconsize} color={Colors.whiteColor} />
+                                </View>
+                                <View style={{ paddingHorizontal: 10 }}>
+                                    <Text style={{ fontFamily: "mons-b", fontSize: Dims.subtitletextsize }}>Livraison client (scan & bon de livraison) </Text>
+                                </View>
+                                <View>
+                                    {/* <Text>&nbsp; </Text> */}
+                                </View>
+                            </>
+                        </TouchableHighlight>
+                    </View>
+                    <View style={{ padding: 5, marginTop: 4, backgroundColor: Colors.whiteColor }}>
+                        <TouchableHighlight
+                            style={{ flexDirection: "row", alignItems: "center" }}
+                            underlayColor={"transparent"}
+                            onPress={() => {
                                 navigation.navigate(routes['demandecooperative'])
                             }
                             }
