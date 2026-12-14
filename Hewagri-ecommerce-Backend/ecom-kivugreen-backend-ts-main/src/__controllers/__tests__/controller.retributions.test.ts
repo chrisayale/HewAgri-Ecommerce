@@ -13,7 +13,7 @@ function mockModel(methods: Record<string, any> = {}) {
 jest.mock('../../__models/model.retributions', () => ({ Retributions: mockModel() }));
 jest.mock('../../__models/model.histories', () => ({ Historiquesmembersstocks: mockModel() }));
 jest.mock('../../__models/model.hasmembers', () => ({ Hasmembers: mockModel() }));
-jest.mock('../../__services/serives.all', () => ({ Services: { uploadfile: jest.fn() } }));
+jest.mock('../../__services/serives.all', () => ({ Services: { uploadfile: jest.fn(), enregistrerAudit: jest.fn().mockResolvedValue(undefined) } }));
 
 import { __controllerRetributions } from '../controller.retributions';
 import { Retributions } from '../../__models/model.retributions';

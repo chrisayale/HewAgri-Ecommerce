@@ -28,6 +28,10 @@ jest.mock('../../__models/model.cooperatives', () => ({ Cooperatives: mockModel(
 jest.mock('../../__models/model.commandes', () => ({ Commandes: mockModel() }));
 jest.mock('../../__models/model.configs', () => ({ Configs: mockModel() }));
 jest.mock('../../__models/model.preparationscommande', () => ({ PreparationsCommande: mockModel({ findOrCreate: jest.fn().mockResolvedValue([{}, true]) }) }));
+jest.mock('../../__models/model.livraisons', () => ({ Livraisons: mockModel() }));
+jest.mock('../../__models/model.fraistransferts', () => ({ FraisTransferts: mockModel() }));
+jest.mock('../../__models/model.smslogs', () => ({ SmsLogs: mockModel() }));
+jest.mock('../../__models/model.auditlogs', () => ({ AuditLogs: mockModel() }));
 jest.mock('../../__helpers/helper.stockexit', () => ({ consommerStockLots: jest.fn().mockResolvedValue({}) }));
 jest.mock('../services.payements', () => ({ Payements: { pay: jest.fn() } }));
 jest.mock('../services.scheduler', () => ({ Scheduler: { checkPayement: jest.fn().mockResolvedValue({ code: 200 }) } }));
@@ -40,6 +44,8 @@ import { Cooperatives } from '../../__models/model.cooperatives';
 import { Commandes } from '../../__models/model.commandes';
 import { Configs } from '../../__models/model.configs';
 import { PreparationsCommande } from '../../__models/model.preparationscommande';
+import { Livraisons } from '../../__models/model.livraisons';
+import { FraisTransferts } from '../../__models/model.fraistransferts';
 import { Payements } from '../services.payements';
 import { connect } from '../../__databases/connecte';
 
@@ -89,6 +95,8 @@ beforeEach(() => {
   (Users.findOne as jest.Mock).mockReset();
   (Payements.pay as jest.Mock).mockReset().mockResolvedValue({ code: 200, data: {}, message: 'ok' });
   (PreparationsCommande.findOrCreate as jest.Mock).mockReset().mockResolvedValue([{}, true]);
+  (Livraisons.create as jest.Mock).mockReset().mockResolvedValue({ toJSON: () => ({ id: 1 }) });
+  (FraisTransferts.findOne as jest.Mock).mockReset().mockResolvedValue(null);
 });
 
 const baseBody = {
@@ -143,6 +151,76 @@ describe('Services.placecommande - mode invité (sans compte)', () => {
     expect(payload.taux_commission_kivugreen_applique).toBe(0.05);
     expect(payload.montant_commission_kivugreen).toBe(550);
     expect(payload.montant_net_cooperative).toBe(10450);
+  });
+
+  it('Prix e-commerce = Prix coopérative + Frais de transfert : le frais configuré est ajouté au prix de la ligne et snapshoté', async () => {
+    (FraisTransferts.findOne as jest.Mock).mockResolvedValue({ toJSON: () => ({ montant_cdf: 50 }) });
+
+    const req = {
+      body: { ...baseBody, guest_nom: 'Alice Mbuyi', guest_phone: '0810000001' },
+    } as unknown as Request;
+    const res = mockRes();
+    await Services.placecommande({ req, res, next: jest.fn() as any, id_transaction: undefined });
+    await new Promise(process.nextTick);
+    await new Promise(process.nextTick);
+
+    const payload = (Commandes.create as jest.Mock).mock.calls[0][0];
+    // prix_plus_commission(1100) + frais_transfert(50) = 1150, * qte(10) = 11500 CDF.
+    expect(payload.prix_total).toBe(11500);
+    expect(payload.frais_transfert_unitaire).toBe(50);
+    expect(payload.frais_transfert_total).toBe(500);
+  });
+
+  it('inclut le prix de livraison (mode domicile) dans le montant total facturé et crée la Livraison', async () => {
+    (Configs.findOne as jest.Mock).mockReset().mockResolvedValue({ toJSON: () => ({ commission_price: 0.05, prix_livraison_domicile: 2000 }) });
+
+    const req = {
+      body: { ...baseBody, guest_nom: 'Alice Mbuyi', guest_phone: '0810000001', mode_livraison: 'domicile' },
+    } as unknown as Request;
+    const res = mockRes();
+    await Services.placecommande({ req, res, next: jest.fn() as any, id_transaction: undefined });
+    await new Promise(process.nextTick);
+    await new Promise(process.nextTick);
+
+    expect(Livraisons.create).toHaveBeenCalledWith(
+      expect.objectContaining({ mode: 'domicile', prix_livraison: 2000, currency: 'CDF' }),
+      expect.anything()
+    );
+    // Montant produits (11000) + frais de livraison (2000) = 13000.
+    expect(Payements.pay).toHaveBeenCalledWith(expect.objectContaining({ amount: 13000 }));
+  });
+
+  it("antifraude : un appel invité ne peut PAS saisir son propre prix de livraison (ignoré, tarif configuré appliqué)", async () => {
+    (Configs.findOne as jest.Mock).mockReset().mockResolvedValue({ toJSON: () => ({ commission_price: 0.05, prix_livraison_domicile: 2000 }) });
+
+    const req = {
+      body: { ...baseBody, guest_nom: 'Alice Mbuyi', guest_phone: '0810000001', mode_livraison: 'domicile', prix_livraison: 0 },
+    } as unknown as Request;
+    const res = mockRes();
+    await Services.placecommande({ req, res, next: jest.fn() as any, id_transaction: undefined });
+    await new Promise(process.nextTick);
+    await new Promise(process.nextTick);
+
+    // Le prix "saisi" à 0 est ignoré pour un invité : le tarif configuré (2000) prévaut.
+    expect(Livraisons.create).toHaveBeenCalledWith(
+      expect.objectContaining({ prix_livraison: 2000 }),
+      expect.anything()
+    );
+  });
+
+  it("retombe sur le mode 'entrepot' (frais par défaut) quand mode_livraison est absent ou invalide", async () => {
+    const req = {
+      body: { ...baseBody, guest_nom: 'Alice Mbuyi', guest_phone: '0810000001', mode_livraison: 'inconnu' },
+    } as unknown as Request;
+    const res = mockRes();
+    await Services.placecommande({ req, res, next: jest.fn() as any, id_transaction: undefined });
+    await new Promise(process.nextTick);
+    await new Promise(process.nextTick);
+
+    expect(Livraisons.create).toHaveBeenCalledWith(
+      expect.objectContaining({ mode: 'entrepot' }),
+      expect.anything()
+    );
   });
 });
 

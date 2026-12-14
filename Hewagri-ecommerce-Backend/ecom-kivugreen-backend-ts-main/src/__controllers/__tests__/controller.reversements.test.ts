@@ -15,7 +15,7 @@ jest.mock('../../__models/model.commandes', () => ({ Commandes: mockModel() }));
 jest.mock('../../__models/model.cooperatives', () => ({ Cooperatives: mockModel() }));
 jest.mock('../../__models/model.configs', () => ({ Configs: mockModel() }));
 jest.mock('../../__models/model.controlequalite', () => ({ ControleQualites: mockModel({ count: jest.fn() }) }));
-jest.mock('../../__services/serives.all', () => ({ Services: { uploadfile: jest.fn() } }));
+jest.mock('../../__services/serives.all', () => ({ Services: { uploadfile: jest.fn(), enregistrerAudit: jest.fn().mockResolvedValue(undefined) } }));
 jest.mock('../../__services/services.payements', () => ({ Payements: { pay: jest.fn() } }));
 
 import { __controllerReversements } from '../controller.reversements';

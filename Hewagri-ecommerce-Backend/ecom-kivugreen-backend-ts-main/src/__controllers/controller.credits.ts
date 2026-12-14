@@ -13,6 +13,7 @@ import { Banks } from "../__models/model.banks";
 import { Hasmembers } from "../__models/model.hasmembers";
 import { mapCreditsAnterieurs } from "../__helpers/helper.dossierscredit";
 import { determinerTypeCredit, resoudreCooperativeCible, validerDemandeCredit, normaliserBanquesCibles, estVisiblePourBanque } from "../__helpers/helper.creditrequest";
+import { calculerDSCRBancable } from "../__helpers/helper.cashflowbancable";
 
 export const __controllersCredits = {
     list: async (req: Request, res: Response) => {
@@ -369,9 +370,33 @@ export const __controllersCredits = {
 
         const _ = date()
         try {
+            // Instantané Cash Flow BANCABLE/DSCR AU MOMENT de la demande (voir
+            // helper.cashflowbancable.ts - DISTINCT du Cash Flow "Agricole &
+            // Coopératif" général) - traçabilité/antifraude : la banque
+            // pourra comparer cette situation déclarée à la situation
+            // actualisée (controller.banks.ts scanQr()). Un échec de calcul
+            // ne bloque jamais la demande (snapshot simplement absent).
+            const montantDemande = parseFloat(montant)
+            const periodeRemboursementMois = parseInt(periode_remboursement)
+            let cashflow_snapshot: string | undefined
+            let dscr_snapshot: number | undefined
+            try {
+                const cashflow = finalIdMember
+                    ? await Services.calculerCashFlowBancableActuelMembre({ id_membre: finalIdMember })
+                    : await Services.calculerCashFlowBancableActuelCooperative({ id_cooperative })
+                cashflow_snapshot = JSON.stringify(cashflow)
+                dscr_snapshot = calculerDSCRBancable({
+                    cash_flow_net_moyen_par_saison: cashflow.cash_flow_net_moyen_par_saison_cdf,
+                    montant_credit_demande: montantDemande,
+                    periode_remboursement_mois: periodeRemboursementMois,
+                }).dscr
+            } catch (err) {
+                log("Erreur lors du calcul du snapshot cash flow ==> ", err)
+            }
+
             Credits.create({
                 id_cooperative,
-                montant: parseFloat(montant),
+                montant: montantDemande,
                 currency: String(currency).toUpperCase(),
                 motif: capitalizeWords({ text: motif }),
                 id_user: finalIdMember ?? undefined,
@@ -382,7 +407,9 @@ export const __controllersCredits = {
                 banques_cibles: decisionCiblage.banques_cibles,
                 status: 0,
                 createdat: _ as any,
-                created_at: _ as any
+                created_at: _ as any,
+                cashflow_snapshot,
+                dscr_snapshot,
             })
                 .then(async crd => {
                     if (crd instanceof Credits) {

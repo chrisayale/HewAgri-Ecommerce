@@ -30,11 +30,28 @@ import { Stocks } from '../__models/model.stocks';
 import { Unites } from '../__models/model.unitemesures';
 import { Produits } from '../__models/model.produits';
 import { connect } from '../__databases/connecte';
+import { Op } from 'sequelize';
 import { Categoriescooperatives } from '../__models/model.categscooperatives';
 import { consommerStockLots } from '../__helpers/helper.stockexit';
 import { validerLigneCommande } from '../__helpers/helper.validationcommande';
 import { calculerCommissionVente, calculerCommissionKivugreen } from '../__helpers/helper.commissioncooperative';
 import { KeccelService } from './services.keccel';
+import { AuditLogs } from '../__models/model.auditlogs';
+import { SmsLogs } from '../__models/model.smslogs';
+import { Livraisons } from '../__models/model.livraisons';
+import { FraisTransferts } from '../__models/model.fraistransferts';
+import { calculerPrixEcommerce } from '../__helpers/helper.fraistransfert';
+import { Historiquesmembersstocks } from '../__models/model.histories';
+import { DepensesProduction } from '../__models/model.depensesproduction';
+import { Retributions } from '../__models/model.retributions';
+import { ControleQualites } from '../__models/model.controlequalite';
+import { PaiementsAdhesion } from '../__models/model.paiementsadhesion';
+import { Credits } from '../__models/model.credits';
+import { calculerCashFlowMembre, calculerCashFlowCooperative } from '../__helpers/helper.cashflowengine';
+import { calculerCashFlowBancableMembre, calculerCashFlowBancableCooperative } from '../__helpers/helper.cashflowbancable';
+import { serialiserSnapshot } from '../__helpers/helper.auditlog';
+import { modeLivraisonValide, resoudrePrixLivraison } from '../__helpers/helper.livraison';
+import { generateIdentifier } from '../__helpers/helper.random';
 
 dotenv.config()
 
@@ -72,9 +89,15 @@ export const Services = {
         // alors absent, jamais undefined.__id - __id reste undefined pour un
         // invité (createdby NULL sur Commandes, voir plus bas).
         const __id = currentuser?.__id;
-        const { items, type_livraison, payament_phone, currency_payement, shipped_to, retry, guest_nom, guest_phone, guest_email } = req.body;
+        const { items, type_livraison, payament_phone, currency_payement, shipped_to, retry, guest_nom, guest_phone, guest_email, mode_livraison, prix_livraison: prix_livraison_saisi } = req.body;
         const default_currency = "CDF"
         const estInvite = !__id
+        // Mode de livraison final au client (entrepot/proximite/domicile) -
+        // voir helper.livraison.ts/model.livraisons.ts, distinct de
+        // type_livraison (FK Typelivraisons, retrait entrepôt vs domicile au
+        // sens "lieu configuré"). Défaut 'entrepot' pour rester compatible
+        // avec les appels existants qui ne l'envoient pas encore.
+        const modeLivraisonFinal = modeLivraisonValide(mode_livraison) ? mode_livraison : 'entrepot'
 
         if (!items || !Array.isArray(items) || !type_livraison) return Responder(res, HttpStatusCode.NotAcceptable, "This request must have at least items and can not be empty ! and type_livraison");
         if (type_livraison === 4) {
@@ -167,13 +190,19 @@ export const Services = {
                     // calculerCommissionKivugreen) - une seule lecture pour tout le panier,
                     // snapshoté sur chaque ligne comme taux_commission_applique ci-dessous.
                     const configRow = await Configs.findOne({ order: [['id', 'DESC']], transaction: tr_ })
-                    const { commission_price } = (configRow?.toJSON() as any) || {}
+                    const { commission_price, prix_livraison_entrepot, prix_livraison_proximite, prix_livraison_domicile } = (configRow?.toJSON() as any) || {}
                     for (let index = 0; index < treated.length; index++) {
                         const { id, qte, prix_unitaire, currency, __tbl_ecom_cooperative, __tbl_ecom_stock, prix_plus_commission, __tbl_ecom_unitesmesure, __tbl_ecom_produit, tva, TblEcomProduitId }: any = treated[index] as any;
                         const { produit, id_unity } = __tbl_ecom_produit
                         const { unity } = __tbl_ecom_unitesmesure
                         const { id: id_cooperative } = __tbl_ecom_cooperative as any;
-                        let price: number = (parseFloat(prix_plus_commission) * parseFloat(qte))
+                        // Prix e-commerce = Prix coopérative (prix_plus_commission) +
+                        // Frais de transfert coopérative -> entrepôt (par unité de mesure
+                        // principale, voir helper.fraistransfert.ts) - toujours en CDF,
+                        // absence de configuration = 0 (jamais bloquant pour la vente).
+                        const fraisTransfertRow = await FraisTransferts.findOne({ where: { id_cooperative, id_produit: TblEcomProduitId }, transaction: tr_ })
+                        const frais_transfert_unitaire = Number((fraisTransfertRow?.toJSON() as any)?.montant_cdf) || 0
+                        let price: number = ((parseFloat(prix_plus_commission) + frais_transfert_unitaire) * parseFloat(qte))
                         let { code, data, message } = await Services.converterDevise({ amount: price, currency: currency_payement ? currency_payement : currency });
                         if (code === 200) {
                             const { amount: converted_price, currency: converted_currency } = data
@@ -220,6 +249,8 @@ export const Services = {
                                     montant_commission_kivugreen,
                                     montant_net_cooperative,
                                     montant_net_producteur,
+                                    frais_transfert_unitaire,
+                                    frais_transfert_total: frais_transfert_unitaire * qte,
                                 }, { transaction: tr_ })
                                 if (cmmd instanceof Commandes) {
                                     // Sortie de stock réelle : le stock agrégé (Hasproducts.qte,
@@ -245,6 +276,40 @@ export const Services = {
                     }
 
                     if (c_treated.length > 0) {
+
+                        // Frais de livraison (entrepot/proximite/domicile) - prix SAISI
+                        // au checkout prioritaire sur le prix CONFIGURÉ par défaut (voir
+                        // helper.livraison.ts resoudrePrixLivraison), inclus dans le
+                        // montant total facturé au client, jamais recalculé après coup.
+                        const fraisLivraisonConfigure = modeLivraisonFinal === 'domicile' ? prix_livraison_domicile
+                            : modeLivraisonFinal === 'proximite' ? prix_livraison_proximite
+                                : prix_livraison_entrepot
+                        const fraisLivraisonConverti = await Services.converterDevise({
+                            amount: Number(fraisLivraisonConfigure) || 0,
+                            currency: currency_payement || default_currency,
+                        })
+                        // Antifraude : le prix "saisi" ne peut JAMAIS venir d'un appel
+                        // public/invité (le client pourrait sinon se fixer un prix de
+                        // livraison nul) - seul le personnel de gestion (Admin/POS,
+                        // rôles 1/2/3) peut saisir un prix différent du tarif configuré.
+                        const rolesAppelant: number[] = currentuser?.roles || []
+                        const peutSaisirPrix = rolesAppelant.some((r: number) => [1, 2, 3].includes(r))
+                        const prixLivraisonFinal = resoudrePrixLivraison({
+                            prix_saisi: peutSaisirPrix ? prix_livraison_saisi : undefined, prix_configure: fraisLivraisonConverti?.data?.amount,
+                        })
+                        if (prixLivraisonFinal > 0) {
+                            somme.push(prixLivraisonFinal)
+                            c_treated.push({ currency: c_treated[0].currency, amount: prixLivraisonFinal, qte: 1, unity: '', produit: 'Frais de livraison' })
+                        }
+                        if (!(retry && retry === true)) {
+                            const code_remise = generateIdentifier({ prefix: 'LIV' })
+                            await Livraisons.create({
+                                transaction, mode: modeLivraisonFinal, prix_livraison: prixLivraisonFinal,
+                                currency: currency_payement || default_currency, code_remise, statut: 'en_attente',
+                                adresse_livraison: parseInt(type_livraison) === 4 ? shipped_to : null,
+                                createdby: __id,
+                            }, { transaction: tr_ })
+                        }
 
                         const currency_tobe_displayed = c_treated[0].currency
                         const amount_tobe_payed = c_treated.map(t => t.amount).concat([0, 0]).reduce((p, n) => parseFloat(p) + parseFloat(n));
@@ -332,6 +397,143 @@ export const Services = {
     reCalcAmountBeforePaiement: ({ amount }: { amount: number }) => {
         const comm: number = parseFloat(APP_FLEXPAYRETROCOMMISIONNE) || 0
         return (amount + (amount * (comm / 100)));
+    },
+    /**
+     * Journal d'audit (traçabilité/antifraude) - appelé sur les
+     * modifications sensibles (commandes, transferts, QC/pénalités,
+     * rétributions/paiements, crédits, devises/tarifs, statuts de
+     * livraison). Ne bloque jamais l'action principale : une erreur
+     * d'écriture du journal est loguée, pas remontée à l'appelant.
+     */
+    enregistrerAudit: async ({
+        entite, id_entite, action, acteur_id, role_acteur, avant, apres, justification, contexte,
+    }: {
+        entite: string, id_entite?: number | null, action: string, acteur_id?: number | null, role_acteur?: string | null,
+        avant?: any, apres?: any, justification?: string | null, contexte?: string | null,
+    }) => {
+        try {
+            await AuditLogs.create({
+                entite, id_entite: id_entite ?? null, action,
+                acteur_id: acteur_id ?? null, role_acteur: role_acteur ?? null,
+                valeurs_avant: serialiserSnapshot(avant), valeurs_apres: serialiserSnapshot(apres),
+                justification: justification ?? null, contexte: contexte ?? null,
+            })
+        } catch (error) {
+            log("Erreur lors de l'enregistrement de l'audit ==> ", error)
+        }
+    },
+    /**
+     * Décore une liste de produits marketplace (lignes Hasproducts déjà
+     * sérialisées) avec la décomposition "Prix coopérative + Frais de
+     * transfert = Prix e-commerce" (voir helper.fraistransfert.ts) - UNE
+     * seule requête batch, jamais une par produit (voir
+     * controller.marketplaces.ts).
+     */
+    appliquerFraisTransfert: async ({ produits }: { produits: any[] }): Promise<any[]> => {
+        const paires = produits
+            .map(p => ({ id_cooperative: p.TblEcomCooperativeId, id_produit: p.TblEcomProduitId }))
+            .filter(p => p.id_cooperative && p.id_produit)
+        if (paires.length === 0) return produits
+
+        const lignes = await FraisTransferts.findAll({
+            where: {
+                id_cooperative: { [Op.in]: paires.map(p => p.id_cooperative) },
+                id_produit: { [Op.in]: paires.map(p => p.id_produit) },
+            },
+        })
+        const parClef = new Map<string, number>()
+        for (const l of lignes) {
+            const { id_cooperative, id_produit, montant_cdf } = l.toJSON() as any
+            parClef.set(`${id_cooperative}-${id_produit}`, montant_cdf)
+        }
+
+        return produits.map(p => {
+            const frais_transfert = parClef.get(`${p.TblEcomCooperativeId}-${p.TblEcomProduitId}`) ?? 0
+            const prix_cooperative = Number(p.prix_plus_commission) || 0
+            return { ...p, prix_cooperative, frais_transfert, prix_ecommerce: calculerPrixEcommerce({ prix_cooperative, frais_transfert }) }
+        })
+    },
+    /**
+     * Cash flow AGRICULTEUR actuel (agrégé sur toutes ses coopératives) -
+     * voir helper.cashflowengine.ts. Réutilisé pour le snapshot à la
+     * demande de crédit (controller.credits.ts add()) ET pour l'affichage
+     * actualisé (controller.banks.ts scanQr() fait sa propre agrégation
+     * dédiée, avec les données déjà chargées pour la fiche complète).
+     */
+    calculerCashFlowActuelMembre: async ({ id_membre }: { id_membre: number }) => {
+        const [livraisons, depenses, retributions, creditsRows, configRow] = await Promise.all([
+            Historiquesmembersstocks.findAll({ where: { TblEcomUserId: id_membre } }),
+            DepensesProduction.findAll({ where: { TblEcomUserId: id_membre } }),
+            Retributions.findAll({ where: { id_membre, statut: 'reussi' } }),
+            Credits.findAll({ where: { id_user: id_membre } }),
+            Configs.findOne({ order: [['id', 'DESC']] }),
+        ])
+        const creditsActifs = creditsRows.map(c => c.toJSON() as any).filter((c: any) => c.status === 1 && c.statut_remboursement === 'en_cours')
+        return calculerCashFlowMembre({
+            revenus_approvisionnement: livraisons.map(l => { const d = l.toJSON() as any; return { date: d.date_production, montant: (Number(d.montant_cdf) || 0) - (Number(d.montant_commission_kivugreen) || 0) - (Number(d.montant_commission_cooperative) || 0) } }),
+            retributions: retributions.map(r => { const d = r.toJSON() as any; return { date: d.createdAt, montant: Number(d.montant) || 0 } }),
+            depenses_production: depenses.map(dp => { const d = dp.toJSON() as any; return { campagne: d.campagne, annee: d.annee, montant: Number(d.montant) || 0 } }),
+            echeances_credits: creditsActifs.map((c: any) => ({ campagne: c.campagne, annee: c.annee, date: c.createdAt, montant: Number(c.montant) || 0 })),
+            taux_change: (configRow?.toJSON() as any)?.taux_change,
+        })
+    },
+    /** Cash flow COOPÉRATIVE actuel - voir helper.cashflowengine.ts. */
+    calculerCashFlowActuelCooperative: async ({ id_cooperative }: { id_cooperative: number }) => {
+        const [commandesPayeesRows, adhesionsRows, retributionsRows, controlesRows, creditsRows, configRow] = await Promise.all([
+            Commandes.findAll({ where: { id_cooperative, state: 3 } }),
+            PaiementsAdhesion.findAll({ where: { TblEcomCooperativeId: id_cooperative } }),
+            Retributions.findAll({ where: { id_cooperative, statut: 'reussi' } }),
+            ControleQualites.findAll({ where: { id_cooperative } }),
+            Credits.findAll({ where: { id_cooperative, type_credit: 'cooperative' } }),
+            Configs.findOne({ order: [['id', 'DESC']] }),
+        ])
+        const creditsActifs = creditsRows.map(c => c.toJSON() as any).filter((c: any) => c.status === 1 && c.statut_remboursement === 'en_cours')
+        return calculerCashFlowCooperative({
+            ventes_nettes: commandesPayeesRows.map(c => { const d = c.toJSON() as any; return { date: d.createdAt, montant: Number(d.montant_net_cooperative) || 0 } }),
+            adhesions: adhesionsRows.map(p => { const d = p.toJSON() as any; return { date: d.createdAt, montant: Number(d.montant) || 0 } }),
+            retributions_versees: retributionsRows.map(r => { const d = r.toJSON() as any; return { date: d.createdAt, montant: Number(d.montant) || 0 } }),
+            penalites: controlesRows.map(r => { const d = r.toJSON() as any; return { date: d.createdAt, montant: Number(d.penalite_montant) || 0 } }),
+            echeances_credits: creditsActifs.map((c: any) => ({ campagne: c.campagne, annee: c.annee, date: c.createdAt, montant: Number(c.montant) || 0 })),
+            taux_change: (configRow?.toJSON() as any)?.taux_change,
+        })
+    },
+    /**
+     * Cash Flow BANCABLE agriculteur actuel - DISTINCT de
+     * calculerCashFlowActuelMembre ci-dessus (vue générale) : réservé au
+     * snapshot pris à la demande de crédit (controller.credits.ts add()),
+     * voir helper.cashflowbancable.ts (détail dépenses par poste, aucun
+     * double comptage revenus/rétributions).
+     */
+    calculerCashFlowBancableActuelMembre: async ({ id_membre }: { id_membre: number }) => {
+        const [livraisons, depenses, configRow] = await Promise.all([
+            Historiquesmembersstocks.findAll({ where: { TblEcomUserId: id_membre } }),
+            DepensesProduction.findAll({ where: { TblEcomUserId: id_membre } }),
+            Configs.findOne({ order: [['id', 'DESC']] }),
+        ])
+        return calculerCashFlowBancableMembre({
+            revenus_approvisionnement: livraisons.map(l => { const d = l.toJSON() as any; return { date: d.date_production, montant: (Number(d.montant_cdf) || 0) - (Number(d.montant_commission_kivugreen) || 0) - (Number(d.montant_commission_cooperative) || 0) } }),
+            depenses_production: depenses.map(dp => { const d = dp.toJSON() as any; return { campagne: d.campagne, annee: d.annee, poste: d.poste, montant: Number(d.montant) || 0 } }),
+            echeances_credits: [],
+            taux_change: (configRow?.toJSON() as any)?.taux_change,
+        })
+    },
+    /** Cash Flow BANCABLE coopérative actuel - voir helper.cashflowbancable.ts. */
+    calculerCashFlowBancableActuelCooperative: async ({ id_cooperative }: { id_cooperative: number }) => {
+        const [commandesPayeesRows, adhesionsRows, retributionsRows, controlesRows, configRow] = await Promise.all([
+            Commandes.findAll({ where: { id_cooperative, state: 3 } }),
+            PaiementsAdhesion.findAll({ where: { TblEcomCooperativeId: id_cooperative } }),
+            Retributions.findAll({ where: { id_cooperative, statut: 'reussi' } }),
+            ControleQualites.findAll({ where: { id_cooperative } }),
+            Configs.findOne({ order: [['id', 'DESC']] }),
+        ])
+        return calculerCashFlowBancableCooperative({
+            ventes_nettes: commandesPayeesRows.map(c => { const d = c.toJSON() as any; return { date: d.createdAt, montant: Number(d.montant_net_cooperative) || 0 } }),
+            adhesions: adhesionsRows.map(p => { const d = p.toJSON() as any; return { date: d.createdAt, montant: Number(d.montant) || 0 } }),
+            retributions_versees: retributionsRows.map(r => { const d = r.toJSON() as any; return { date: d.createdAt, montant: Number(d.montant) || 0 } }),
+            penalites: controlesRows.map(r => { const d = r.toJSON() as any; return { date: d.createdAt, montant: Number(d.penalite_montant) || 0 } }),
+            echeances_credits: [],
+            taux_change: (configRow?.toJSON() as any)?.taux_change,
+        })
     },
     converterDevise: async ({ amount, currency }: { currency: string, amount: number }) => {
         try {
@@ -424,10 +626,28 @@ export const Services = {
     // Délègue à Keccel (services.keccel.ts, POST /sms/v2/message.asp) - signature
     // et contrat (resolve en succès, reject sinon) inchangés pour les ~20 appelants
     // existants (PIN, identifiants @kivugreen.cd, proches, partenaires/banques).
-    onSendSMS: async ({ to, content, is_flash }: { to: string, content: string, is_flash: boolean }): Promise<{ code: number, message: string, data?: any }> => {
+    /**
+     * Point d'envoi SMS UNIQUE de la plateforme (OTP/PIN, paiement
+     * coopérative, notification acheteur, etc.) - centralise la
+     * journalisation (SmsLogs) de chaque tentative, succès ou échec, sans
+     * que chaque appelant ait à s'en soucier. `contexte`/`reference` sont
+     * facultatifs (rétrocompatibles avec les appels existants).
+     */
+    onSendSMS: async ({ to, content, is_flash, contexte, reference }: { to: string, content: string, is_flash: boolean, contexte?: string, reference?: string }): Promise<{ code: number, message: string, data?: any }> => {
         const result = await KeccelService.sendSms({ to, message: content })
         log("Message was sent to ==> ", to, "Content ==> ", content, "is_flash ==> ", is_flash)
-        if (result.code === 200 || result.code === 201) return result
+        const succes = result.code === 200 || result.code === 201
+        try {
+            SmsLogs.create({
+                telephone: to,
+                contenu: content,
+                contexte: contexte || 'generique',
+                statut_envoi: succes ? 'succes' : 'echec',
+                code_erreur: succes ? null : String(result.code),
+                reference_liee: reference || null,
+            }).then(() => { }).catch(() => { })
+        } catch (e) { }
+        if (succes) return result
         throw result
     },
     onSendMailConfirmation: async ({

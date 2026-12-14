@@ -124,6 +124,11 @@ export const isOptionalAuthRoute = ({ route }: { route: string }) => {
         /^\/commandes\/commande\/add$/,
         /^\/commandes\/commande\/retry$/,
         /^\/commandes\/list\/bytransaction\/[^/]+$/,
+        // Suivi du bon de livraison + confirmation d'ouverture par l'acheteur
+        // (invité ou connecté) - voir controller.livraisons.ts. La remise
+        // (/remise) reste, elle, toujours protégée par JWT (livreur).
+        /^\/livraisons\/[^/]+$/,
+        /^\/livraisons\/[^/]+\/ouverture$/,
     ];
 
     return regexPatterns.some(pattern => pattern.test(route));

@@ -50,6 +50,24 @@ export const Configs = connect.define<Config>('__tbl_ecom_configs', {
     whatsapp_contact: {
         type: DataTypes.STRING,
         allowNull: true,
+    },
+    // Prix de livraison par défaut (CDF) PAR mode - voir
+    // Services.placecommande, helper.livraison.ts resoudrePrixLivraison()
+    // (peut être surchargé au checkout).
+    prix_livraison_entrepot: {
+        type: DataTypes.FLOAT,
+        allowNull: true,
+        defaultValue: 0
+    },
+    prix_livraison_proximite: {
+        type: DataTypes.FLOAT,
+        allowNull: true,
+        defaultValue: 0
+    },
+    prix_livraison_domicile: {
+        type: DataTypes.FLOAT,
+        allowNull: true,
+        defaultValue: 0
     }
 
 }, { paranoid: true, timestamps: false, freezeTableName: true });

@@ -1,0 +1,227 @@
+/**
+ * Cash Flow BANCABLE (agriculteur multi-coopératives et coopérative) -
+ * DISTINCT du Cash Flow "Agricole & Coopératif" (helper.cashflowengine.ts,
+ * déjà utilisé pour la vue financière générale de la coopérative). Ce
+ * moteur-ci est réservé à l'analyse de CRÉDIT côté banque (scan QR, dossier
+ * de crédit, impression/export PDF) : détail des dépenses de la saison par
+ * poste, AUCUN double comptage encaissements/rétributions, marge
+ * saisonnière et DSCR avec seuils bancaires dédiés.
+ *
+ * Fiabilité : les encaissements d'un agriculteur ne comptent QUE le revenu
+ * net des livraisons/ventes (Historiquesmembersstocks, déjà net des
+ * commissions) - jamais en plus les rétributions reçues pour ces mêmes
+ * livraisons, qui ne sont que le règlement (en cash) de cette même créance
+ * et créeraient un double comptage si additionnées.
+ */
+
+import { determinerSaison } from './helper.dossierscredit'
+import { POSTES_DEPENSE, LIBELLES_POSTES_DEPENSE, posteDepenseValide } from './helper.cashflowsaison'
+
+export interface LigneSaisonniere {
+    campagne?: string | null
+    annee?: number | null
+    date?: string | Date | null
+    montant: number
+}
+
+export interface LigneDepensePoste extends LigneSaisonniere {
+    poste: string
+}
+
+export interface SaisonCashFlowBancable {
+    saison: string
+    campagne: string | null
+    annee: number | null
+    encaissements_cdf: number
+    decaissements_detail_cdf: Record<string, number>
+    total_decaissements_cdf: number
+    cash_flow_net_cdf: number
+    marge_saisonniere_pct: number
+}
+
+export interface CashFlowBancableResultat {
+    par_saison: SaisonCashFlowBancable[]
+    total_encaissements_cdf: number
+    total_decaissements_cdf: number
+    cash_flow_net_cumule_cdf: number
+    cash_flow_net_cumule_usd: number
+    cash_flow_net_moyen_par_saison_cdf: number
+    cash_flow_net_moyen_par_saison_usd: number
+}
+
+function resoudreSaison({ campagne, annee, date }: LigneSaisonniere): { campagne: string | null, annee: number | null } {
+    if (campagne && annee) return { campagne, annee }
+    if (date) {
+        const d = determinerSaison(new Date(date))
+        return { campagne: d.code, annee: d.annee }
+    }
+    return { campagne: null, annee: null }
+}
+
+function convertirEnUSD(montant_cdf: number, taux_change: number | null | undefined): number {
+    const taux = Number(taux_change) || 0
+    if (taux <= 0) return 0
+    return parseFloat((montant_cdf / taux).toFixed(2))
+}
+
+function arrondi(n: number): number { return Math.round(n * 100) / 100 }
+
+/**
+ * `decaissementsDetailles` : UN tableau de postes {libelle, lignes} - jamais
+ * un tableau plat - pour que chaque saison puisse ventiler son détail par
+ * poste (dépenses de production) ou par nature (rétributions/pénalités/
+ * échéances pour une coopérative) dans `decaissements_detail_cdf`.
+ */
+function construireMoteurBancable({
+    encaissements,
+    decaissementsDetailles,
+    taux_change,
+}: {
+    encaissements: LigneSaisonniere[]
+    decaissementsDetailles: { libelle: string, lignes: LigneSaisonniere[] }[]
+    taux_change: number | null | undefined
+}): CashFlowBancableResultat {
+    const buckets = new Map<string, { campagne: string | null, annee: number | null, encaissements_cdf: number, detail: Record<string, number> }>()
+
+    const bucketDe = (ligne: LigneSaisonniere) => {
+        const { campagne, annee } = resoudreSaison(ligne)
+        const cle = `${annee ?? '?'}-${campagne ?? '?'}`
+        if (!buckets.has(cle)) buckets.set(cle, { campagne, annee, encaissements_cdf: 0, detail: {} })
+        return buckets.get(cle)!
+    }
+
+    for (const l of encaissements) bucketDe(l).encaissements_cdf += Number(l.montant) || 0
+    for (const { libelle, lignes } of decaissementsDetailles) {
+        for (const l of lignes) {
+            const b = bucketDe(l)
+            b.detail[libelle] = (b.detail[libelle] || 0) + (Number(l.montant) || 0)
+        }
+    }
+
+    const par_saison: SaisonCashFlowBancable[] = Array.from(buckets.entries())
+        .map(([saison, b]) => {
+            const total_decaissements_cdf = Object.values(b.detail).reduce((s, m) => s + m, 0)
+            const cash_flow_net_cdf = b.encaissements_cdf - total_decaissements_cdf
+            const marge_saisonniere_pct = b.encaissements_cdf > 0 ? arrondi((cash_flow_net_cdf / b.encaissements_cdf) * 100) : 0
+            return {
+                saison, campagne: b.campagne, annee: b.annee,
+                encaissements_cdf: b.encaissements_cdf,
+                decaissements_detail_cdf: b.detail,
+                total_decaissements_cdf,
+                cash_flow_net_cdf,
+                marge_saisonniere_pct,
+            }
+        })
+        .sort((a, b) => (a.annee ?? 0) - (b.annee ?? 0) || String(a.campagne).localeCompare(String(b.campagne)))
+
+    const total_encaissements_cdf = par_saison.reduce((s, p) => s + p.encaissements_cdf, 0)
+    const total_decaissements_cdf = par_saison.reduce((s, p) => s + p.total_decaissements_cdf, 0)
+    const cash_flow_net_cumule_cdf = total_encaissements_cdf - total_decaissements_cdf
+    const cash_flow_net_moyen_par_saison_cdf = par_saison.length > 0 ? arrondi(cash_flow_net_cumule_cdf / par_saison.length) : 0
+
+    return {
+        par_saison,
+        total_encaissements_cdf,
+        total_decaissements_cdf,
+        cash_flow_net_cumule_cdf,
+        cash_flow_net_cumule_usd: convertirEnUSD(cash_flow_net_cumule_cdf, taux_change),
+        cash_flow_net_moyen_par_saison_cdf,
+        cash_flow_net_moyen_par_saison_usd: convertirEnUSD(cash_flow_net_moyen_par_saison_cdf, taux_change),
+    }
+}
+
+/**
+ * Cash Flow BANCABLE agriculteur, agrégé sur TOUTES ses coopératives.
+ * Encaissements = UNIQUEMENT le revenu net des livraisons/ventes
+ * (jamais + rétributions, voir note de fiabilité en tête de fichier).
+ * Décaissements = dépenses de production détaillées PAR POSTE + échéances
+ * des crédits membre actifs.
+ */
+export function calculerCashFlowBancableMembre({
+    revenus_approvisionnement,
+    depenses_production,
+    echeances_credits,
+    taux_change,
+}: {
+    revenus_approvisionnement: LigneSaisonniere[]
+    depenses_production: LigneDepensePoste[]
+    echeances_credits: LigneSaisonniere[]
+    taux_change: number | null | undefined
+}): CashFlowBancableResultat {
+    const depensesParPoste: Record<string, LigneSaisonniere[]> = {}
+    for (const poste of POSTES_DEPENSE) depensesParPoste[poste] = []
+    for (const d of depenses_production) {
+        const poste = posteDepenseValide(d.poste) ? d.poste : 'autres_charges'
+        depensesParPoste[poste].push(d)
+    }
+
+    return construireMoteurBancable({
+        encaissements: revenus_approvisionnement,
+        decaissementsDetailles: [
+            ...POSTES_DEPENSE.map(poste => ({ libelle: LIBELLES_POSTES_DEPENSE[poste], lignes: depensesParPoste[poste] })),
+            { libelle: 'Échéances crédits actifs', lignes: echeances_credits },
+        ],
+        taux_change,
+    })
+}
+
+/**
+ * Cash Flow BANCABLE coopérative : encaissements = ventes nettes +
+ * adhésions ; décaissements détaillés = rétributions versées, pénalités
+ * qualité/quantité, échéances des crédits coopérative actifs.
+ */
+export function calculerCashFlowBancableCooperative({
+    ventes_nettes,
+    adhesions,
+    retributions_versees,
+    penalites,
+    echeances_credits,
+    taux_change,
+}: {
+    ventes_nettes: LigneSaisonniere[]
+    adhesions: LigneSaisonniere[]
+    retributions_versees: LigneSaisonniere[]
+    penalites: LigneSaisonniere[]
+    echeances_credits: LigneSaisonniere[]
+    taux_change: number | null | undefined
+}): CashFlowBancableResultat {
+    return construireMoteurBancable({
+        encaissements: [...ventes_nettes, ...adhesions],
+        decaissementsDetailles: [
+            { libelle: 'Rétributions versées aux membres', lignes: retributions_versees },
+            { libelle: 'Pénalités qualité/quantité', lignes: penalites },
+            { libelle: 'Échéances crédits actifs', lignes: echeances_credits },
+        ],
+        taux_change,
+    })
+}
+
+export interface ResultatDSCRBancable {
+    dscr: number
+    niveau: 'solide' | 'modere' | 'tendu'
+    echeance_par_saison_cdf: number
+}
+
+// Approximation documentée : 3 saisons agricoles (A/B/C) par an => ~4 mois/saison.
+const MOIS_PAR_SAISON = 4
+
+/**
+ * DSCR bancable = Cash Flow Net MOYEN par saison / Échéance du crédit
+ * demandé (le montant demandé réparti sur le nombre de saisons couvertes
+ * par sa période de remboursement, en mois). Seuils bancaires : >=1.5
+ * solide, >=1.1 modéré, en dessous tendu.
+ */
+export function calculerDSCRBancable({
+    cash_flow_net_moyen_par_saison,
+    montant_credit_demande,
+    periode_remboursement_mois,
+}: { cash_flow_net_moyen_par_saison: number, montant_credit_demande: number, periode_remboursement_mois: number }): ResultatDSCRBancable {
+    if (!montant_credit_demande || montant_credit_demande <= 0 || !periode_remboursement_mois || periode_remboursement_mois <= 0) {
+        return { dscr: 0, niveau: 'tendu', echeance_par_saison_cdf: 0 }
+    }
+    const nombreSaisons = Math.max(1, periode_remboursement_mois / MOIS_PAR_SAISON)
+    const echeance_par_saison_cdf = arrondi(montant_credit_demande / nombreSaisons)
+    const dscr = echeance_par_saison_cdf > 0 ? arrondi(Math.max(Number(cash_flow_net_moyen_par_saison) || 0, 0) / echeance_par_saison_cdf) : 0
+    const niveau = dscr >= 1.5 ? 'solide' : dscr >= 1.1 ? 'modere' : 'tendu'
+    return { dscr, niveau, echeance_par_saison_cdf }
+}

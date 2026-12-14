@@ -23,6 +23,8 @@ import { __routesPreparationsCommande } from "./routes.preparationscommande";
 import { __routesReversements } from "./routes.reversements";
 import { __routesRetributions } from "./routes.retributions";
 import { __routesControleQualite } from "./routes.controlequalite";
+import { __routesLivraisons } from "./routes.livraisons";
+import { __routesFraisTransfert } from "./routes.fraistransfert";
 import { __routesCredits } from "./routes.credits";
 import { __routesCategcoope } from "./routes.categcooperatives";
 import { __routesMembers } from "./routes.memebers";
@@ -59,6 +61,8 @@ routes.use('/preparationscommande', __routesPreparationsCommande)
 routes.use('/reversements', __routesReversements)
 routes.use('/retributions', __routesRetributions)
 routes.use('/controlequalite', __routesControleQualite)
+routes.use('/livraisons', __routesLivraisons)
+routes.use('/fraistransfert', __routesFraisTransfert)
 routes.use('/credits', __routesCredits)
 routes.use('/coopeccategs', __routesCategcoope)
 routes.use('/members', __routesMembers)

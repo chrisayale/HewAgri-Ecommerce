@@ -1,0 +1,137 @@
+import { calculerCashFlowBancableMembre, calculerCashFlowBancableCooperative, calculerDSCRBancable } from '../helper.cashflowbancable';
+
+describe('calculerCashFlowBancableMembre - fiabilité (aucun double comptage revenus/rétributions)', () => {
+  it("n'accepte PAS les rétributions comme paramètre : seuls les revenus nets des livraisons comptent en encaissement", () => {
+    const resultat = calculerCashFlowBancableMembre({
+      revenus_approvisionnement: [{ campagne: 'B', annee: 2026, montant: 8000 }],
+      depenses_production: [],
+      echeances_credits: [],
+      taux_change: 2800,
+    });
+    // Si des rétributions réglaient cette même livraison, les ajouter ferait
+    // 16000 - ce moteur ne les reçoit même pas en paramètre : aucun risque.
+    expect(resultat.total_encaissements_cdf).toBe(8000);
+  });
+
+  it('détaille les décaissements PAR POSTE de dépense + échéances crédits', () => {
+    const resultat = calculerCashFlowBancableMembre({
+      revenus_approvisionnement: [{ campagne: 'B', annee: 2026, montant: 10000 }],
+      depenses_production: [
+        { campagne: 'B', annee: 2026, poste: 'semences_plants', montant: 1000 },
+        { campagne: 'B', annee: 2026, poste: 'engrais_amendements', montant: 1500 },
+        { campagne: 'B', annee: 2026, poste: 'main_oeuvre', montant: 2000 },
+      ],
+      echeances_credits: [{ campagne: 'B', annee: 2026, montant: 500 }],
+      taux_change: 2800,
+    });
+    const saison = resultat.par_saison[0];
+    expect(saison.decaissements_detail_cdf['Semences / plants']).toBe(1000);
+    expect(saison.decaissements_detail_cdf['Engrais / amendements']).toBe(1500);
+    expect(saison.decaissements_detail_cdf["Main-d'œuvre"]).toBe(2000);
+    expect(saison.decaissements_detail_cdf['Échéances crédits actifs']).toBe(500);
+    expect(saison.total_decaissements_cdf).toBe(5000);
+    expect(saison.cash_flow_net_cdf).toBe(5000);
+  });
+
+  it('range un poste inconnu sous "autres_charges"', () => {
+    const resultat = calculerCashFlowBancableMembre({
+      revenus_approvisionnement: [{ campagne: 'B', annee: 2026, montant: 1000 }],
+      depenses_production: [{ campagne: 'B', annee: 2026, poste: 'poste_inconnu', montant: 300 }],
+      echeances_credits: [],
+      taux_change: 2800,
+    });
+    expect(resultat.par_saison[0].decaissements_detail_cdf['Autres charges']).toBe(300);
+  });
+
+  it('calcule la marge saisonnière (%) et ventile correctement sur plusieurs saisons', () => {
+    const resultat = calculerCashFlowBancableMembre({
+      revenus_approvisionnement: [
+        { campagne: 'A', annee: 2025, montant: 10000 },
+        { campagne: 'B', annee: 2026, montant: 20000 },
+      ],
+      depenses_production: [{ campagne: 'A', annee: 2025, poste: 'main_oeuvre', montant: 2000 }],
+      echeances_credits: [],
+      taux_change: 2800,
+    });
+    expect(resultat.par_saison).toHaveLength(2);
+    const saisonA = resultat.par_saison.find(s => s.saison === '2025-A')!;
+    expect(saisonA.marge_saisonniere_pct).toBe(80); // (10000-2000)/10000*100
+    const saisonB = resultat.par_saison.find(s => s.saison === '2026-B')!;
+    expect(saisonB.marge_saisonniere_pct).toBe(100); // aucune dépense
+  });
+
+  it('cumule et calcule la moyenne par saison en CDF/USD', () => {
+    const resultat = calculerCashFlowBancableMembre({
+      revenus_approvisionnement: [
+        { campagne: 'A', annee: 2025, montant: 28000 },
+        { campagne: 'B', annee: 2026, montant: 28000 },
+      ],
+      depenses_production: [],
+      echeances_credits: [],
+      taux_change: 2800,
+    });
+    expect(resultat.cash_flow_net_cumule_cdf).toBe(56000);
+    expect(resultat.cash_flow_net_cumule_usd).toBe(20);
+    expect(resultat.cash_flow_net_moyen_par_saison_cdf).toBe(28000);
+    expect(resultat.cash_flow_net_moyen_par_saison_usd).toBe(10);
+  });
+
+  it('dérive la saison depuis `date` quand campagne/annee explicites sont absentes', () => {
+    const resultat = calculerCashFlowBancableMembre({
+      revenus_approvisionnement: [{ date: '2026-07-10', montant: 5000 }],
+      depenses_production: [],
+      echeances_credits: [],
+      taux_change: 2800,
+    });
+    expect(resultat.par_saison[0].campagne).toBe('C');
+    expect(resultat.par_saison[0].annee).toBe(2026);
+  });
+});
+
+describe('calculerCashFlowBancableCooperative', () => {
+  it('additionne ventes nettes + adhésions, détaille rétributions/pénalités/échéances', () => {
+    const resultat = calculerCashFlowBancableCooperative({
+      ventes_nettes: [{ campagne: 'B', annee: 2026, montant: 50000 }],
+      adhesions: [{ campagne: 'B', annee: 2026, montant: 5000 }],
+      retributions_versees: [{ campagne: 'B', annee: 2026, montant: 20000 }],
+      penalites: [{ campagne: 'B', annee: 2026, montant: 2000 }],
+      echeances_credits: [{ campagne: 'B', annee: 2026, montant: 8000 }],
+      taux_change: 2800,
+    });
+    const saison = resultat.par_saison[0];
+    expect(saison.encaissements_cdf).toBe(55000);
+    expect(saison.decaissements_detail_cdf['Rétributions versées aux membres']).toBe(20000);
+    expect(saison.decaissements_detail_cdf['Pénalités qualité/quantité']).toBe(2000);
+    expect(saison.decaissements_detail_cdf['Échéances crédits actifs']).toBe(8000);
+    expect(saison.cash_flow_net_cdf).toBe(25000);
+  });
+});
+
+describe('calculerDSCRBancable - seuils bancaires dédiés', () => {
+  it('calcule échéance/saison sur ~4 mois/saison et classe solide/modéré/tendu', () => {
+    const solide = calculerDSCRBancable({ cash_flow_net_moyen_par_saison: 6000, montant_credit_demande: 4000, periode_remboursement_mois: 4 });
+    expect(solide.dscr).toBe(1.5);
+    expect(solide.niveau).toBe('solide');
+
+    const modere = calculerDSCRBancable({ cash_flow_net_moyen_par_saison: 4400, montant_credit_demande: 4000, periode_remboursement_mois: 4 });
+    expect(modere.dscr).toBe(1.1);
+    expect(modere.niveau).toBe('modere');
+
+    const tendu = calculerDSCRBancable({ cash_flow_net_moyen_par_saison: 2000, montant_credit_demande: 4000, periode_remboursement_mois: 4 });
+    expect(tendu.dscr).toBe(0.5);
+    expect(tendu.niveau).toBe('tendu');
+  });
+
+  it('répartit l\'échéance sur plusieurs saisons quand la période de remboursement est plus longue', () => {
+    const r = calculerDSCRBancable({ cash_flow_net_moyen_par_saison: 2000, montant_credit_demande: 8000, periode_remboursement_mois: 16 });
+    // 16 mois / 4 = 4 saisons => échéance/saison = 8000/4 = 2000 => dscr=1.
+    expect(r.echeance_par_saison_cdf).toBe(2000);
+    expect(r.dscr).toBe(1);
+    expect(r.niveau).toBe('tendu');
+  });
+
+  it('traite un cash flow négatif comme 0 et reste "tendu" sans montant/période', () => {
+    expect(calculerDSCRBancable({ cash_flow_net_moyen_par_saison: -1000, montant_credit_demande: 4000, periode_remboursement_mois: 4 }).dscr).toBe(0);
+    expect(calculerDSCRBancable({ cash_flow_net_moyen_par_saison: 5000, montant_credit_demande: 0, periode_remboursement_mois: 4 }).niveau).toBe('tendu');
+  });
+});

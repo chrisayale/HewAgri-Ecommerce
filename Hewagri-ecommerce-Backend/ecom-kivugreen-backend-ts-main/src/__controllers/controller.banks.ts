@@ -18,6 +18,9 @@ import { DepensesProduction } from "../__models/model.depensesproduction";
 import { __controllerCooperatives } from "./controller.cooperatives";
 import { agregerSaisonsMembre, mapCreditsAnterieurs } from "../__helpers/helper.dossierscredit";
 import { calculerCashFlowSaison } from "../__helpers/helper.cashflowsaison";
+import { Retributions } from "../__models/model.retributions";
+import { Configs } from "../__models/model.configs";
+import { calculerCashFlowBancableMembre, calculerDSCRBancable } from "../__helpers/helper.cashflowbancable";
 
 // Rôle attribué au responsable d'une banque partenaire à la création du
 // compte (voir startup.seed.ts seedRoles) - purement identificatoire pour
@@ -279,9 +282,13 @@ export const __controllerBanks = {
             if (!(membreRow instanceof Users)) return Responder(res, HttpStatusCode.NotFound, "Agriculteur introuvable.")
             const membre = membreRow.toJSON() as any
 
-            const [memberships, creditsRows] = await Promise.all([
+            const [memberships, creditsRows, livraisonsGlobal, depensesGlobal, retributionsGlobal, configRow] = await Promise.all([
                 Hasmembers.findAll({ where: { TblEcomUserId: id_membre } }),
                 Credits.findAll({ where: { id_user: id_membre }, order: [['id', 'DESC']] }),
+                Historiquesmembersstocks.findAll({ where: { TblEcomUserId: id_membre } }),
+                DepensesProduction.findAll({ where: { TblEcomUserId: id_membre } }),
+                Retributions.findAll({ where: { id_membre, statut: 'reussi' } }),
+                Configs.findOne({ order: [['id', 'DESC']] }),
             ])
             const idsCooperatives = memberships.map(m => (m.toJSON() as any).TblEcomCooperativeId).filter(Boolean)
             const cooperativesRows = idsCooperatives.length ? await Cooperatives.findAll({ where: { id: idsCooperatives }, attributes: ['id', 'cooperative', 'sigle'] }) : []
@@ -314,8 +321,44 @@ export const __controllerBanks = {
                 }
             }))
 
+            // Cash Flow BANCABLE agriculteur (voir helper.cashflowbancable.ts) -
+            // DISTINCT du Cash Flow "Agricole & Coopératif" simple affiché par
+            // coopérative dans `parCooperative` ci-dessus (helper.cashflowsaison.ts).
+            // Agrégé sur L'ENSEMBLE des coopératives dont il est membre :
+            // encaissements = UNIQUEMENT le revenu net des livraisons/ventes
+            // (jamais + rétributions, qui ne feraient que régler cette même
+            // créance - double comptage) ; décaissements = dépenses de
+            // production détaillées PAR POSTE + échéances des crédits actifs.
+            const creditsJson = creditsRows.map(c => c.toJSON() as any)
+            const creditsActifs = creditsJson.filter((c: any) => c.status === 1 && c.statut_remboursement === 'en_cours')
+            const taux_change = (configRow?.toJSON() as any)?.taux_change
+            const cashflow_bancable = calculerCashFlowBancableMembre({
+                revenus_approvisionnement: livraisonsGlobal.map(l => { const d = l.toJSON() as any; return { date: d.date_production, montant: (Number(d.montant_cdf) || 0) - (Number(d.montant_commission_kivugreen) || 0) - (Number(d.montant_commission_cooperative) || 0) } }),
+                depenses_production: depensesGlobal.map(dp => { const d = dp.toJSON() as any; return { campagne: d.campagne, annee: d.annee, poste: d.poste, montant: Number(d.montant) || 0 } }),
+                echeances_credits: creditsActifs.map((c: any) => ({ campagne: c.campagne, annee: c.annee, date: c.createdAt, montant: Number(c.montant) || 0 })),
+                taux_change,
+            })
+            // DSCR bancable calculé sur la demande de crédit EN ATTENTE la plus
+            // récente (celle que la banque est probablement en train
+            // d'examiner) - absent s'il n'y a aucune demande en attente.
+            const creditEnAttente = creditsJson.find((c: any) => c.status === 0) || null
+            const dscr_bancable = creditEnAttente ? calculerDSCRBancable({
+                cash_flow_net_moyen_par_saison: cashflow_bancable.cash_flow_net_moyen_par_saison_cdf,
+                montant_credit_demande: creditEnAttente.montant,
+                periode_remboursement_mois: creditEnAttente.periode_remboursement,
+            }) : null
+            // Rétributions reçues (toutes coopératives) - informatif
+            // uniquement (règlement déjà perçu de créances passées), jamais
+            // additionné au cash flow bancable ci-dessus (voir note de
+            // fiabilité en tête de helper.cashflowbancable.ts).
+            const total_retributions_recues_cdf = retributionsGlobal.reduce((s, r) => s + (Number((r.toJSON() as any).montant) || 0), 0)
+
             return Responder(res, HttpStatusCode.Ok, {
                 type: 'agriculteur',
+                cashflow_bancable,
+                dscr_bancable,
+                total_retributions_recues_cdf,
+                credit_en_attente: creditEnAttente ? { id: creditEnAttente.id, montant: creditEnAttente.montant, currency: creditEnAttente.currency, periode_remboursement: creditEnAttente.periode_remboursement } : null,
                 profil: {
                     id: membre.id, nom: membre.nom, postnom: membre.postnom, prenom: membre.prenom,
                     phone: membre.phone, email: membre.email, sexe: membre.sexe,

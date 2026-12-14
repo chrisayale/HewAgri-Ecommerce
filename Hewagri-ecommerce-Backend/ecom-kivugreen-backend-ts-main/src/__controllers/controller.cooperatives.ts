@@ -28,6 +28,10 @@ import { calculerIndiceFormalisation, validerFormalisation, validerNouveauDocume
 import { PaiementsAdhesion } from "../__models/model.paiementsadhesion"
 import { Produits } from "../__models/model.produits"
 import { Configs } from "../__models/model.configs"
+import { Retributions } from "../__models/model.retributions"
+import { ControleQualites } from "../__models/model.controlequalite"
+import { calculerCashFlowCooperative } from "../__helpers/helper.cashflowengine"
+import { calculerCashFlowBancableCooperative } from "../__helpers/helper.cashflowbancable"
 import { determinerStatutCarte, calculerPrixCarteDevise } from "../__helpers/helper.cartemembre"
 
 const { POS_WEB_BASE_URL } = process.env
@@ -275,7 +279,7 @@ export const __controllerCooperatives = {
                 }
             }
 
-            const [hasmembersRows, commandesRows, approRows, stocksRows, creditsCoopRows, creditsMembreRows, dernierDossier, paiementsAdhesionRows] = await Promise.all([
+            const [hasmembersRows, commandesRows, approRows, stocksRows, creditsCoopRows, creditsMembreRows, dernierDossier, paiementsAdhesionRows, retributionsRows, controlesRows, configRow] = await Promise.all([
                 Hasmembers.findAll({ where: { TblEcomCooperativeId: idcooperative } }),
                 Commandes.findAll({ where: { id_cooperative: idcooperative, ...whereDate } }),
                 Historiquesmembersstocks.findAll({ where: { TblEcomCooperativeId: idcooperative, ...whereDate } }),
@@ -284,6 +288,9 @@ export const __controllerCooperatives = {
                 Credits.findAll({ where: { id_cooperative: idcooperative, type_credit: 'member', ...whereDate }, order: [['id', 'DESC']] }),
                 DossiersCredit.findOne({ where: { id_cooperative: idcooperative, type: 'cooperative' }, order: [['id', 'DESC']] }),
                 PaiementsAdhesion.findAll({ where: { TblEcomCooperativeId: idcooperative } }),
+                Retributions.findAll({ where: { id_cooperative: idcooperative, statut: 'reussi' } }),
+                ControleQualites.findAll({ where: { id_cooperative: idcooperative } }),
+                Configs.findOne({ order: [['id', 'DESC']] }),
             ])
 
             const userIds = hasmembersRows.map(h => (h.toJSON() as any).TblEcomUserId).filter(Boolean)
@@ -319,6 +326,35 @@ export const __controllerCooperatives = {
             // Sans période active configurée, le suivi reste vide (rien à
             // comparer) plutôt que de deviner une période.
             const paiementsAdhesionJson = paiementsAdhesionRows.map(r => r.toJSON() as any)
+
+            // Moteur de cash flow coopérative (voir helper.cashflowengine.ts) :
+            // encaissements = ventes nettes (part coopérative, déjà nette de la
+            // commission KivuGreen) + adhésions ; décaissements = rétributions
+            // versées + pénalités QC + échéances des crédits coopérative actifs.
+            const taux_change = (configRow?.toJSON() as any)?.taux_change
+            const creditsCoopActifs = creditsCoopJson.filter((cr: any) => cr.status === 1 && cr.statut_remboursement === 'en_cours')
+            const cashflow = calculerCashFlowCooperative({
+                ventes_nettes: commandesPayees.map((c: any) => ({ date: c.createdAt, montant: Number(c.montant_net_cooperative) || 0 })),
+                adhesions: paiementsAdhesionJson.map((p: any) => ({ date: p.createdAt, montant: Number(p.montant) || 0 })),
+                retributions_versees: retributionsRows.map(r => { const d = r.toJSON() as any; return { date: d.createdAt, montant: Number(d.montant) || 0 } }),
+                penalites: controlesRows.map(r => { const d = r.toJSON() as any; return { date: d.createdAt, montant: Number(d.penalite_montant) || 0 } }),
+                echeances_credits: creditsCoopActifs.map((cr: any) => ({ campagne: cr.campagne, annee: cr.annee, date: cr.createdAt, montant: Number(cr.montant) || 0 })),
+                taux_change,
+            })
+            // Cash Flow BANCABLE coopérative (voir helper.cashflowbancable.ts) -
+            // DISTINCT de `cashflow` ci-dessus (vue financière générale) :
+            // réservé à l'analyse de crédit côté banque (scan QR, dossier de
+            // crédit), avec décaissements détaillés par nature et marge
+            // saisonnière - utilisé notamment quand ce dashboard est consulté
+            // via controller.banks.ts scanQr() sur une carte coopérative.
+            const cashflow_bancable = calculerCashFlowBancableCooperative({
+                ventes_nettes: commandesPayees.map((c: any) => ({ date: c.createdAt, montant: Number(c.montant_net_cooperative) || 0 })),
+                adhesions: paiementsAdhesionJson.map((p: any) => ({ date: p.createdAt, montant: Number(p.montant) || 0 })),
+                retributions_versees: retributionsRows.map(r => { const d = r.toJSON() as any; return { date: d.createdAt, montant: Number(d.montant) || 0 } }),
+                penalites: controlesRows.map(r => { const d = r.toJSON() as any; return { date: d.createdAt, montant: Number(d.penalite_montant) || 0 } }),
+                echeances_credits: creditsCoopActifs.map((cr: any) => ({ campagne: cr.campagne, annee: cr.annee, date: cr.createdAt, montant: Number(cr.montant) || 0 })),
+                taux_change,
+            })
             const periodeActuelle = c.frais_adhesion_periode_actuelle
             const paiementsPeriodeActuelle = periodeActuelle ? paiementsAdhesionJson.filter(p => p.periode === periodeActuelle) : []
             const membresAJourIds = new Set(paiementsPeriodeActuelle.map(p => p.TblEcomUserId))
@@ -371,6 +407,8 @@ export const __controllerCooperatives = {
                     },
                 },
                 dossier_credit: dossierJson ? { reference: dossierJson.reference, score: dossierJson.score, classe: dossierJson.classe, date: dossierJson.createdAt } : null,
+                cashflow,
+                cashflow_bancable,
                 activites_recentes,
             })
         } catch (error) {

@@ -134,7 +134,8 @@ export const __controllerMarketplace = {
                             })
                         }
                     }
-                    return Responder(res, HttpStatusCode.Ok, __[0])
+                    const __dec = await Services.appliquerFraisTransfert({ produits: __ })
+                    return Responder(res, HttpStatusCode.Ok, __dec[0])
                 })
                 .catch(err => {
                     log(err)
@@ -222,7 +223,8 @@ export const __controllerMarketplace = {
                             })
                         }
                     }
-                    return Responder(res, HttpStatusCode.Ok, { count: rows.length, rows: __ })
+                    const __dec = await Services.appliquerFraisTransfert({ produits: __ })
+                    return Responder(res, HttpStatusCode.Ok, { count: rows.length, rows: __dec })
                 })
                 .catch(err => {
                     log(err)
@@ -334,7 +336,8 @@ export const __controllerMarketplace = {
                             })
                         }
                     }
-                    return Responder(res, HttpStatusCode.Ok, { count: rows.length, rows: __ })
+                    const __dec = await Services.appliquerFraisTransfert({ produits: __ })
+                    return Responder(res, HttpStatusCode.Ok, { count: rows.length, rows: __dec })
                 })
                 .catch(err => {
                     log(err)
@@ -423,7 +426,8 @@ export const __controllerMarketplace = {
                             })
                         }
                     }
-                    return Responder(res, HttpStatusCode.Ok, { count: rows.length, rows: __ })
+                    const __dec = await Services.appliquerFraisTransfert({ produits: __ })
+                    return Responder(res, HttpStatusCode.Ok, { count: rows.length, rows: __dec })
                 })
                 .catch(err => {
                     log(err)
@@ -508,7 +512,8 @@ export const __controllerMarketplace = {
                             })
                         }
                     }
-                    return Responder(res, HttpStatusCode.Ok, { count: rows.length, rows: __ })
+                    const __dec = await Services.appliquerFraisTransfert({ produits: __ })
+                    return Responder(res, HttpStatusCode.Ok, { count: rows.length, rows: __dec })
                 })
                 .catch(err => {
                     log(err)
@@ -593,7 +598,8 @@ export const __controllerMarketplace = {
                             })
                         }
                     }
-                    return Responder(res, HttpStatusCode.Ok, { count: rows.length, rows: __ })
+                    const __dec = await Services.appliquerFraisTransfert({ produits: __ })
+                    return Responder(res, HttpStatusCode.Ok, { count: rows.length, rows: __dec })
                 })
                 .catch(err => {
                     log(err)

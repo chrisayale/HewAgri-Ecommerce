@@ -10,6 +10,7 @@ import { Responder } from "../__helpers/helper.responseserver";
 import { Services } from "../__services/serives.all";
 import { fillphone } from "../__helpers/helper.fillphone";
 import { evaluerConformite, statutPaiementApres, peutProgrammerPaiement, marquerAnomalieResolue, Anomalie } from "../__helpers/helper.controlequalite";
+import { validerJustification } from "../__helpers/helper.auditlog";
 import { log } from "console";
 
 /**
@@ -32,9 +33,16 @@ export const __controllerControleQualite = {
      */
     effectuerControle: async (req: Request, res: Response) => {
         const { id_preparation } = req.params as any
-        const { quantite_recue, anomalies, penalite_montant } = req.body as any
+        const { quantite_recue, anomalies, penalite_montant, motif_penalite } = req.body as any
         const { currentuser } = req as any
         try {
+            // Antifraude : une pénalité ne peut jamais être appliquée sans
+            // justification écrite (voir helper.auditlog.ts).
+            if (penalite_montant !== undefined && penalite_montant !== null) {
+                const decisionJustif = validerJustification({ justification: motif_penalite })
+                if (!decisionJustif.autorise) return Responder(res, HttpStatusCode.NotAcceptable, decisionJustif.motif_rejet)
+            }
+
             const prepa = await PreparationsCommande.findOne({ where: { id: id_preparation } })
             if (!(prepa instanceof PreparationsCommande)) return Responder(res, HttpStatusCode.NotFound, "Expédition introuvable.")
             const { etape, transaction, id_cooperative } = prepa.toJSON() as any
@@ -63,13 +71,19 @@ export const __controllerControleQualite = {
                 createdby: currentuser?.__id,
             })
 
+            Services.enregistrerAudit({
+                entite: 'ControleQualite', id_entite: (controle.toJSON() as any)?.id, action: 'creation',
+                acteur_id: currentuser?.__id, role_acteur: (currentuser?.roles || []).join(','),
+                avant: null, apres: controle.toJSON(), justification: motif_penalite || null, contexte: 'controlequalite',
+            }).then(() => { }).catch(() => { })
+
             const coop = await Cooperatives.findOne({ where: { id: id_cooperative } })
             const coopPhone = (coop?.toJSON() as any)?.phone
             if (coopPhone) {
                 const message = statut_conformite === 'conforme'
                     ? `Contrôle qualité/quantité réussi pour votre expédition (réf. ${transaction}) : marchandise conforme. Le paiement sera bientôt programmé.`
                     : `Contrôle qualité/quantité : votre expédition (réf. ${transaction}) est NON CONFORME.${anomaliesObjs.length ? ' Anomalies signalées : ' + anomaliesObjs.map(a => a.description).join(', ') + '.' : ''}${penalite_montant ? ` Pénalité appliquée : ${penalite_montant}.` : ''} Consultez votre POS pour le détail.`
-                Services.onSendSMS({ is_flash: false, to: fillphone({ phone: coopPhone }), content: message }).then(() => { }).catch(() => { })
+                Services.onSendSMS({ is_flash: false, to: fillphone({ phone: coopPhone }), content: message, contexte: 'controlequalite_resultat', reference: transaction }).then(() => { }).catch(() => { })
             }
 
             return Responder(res, HttpStatusCode.Ok, controle)
@@ -90,9 +104,15 @@ export const __controllerControleQualite = {
             const idx = parseInt(index)
             if (isNaN(idx) || idx < 0 || idx >= anomalies.length) return Responder(res, HttpStatusCode.NotAcceptable, "Anomalie introuvable à cet index.")
 
+            const avant = controle.toJSON() as any
             const anomaliesMaj = marquerAnomalieResolue(anomalies, idx)
             const statut_paiement = statutPaiementApres({ statut_conformite, anomalies: anomaliesMaj, penalite_montant })
             await controle.update({ anomalies: JSON.stringify(anomaliesMaj), statut_paiement })
+
+            Services.enregistrerAudit({
+                entite: 'ControleQualite', id_entite: avant.id, action: 'resolution_anomalie',
+                avant, apres: controle.toJSON(), contexte: 'controlequalite',
+            }).then(() => { }).catch(() => { })
 
             return Responder(res, HttpStatusCode.Ok, controle)
         } catch (error) {
@@ -118,7 +138,13 @@ export const __controllerControleQualite = {
             const decision = peutProgrammerPaiement({ statut_paiement, date_paiement_prevue })
             if (!decision.autorise) return Responder(res, HttpStatusCode.NotAcceptable, decision.motif_rejet)
 
+            const avant = controle.toJSON() as any
             await controle.update({ statut_paiement: 'programme', date_paiement_prevue: new Date(date_paiement_prevue) })
+
+            Services.enregistrerAudit({
+                entite: 'ControleQualite', id_entite: avant.id, action: 'programmation_paiement',
+                acteur_id: (req as any).currentuser?.__id, avant, apres: controle.toJSON(), contexte: 'controlequalite',
+            }).then(() => { }).catch(() => { })
 
             const dateLisible = new Date(date_paiement_prevue).toLocaleString('fr-FR', { dateStyle: 'long', timeStyle: 'short' })
 
@@ -128,6 +154,7 @@ export const __controllerControleQualite = {
                 Services.onSendSMS({
                     is_flash: false, to: fillphone({ phone: coopPhone }),
                     content: `Votre expédition (réf. ${transaction}) est validée. Paiement programmé le ${dateLisible}. Consultez votre POS pour le suivi.`,
+                    contexte: 'paiement_coop_jour_heure', reference: transaction,
                 }).then(() => { }).catch(() => { })
             }
 
@@ -142,6 +169,7 @@ export const __controllerControleQualite = {
                     Services.onSendSMS({
                         is_flash: false, to: fillphone({ phone: payament_phone }),
                         content: `Votre commande (réf. ${transaction}) a été validée par notre entrepôt.${libelleLivraison ? ` Modalité : ${libelleLivraison}.` : ' Vous pouvez venir la récupérer à l\'entrepôt ou vous faire livrer.'} Pour plus d'infos, contactez-nous sur WhatsApp${whatsapp ? ` au ${whatsapp}` : ''}.`,
+                        contexte: 'notification_acheteur', reference: transaction,
                     }).then(() => { }).catch(() => { })
                 }
             }

@@ -266,6 +266,12 @@ export interface IConfigs extends globalInterface {
     // Numéro WhatsApp communiqué à l'acheteur dans le SMS de validation
     // qualité/quantité (voir controller.controlequalite.ts programmerPaiement()).
     whatsapp_contact?: string,
+    // Prix de livraison par défaut (CDF) - PAR mode, "configuré" ici mais
+    // peut être "saisi"/surchargé au passage de commande (voir
+    // Services.placecommande, helper.livraison.ts).
+    prix_livraison_entrepot?: number,
+    prix_livraison_proximite?: number,
+    prix_livraison_domicile?: number,
 }
 
 export interface ICredits extends globalInterface {
@@ -293,6 +299,10 @@ export interface ICredits extends globalInterface {
     // estVisiblePourBanque()) : null/tableau vide = toutes les banques
     // partenaires ; sinon uniquement les banques dont l'id figure ici.
     banques_cibles?: number[] | null,
+    // Instantané cash flow/DSCR à la demande (voir helper.cashflowengine.ts) -
+    // JSON.stringify(CashFlowResultat), jamais recalculé après coup.
+    cashflow_snapshot?: string | null,
+    dscr_snapshot?: number | null,
 }
 
 export interface ITerritoires extends globalInterface {
@@ -560,7 +570,13 @@ export interface ICommande extends globalInterface {
     // coopérative, distinct du partage interne coopérative/producteur ci-dessus.
     taux_commission_kivugreen_applique?: number,
     montant_commission_kivugreen?: number,
-    montant_net_cooperative?: number
+    montant_net_cooperative?: number,
+    // Frais de transfert coopérative -> entrepôt KivuGreen, snapshotés À LA
+    // VENTE (voir model.fraistransferts.ts, helper.fraistransfert.ts) - déjà
+    // inclus dans prix_total (prix_total = prix coopérative + frais de
+    // transfert), jamais recalculés après coup même si le tarif change.
+    frais_transfert_unitaire?: number,
+    frais_transfert_total?: number,
 }
 
 export interface IExtras extends globalInterface {
@@ -659,4 +675,66 @@ export interface IParcelles extends globalInterface {
     idvillage?: number;
     observations?: string;
     client_uuid?: string;
+}
+
+/**
+ * Journal d'audit (traçabilité/antifraude) - voir helper.auditlog.ts et
+ * Services.enregistrerAudit(). Écrit une fois, jamais modifié/supprimé par
+ * l'application (aucun endpoint update/delete n'existe).
+ */
+export interface IAuditLog extends globalInterface {
+    entite: string,
+    id_entite?: number | null,
+    action: string,
+    acteur_id?: number | null,
+    role_acteur?: string | null,
+    valeurs_avant?: string | null,
+    valeurs_apres?: string | null,
+    justification?: string | null,
+    contexte?: string | null,
+}
+
+/** Journalisation centralisée de tout envoi/tentative SMS - voir Services.onSendSMS(). */
+export interface ISmsLog extends globalInterface {
+    telephone: string,
+    contenu: string,
+    contexte?: string | null,
+    statut_envoi: 'succes' | 'echec',
+    code_erreur?: string | null,
+    reference_liee?: string | null,
+}
+
+/**
+ * Livraison finale au client (entrepôt/proximité/domicile) - distincte de
+ * PreparationsCommande (transfert coopérative -> entrepôt KivuGreen). Voir
+ * helper.livraison.ts et controller.livraisons.ts.
+ */
+export interface ILivraison extends globalInterface {
+    transaction: string,
+    mode: 'entrepot' | 'proximite' | 'domicile',
+    prix_livraison: number,
+    currency: string,
+    code_remise: string,
+    statut: 'en_attente' | 'remise' | 'ouverture_confirmee',
+    date_remise?: string | Date | null,
+    date_ouverture?: string | Date | null,
+    anomalie_ouverture?: string | null,
+    adresse_livraison?: string | null,
+    id_transporteur?: number | null,
+    createdby?: number | null,
+}
+
+/**
+ * Frais de transfert coopérative -> entrepôt KivuGreen, PAR produit (selon
+ * son unité de mesure principale, Produits.unite_mesure) - configuré par le
+ * super_admin après création de la coopérative (voir
+ * controller.fraistransfert.ts, helper.fraistransfert.ts). Toujours en CDF
+ * (devise principale), converti en USD via le taux global au moment de
+ * l'affichage/de la vente - jamais stocké en USD directement.
+ */
+export interface IFraisTransfert extends globalInterface {
+    id_cooperative: number,
+    id_produit: number,
+    montant_cdf: number,
+    createdby?: number | null,
 }

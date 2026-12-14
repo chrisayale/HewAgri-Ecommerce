@@ -100,6 +100,20 @@ export const Credits = connect.define<Credit>('__tbl_ecom_credits', {
         type: DataTypes.INTEGER,
         allowNull: true,
         defaultValue: 0
+    },
+    // Instantané du cash flow (et du DSCR) calculé par le moteur AU MOMENT
+    // de la demande (voir helper.cashflowengine.ts, controller.credits.ts
+    // add()) - jamais recalculé après coup, pour traçabilité/antifraude :
+    // permet de comparer la situation déclarée à la demande avec la
+    // situation actualisée affichée côté banque (controller.banks.ts
+    // scanQr()/controller.cooperatives.ts dashboard()).
+    cashflow_snapshot: {
+        type: DataTypes.TEXT,
+        allowNull: true,
+    },
+    dscr_snapshot: {
+        type: DataTypes.FLOAT,
+        allowNull: true,
     }
 
 }, { paranoid: true, timestamps: false, freezeTableName: true });

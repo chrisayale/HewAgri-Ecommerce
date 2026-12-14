@@ -16,7 +16,7 @@ jest.mock('../../__models/model.commandes', () => ({ Commandes: mockModel() }));
 jest.mock('../../__models/model.cooperatives', () => ({ Cooperatives: mockModel() }));
 jest.mock('../../__models/model.configs', () => ({ Configs: mockModel() }));
 jest.mock('../../__models/model.typelivraison', () => ({ Typelivraisons: mockModel() }));
-jest.mock('../../__services/serives.all', () => ({ Services: { onSendSMS: jest.fn().mockResolvedValue({ code: 200 }) } }));
+jest.mock('../../__services/serives.all', () => ({ Services: { onSendSMS: jest.fn().mockResolvedValue({ code: 200 }), enregistrerAudit: jest.fn().mockResolvedValue(undefined) } }));
 
 import { __controllerControleQualite } from '../controller.controlequalite';
 import { ControleQualites } from '../../__models/model.controlequalite';
@@ -96,7 +96,7 @@ describe('controller.controlequalite.effectuerControle', () => {
 
     const res = mockRes();
     await __controllerControleQualite.effectuerControle(fakeReq({
-      body: { quantite_recue: 90, anomalies: ['Sacs humides'], penalite_montant: 5000 },
+      body: { quantite_recue: 90, anomalies: ['Sacs humides'], penalite_montant: 5000, motif_penalite: 'Quantité manquante de 10 unités' },
     }), res);
 
     const payload = (ControleQualites.create as jest.Mock).mock.calls[0][0];
@@ -104,6 +104,16 @@ describe('controller.controlequalite.effectuerControle', () => {
     expect(payload.statut_paiement).toBe('bloque');
     expect(JSON.parse(payload.anomalies)).toEqual([{ description: 'Sacs humides', resolu: false }]);
     expect(res.status).toHaveBeenCalledWith(200);
+  });
+
+  it("406 si une pénalité est appliquée sans justification (antifraude)", async () => {
+    (PreparationsCommande.findOne as jest.Mock).mockResolvedValue(row(PreparationsCommande, { etape: 'en_route', transaction: 'T3', id_cooperative: 5 }));
+    const res = mockRes();
+    await __controllerControleQualite.effectuerControle(fakeReq({
+      body: { quantite_recue: 90, penalite_montant: 5000 },
+    }), res);
+    expect(res.status).toHaveBeenCalledWith(406);
+    expect(ControleQualites.create).not.toHaveBeenCalled();
   });
 });
 

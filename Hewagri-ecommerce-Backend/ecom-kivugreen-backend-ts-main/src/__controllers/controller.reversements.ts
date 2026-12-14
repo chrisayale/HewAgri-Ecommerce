@@ -102,6 +102,13 @@ export const __controllerReversements = {
                 statut: 'reussi',
                 createdby: currentuser?.__id,
             })
+
+            Services.enregistrerAudit({
+                entite: 'Reversement', id_entite: (reversement.toJSON() as any)?.id, action: 'creation_manuelle',
+                acteur_id: currentuser?.__id, role_acteur: (currentuser?.roles || []).join(','),
+                avant: null, apres: reversement.toJSON(), contexte: 'reversements',
+            }).then(() => { }).catch(() => { })
+
             return Responder(res, HttpStatusCode.Ok, reversement)
         } catch (error: any) {
             log(error)
@@ -150,6 +157,12 @@ export const __controllerReversements = {
                 statut: 'en_attente',
                 createdby: currentuser?.__id,
             })
+
+            Services.enregistrerAudit({
+                entite: 'Reversement', id_entite: (reversement.toJSON() as any)?.id, action: 'creation_automatique',
+                acteur_id: currentuser?.__id, role_acteur: (currentuser?.roles || []).join(','),
+                avant: null, apres: reversement.toJSON(), contexte: 'reversements',
+            }).then(() => { }).catch(() => { })
 
             try {
                 const { code } = await Payements.pay({

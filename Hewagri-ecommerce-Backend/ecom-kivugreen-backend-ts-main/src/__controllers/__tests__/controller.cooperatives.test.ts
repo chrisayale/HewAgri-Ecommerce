@@ -34,6 +34,8 @@ jest.mock('../../__models/model.dossierscredit', () => ({ DossiersCredit: { find
 jest.mock('../../__models/model.paiementsadhesion', () => ({ PaiementsAdhesion: { findAll: jest.fn().mockResolvedValue([]), create: jest.fn(), belongsTo: jest.fn() } }));
 jest.mock('../../__models/model.produits', () => ({ Produits: {} }));
 jest.mock('../../__models/model.configs', () => ({ Configs: { findOne: jest.fn().mockResolvedValue({ toJSON: () => ({ taux_change: 2800, commission_price: 2.5, prix_carte_membre: 5000 }) }) } }));
+jest.mock('../../__models/model.retributions', () => ({ Retributions: { findAll: jest.fn().mockResolvedValue([]) } }));
+jest.mock('../../__models/model.controlequalite', () => ({ ControleQualites: { findAll: jest.fn().mockResolvedValue([]) } }));
 jest.mock('../../__services/serives.all', () => ({ Services: { uploadfile: jest.fn() } }));
 jest.mock('../../__services/services.images', () => ({ ServiceImage: { onUploadImage: jest.fn() } }));
 jest.mock('../../__helpers/helper.random', () => ({ randomLongNumber: jest.fn(() => '123456789012') }));
@@ -67,6 +69,8 @@ import { Commandes } from '../../__models/model.commandes';
 import { Credits } from '../../__models/model.credits';
 import { DossiersCredit } from '../../__models/model.dossierscredit';
 import { PaiementsAdhesion } from '../../__models/model.paiementsadhesion';
+import { Retributions } from '../../__models/model.retributions';
+import { ControleQualites } from '../../__models/model.controlequalite';
 import { Hasmembers } from '../../__models/model.hasmembers';
 import { Historiquesmembersstocks } from '../../__models/model.histories';
 import { Services } from '../../__services/serives.all';
@@ -996,6 +1000,42 @@ describe('controller.cooperatives.dashboard (mini-dashboard, réservé au super_
     const body = (res.json as jest.Mock).mock.calls[0][0].data;
     expect(body.kpis.ventes.commission_cooperative).toEqual({ CDF: 150 });
     expect(body.kpis.ventes.net_producteurs).toEqual({ CDF: 1350 });
+  });
+
+  it('expose le cash flow coopérative (ventes nettes + adhésions - rétributions - pénalités - échéances crédits)', async () => {
+    (Cooperatives as any).findOne.mockResolvedValue(fakeCoop({}));
+    (Commandes as any).findAll.mockResolvedValue([
+      { toJSON: () => ({ id: 1, state: 3, prix_total: 1000, currency: 'CDF', createdAt: '2026-03-01', montant_net_cooperative: 900 }) },
+    ]);
+    (PaiementsAdhesion as any).findAll.mockResolvedValue([
+      { toJSON: () => ({ id: 1, TblEcomUserId: 10, periode: '2026', montant: 200, createdAt: '2026-03-02' }) },
+    ]);
+    (Retributions.findAll as jest.Mock).mockResolvedValue([
+      { toJSON: () => ({ montant: 300, createdAt: '2026-03-03' }) },
+    ]);
+    (ControleQualites.findAll as jest.Mock).mockResolvedValue([
+      { toJSON: () => ({ penalite_montant: 50, createdAt: '2026-03-04' }) },
+    ]);
+    (Credits as any).findAll
+      .mockResolvedValueOnce([{ toJSON: () => ({ id: 9, status: 1, statut_remboursement: 'en_cours', montant: 150, campagne: 'C', annee: 2026, createdAt: '2026-03-05' }) }]) // cooperative
+      .mockResolvedValueOnce([]); // membre
+
+    const req = { params: { idcooperative: '1' }, query: {} } as unknown as Request;
+    const res = mockRes();
+
+    await __controllerCooperatives.dashboard(req, res);
+
+    const body = (res.json as jest.Mock).mock.calls[0][0].data;
+    // Encaissements : 900 (ventes nettes) + 200 (adhésions) = 1100.
+    // Décaissements : 300 (rétributions) + 50 (pénalités) + 150 (échéance) = 500.
+    expect(body.cashflow.total_encaissements_cdf).toBe(1100);
+    expect(body.cashflow.total_decaissements_cdf).toBe(500);
+    expect(body.cashflow.cash_flow_net_cdf).toBe(600);
+    // Cash Flow BANCABLE (helper.cashflowbancable.ts) - DISTINCT de `cashflow`
+    // ci-dessus : mêmes montants mais décaissements détaillés par nature.
+    expect(body.cashflow_bancable.par_saison[0].decaissements_detail_cdf['Rétributions versées aux membres']).toBe(300);
+    expect(body.cashflow_bancable.par_saison[0].decaissements_detail_cdf['Pénalités qualité/quantité']).toBe(50);
+    expect(body.cashflow_bancable.cash_flow_net_cumule_cdf).toBe(600);
   });
 });
 

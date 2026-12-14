@@ -110,6 +110,13 @@ export const __controllerRetributions = {
                 piece_jointe_recu_url,
                 createdby: currentuser?.__id,
             })
+
+            Services.enregistrerAudit({
+                entite: 'Retribution', id_entite: (retribution.toJSON() as any)?.id, action: 'creation_cash',
+                acteur_id: currentuser?.__id, role_acteur: (currentuser?.roles || []).join(','),
+                avant: null, apres: retribution.toJSON(), contexte: 'retributions',
+            }).then(() => { }).catch(() => { })
+
             return Responder(res, HttpStatusCode.Ok, retribution)
         } catch (error) {
             log(error)
@@ -164,6 +171,13 @@ export const __controllerRetributions = {
                 piece_jointe_recu_url,
                 createdby: currentuser?.__id,
             })
+
+            Services.enregistrerAudit({
+                entite: 'Retribution', id_entite: (retribution.toJSON() as any)?.id, action: 'creation_mobile_money',
+                acteur_id: currentuser?.__id, role_acteur: (currentuser?.roles || []).join(','),
+                avant: null, apres: retribution.toJSON(), contexte: 'retributions',
+            }).then(() => { }).catch(() => { })
+
             return Responder(res, HttpStatusCode.Ok, retribution)
         } catch (error: any) {
             log(error)

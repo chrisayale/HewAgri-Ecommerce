@@ -17,6 +17,8 @@ jest.mock('../../__models/model.hasmembers', () => ({ Hasmembers: mockModel() })
 jest.mock('../../__models/model.credits', () => ({ Credits: mockModel() }));
 jest.mock('../../__models/model.histories', () => ({ Historiquesmembersstocks: mockModel() }));
 jest.mock('../../__models/model.depensesproduction', () => ({ DepensesProduction: mockModel() }));
+jest.mock('../../__models/model.retributions', () => ({ Retributions: mockModel() }));
+jest.mock('../../__models/model.configs', () => ({ Configs: mockModel() }));
 jest.mock('../controller.cooperatives', () => ({
   __controllerCooperatives: { dashboard: jest.fn((req: any, res: any) => res.status(200).json({ data: 'dashboard-delegue', idcooperative: req.params.idcooperative })) },
 }));
@@ -29,6 +31,8 @@ import { Hasmembers } from '../../__models/model.hasmembers';
 import { Credits } from '../../__models/model.credits';
 import { Historiquesmembersstocks } from '../../__models/model.histories';
 import { DepensesProduction } from '../../__models/model.depensesproduction';
+import { Retributions } from '../../__models/model.retributions';
+import { Configs } from '../../__models/model.configs';
 import { __controllerCooperatives } from '../controller.cooperatives';
 
 function mockRes(): Response {
@@ -45,7 +49,11 @@ function instanceOf(Model: any, data: Record<string, any>) {
   return row;
 }
 
-beforeEach(() => jest.clearAllMocks());
+beforeEach(() => {
+  jest.clearAllMocks();
+  (Retributions.findAll as jest.Mock).mockResolvedValue([]);
+  (Configs.findOne as jest.Mock).mockResolvedValue(instanceOf(Configs, { taux_change: 2800 }));
+});
 
 describe('controller.banks.scanQr - contrôle d\'accès banque', () => {
   it("403 si l'appelant n'est responsable d'aucune banque", async () => {
@@ -108,6 +116,37 @@ describe('controller.banks.scanQr - carte agriculteur (multi-coopératives)', ()
     expect(payload.cooperatives.map((c: any) => c.cooperative.id).sort()).toEqual([5, 6]);
     // Jamais une coopérative absente de ses adhésions (ex. id 7, non membre).
     expect(payload.cooperatives.some((c: any) => c.cooperative.id === 7)).toBe(false);
+  });
+
+  it('expose cashflow_bancable (agrégé, toutes coopératives, sans double comptage) et le DSCR bancable sur la demande en attente', async () => {
+    (Hasmembers.findOne as jest.Mock).mockResolvedValue(instanceOf(Hasmembers, { TblEcomUserId: 77, carte: 'CARTE-77' }));
+    (Users.findOne as jest.Mock).mockResolvedValue(instanceOf(Users, { id: 77, nom: 'Mukeba' }));
+    (Hasmembers.findAll as jest.Mock).mockResolvedValue([
+      instanceOf(Hasmembers, { TblEcomCooperativeId: 5, statut: 'active', est_principale: true, is_payed: 1, date_adhesion: '2024-01-01' }),
+    ]);
+    (Cooperatives.findAll as jest.Mock).mockResolvedValue([instanceOf(Cooperatives, { id: 5, cooperative: 'Coop A' })]);
+    (Credits.findAll as jest.Mock).mockResolvedValue([
+      instanceOf(Credits, { id: 2, id_cooperative: 5, montant: 4000, currency: 'CDF', status: 0, periode_remboursement: 8, campagne: 'B', annee: 2026 }),
+    ]);
+    (Historiquesmembersstocks.findAll as jest.Mock).mockResolvedValue([
+      instanceOf(Historiquesmembersstocks, { date_production: '2026-03-01', montant_cdf: 10000, montant_commission_kivugreen: 0, montant_commission_cooperative: 0 }),
+    ]);
+    (DepensesProduction.findAll as jest.Mock).mockResolvedValue([]);
+    // Rétribution reçue pour CETTE MÊME livraison : ne doit JAMAIS s'additionner
+    // aux encaissements bancables (double comptage), juste informatif à part.
+    (Retributions.findAll as jest.Mock).mockResolvedValue([instanceOf(Retributions, { montant: 10000, createdAt: '2026-03-05' })]);
+
+    const req = { params: { code: 'CARTE-77' }, query: {}, currentuser: { __id: 1 } } as unknown as Request;
+    const res = mockRes();
+    await __controllerBanks.scanQr(req, res);
+
+    const payload = (res.json as jest.Mock).mock.calls[0][0].data;
+    expect(payload.cashflow_bancable.cash_flow_net_cumule_cdf).toBe(10000);
+    expect(payload.total_retributions_recues_cdf).toBe(10000);
+    expect(payload.credit_en_attente).toEqual({ id: 2, montant: 4000, currency: 'CDF', periode_remboursement: 8 });
+    // échéance/saison = 4000 / (8/4) = 2000 ; DSCR = 10000/2000 = 5 => 'solide'.
+    expect(payload.dscr_bancable.dscr).toBe(5);
+    expect(payload.dscr_bancable.niveau).toBe('solide');
   });
 
   it('404 si le code ne correspond ni à une coopérative ni à une carte membre', async () => {

@@ -85,6 +85,16 @@ export const Commandes = connect.define<Commande>('__tbl_ecom_commandes', {
         type: DataTypes.FLOAT,
         allowNull: true,
     },
+    // Frais de transfert coopérative -> entrepôt KivuGreen, snapshotés À LA
+    // VENTE (voir model.fraistransferts.ts) - déjà inclus dans prix_total.
+    frais_transfert_unitaire: {
+        type: DataTypes.FLOAT,
+        allowNull: true,
+    },
+    frais_transfert_total: {
+        type: DataTypes.FLOAT,
+        allowNull: true,
+    },
     createdAt: {
         type: DataTypes.DATE,
         defaultValue: new Date(),
