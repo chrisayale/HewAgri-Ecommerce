@@ -9,6 +9,9 @@ import { Users } from "../__models/model.users";
 import { Produits } from "__models/model.produits";
 import { Hasproducts } from "../__models/model.hasproducts";
 import { randomLongNumber } from '../__helpers/helper.random';
+import { fillphone } from '../__helpers/helper.fillphone';
+import { Services } from '../__services/serives.all';
+import { doitTraiterPaiementConfirme, paiementEstConfirme } from '../__helpers/helper.paiementwebhook';
 
 export const __controllerPayements = {
     list: async (req: Request, res: Response, next: NextFunction) => {
@@ -98,6 +101,63 @@ export const __controllerPayements = {
                 })
         } catch (error) {
             return Responder(res, HttpStatusCode.InternalServerError, error)
+        }
+    },
+
+    /**
+     * Callback/webhook PUSH FlexPay (APP_CALLBACKURL, voir
+     * services.payements.ts Payements.pay()) - complète la vérification par
+     * polling existante (check()) sans la remplacer. IDEMPOTENT : un
+     * paiement déjà confirmé (status=2) n'est jamais retraité, même si
+     * FlexPay renvoie le même callback plusieurs fois (retries réseau).
+     * Toujours répondre 200 à FlexPay (même référence inconnue/déjà
+     * traitée) pour éviter des retries infinis de leur côté.
+     */
+    webhookFlexPay: async (req: Request, res: Response) => {
+        const body = req.body as any
+        // Callback FlexPay (serveur-à-serveur, seule source de vérité du
+        // statut réel) : {code, reference, orderNumber, provider_reference,
+        // message}. `orderNumber` est ce que Paiements.reference stocke
+        // (voir services.payements.ts pay() : reference=orderNumber,
+        // realref=notre référence marchande) - donc la recherche DOIT se
+        // faire sur orderNumber en priorité, jamais sur `reference` qui est
+        // notre propre référence échoée par FlexPay et ne correspond à
+        // aucune colonne `reference` ici. `code` (pas `status`) porte le
+        // résultat : "0" = succès, tout le reste = échec/à ignorer.
+        const orderNumber = body?.orderNumber || body?.reference
+        const codeTransaction = body?.code ?? body?.status ?? body?.transaction?.status
+        const providerReference = body?.provider_reference || body?.providerReference
+        if (!orderNumber) return Responder(res, HttpStatusCode.Ok, "reference manquante, ignoré.")
+        try {
+            const p = await Paiements.findOne({ where: { reference: orderNumber } })
+            if (!(p instanceof Paiements)) return Responder(res, HttpStatusCode.Ok, "paiement inconnu, ignoré.")
+            const { status: statutActuel, realref, phone, customer_phone, amount, currency } = p.toJSON() as any
+
+            if (!doitTraiterPaiementConfirme({ status_actuel: statutActuel })) {
+                return Responder(res, HttpStatusCode.Ok, "déjà traité.")
+            }
+            if (!paiementEstConfirme({ statut_transaction: codeTransaction })) {
+                return Responder(res, HttpStatusCode.Ok, "paiement non confirmé par FlexPay.")
+            }
+
+            const cmds = await Commandes.findAll({ where: { transaction: realref } })
+            for (const cmd of cmds) {
+                await cmd.update({ state: 3 }).catch(() => { })
+            }
+            await p.update({ status: 2, ...(providerReference ? { provider_reference: providerReference } : {}) })
+
+            Services.onSendSMS({
+                is_flash: false,
+                to: fillphone({ phone: customer_phone || phone }),
+                content: `Félicitations votre paiement de ${amount}${currency} a été reçu avec succès ID:${realref}`
+            }).then(() => { }).catch(() => { })
+
+            return Responder(res, HttpStatusCode.Ok, "traité.")
+        } catch (error) {
+            log(error)
+            // Toujours 200 : une erreur de notre côté ne doit pas déclencher
+            // un déluge de retries FlexPay sur un webhook déjà reçu.
+            return Responder(res, HttpStatusCode.Ok, "erreur interne, voir logs.")
         }
     }
 }

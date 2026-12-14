@@ -17,12 +17,21 @@ import { __routesVillages } from "./routes.villages";
 import { __routesTypelivraison } from "./routes.typelivraisons";
 import { __routesAssets } from "./routes.assets";
 import { __routesBanks } from "./routes.banks";
+import { __routesPartenaires } from "./routes.partenaires";
+import { __routesTransporteurs } from "./routes.transporteurs";
+import { __routesPreparationsCommande } from "./routes.preparationscommande";
+import { __routesReversements } from "./routes.reversements";
+import { __routesRetributions } from "./routes.retributions";
+import { __routesControleQualite } from "./routes.controlequalite";
 import { __routesCredits } from "./routes.credits";
 import { __routesCategcoope } from "./routes.categcooperatives";
 import { __routesMembers } from "./routes.memebers";
 import { __routesPayements } from "./routes.payements";
 import { __routesStatistiques } from "./routes.statistiques";
 import { __routesParcelles } from "./routes.parcelles";
+import { __routesCartesMembres } from "./routes.cartesmembres";
+import { __routesCarteCooperative } from "./routes.cartecooperative";
+import { __routesDepensesProduction } from "./routes.depensesproduction";
 import { log } from "console";
 
 export const routes = express.Router();
@@ -44,12 +53,21 @@ routes.use('/configurations', __routesConfigurations)
 routes.use('/villages', __routesVillages)
 routes.use('/typeslivraisons', __routesTypelivraison)
 routes.use('/banks', __routesBanks)
+routes.use('/partenaires', __routesPartenaires)
+routes.use('/transporteurs', __routesTransporteurs)
+routes.use('/preparationscommande', __routesPreparationsCommande)
+routes.use('/reversements', __routesReversements)
+routes.use('/retributions', __routesRetributions)
+routes.use('/controlequalite', __routesControleQualite)
 routes.use('/credits', __routesCredits)
 routes.use('/coopeccategs', __routesCategcoope)
 routes.use('/members', __routesMembers)
 routes.use('/payements', __routesPayements)
 routes.use('/statistiques', __routesStatistiques)
 routes.use('/parcelles', __routesParcelles)
+routes.use('/cartesmembres', __routesCartesMembres)
+routes.use('/cartecooperative', __routesCarteCooperative)
+routes.use('/depensesproduction', __routesDepensesProduction)
 
 routes.use("/", __routesAssets)
 

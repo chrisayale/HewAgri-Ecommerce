@@ -148,6 +148,45 @@ export const Payements = {
             }
         })
     },
+    /**
+     * Même appel FlexPay que check(), mais SANS aucun effet de bord propre
+     * aux commandes produit (pas de mise à jour Commandes/SMS) - réutilisé
+     * par controller.cartesmembres.ts verifierPaiementCarte() pour les
+     * paiements de carte membre, qui ont leurs propres effets de bord
+     * (date_achat_carte/date_expiration_carte sur Hasmembers).
+     */
+    checkBrut: async ({ idtransaction }: { idtransaction: string }): Promise<{ code: number, message: string, data: { asstatut: string | number, amount: number, currency: string, phone: string, customer_phone: string, realref: string, paiement: any } }> => {
+        const p = await Paiements.findOne({ where: { realref: idtransaction } });
+        if (!(p instanceof Paiements)) {
+            return { code: 404, message: "Paiement introuvable pour " + idtransaction, data: {} as any };
+        }
+        const { phone, currency, customer_phone, realref } = p.toJSON() as any;
+        const amount = Services.reCalcAmountBeforePaiement({ amount: (p.toJSON() as any).amount });
+
+        const chk = await axios({
+            method: 'GET',
+            timeout: 0,
+            headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${APP_FLEXPAYTOKEN}` },
+            url: APP_FLEXPAYURLCHECK + "/" + idtransaction,
+        });
+
+        // FlexPay renvoie 404 tant que la transaction n'est pas encore visible
+        // de son côté (juste après l'initiation) - ce n'est pas une erreur,
+        // juste "en attente" (statut 2), pour éviter de remonter une fausse
+        // erreur au client qui vient de lancer le paiement.
+        if (chk.status === 404) {
+            return { code: 200, message: "ok", data: { asstatut: '2', amount, currency, phone, customer_phone, realref, paiement: p } };
+        }
+        if (chk.status !== 200) {
+            return { code: 500, message: "Erreur lors de la vérification du paiement FlexPay.", data: {} as any };
+        }
+        const { transaction } = chk.data;
+        const { status: asstatut } = (transaction || {}) as any;
+        return {
+            code: 200, message: "ok",
+            data: { asstatut, amount, currency, phone, customer_phone, realref, paiement: p }
+        };
+    },
     check: async ({ idtransaction }: { idtransaction: string }): Promise<{ code: number, message: string, data: any }> => {
         return new Promise(async (resolve, reject) => {
             const p = await Paiements.findOne({

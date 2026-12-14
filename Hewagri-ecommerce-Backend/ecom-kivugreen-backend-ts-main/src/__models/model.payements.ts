@@ -20,6 +20,10 @@ export const Paiements = connect.define<Payement>('__tbl_ecom_payements', {
     customer_phone: DataTypes.STRING,
     realref: DataTypes.STRING,
     reference: DataTypes.STRING,
+    provider_reference: {
+        type: DataTypes.STRING,
+        allowNull: true
+    },
     phone: DataTypes.STRING,
     amount: DataTypes.FLOAT,
     currency: DataTypes.STRING,

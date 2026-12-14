@@ -44,6 +44,7 @@ export const exludedRoutes: string[] = [
     "/typeslivraisons/list",
     "/services/service/newsletters",
     "/payements/payement/makepayement",
+    "/payements/payement/webhook",
     // Vérification publique d'un dossier de crédit déjà généré (ref+empreinte
     // seulement, aucune donnée financière complète) - consultée par une
     // banque sans compte sur la plateforme, via le QR code du PDF. Voir
@@ -54,6 +55,14 @@ export const exludedRoutes: string[] = [
     // accessible sans JWT au préalable, comme /users/user/auth/bank. Voir
     // controller.cooperatives.ts verifierPin().
     "/cooperatives/cooperative/verifierpin",
+    // Demandes publiques de partenariat (banque/autre) - à valider par le
+    // super_admin, voir controller.banks.ts/controller.partenaires.ts.
+    "/banks/bank/demande",
+    "/partenaires/partenaire/demande",
+    "/transporteurs/transporteur/demande",
+    // Connexion rapide par scan de carte membre + code PIN - voir
+    // controller.users.ts loginparcarte().
+    "/users/user/loginparcarte",
     // API prefixed routes
     "/api/categories/list",
     "/api/produits/list",
@@ -78,8 +87,13 @@ export const exludedRoutes: string[] = [
     "/api/typeslivraisons/list",
     "/api/services/service/newsletters",
     "/api/payements/payement/makepayement",
+    "/api/payements/payement/webhook",
     "/api/credits/dossier/verifier",
-    "/api/cooperatives/cooperative/verifierpin"
+    "/api/cooperatives/cooperative/verifierpin",
+    "/api/banks/bank/demande",
+    "/api/partenaires/partenaire/demande",
+    "/api/transporteurs/transporteur/demande",
+    "/api/users/user/loginparcarte"
 ];
 
 export const isMarketplaceRoute = ({ route }: { route: string }) => {
@@ -90,6 +104,26 @@ export const isMarketplaceRoute = ({ route }: { route: string }) => {
         /^\/marketplace\/by\/province\/\d+$/,
         /^\/marketplace\/by\/category\/\d+$/,
         /^\/marketplace\/product\/\d+$/
+    ];
+
+    return regexPatterns.some(pattern => pattern.test(route));
+}
+
+/**
+ * Passage de commande SANS compte (mode invité, voir Services.placecommande)
+ * et suivi public d'une commande par référence de transaction - jamais
+ * un `return next()` aveugle comme isMarketplaceRoute ci-dessus : voir
+ * middleware.accessvalidator.ts, qui tente quand même de décoder un token
+ * s'il est fourni (achat avec un compte existant), sans jamais bloquer son
+ * absence (achat invité).
+ */
+export const isOptionalAuthRoute = ({ route }: { route: string }) => {
+    const regexPatterns = [
+        /^\/marketplace\/command$/,
+        /^\/marketplace\/command\/retry$/,
+        /^\/commandes\/commande\/add$/,
+        /^\/commandes\/commande\/retry$/,
+        /^\/commandes\/list\/bytransaction\/[^/]+$/,
     ];
 
     return regexPatterns.some(pattern => pattern.test(route));

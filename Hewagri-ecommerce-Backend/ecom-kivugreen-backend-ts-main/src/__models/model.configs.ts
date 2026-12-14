@@ -12,7 +12,45 @@ export const Configs = connect.define<Config>('__tbl_ecom_configs', {
         allowNull: true,
     },
     taux_change: DataTypes.FLOAT,
-    commission_price: DataTypes.FLOAT
+    commission_price: DataTypes.FLOAT,
+    // Prix de la carte membre PVC, toujours en CDF (devise principale de la
+    // plateforme) - converti à l'affichage/au paiement via taux_change pour
+    // un paiement en USD (voir helper.cartemembre.ts).
+    prix_carte_membre: {
+        type: DataTypes.FLOAT,
+        allowNull: true,
+        defaultValue: 5000
+    },
+    // Prix de la carte coopérative PVC, distinct du prix de la carte membre
+    // - même convention (CDF principale, conversion USD via taux_change).
+    prix_carte_cooperative: {
+        type: DataTypes.FLOAT,
+        allowNull: true,
+        defaultValue: 15000
+    },
+    // Pénalité (CDF) appliquée à une coopérative qui refuse une commande
+    // marketplace déjà payée - voir helper.preparationcommande.ts /
+    // controller.preparationscommande.ts refuser().
+    penalite_refus_commande: {
+        type: DataTypes.FLOAT,
+        allowNull: true,
+        defaultValue: 10000
+    },
+    // Active/désactive le bouton "paiement automatique via API" pour les
+    // reversements KivuGreen-HewAgri -> Coopérative - voir
+    // controller.reversements.ts lancerAutomatique(). Désactivé par défaut :
+    // le règlement manuel (avec preuve) reste toujours disponible.
+    reversement_api_actif: {
+        type: DataTypes.BOOLEAN,
+        allowNull: true,
+        defaultValue: false
+    },
+    // Numéro WhatsApp communiqué à l'acheteur dans le SMS de validation
+    // qualité/quantité - voir controller.controlequalite.ts programmerPaiement().
+    whatsapp_contact: {
+        type: DataTypes.STRING,
+        allowNull: true,
+    }
 
 }, { paranoid: true, timestamps: false, freezeTableName: true });
 

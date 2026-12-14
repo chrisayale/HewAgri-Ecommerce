@@ -9,7 +9,7 @@ import { Roles } from '../__models/model.roles';
 import { Provinces } from '../__models/model.provinces';
 import { Territoires } from '../__models/model.territoires';
 import { Villages } from '../__models/model.villages';
-import { completeCodeCountryToPhoneNumber, fillphone } from '../__helpers/helper.fillphone';
+import { fillphone } from '../__helpers/helper.fillphone';
 import { log } from 'console';
 import { Users } from '../__models/model.users';
 import { Hasmembers } from '../__models/model.hasmembers';
@@ -23,6 +23,7 @@ import { HttpStatusCode } from '../__enums/enum.httpsstatuscode';
 import { Scheduler } from './services.scheduler';
 import { Payements } from './services.payements';
 import { Commandes } from '../__models/model.commandes';
+import { PreparationsCommande } from '../__models/model.preparationscommande';
 import { Hasproducts } from '../__models/model.hasproducts';
 import { Cooperatives } from '../__models/model.cooperatives';
 import { Stocks } from '../__models/model.stocks';
@@ -31,11 +32,17 @@ import { Produits } from '../__models/model.produits';
 import { connect } from '../__databases/connecte';
 import { Categoriescooperatives } from '../__models/model.categscooperatives';
 import { consommerStockLots } from '../__helpers/helper.stockexit';
+import { validerLigneCommande } from '../__helpers/helper.validationcommande';
+import { calculerCommissionVente, calculerCommissionKivugreen } from '../__helpers/helper.commissioncooperative';
+import { KeccelService } from './services.keccel';
 
 dotenv.config()
 
-const { API_SMS_ENDPOINT, APP_NAME, API_SMS_TOKEN, API_SMS_IS_FLASH, APP_FLEXPAYRETROCOMMISIONNE } = process.env
-if (!APP_FLEXPAYRETROCOMMISIONNE || !APP_NAME || !API_SMS_ENDPOINT) throw new Error
+// L'envoi SMS générique passe désormais par Keccel (services.keccel.ts,
+// KECCEL_SMS_* dans l'environnement) - API_SMS_ENDPOINT/API_SMS_TOKEN sont
+// obsolètes et retirés d'ici.
+const { APP_NAME, APP_FLEXPAYRETROCOMMISIONNE } = process.env
+if (!APP_FLEXPAYRETROCOMMISIONNE || !APP_NAME) throw new Error
 
 let tempfolder: string = 'as_assets'
 
@@ -60,13 +67,21 @@ export const Services = {
     },
     placecommande: async ({ req, res, next, id_transaction }: { req: Request, res: Response, next: NextFunction, id_transaction: any }) => {
         const { currentuser } = req as any;
-        const { __id, roles, uuid } = currentuser;
-        const { items, type_livraison, payament_phone, currency_payement, shipped_to, retry } = req.body;
+        // Mode invité (voir middleware.accessvalidator.ts - /marketplace/command
+        // et /commandes/commande/add sont désormais publics) : currentuser est
+        // alors absent, jamais undefined.__id - __id reste undefined pour un
+        // invité (createdby NULL sur Commandes, voir plus bas).
+        const __id = currentuser?.__id;
+        const { items, type_livraison, payament_phone, currency_payement, shipped_to, retry, guest_nom, guest_phone, guest_email } = req.body;
         const default_currency = "CDF"
+        const estInvite = !__id
 
         if (!items || !Array.isArray(items) || !type_livraison) return Responder(res, HttpStatusCode.NotAcceptable, "This request must have at least items and can not be empty ! and type_livraison");
         if (type_livraison === 4) {
             if (!shipped_to) return Responder(res, HttpStatusCode.NotAcceptable, "please provide the shipped_to as addresse !")
+        }
+        if (estInvite && (!guest_nom || !guest_phone)) {
+            return Responder(res, HttpStatusCode.NotAcceptable, "Mode invité : guest_nom et guest_phone sont requis pour passer une commande sans compte.")
         }
         try {
             const treated: any[] = []
@@ -75,14 +90,23 @@ export const Services = {
             const nottreated: any[] = []
             const transaction = id_transaction || randomLongNumber({ length: 13 })
             const tr_ = await connect.transaction()
-            const currentUser = await Users.findOne({
-                where: {
-                    id: __id
-                }
-            })
 
-            if (currentUser instanceof Users) {
-                const { phone, email, nom } = currentUser.toJSON() as any;
+            // Client identifié (compte existant, quel que soit son rôle -
+            // agriculteur, banque partenaire, client, etc. - jamais un rôle
+            // imposé ici) OU client invité (coordonnées saisies au checkout).
+            let clientInfo: { phone: string, email?: string, nom: string } | null = null
+            if (!estInvite) {
+                const currentUser = await Users.findOne({ where: { id: __id } })
+                if (currentUser instanceof Users) {
+                    const { phone, email, nom } = currentUser.toJSON() as any;
+                    clientInfo = { phone, email, nom }
+                }
+            } else {
+                clientInfo = { phone: guest_phone, email: guest_email, nom: guest_nom }
+            }
+
+            if (clientInfo) {
+                const { phone, email, nom } = clientInfo;
                 for (let index = 0; index < Array.from(items).length; index++) {
                     const { id_produit, qte } = items[index];
 
@@ -97,7 +121,7 @@ export const Services = {
                             {
                                 model: Produits,
                                 required: true,
-                                attributes: ['id', 'produit', 'image', 'description']
+                                attributes: ['id', 'produit', 'image', 'description', 'qte_min_commande']
                             },
                             {
                                 model: Unites,
@@ -121,11 +145,16 @@ export const Services = {
                     })
 
                     if (has instanceof Hasproducts) {
-                        const { id, qte: asqte, prix_unitaire, currency, __tbl_ecom_produit, __tbl_ecom_unitesmesure, __tbl_ecom_stock, __tbl_ecom_cooperative, TblEcomProduitId } = has.toJSON() as any
-                        if (qte <= asqte) {
+                        // qte_en_ligne (quantité PUBLIÉE, "Mettre en ligne") -
+                        // jamais qte (stock physique total, qui peut dépasser
+                        // ce qui a été choisi pour la vente) - voir
+                        // helper.marketplacepricing.ts.
+                        const { id, qte_en_ligne: asqte, prix_unitaire, currency, __tbl_ecom_produit, __tbl_ecom_unitesmesure, __tbl_ecom_stock, __tbl_ecom_cooperative, TblEcomProduitId } = has.toJSON() as any
+                        const resultat = validerLigneCommande({ qte, qte_disponible: asqte, qte_min_commande: __tbl_ecom_produit?.qte_min_commande })
+                        if (resultat.accepte) {
                             treated.push({ ...has.toJSON(), qte })
                         } else {
-                            nottreated.push({ item: has.toJSON() as any, message: `Commande received but the commanded qte is 'gt' the current store ! STORE:::${asqte} <==> QRY:::${qte}` })
+                            nottreated.push({ item: has.toJSON() as any, message: resultat.motif })
                         }
                     } else {
                         nottreated.push({ item: items[index] as any, message: `Item can not be found !` })
@@ -134,6 +163,11 @@ export const Services = {
 
                 if (treated.length > 0) {
                     const somme: number[] = [0, 0]
+                    // Taux KivuGreen-HewAgri courant (voir helper.commissioncooperative.ts
+                    // calculerCommissionKivugreen) - une seule lecture pour tout le panier,
+                    // snapshoté sur chaque ligne comme taux_commission_applique ci-dessous.
+                    const configRow = await Configs.findOne({ order: [['id', 'DESC']], transaction: tr_ })
+                    const { commission_price } = (configRow?.toJSON() as any) || {}
                     for (let index = 0; index < treated.length; index++) {
                         const { id, qte, prix_unitaire, currency, __tbl_ecom_cooperative, __tbl_ecom_stock, prix_plus_commission, __tbl_ecom_unitesmesure, __tbl_ecom_produit, tva, TblEcomProduitId }: any = treated[index] as any;
                         const { produit, id_unity } = __tbl_ecom_produit
@@ -147,6 +181,21 @@ export const Services = {
                             if (retry && retry === true) {
                                 c_treated.push({ currency: converted_currency, amount: converted_price, qte, unity, produit })
                             } else {
+                                // Commission coopérative : snapshotée À LA VENTE sur le montant brut
+                                // producteur (qte * prix_unitaire, avant commission plateforme/TVA) -
+                                // jamais recalculée après coup même si le taux change ensuite.
+                                const coopRow = await Cooperatives.findOne({ where: { id: id_cooperative }, attributes: ['id', 'taux_commission_vente'], transaction: tr_ })
+                                const { taux_commission_applique, montant_commission_cooperative, montant_net_producteur } = calculerCommissionVente({
+                                    prix_unitaire, qte, taux_commission_vente: (coopRow?.toJSON() as any)?.taux_commission_vente
+                                })
+                                // Ventilation du paiement client -> part KivuGreen-HewAgri / net
+                                // dû à la coopérative (voir model.reversements.ts) - calculée sur
+                                // le prix TOTAL payé par le client pour cette ligne, pas sur le
+                                // montant_brut_producteur ci-dessus (axe différent).
+                                const { taux_commission_kivugreen_applique, montant_commission_kivugreen, montant_net_cooperative } = calculerCommissionKivugreen({
+                                    prix_total: converted_price, commission_price
+                                })
+
                                 const cmmd = await Commandes.create({
                                     id_produit: TblEcomProduitId, //id,
                                     is_pending: 1,
@@ -161,7 +210,16 @@ export const Services = {
                                     state: 0,
                                     transaction,
                                     type_livraison,
-                                    createdby: __id
+                                    createdby: __id,
+                                    // Pas de ligne Users pour une commande invité (createdby NULL) -
+                                    // seul moyen de retrouver son nom au récapitulatif/suivi.
+                                    description: estInvite ? `Invité: ${nom}` : undefined,
+                                    taux_commission_applique,
+                                    montant_commission_cooperative,
+                                    taux_commission_kivugreen_applique,
+                                    montant_commission_kivugreen,
+                                    montant_net_cooperative,
+                                    montant_net_producteur,
                                 }, { transaction: tr_ })
                                 if (cmmd instanceof Commandes) {
                                     // Sortie de stock réelle : le stock agrégé (Hasproducts.qte,
@@ -169,9 +227,18 @@ export const Services = {
                                     // jamais décrémenté lors d'une commande - et les lots FIFO/FEFO
                                     // jamais consommés. Les deux sont désormais appliqués ici, dans
                                     // la même transaction que la commande.
-                                    await Hasproducts.decrement('qte', { by: qte, where: { id }, transaction: tr_ })
+                                    await Hasproducts.decrement(['qte', 'qte_en_ligne'], { by: qte, where: { id }, transaction: tr_ })
                                     await consommerStockLots({ id_produit: TblEcomProduitId, id_cooperative, quantite: qte, transaction: tr_ })
                                     c_treated.push({ currency: converted_currency, amount: converted_price, qte, unity, produit })
+                                    // Une ligne de préparation/transfert PAR (transaction, coopérative) -
+                                    // jamais par ligne Commandes : c'est l'EXPÉDITION de cette coopérative
+                                    // pour cette transaction qui est acceptée/préparée/transférée, voir
+                                    // helper.preparationcommande.ts et model.preparationscommande.ts.
+                                    await PreparationsCommande.findOrCreate({
+                                        where: { transaction, id_cooperative },
+                                        defaults: { transaction, id_cooperative, etape: 'nouvelle', createdby: __id },
+                                        transaction: tr_,
+                                    })
                                 }
                             }
                         }
@@ -287,11 +354,15 @@ export const Services = {
             currency = currency.toUpperCase();
             switch (currency) {
                 case 'USD':
-                    const convertedAmountToCDF = (amount / tauxDeChange).toFixed(3);
+                    // Le montant d'entrée (CDF, devise principale) est converti EN USD
+                    // ici - le message précédent disait l'inverse ("de USD à CDF"),
+                    // simple erreur de libellé, le calcul (diviser par le taux) était
+                    // déjà correct.
+                    const convertedAmountToUSD = (amount / tauxDeChange).toFixed(3);
                     return {
                         code: 200,
-                        message: `Montant converti de USD à CDF avec un taux de ${tauxDeChange}.`,
-                        data: { currency, amount: parseFloat(convertedAmountToCDF) }
+                        message: `Montant converti de CDF à USD avec un taux de ${tauxDeChange}.`,
+                        data: { currency, amount: parseFloat(convertedAmountToUSD) }
                     };
 
                 case 'CDF':
@@ -350,32 +421,14 @@ export const Services = {
         fl.write(`\n--------------------------------------------------------------------`);
         fl.close()
     },
-    onSendSMS: async ({ to, content, is_flash }: { to: string, content: string, is_flash: boolean }): Promise<{ code: number, message: string, data: any }> => {
-        return new Promise(async (resolve, reject) => {
-            try {
-                const payload = {
-                    'phone': completeCodeCountryToPhoneNumber({ phone: to, withoutplus: false }),
-                    'message': content,
-                    'is_flash': (is_flash ? 1 : 0),
-                    'app': APP_NAME
-                };
-                const { data, status, request, config, headers, statusText } = await axios({
-                    method: "POST",
-                    url: API_SMS_ENDPOINT,
-                    data: payload,
-                    headers: {
-                        'Content-Type': 'application/json',
-                        Authorization: `Bearer ${API_SMS_TOKEN}`
-                    }
-                })
-                log("Message was sent to ==> ", payload['phone'], "Content ==> ", payload['message'], "is_flash ==> ", is_flash)
-                if (status === 200 || status === 201) return resolve({ code: status, message: "Message was succefuly sent ", data: data })
-                else return reject({ code: status, message: statusText, data })
-            } catch (error: any) {
-                log(error.toString())
-                return reject({ code: 500, message: "Error on sending message", data: error.toString() })
-            }
-        })
+    // Délègue à Keccel (services.keccel.ts, POST /sms/v2/message.asp) - signature
+    // et contrat (resolve en succès, reject sinon) inchangés pour les ~20 appelants
+    // existants (PIN, identifiants @kivugreen.cd, proches, partenaires/banques).
+    onSendSMS: async ({ to, content, is_flash }: { to: string, content: string, is_flash: boolean }): Promise<{ code: number, message: string, data?: any }> => {
+        const result = await KeccelService.sendSms({ to, message: content })
+        log("Message was sent to ==> ", to, "Content ==> ", content, "is_flash ==> ", is_flash)
+        if (result.code === 200 || result.code === 201) return result
+        throw result
     },
     onSendMailConfirmation: async ({
         cb,
@@ -1936,8 +1989,8 @@ export const Services = {
             return cb(undefined, { code: 500, message: "Error", data: error })
         }
     },
-    addMemberToCoopec: async ({ inputs, transaction, cb }: { inputs: { idmember?: number, idcooperative: number, card: string, expiresIn: string, expiresInUnix: string }, transaction: any, cb: Function }) => {
-        const { idmember, idcooperative, card, expiresIn, expiresInUnix } = inputs;
+    addMemberToCoopec: async ({ inputs, transaction, cb }: { inputs: { idmember?: number, idcooperative: number, card: string, expiresIn: string, expiresInUnix: string, est_principale?: boolean, date_adhesion?: Date, statut?: string }, transaction: any, cb: Function }) => {
+        const { idmember, idcooperative, card, expiresIn, expiresInUnix, est_principale, date_adhesion, statut } = inputs;
         if (!idmember || !idcooperative) return cb(undefined, { code: 401, message: "This request must have at least !", data: { idmember, idcooperative } });
         try {
             if (idmember) {
@@ -1947,7 +2000,14 @@ export const Services = {
                     TblEcomUserId: idmember,
                     carte: card,
                     date_expiration: expiresIn,
-                    date_expiration_unix: expiresInUnix
+                    date_expiration_unix: expiresInUnix,
+                    // Multi-appartenance (voir helper.multiappartenance.ts) : par
+                    // défaut est_principale=true pour préserver le comportement
+                    // historique des appelants qui n'ont encore qu'une seule
+                    // adhésion (register() et addmemebers() cas normal).
+                    est_principale: est_principale ?? true,
+                    date_adhesion: date_adhesion || new Date(),
+                    statut: statut || 'actif',
                 }, {transaction})
                 if (member instanceof Hasmembers) {
                     return cb(undefined, { code: 200, message: "Done", data: member })

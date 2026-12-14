@@ -51,6 +51,40 @@ export const Commandes = connect.define<Commande>('__tbl_ecom_commandes', {
         allowNull: false,
         defaultValue: APP_ESCAPESTRING
     },
+    // Snapshot du taux de commission coopérative appliqué À LA VENTE (voir
+    // Services.placecommande, serives.all.ts) - jamais recalculé après coup.
+    // NULL pour les commandes créées avant l'ajout de ce champ (pas de taux
+    // rétrofabriqué pour l'historique).
+    taux_commission_applique: {
+        type: DataTypes.FLOAT,
+        allowNull: true,
+    },
+    montant_commission_cooperative: {
+        type: DataTypes.FLOAT,
+        allowNull: true,
+    },
+    montant_net_producteur: {
+        type: DataTypes.FLOAT,
+        allowNull: true,
+    },
+    // Ventilation du paiement CLIENT confirmé - voir helper.commissioncooperative.ts
+    // calculerCommissionKivugreen() / Services.placecommande. Axe distinct
+    // de montant_commission_cooperative/montant_net_producteur ci-dessus
+    // (répartition interne coopérative <-> producteur) : ici c'est la part
+    // que KivuGreen-HewAgri retient sur le prix total payé par le client,
+    // et ce qui reste dû à la coopérative (voir model.reversements.ts).
+    taux_commission_kivugreen_applique: {
+        type: DataTypes.FLOAT,
+        allowNull: true,
+    },
+    montant_commission_kivugreen: {
+        type: DataTypes.FLOAT,
+        allowNull: true,
+    },
+    montant_net_cooperative: {
+        type: DataTypes.FLOAT,
+        allowNull: true,
+    },
     createdAt: {
         type: DataTypes.DATE,
         defaultValue: new Date(),
