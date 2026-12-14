@@ -14,7 +14,7 @@ export interface IdentificationCredentials {
   date_naiss?: string;
   email?: string;
   idprovince: number;
-  idterritoire: number,
+  idterritoire: number;
   idvillage: number;
   adresse: string;
 
@@ -654,11 +654,27 @@ export interface RowProduit_ {
   tva: number;
   produit: string;
   image: string;
+  image2?: string | null;
+  image3?: string | null;
   id_unity: number;
   id_category: number;
   id_souscategory: number;
   description: string;
   createdby: number;
+  actif_marketplace?: boolean;
+  actif_production?: boolean;
+  methode_gestion_stock?: "FIFO" | "FEFO";
+  unite_mesure?: string;
+  equivalence_kg?: number;
+  qte_min_commande?: number;
+  caracteristiques?: {
+    variete?: string;
+    origine?: string;
+    qualite?: string;
+    conditionnement?: string;
+    conservation?: string;
+    libres?: { cle: string; valeur: string }[];
+  };
   __tbl_ecom_unitesmesure: TblEcomUnitesmesureProduit_;
   __tbl_ecom_category: TblEcomCategoryProduit_;
   __tbl_ecom_souscategory: TblEcomSouscategoryProduit_;
@@ -1018,6 +1034,9 @@ export interface RowBanques {
   createdAt: string;
   updatedAt: string;
   deletedAt: any;
+  statut?: "en_attente" | "active" | "rejetee" | "inactive";
+  motif_rejet?: string | null;
+  demande_par?: number | null;
   __tbl_ecom_user: TblEcomUserBanques;
 }
 
@@ -1091,6 +1110,8 @@ export interface DataTaux {
   id: number
   taux_change: number
   commission_price: number
+  prix_carte_membre?: number
+  prix_carte_cooperative?: number
 }
 
 export interface ResponseProfile {
@@ -1350,6 +1371,11 @@ export interface ProduitCredentials {
   actif_marketplace?: boolean;
   actif_production?: boolean;
   methode_gestion_stock?: "FIFO" | "FEFO";
+  // Unité de mesure principale de vente + équivalence en kg (ex. 1 sac =
+  // 170 kg) et quantité minimum à commander - voir model.produits.ts.
+  unite_mesure?: string;
+  equivalence_kg?: number;
+  qte_min_commande?: number;
 }
 
 export interface BankCredentials {

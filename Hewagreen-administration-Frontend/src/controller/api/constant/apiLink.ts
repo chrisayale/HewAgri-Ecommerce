@@ -12,7 +12,7 @@ export const auth = {
   getRole: (page: number = 1) => `api/roles/list?page=${page}`,
   getUniteMesure: (page: number = 1) => `api/unities/list?page=${page}`,
   getTypeLivraison: (page: number = 1) =>
-    `api/typeslivraisons/list?page=${page}`,
+    `api/typeslivraison/list?page=${page}`,
   getCooperative: (page: number = 1) => `api/cooperatives/list?page=${page}`,
   getAgriculteur: (page: number = 1) => `api/members/list?page=${page}`,
 
@@ -26,8 +26,15 @@ export const auth = {
   getVillage: (id: string , page: number = 1) => `api/villages/list?page=${page}/${id}`,
   getCredits: (page: number = 1) =>   `api/credits/list?page=${page}`,
   getCreditsbyStatus: (page: number = 1) => `api/credits/bystatus/:status`,
-  
+
   getbanks: (page: number = 1) =>   `api/banks/list?page=${page}`,
+
+  importLocalities: () => `api/localities/import`,
+  importLocalitiesAsync: () => `api/localities/import-async`,
+  getAsyncImportStatus: (jobId: string) => `api/localities/import-status/${jobId}`,
+  getLocalitiesStats: () => `api/localities/status`,
+  downloadLocalitiesTemplate: () => `api/localities/template`,
+  getLocalitiesHierarchy: () => `api/localities/hierarchy`,
   getCommandes: (page: number = 1, limit: number = 100000) => `api/commandes/list?page_size=${page}&page_number=${limit}`,
   getCommandesParTransaction: (page: number = 1, limit: number = 100000) => `api/commandes/list/transactions/byowner?page_size=${page}&page_number=${limit}`,
   getCommandeIdtransaction: (id: number) => `api/commandes/list/bytransaction/${id}`,
@@ -42,6 +49,7 @@ export const auth = {
   getMembresByCoop : (id: number) => `api/members/list/bycooperative/${id}`,
 
   getTaux : (page: number = 1) => `api/configurations/get?page=${page}`,
+  updateTaux : () => `api/configurations/configuration`,
   getPayment: (page: number = 1) => `api/payements/list?page=${page}`,
 
   getDashboard: `api/statistiques/stat/dashboard`
@@ -92,6 +100,7 @@ export const uniteMesure = {
 export const cooperative = {
   addCooperative : `/api/cooperatives/cooperative/add`,
   updateCooperative : (id:number) => `/api/cooperatives/cooperative/${id}`,
+  updateCooperativeLogo : (id:number) => `/api/cooperatives/cooperative/${id}/logo`,
   deleteCooperative : (id: number) => `/api/cooperatives/cooperative/${id}`,
   getDemandes: `/api/cooperatives/list?statut=en_attente`,
   validerCooperative: (id: number) => `/api/cooperatives/cooperative/${id}/valider`,
@@ -132,7 +141,40 @@ export const credits = {
 
 export const banks = {
   addBank : `api/banks/bank/add`,
-  deleteBank : (id: number) => `api/banks/bank/${id}`
+  deleteBank : (id: number) => `api/banks/bank/${id}`,
+  listBanks : (statut?: string) => `api/banks/list${statut ? `?statut=${statut}` : ""}`,
+  rejeterBank : (id: number) => `api/banks/bank/${id}/rejeter`,
+  statutBank : (id: number) => `api/banks/bank/${id}/statut`,
+  creerCompteBank : (id: number) => `api/banks/bank/${id}/creercompte`,
+}
+
+export const partenaires = {
+  listPartenaires : (statut?: string) => `api/partenaires/list${statut ? `?statut=${statut}` : ""}`,
+  addPartenaire : `api/partenaires/partenaire/add`,
+  deletePartenaire : (id: number) => `api/partenaires/partenaire/${id}`,
+  rejeterPartenaire : (id: number) => `api/partenaires/partenaire/${id}/rejeter`,
+  statutPartenaire : (id: number) => `api/partenaires/partenaire/${id}/statut`,
+  validerPartenaire : (id: number) => `api/partenaires/partenaire/${id}/valider`,
+}
+
+export const transporteurs = {
+  listTransporteurs : (statut?: string) => `api/transporteurs/list${statut ? `?statut=${statut}` : ""}`,
+  deleteTransporteur : (id: number) => `api/transporteurs/transporteur/${id}`,
+  rejeterTransporteur : (id: number) => `api/transporteurs/transporteur/${id}/rejeter`,
+  statutTransporteur : (id: number) => `api/transporteurs/transporteur/${id}/statut`,
+  creerCompteTransporteur : (id: number) => `api/transporteurs/transporteur/${id}/creercompte`,
+}
+
+export const preparationscommande = {
+  listAdmin : `api/preparationscommande/admin/list`,
+  valider : (id: number) => `api/preparationscommande/${id}/validerpreparation`,
+  refuser : (id: number) => `api/preparationscommande/${id}/refuserpreparation`,
+}
+
+export const reversements = {
+  recapitulatif : (idcooperative: number) => `api/reversements/cooperative/${idcooperative}/recapitulatif`,
+  manuel : `api/reversements/manuel`,
+  automatique : `api/reversements/automatique`,
 }
 
 export const stocks = {

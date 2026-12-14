@@ -13,7 +13,7 @@ import {
 } from "@/components/ui/sheet";
 import { baseURL } from "@/controller/api/config/baseUrl";
 import { Button } from "@/components/ui/button";
-import { Avatar, Col, Drawer, Input, Form, List, Popconfirm, Row, Select, Space, Table, Tag, Image } from "antd";
+import { Avatar, Col, Divider, Drawer, Input, Form, List, Popconfirm, Row, Select, Space, Table, Tag, Image } from "antd";
 import { EditIcon, ListCollapse, Trash2 } from "lucide-react";
 import { _deleteProduit, _produit } from "@/controller/tanstack/produit/getProduit.service";
 import { ProduitCredentials } from "@/types";
@@ -31,6 +31,105 @@ import { FiPrinter } from "react-icons/fi";
 import { generateProduitPdf } from "@/components/docs/produitpdf";
 import SpinLoader from "@/components/global/lazy/SpinLoader";
 const { Option } = Select;
+
+// Fiche technique déclarative (voir model.produits.ts caracteristiques) -
+// champs fixes + paires clé/valeur libres, max 10 (même limite que le
+// contrôleur backend).
+type Caracteristique = {
+  variete?: string;
+  origine?: string;
+  qualite?: string;
+  conditionnement?: string;
+  conservation?: string;
+  libres: { cle: string; valeur: string }[];
+};
+const CARACTERISTIQUES_VIDE: Caracteristique = {
+  variete: "",
+  origine: "",
+  qualite: "",
+  conditionnement: "",
+  conservation: "",
+  libres: [],
+};
+const serializeCaracteristiques = (c: Caracteristique): string => {
+  const obj: any = {};
+  if (c.variete) obj.variete = c.variete;
+  if (c.origine) obj.origine = c.origine;
+  if (c.qualite) obj.qualite = c.qualite;
+  if (c.conditionnement) obj.conditionnement = c.conditionnement;
+  if (c.conservation) obj.conservation = c.conservation;
+  const libres = c.libres.filter((l) => l.cle.trim() && l.valeur.trim());
+  if (libres.length) obj.libres = libres;
+  return JSON.stringify(obj);
+};
+
+const CaracteristiquesFields = ({
+  value,
+  onChange,
+}: {
+  value: Caracteristique;
+  onChange: (v: Caracteristique) => void;
+}) => {
+  const addLibre = () =>
+    onChange({ ...value, libres: [...value.libres, { cle: "", valeur: "" }] });
+  const updateLibre = (i: number, field: "cle" | "valeur", v: string) => {
+    const libres = [...value.libres];
+    libres[i] = { ...libres[i], [field]: v };
+    onChange({ ...value, libres });
+  };
+  const removeLibre = (i: number) =>
+    onChange({ ...value, libres: value.libres.filter((_, idx) => idx !== i) });
+
+  return (
+    <>
+      <Row gutter={16}>
+        <Col span={12}>
+          <Form.Item label="Variété">
+            <Input placeholder="ex. Arabica" value={value.variete} onChange={(e) => onChange({ ...value, variete: e.target.value })} />
+          </Form.Item>
+        </Col>
+        <Col span={12}>
+          <Form.Item label="Origine / Zone">
+            <Input placeholder="ex. Kivu" value={value.origine} onChange={(e) => onChange({ ...value, origine: e.target.value })} />
+          </Form.Item>
+        </Col>
+      </Row>
+      <Row gutter={16}>
+        <Col span={8}>
+          <Form.Item label="Qualité / Grade">
+            <Input placeholder="ex. Grade A" value={value.qualite} onChange={(e) => onChange({ ...value, qualite: e.target.value })} />
+          </Form.Item>
+        </Col>
+        <Col span={8}>
+          <Form.Item label="Conditionnement">
+            <Input placeholder="ex. Sac jute 50kg" value={value.conditionnement} onChange={(e) => onChange({ ...value, conditionnement: e.target.value })} />
+          </Form.Item>
+        </Col>
+        <Col span={8}>
+          <Form.Item label="Conservation">
+            <Input placeholder="ex. Lieu sec et ventilé" value={value.conservation} onChange={(e) => onChange({ ...value, conservation: e.target.value })} />
+          </Form.Item>
+        </Col>
+      </Row>
+      <Row gutter={16}>
+        <Col span={24}>
+          <Form.Item label="Caractéristiques personnalisées">
+            {value.libres.map((l, i) => (
+              <Space key={i} style={{ display: "flex", marginBottom: 8 }}>
+                <Input placeholder="Nom (ex. Humidité)" value={l.cle} onChange={(e) => updateLibre(i, "cle", e.target.value)} />
+                <Input placeholder="Valeur (ex. 12%)" value={l.valeur} onChange={(e) => updateLibre(i, "valeur", e.target.value)} />
+                <Tag color="volcano" className="p-2 cursor-pointer" onClick={() => removeLibre(i)}>Retirer</Tag>
+              </Space>
+            ))}
+            {value.libres.length < 10 && (
+              <Button onClick={addLibre}>+ Ajouter une caractéristique</Button>
+            )}
+          </Form.Item>
+        </Col>
+      </Row>
+    </>
+  );
+};
 
 const Home = () => {
   const { token, isSuperAdmin } = useAuth();
@@ -92,12 +191,31 @@ const Home = () => {
     tva: "",
     actif_marketplace: true,
     actif_production: true,
-    methode_gestion_stock: "FIFO"
+    methode_gestion_stock: "FIFO",
+    unite_mesure: "kg",
+    equivalence_kg: 1,
+    qte_min_commande: 1,
   })
+  // Jusqu'à 3 images par produit : image (principale, obligatoire,
+  // credentials/saveFile existants) + 2 images additionnelles facultatives.
+  const [saveFile2, setSaveFile2] = useState<any>('')
+  const [saveFile3, setSaveFile3] = useState<any>('')
+  const [imageDefault2, setImageDefault2] = useState('')
+  const [imageDefault3, setImageDefault3] = useState('')
+  const [caracteristiques, setCaracteristiques] = useState<Caracteristique>(CARACTERISTIQUES_VIDE)
+  const [filtreCategorie, setFiltreCategorie] = useState<number | undefined>(undefined)
   // Modifier (voir handleUpdate) - formulaire séparé de credentials.
   const [methodeGestionStockModif, setMethodeGestionStockModif] = useState<"FIFO" | "FEFO">("FIFO");
   const [actifMarketplaceModif, setActifMarketplaceModif] = useState(true);
   const [actifProductionModif, setActifProductionModif] = useState(true);
+  const [uniteMesureModif, setUniteMesureModif] = useState("kg");
+  const [equivalenceKgModif, setEquivalenceKgModif] = useState(1);
+  const [qteMinCommandeModif, setQteMinCommandeModif] = useState(1);
+  const [saveFile2Modif, setSaveFile2Modif] = useState<any>('')
+  const [saveFile3Modif, setSaveFile3Modif] = useState<any>('')
+  const [imageDefault2Modif, setImageDefault2Modif] = useState('')
+  const [imageDefault3Modif, setImageDefault3Modif] = useState('')
+  const [caracteristiquesModif, setCaracteristiquesModif] = useState<Caracteristique>(CARACTERISTIQUES_VIDE)
 
   const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const { name, value } = e.target;
@@ -118,6 +236,8 @@ const Home = () => {
 
     formData.append('produit', credentials?.produit);
     formData.append('image', saveFile);
+    if (saveFile2) formData.append('image2', saveFile2);
+    if (saveFile3) formData.append('image3', saveFile3);
     formData.append('description', credentials?.description);
     formData.append('id_unity', credentials?.id_unity);
     formData.append('id_category', credentials?.id_category.toString() || '');
@@ -125,6 +245,10 @@ const Home = () => {
     formData.append('actif_marketplace', credentials?.actif_marketplace === false ? 'false' : 'true');
     formData.append('actif_production', credentials?.actif_production === false ? 'false' : 'true');
     formData.append('methode_gestion_stock', credentials?.methode_gestion_stock || 'FIFO');
+    formData.append('unite_mesure', credentials?.unite_mesure || 'kg');
+    formData.append('equivalence_kg', String(credentials?.equivalence_kg || 1));
+    formData.append('qte_min_commande', String(credentials?.qte_min_commande || 1));
+    formData.append('caracteristiques', serializeCaracteristiques(caracteristiques));
 
     setLoading(true);
 
@@ -163,8 +287,16 @@ const Home = () => {
             tva: "",
             actif_marketplace: true,
             actif_production: true,
-            methode_gestion_stock: "FIFO"
+            methode_gestion_stock: "FIFO",
+            unite_mesure: "kg",
+            equivalence_kg: 1,
+            qte_min_commande: 1,
           });
+          setSaveFile2('');
+          setSaveFile3('');
+          setImageDefault2('');
+          setImageDefault3('');
+          setCaracteristiques(CARACTERISTIQUES_VIDE);
           refetch();
         } else {
           setLoading(false)
@@ -198,22 +330,28 @@ const Home = () => {
   };
 
   const handleUpdate = async () => {
-    // JSON, pas multipart : controller.produits.ts update() ne lit que
-    // req.body (jamais req.files) et cette route n'a pas de middleware
-    // multer - envoyer du FormData/multipart ici laissait req.body vide
-    // côté backend (bloqué en 406 "body should not be empty"), donc
-    // "Modifier" ne fonctionnait jamais. Remplacer l'image à l'édition
-    // reste non supporté (le backend ne traite pas req.files sur update()).
-    const payload = {
-      produit: produit1,
-      description,
-      id_unity: unitemesue,
-      id_category: categ || undefined,
-      id_souscategory: credentials?.id_souscategory || undefined,
-      actif_marketplace: actifMarketplaceModif,
-      actif_production: actifProductionModif,
-      methode_gestion_stock: methodeGestionStockModif,
-    };
+    // multipart : controller.produits.ts update() accepte désormais
+    // fileUploadMiddlewares.product (voir routes.produits.ts) - permet de
+    // remplacer image/image2/image3 à l'édition. Les champs non-fichier
+    // restent lisibles côté backend (express-fileupload les parse dans
+    // req.body comme des chaînes, normalisées par toBool/parseFloat/parseInt
+    // côté contrôleur, exactement comme pour add()).
+    const formData = new FormData();
+    formData.append('produit', produit1);
+    formData.append('description', description);
+    formData.append('id_unity', unitemesue);
+    formData.append('id_category', String(categ || ''));
+    formData.append('id_souscategory', String(credentials?.id_souscategory || ''));
+    formData.append('actif_marketplace', actifMarketplaceModif ? 'true' : 'false');
+    formData.append('actif_production', actifProductionModif ? 'true' : 'false');
+    formData.append('methode_gestion_stock', methodeGestionStockModif);
+    formData.append('unite_mesure', uniteMesureModif || 'kg');
+    formData.append('equivalence_kg', String(equivalenceKgModif || 1));
+    formData.append('qte_min_commande', String(qteMinCommandeModif || 1));
+    formData.append('caracteristiques', serializeCaracteristiques(caracteristiquesModif));
+    if (saveFile && typeof saveFile !== 'string') formData.append('image', saveFile);
+    if (saveFile2Modif) formData.append('image2', saveFile2Modif);
+    if (saveFile3Modif) formData.append('image3', saveFile3Modif);
 
     setLoading(true);
 
@@ -225,11 +363,11 @@ const Home = () => {
       try {
         const response = await axios.put(
           baseURL + `${produit?.updateProduit(idProd)}`,
-          payload,
+          formData,
           {
             headers: {
 
-              "Content-Type": "application/json",
+              "Content-Type": "multipart/form-data",
               'x-ecommerce-kgreen-api': 'Bearer ' + token,
 
             },
@@ -251,6 +389,11 @@ const Home = () => {
             id_souscategory: 0,
             tva: ""
           });
+          setSaveFile2Modif('');
+          setSaveFile3Modif('');
+          setImageDefault2Modif('');
+          setImageDefault3Modif('');
+          refetch();
         } else {
           setLoading(false)
           toast({
@@ -286,6 +429,39 @@ const Home = () => {
       useid: prodId,
       token: token!,
     });
+  };
+
+  // Actions rapides (liste) - "mettre en ligne/hors ligne" = visibilité
+  // marketplace, "activer/désactiver" = disponibilité pour l'enregistrement
+  // de production (POS) ; mêmes champs/validation que le formulaire complet
+  // (voir controller.produits.ts update()), juste en JSON, sans passer par
+  // le drawer "Modifier".
+  const handleToggleActifMarketplace = async (item: any) => {
+    try {
+      await axios.put(
+        baseURL + `${produit?.updateProduit(item.id)}`,
+        { actif_marketplace: !item.actif_marketplace },
+        { headers: { "Content-Type": "application/json", 'x-ecommerce-kgreen-api': 'Bearer ' + token } }
+      );
+      toast({ description: item.actif_marketplace ? "Produit retiré de la ligne" : "Produit mis en ligne" });
+      refetch();
+    } catch (error) {
+      toast({ description: "Erreur lors du changement de visibilité marketplace" });
+    }
+  };
+
+  const handleToggleActifProduction = async (item: any) => {
+    try {
+      await axios.put(
+        baseURL + `${produit?.updateProduit(item.id)}`,
+        { actif_production: !item.actif_production },
+        { headers: { "Content-Type": "application/json", 'x-ecommerce-kgreen-api': 'Bearer ' + token } }
+      );
+      toast({ description: item.actif_production ? "Produit désactivé" : "Produit activé" });
+      refetch();
+    } catch (error) {
+      toast({ description: "Erreur lors du changement d'activation" });
+    }
   };
 
   const [selectedCategId, setSelectedCategId] = useState<
@@ -328,9 +504,11 @@ const Home = () => {
   const [searchedText, setSearchedText] = useState<string>("");
   const filteredData = dataProduit?.data?.rows?.filter(
     (item: any): boolean => {
-      return Object.keys(item).some((key: string) =>
+      const matchesText = Object.keys(item).some((key: string) =>
         item[key]?.toString().toLowerCase().includes(searchedText.toLowerCase())
       );
+      const matchesCategorie = !filtreCategorie || item.id_category === filtreCategorie;
+      return matchesText && matchesCategorie;
     }
   );
 
@@ -338,6 +516,28 @@ const Home = () => {
     const file = event.target.files[0];
     setImageDefault(URL.createObjectURL(file));
     setSaveFile(event.target.files[0]);
+  };
+  // Galerie (jusqu'à 3 images, voir model.produits.ts image/image2/image3) -
+  // image2/image3 sont facultatives, pour l'ajout et pour la modification.
+  const handleImage2Upload = (event: any) => {
+    const file = event.target.files[0];
+    setImageDefault2(URL.createObjectURL(file));
+    setSaveFile2(file);
+  };
+  const handleImage3Upload = (event: any) => {
+    const file = event.target.files[0];
+    setImageDefault3(URL.createObjectURL(file));
+    setSaveFile3(file);
+  };
+  const handleImage2ModifUpload = (event: any) => {
+    const file = event.target.files[0];
+    setImageDefault2Modif(URL.createObjectURL(file));
+    setSaveFile2Modif(file);
+  };
+  const handleImage3ModifUpload = (event: any) => {
+    const file = event.target.files[0];
+    setImageDefault3Modif(URL.createObjectURL(file));
+    setSaveFile3Modif(file);
   };
   const [formProduit] = useForm<ProduitCredentials>()
   const showElement = (element: any) => {
@@ -356,6 +556,21 @@ const Home = () => {
     setMethodeGestionStockModif(element.methode_gestion_stock === "FEFO" ? "FEFO" : "FIFO");
     setActifMarketplaceModif(element.actif_marketplace !== false);
     setActifProductionModif(element.actif_production !== false);
+    setUniteMesureModif(element.unite_mesure || "kg");
+    setEquivalenceKgModif(element.equivalence_kg || 1);
+    setQteMinCommandeModif(element.qte_min_commande || 1);
+    setSaveFile2Modif('');
+    setSaveFile3Modif('');
+    setImageDefault2Modif(element.image2 ? baseURL + '/' + element.image2 : '');
+    setImageDefault3Modif(element.image3 ? baseURL + '/' + element.image3 : '');
+    setCaracteristiquesModif({
+      variete: element.caracteristiques?.variete || "",
+      origine: element.caracteristiques?.origine || "",
+      qualite: element.caracteristiques?.qualite || "",
+      conditionnement: element.caracteristiques?.conditionnement || "",
+      conservation: element.caracteristiques?.conservation || "",
+      libres: element.caracteristiques?.libres || [],
+    });
     formProduit.setFieldsValue(element);
   }
 
@@ -372,6 +587,17 @@ const Home = () => {
               onSearch={(v) => setSearchedText(v)}
               onChange={(e) => setSearchedText(e.target.value)}
             />
+            <Select
+              placeholder="Filtrer par catégorie"
+              allowClear
+              style={{ width: 200 }}
+              value={filtreCategorie}
+              onChange={(v) => setFiltreCategorie(v)}
+            >
+              {dataCategProduit?.data?.rows?.map((item, i) => (
+                <Option key={i} value={item.id}>{item.category}</Option>
+              ))}
+            </Select>
             {/* Catalogue de référence réservé au super_admin - les
                 coopératives sélectionnent parmi les produits existants,
                 elles n'en créent jamais (voir routes.produits.ts). */}
@@ -405,6 +631,7 @@ const Home = () => {
             }
           >
             <Form layout="vertical" hideRequiredMark >
+              <Divider orientation="left" plain>Informations générales</Divider>
               <Row gutter={16}>
                 <Col span={12}>
                   <Form.Item
@@ -559,11 +786,12 @@ const Home = () => {
 
               </Row>
 
+              <Divider orientation="left" plain>Images (maximum 3)</Divider>
               <Row gutter={16}>
-                <Col span={12}>
+                <Col span={8}>
                   <Form.Item
                     name="image"
-                    label="Image Produit"
+                    label="Image Produit (principale)"
                     rules={[
                       {
                         required: true,
@@ -575,7 +803,7 @@ const Home = () => {
                       <Image
                         className='form-control'
                         src={image_default || image_default_name}
-                        style={{ width: 150 }}
+                        style={{ width: 120 }}
                         alt=""
                       />
                       <br />
@@ -586,9 +814,72 @@ const Home = () => {
                     </div>
                   </Form.Item>
                 </Col>
-
+                <Col span={8}>
+                  <Form.Item label="Image 2 (facultative)">
+                    <div className="col" style={{ marginTop: 15 }}>
+                      {imageDefault2 && <><Image className='form-control' src={imageDefault2} style={{ width: 120 }} alt="" /><br /></>}
+                      <label className={'badge bg-primary'} style={{ color: 'white' }}>
+                        Attacher Image
+                        <input type='file' style={{ display: 'none' }} onChange={handleImage2Upload} />
+                      </label>
+                    </div>
+                  </Form.Item>
+                </Col>
+                <Col span={8}>
+                  <Form.Item label="Image 3 (facultative)">
+                    <div className="col" style={{ marginTop: 15 }}>
+                      {imageDefault3 && <><Image className='form-control' src={imageDefault3} style={{ width: 120 }} alt="" /><br /></>}
+                      <label className={'badge bg-primary'} style={{ color: 'white' }}>
+                        Attacher Image
+                        <input type='file' style={{ display: 'none' }} onChange={handleImage3Upload} />
+                      </label>
+                    </div>
+                  </Form.Item>
+                </Col>
               </Row>
 
+              <Divider orientation="left" plain>Logistique & vente</Divider>
+              <Row gutter={16}>
+                <Col span={8}>
+                  <Form.Item label="Unité de mesure principale (vente)">
+                    <Input
+                      style={{ width: "100%" }}
+                      placeholder="ex. sac, kg, caisse, bidon, tonne"
+                      value={credentials.unite_mesure}
+                      onChange={(e) => setCredentials((p) => ({ ...p, unite_mesure: e.target.value }))}
+                    />
+                  </Form.Item>
+                </Col>
+                <Col span={8}>
+                  <Form.Item label="Équivalence en kg">
+                    <Input
+                      type="number"
+                      min={0.01}
+                      step="0.01"
+                      style={{ width: "100%" }}
+                      value={credentials.equivalence_kg}
+                      onChange={(e) => setCredentials((p) => ({ ...p, equivalence_kg: parseFloat(e.target.value) || 0 }))}
+                    />
+                    <small style={{ color: '#888' }}>
+                      1 {credentials.unite_mesure || 'unité'} = {credentials.equivalence_kg || 0} kg
+                    </small>
+                  </Form.Item>
+                </Col>
+                <Col span={8}>
+                  <Form.Item label="Quantité minimum à commander">
+                    <Input
+                      type="number"
+                      min={1}
+                      step="1"
+                      style={{ width: "100%" }}
+                      value={credentials.qte_min_commande}
+                      onChange={(e) => setCredentials((p) => ({ ...p, qte_min_commande: parseInt(e.target.value) || 1 }))}
+                    />
+                  </Form.Item>
+                </Col>
+              </Row>
+
+              <Divider orientation="left" plain>Visibilité & méthode de stock</Divider>
               <Row gutter={16}>
                 <Col span={8}>
                   <Form.Item label="Visible sur le marketplace (vente)">
@@ -627,6 +918,9 @@ const Home = () => {
                   </Form.Item>
                 </Col>
               </Row>
+
+              <Divider orientation="left" plain>Caractéristiques</Divider>
+              <CaracteristiquesFields value={caracteristiques} onChange={setCaracteristiques} />
 
             </Form>
           </Drawer>
@@ -713,6 +1007,16 @@ const Home = () => {
                         </>
                       ),
                     },
+                    {
+                      title: "Méthode",
+                      key: "methode_gestion_stock",
+                      align: "center" as const,
+                      render: (_, item: any) => (
+                        <Tag color={item.methode_gestion_stock === "FEFO" ? "orange" : "purple"}>
+                          {item.methode_gestion_stock || "FIFO"}
+                        </Tag>
+                      ),
+                    },
 
                     //  {
                     //    title: "Date de création",
@@ -723,10 +1027,38 @@ const Home = () => {
                     //      <a>{frenchFormattedDate(item?.createdAt)}</a>
                     //    ),
                     //  },
-                    // Modifier/Supprimer réservés au super_admin (superAdminOnly
-                    // côté backend sur ces deux routes).
+                    // Actions réservées au super_admin (superAdminOnly côté
+                    // backend sur ces routes).
                     ...(isSuperAdmin
                       ? [{
+                        title: "En ligne",
+                        key: "actif_marketplace",
+                        align: "center" as const,
+                        render: (_: any, item: any) => (
+                          <Tag
+                            onClick={() => handleToggleActifMarketplace(item)}
+                            color={item.actif_marketplace !== false ? "green" : "default"}
+                            className="p-2 cursor-pointer"
+                          >
+                            {item.actif_marketplace !== false ? "En ligne" : "Hors ligne"}
+                          </Tag>
+                        ),
+                      },
+                      {
+                        title: "Statut",
+                        key: "actif_production",
+                        align: "center" as const,
+                        render: (_: any, item: any) => (
+                          <Tag
+                            onClick={() => handleToggleActifProduction(item)}
+                            color={item.actif_production !== false ? "blue" : "default"}
+                            className="p-2 cursor-pointer"
+                          >
+                            {item.actif_production !== false ? "Actif" : "Inactif"}
+                          </Tag>
+                        ),
+                      },
+                      {
                         title: "Modifier",
                         key: "update",
                         dataIndex: "update",
@@ -841,6 +1173,28 @@ const Home = () => {
                                                 {item?.tva}
                                               </dd>
                                             </div>
+                                            {item?.caracteristiques && (
+                                              <>
+                                                {[
+                                                  ["Variété", item.caracteristiques.variete],
+                                                  ["Origine / Zone", item.caracteristiques.origine],
+                                                  ["Qualité / Grade", item.caracteristiques.qualite],
+                                                  ["Conditionnement", item.caracteristiques.conditionnement],
+                                                  ["Conservation", item.caracteristiques.conservation],
+                                                ].filter(([, v]) => v).map(([label, v]) => (
+                                                  <div key={label} className="py-3 sm:py-2 sm:grid sm:grid-cols-3 sm:gap-4 ">
+                                                    <dt className="text-sm font-medium text-gray-500">{label}</dt>
+                                                    <dd className="mt-1 text-sm text-gray-900 sm:mt-0 sm:col-span-2">{v}</dd>
+                                                  </div>
+                                                ))}
+                                                {(item.caracteristiques.libres || []).map((l: any) => (
+                                                  <div key={l.cle} className="py-3 sm:py-2 sm:grid sm:grid-cols-3 sm:gap-4 ">
+                                                    <dt className="text-sm font-medium text-gray-500">{l.cle}</dt>
+                                                    <dd className="mt-1 text-sm text-gray-900 sm:mt-0 sm:col-span-2">{l.valeur}</dd>
+                                                  </div>
+                                                ))}
+                                              </>
+                                            )}
 
                                           </dl>
                                         </div>
@@ -901,6 +1255,7 @@ const Home = () => {
           tva: tvap
         }}
       >
+        <Divider orientation="left" plain>Informations générales</Divider>
         <Row gutter={16}>
           <Col span={12}>
             <Form.Item
@@ -1057,11 +1412,12 @@ const Home = () => {
 
         </Row>
 
+        <Divider orientation="left" plain>Images (maximum 3)</Divider>
         <Row gutter={16}>
-          <Col span={12}>
+          <Col span={8}>
             <Form.Item
               name="image"
-              label="Image Produit"
+              label="Image Produit (principale)"
               rules={[
                 {
                   required: true,
@@ -1073,7 +1429,7 @@ const Home = () => {
                 <Image
                   className='form-control'
                   src={image_default || image_default_name}
-                  style={{ width: 150 }}
+                  style={{ width: 120 }}
                   alt=""
                 />
                 <br />
@@ -1084,9 +1440,72 @@ const Home = () => {
               </div>
             </Form.Item>
           </Col>
-
+          <Col span={8}>
+            <Form.Item label="Image 2 (facultative)">
+              <div className="col" style={{ marginTop: 15 }}>
+                {imageDefault2Modif && <><Image className='form-control' src={imageDefault2Modif} style={{ width: 120 }} alt="" /><br /></>}
+                <label className={'badge bg-primary'} style={{ color: 'white' }}>
+                  Attacher Image
+                  <input type='file' style={{ display: 'none' }} onChange={handleImage2ModifUpload} />
+                </label>
+              </div>
+            </Form.Item>
+          </Col>
+          <Col span={8}>
+            <Form.Item label="Image 3 (facultative)">
+              <div className="col" style={{ marginTop: 15 }}>
+                {imageDefault3Modif && <><Image className='form-control' src={imageDefault3Modif} style={{ width: 120 }} alt="" /><br /></>}
+                <label className={'badge bg-primary'} style={{ color: 'white' }}>
+                  Attacher Image
+                  <input type='file' style={{ display: 'none' }} onChange={handleImage3ModifUpload} />
+                </label>
+              </div>
+            </Form.Item>
+          </Col>
         </Row>
 
+        <Divider orientation="left" plain>Logistique & vente</Divider>
+        <Row gutter={16}>
+          <Col span={8}>
+            <Form.Item label="Unité de mesure principale (vente)">
+              <Input
+                style={{ width: "100%" }}
+                placeholder="ex. sac, kg, caisse, bidon, tonne"
+                value={uniteMesureModif}
+                onChange={(e) => setUniteMesureModif(e.target.value)}
+              />
+            </Form.Item>
+          </Col>
+          <Col span={8}>
+            <Form.Item label="Équivalence en kg">
+              <Input
+                type="number"
+                min={0.01}
+                step="0.01"
+                style={{ width: "100%" }}
+                value={equivalenceKgModif}
+                onChange={(e) => setEquivalenceKgModif(parseFloat(e.target.value) || 0)}
+              />
+              <small style={{ color: '#888' }}>
+                1 {uniteMesureModif || 'unité'} = {equivalenceKgModif || 0} kg
+              </small>
+            </Form.Item>
+          </Col>
+          <Col span={8}>
+            <Form.Item label="Quantité minimum à commander">
+              <Input
+                type="number"
+                min={1}
+                step="1"
+                style={{ width: "100%" }}
+                value={qteMinCommandeModif}
+                onChange={(e) => setQteMinCommandeModif(parseInt(e.target.value) || 1)}
+              />
+            </Form.Item>
+          </Col>
+        </Row>
+
+        <Divider orientation="left" plain>Visibilité & méthode de stock</Divider>
         <Row gutter={16}>
           <Col span={8}>
             <Form.Item label="Visible sur le marketplace (vente)">
@@ -1125,6 +1544,9 @@ const Home = () => {
             </Form.Item>
           </Col>
         </Row>
+
+        <Divider orientation="left" plain>Caractéristiques</Divider>
+        <CaracteristiquesFields value={caracteristiquesModif} onChange={setCaracteristiquesModif} />
 
       </Form>
     </Drawer>

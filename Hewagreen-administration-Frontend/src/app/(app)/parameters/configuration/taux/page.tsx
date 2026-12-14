@@ -1,6 +1,7 @@
 "use client";
 import useAuth from '@/controller/hooks/useAuth';
 import { _taux } from '@/controller/tanstack/taux/getTaux.service';
+import useUpdateTaux from '@/controller/tanstack/taux/useUpdateTaux';
 import React from 'react'
 import { useQuery } from 'react-query';
 import {
@@ -12,16 +13,18 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog";
 import LayoutCompWithTable from '@/view/model/LayoutCompWithTable';
-import { List, Table, Tag } from 'antd';
-import { EditIcon } from 'lucide-react';
+import { Table } from 'antd';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import SpinLoader from '@/components/global/lazy/SpinLoader';
+import Loader from '@/components/global/loader/Loader';
 
+// Devise : plateforme limitée à CDF (principale) et USD (secondaire) - voir
+// helper.cartemembre.ts côté backend, jamais une 3e devise.
 const HomeTaux = () => {
 
   const { token } = useAuth();
-  const { data: dataTaux, isLoading: dataTauxLoad ,refetch} = useQuery(
+  const { data: dataTaux, isLoading: dataTauxLoad } = useQuery(
     "auth-taux",
     () => _taux(token!),
     {
@@ -31,59 +34,113 @@ const HomeTaux = () => {
   );
   const dataSource = dataTaux?.data ? [dataTaux.data] : undefined;
 
+  const { mutate: updateTaux, isLoading: isSaving } = useUpdateTaux();
+
+  const [tauxChange, setTauxChange] = React.useState("");
+  const [commissionPrice, setCommissionPrice] = React.useState("");
+  const [prixCarteMembre, setPrixCarteMembre] = React.useState("");
+  const [prixCarteCooperative, setPrixCarteCooperative] = React.useState("");
+
+  React.useEffect(() => {
+    if (dataTaux?.data) {
+      setTauxChange(String(dataTaux.data.taux_change ?? ""));
+      setCommissionPrice(String(dataTaux.data.commission_price ?? ""));
+      setPrixCarteMembre(String(dataTaux.data.prix_carte_membre ?? ""));
+      setPrixCarteCooperative(String(dataTaux.data.prix_carte_cooperative ?? ""));
+    }
+  }, [dataTaux]);
+
+  const handleSubmit = () => {
+    if (!token || !tauxChange || !commissionPrice) return;
+    updateTaux({
+      credentials: {
+        taux_change: parseFloat(tauxChange),
+        commission_price: parseFloat(commissionPrice),
+        prix_carte_membre: prixCarteMembre ? parseFloat(prixCarteMembre) : undefined,
+        prix_carte_cooperative: prixCarteCooperative ? parseFloat(prixCarteCooperative) : undefined,
+      },
+      token,
+    });
+  };
 
   return (
     <div>
       <LayoutCompWithTable
-        title="Liste des rôles"
+        title="Taux de change & commissions (CDF / USD)"
         btn={
           <>
             <Dialog>
               <DialogTrigger>
-                <Button>Configurer Taux</Button>
+                <Button>Configurer</Button>
               </DialogTrigger>
               <DialogContent>
                 <DialogHeader>
-                  <DialogTitle>Configurer Taux</DialogTitle>
+                  <DialogTitle>Configuration plateforme</DialogTitle>
                   <DialogDescription>
-                    <div className="w-full py-2 px-2 flex flex-col gap-8">
-                      <div className="border-t border-gray-200  py-5 sm:p-0">
-                        <dl className="">
-                          <div className="w-[100%] mt-2">
-                            <div className="py-3 sm:py-1 sm:grid sm:grid-rows-1 sm:gap-1 ">
-                              <dt className="text-sm font-medium text-gray-500">
-                                Designation
-                              </dt>
-                              <dd className="mt-1 text-sm text-gray-900 sm:mt-0 sm:col-span-2">
-                                <Input
-                                  type="text"
-                                  name="role"
-                                  id="role"
-                                  placeholder="Designation role"
-                                />
-                              </dd>
-                            </div>
-                          </div>
-
-                          <div className="w-[100%] mt-5">
-                            <div className="py-3 sm:py-1 sm:gap-1 ">
-                              <dd className="mt-1 text-sm text-gray-900 sm:mt-0 sm:col-span-2">
-                                {/* <Button
-                                  //   type="submit"
-                                  className="w-[100%]"
-                                  onClick={() => handleSubmit()}
-                                >
-                                  {loadAddrole ? (
-                                    <Loader />
-                                  ) : (
-                                    " Enregistrer"
-                                  )} 
-                                </Button> */}
-                              </dd>
-                            </div>
-                          </div>
-                        </dl>
+                    <div className="w-full py-2 px-2 flex flex-col gap-5">
+                      <div>
+                        <dt className="text-sm font-medium text-gray-500">
+                          Taux de change (1 USD en CDF)
+                        </dt>
+                        <dd className="mt-1">
+                          <Input
+                            type="number"
+                            value={tauxChange}
+                            onChange={(e) => setTauxChange(e.target.value)}
+                            placeholder="ex: 2800"
+                          />
+                        </dd>
                       </div>
+
+                      <div>
+                        <dt className="text-sm font-medium text-gray-500">
+                          Commission KivuGreen-HewAgri (%)
+                        </dt>
+                        <dd className="mt-1">
+                          <Input
+                            type="number"
+                            value={commissionPrice}
+                            onChange={(e) => setCommissionPrice(e.target.value)}
+                            placeholder="ex: 2.5"
+                          />
+                        </dd>
+                      </div>
+
+                      <div>
+                        <dt className="text-sm font-medium text-gray-500">
+                          Prix de la carte membre (CDF)
+                        </dt>
+                        <dd className="mt-1">
+                          <Input
+                            type="number"
+                            value={prixCarteMembre}
+                            onChange={(e) => setPrixCarteMembre(e.target.value)}
+                            placeholder="ex: 5000"
+                          />
+                        </dd>
+                      </div>
+
+                      <div>
+                        <dt className="text-sm font-medium text-gray-500">
+                          Prix de la carte coopérative (CDF)
+                        </dt>
+                        <dd className="mt-1">
+                          <Input
+                            type="number"
+                            value={prixCarteCooperative}
+                            onChange={(e) => setPrixCarteCooperative(e.target.value)}
+                            placeholder="ex: 15000"
+                          />
+                        </dd>
+                      </div>
+
+                      <Button
+                        className="w-full"
+                        disabled={isSaving || !tauxChange || !commissionPrice}
+                        onClick={handleSubmit}
+                      >
+                        {isSaving ? <Loader /> : "Enregistrer"}
+                      </Button>
                     </div>
                   </DialogDescription>
                 </DialogHeader>
@@ -93,72 +150,50 @@ const HomeTaux = () => {
         }
         content={
           <>
-            {
-              dataTauxLoad ? (
-                <SpinLoader />
-              ) : (
-                <>
-                  <Table
-                    dataSource={dataSource}
-                    loading={dataTauxLoad}
-                    rowKey="id"
-                    className=" h-[70vh] overflow-auto"
-                    columns={[
-                      {
-                        title: "N°",
-                        dataIndex: "index",
-                        key: "index",
-                        render: (_, __, index) => index + 1,
-                        width: "3rem",
-                      },
-                      {
-                        title: "Taux d'echange",
-                        dataIndex: "taux",
-                        key: "taux",
-                        render: (_, item) => (
-                          <>
-                            <List.Item.Meta
-                              className=" flex items-center gap-4"
-                              // avatar={<Avatar src={`${baseURL}/${item?.avatar}`} />}
-                              title={<strong>{`${item?.taux_change}`}</strong>}
-                            // description={item?.description}
-                            />
-                          </>
-                        ),
-                      },
-
-
-
-                      {
-                        title: "Commission",
-                        dataIndex: "comm",
-                        key: "comm",
-
-                        render: (_, item) => (
-                          <a>{item?.commission_price}</a>
-                        ),
-                      },
-                      // {
-                      //   title: "Modifier",
-                      //   key: "update",
-                      //   dataIndex: "update",
-                      //   align: "center",
-                      //   render: (_,) => (
-                      //     <>
-                      //       <Tag color="green" className=" p-2">
-                      //         <EditIcon size={16} />
-                      //       </Tag>
-                      //     </>
-                      //   ),
-                      // },
-
-                    ]}
-                  />
-                </>
-              )
-            }
+            {dataTauxLoad ? (
+              <SpinLoader />
+            ) : (
+              <Table
+                dataSource={dataSource}
+                loading={dataTauxLoad}
+                rowKey="id"
+                className=" h-[70vh] overflow-auto"
+                columns={[
+                  {
+                    title: "N°",
+                    dataIndex: "index",
+                    key: "index",
+                    render: (_, __, index) => index + 1,
+                    width: "3rem",
+                  },
+                  {
+                    title: "Taux d'echange (1 USD en CDF)",
+                    dataIndex: "taux_change",
+                    key: "taux_change",
+                    render: (_, item) => <strong>{item?.taux_change}</strong>,
+                  },
+                  {
+                    title: "Commission KivuGreen-HewAgri (%)",
+                    dataIndex: "commission_price",
+                    key: "commission_price",
+                    render: (_, item) => <a>{item?.commission_price}</a>,
+                  },
+                  {
+                    title: "Prix carte membre (CDF)",
+                    dataIndex: "prix_carte_membre",
+                    key: "prix_carte_membre",
+                    render: (_, item) => <a>{item?.prix_carte_membre ?? "—"}</a>,
+                  },
+                  {
+                    title: "Prix carte coopérative (CDF)",
+                    dataIndex: "prix_carte_cooperative",
+                    key: "prix_carte_cooperative",
+                    render: (_, item) => <a>{item?.prix_carte_cooperative ?? "—"}</a>,
+                  },
+                ]}
+              />
+            )}
           </>
-
         }
       />
     </div>

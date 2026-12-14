@@ -25,6 +25,7 @@ import SpinLoader from "@/components/global/lazy/SpinLoader";
 import { useForm } from "antd/es/form/Form";
 import useDeleteCategProduit from "@/controller/tanstack/categorieProduit/useDeleteCategProduit";
 import useUpdateCategProduit from "@/controller/tanstack/categorieProduit/useUpdateCategProduit";
+import { _sousCategorieProduit } from "@/controller/tanstack/sousCategProd/getSousCategProduit.service";
 
 
 const HomeCategorieProduit = () => {
@@ -32,6 +33,16 @@ const HomeCategorieProduit = () => {
 
   const { data: dataCategProduit, isLoading: dataCategProduitLoad, refetch } = useQuery("auth-produit-cat", () =>
     _categorieProduit(token!),
+    {
+      enabled: Boolean(token),
+      retry: (failureCount, error: any) => error?.response?.status !== 401 && failureCount < 2,
+    }
+  );
+
+  // Hiérarchie catégorie -> sous-catégories plus lisible (voir colonne
+  // "Sous-catégories" plus bas).
+  const { data: dataSousCateg } = useQuery("auth-sous-for-categ", () =>
+    _sousCategorieProduit(token!),
     {
       enabled: Boolean(token),
       retry: (failureCount, error: any) => error?.response?.status !== 401 && failureCount < 2,
@@ -261,6 +272,15 @@ const HomeCategorieProduit = () => {
                       render: (_, item, _index) => (
                         <a>{item?.description}</a>
                       ),
+                    },
+                    {
+                      title: "Sous-catégories",
+                      key: "nb_sous_categories",
+                      align: "center" as const,
+                      render: (_, item: any) => {
+                        const nb = dataSousCateg?.data?.rows?.filter((s: any) => s.id_category === item.id).length || 0;
+                        return <Tag color={nb > 0 ? "blue" : "default"}>{nb}</Tag>;
+                      },
                     },
                     // Modifier/Supprimer réservés au super_admin (superAdminOnly
                     // côté backend).

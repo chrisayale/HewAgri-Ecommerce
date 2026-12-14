@@ -27,7 +27,7 @@ import { _identification } from "@/controller/tanstack/identification/getIdentif
 import { _categorieCooperative } from "@/controller/tanstack/categorieCooperative/getCategCooperative.service";
 import { CooperativeCredentials } from "@/types";
 import Loader from "@/components/global/loader/Loader";
-import { Col, Drawer, Form, Input, Row, Select, Space, AutoComplete } from "antd";
+import { Col, Divider, Drawer, Form, Input, Row, Select, Space, AutoComplete } from "antd";
 import useDeleteCoop from "@/controller/tanstack/cooperative/useDeleteCoop";
 import useValiderCooperative from "@/controller/tanstack/cooperative/useValiderCooperative";
 import useRejeterCooperative from "@/controller/tanstack/cooperative/useRejeterCooperative";
@@ -75,6 +75,7 @@ const Home = () => {
   const [isModalOpen1, setIsModalOpen1] = useState(false);
   const [file, setFile] = useState('');
   const [saveFile, setSaveFile] = useState('')
+  const [isUploadingLogo, setIsUploadingLogo] = useState(false)
   const [saveFichier, setSaveFichier] = useState<File | null>(null);
   const [image_default_name, setImageDefaultName] = useState('')
   const [image_default, setImageDefault] = useState('')
@@ -98,6 +99,19 @@ const Home = () => {
   const [dateCreationModif, setDateCreationModif] = useState('')
   const [nombreMembresDeclaresModif, setNombreMembresDeclaresModif] = useState('')
   const [pinModif, setPinModif] = useState('')
+  // Frais d'adhésion configurables + taux de commission coopérative (voir
+  // model.cooperatives.ts) - réservés super_admin (update() superAdminOnly).
+  const [fraisAdhesionMontantModif, setFraisAdhesionMontantModif] = useState('')
+  const [fraisAdhesionPeriodiciteModif, setFraisAdhesionPeriodiciteModif] = useState('annuelle')
+  const [fraisAdhesionPeriodeActuelleModif, setFraisAdhesionPeriodeActuelleModif] = useState('')
+  const [fraisAdhesionPeriodeDebutModif, setFraisAdhesionPeriodeDebutModif] = useState('')
+  const [fraisAdhesionPeriodeFinModif, setFraisAdhesionPeriodeFinModif] = useState('')
+  const [tauxCommissionVenteModif, setTauxCommissionVenteModif] = useState('')
+  // Forme juridique (droit congolais/OHADA, requise si isformel - champ
+  // partagé Ajouter/Modifier, même pattern que `isformel` ci-dessus) et
+  // compte business - voir helper.formalisation.ts (indice de formalisation).
+  const [formeJuridique, setFormeJuridique] = useState('')
+  const [compteMobileMoneyBusiness, setCompteMobileMoneyBusiness] = useState(false)
 
   const { data: dataCooperative, isLoading: dataCooperativeLoad, refetch } = useQuery(
     "auth-profil",
@@ -245,6 +259,8 @@ const Home = () => {
     formData.append('phone', credentials?.phone || '');
     formData.append('email', credentials?.email || '');
     formData.append('isformel', credentials?.isformel?.toString() || '');
+    formData.append('forme_juridique', formeJuridique || '');
+    formData.append('compte_mobile_money_business', compteMobileMoneyBusiness ? 'true' : 'false');
     formData.append('id_category', credentials?.id_category || '');
     formData.append('id_responsable', credentials?.id_responsable || '');
     formData.append('id_adjoint', credentials?.id_adjoint || '');
@@ -406,6 +422,14 @@ const Home = () => {
       adresse,
       date_creation: dateCreationModif || undefined,
       nombre_membres_declares: nombreMembresDeclaresModif || undefined,
+      frais_adhesion_montant: fraisAdhesionMontantModif !== '' ? fraisAdhesionMontantModif : undefined,
+      frais_adhesion_periodicite: fraisAdhesionPeriodiciteModif || undefined,
+      frais_adhesion_periode_actuelle: fraisAdhesionPeriodeActuelleModif || undefined,
+      frais_adhesion_periode_debut: fraisAdhesionPeriodeDebutModif || undefined,
+      frais_adhesion_periode_fin: fraisAdhesionPeriodeFinModif || undefined,
+      taux_commission_vente: tauxCommissionVenteModif !== '' ? tauxCommissionVenteModif : undefined,
+      forme_juridique: formeJuridique || undefined,
+      compte_mobile_money_business: compteMobileMoneyBusiness,
     };
 
     if (pinModif) {
@@ -622,6 +646,37 @@ const Home = () => {
     setImageDefault(URL.createObjectURL(file));
     setSaveFile(event.target.files[0]);
   };
+
+  // Logo lors de la MODIFICATION (contrairement à l'ajout ci-dessus) :
+  // uploadé immédiatement via l'endpoint dédié PUT .../logo (multipart) -
+  // handleUpdateCooperative() envoie le reste du formulaire en JSON pur et
+  // ne touche jamais req.files (voir son commentaire), donc le logo ne peut
+  // pas être inclus dans cette même requête.
+  const handleEditLogoUpload = async (event: any) => {
+    const file = event.target.files[0];
+    if (!file || !id) return;
+    setImageDefault(URL.createObjectURL(file));
+    setIsUploadingLogo(true);
+    try {
+      const formData = new FormData();
+      formData.append('logo', file);
+      const response = await axios.put(
+        baseURL + `${cooperative?.updateCooperativeLogo(id)}`,
+        formData,
+        { headers: { 'x-ecommerce-kgreen-api': 'Bearer ' + token } }
+      );
+      if (response.data?.status === 200) {
+        toast({ description: `Logo mis à jour avec succès` });
+        refetch();
+      } else {
+        toast({ variant: "destructive", description: response.data?.message || "Erreur lors de la mise à jour du logo" });
+      }
+    } catch (error: any) {
+      toast({ variant: "destructive", description: error?.response?.data?.message || "Erreur lors de la mise à jour du logo" });
+    } finally {
+      setIsUploadingLogo(false);
+    }
+  };
   // const handleFichierUpload = (event: any) => {
   //   setSaveFichier(event.target.files[0]);
   // };
@@ -717,6 +772,8 @@ const Home = () => {
     setNumerEnreg(element?.num_enregistrement);
     setId(element?.id);
     setIsformel(element?.isformel);
+    setFormeJuridique(element?.forme_juridique || '');
+    setCompteMobileMoneyBusiness(!!element?.compte_mobile_money_business);
     if (element?.logo && typeof element.logo === 'string') {
       setImageDefaultName(baseURL + '/' + element?.logo);
     }
@@ -728,6 +785,12 @@ const Home = () => {
     setDateCreationModif(element?.date_creation || '');
     setNombreMembresDeclaresModif(element?.nombre_membres_declares?.toString() || '');
     setPinModif('');
+    setFraisAdhesionMontantModif(element?.frais_adhesion_montant?.toString() || '0');
+    setFraisAdhesionPeriodiciteModif(element?.frais_adhesion_periodicite || 'annuelle');
+    setFraisAdhesionPeriodeActuelleModif(element?.frais_adhesion_periode_actuelle || '');
+    setFraisAdhesionPeriodeDebutModif(element?.frais_adhesion_periode_debut || '');
+    setFraisAdhesionPeriodeFinModif(element?.frais_adhesion_periode_fin || '');
+    setTauxCommissionVenteModif(element?.taux_commission_vente?.toString() || '0');
 
     formCooperative.setFieldsValue({
       cooperative: element?.cooperative,
@@ -1126,6 +1189,24 @@ const Home = () => {
                               accept="application/pdf"
                             onChange={handleFichierUpload}
                           />
+                        </Form.Item>
+                      </Col>
+                    }
+                    {
+                      isformel == 1 &&
+                      <Col span={12}>
+                        <label><span className="text-red-600">*</span>Forme juridique (droit congolais/OHADA)</label>
+                        <Form.Item name="forme_juridique" rules={[{ required: true, message: "Choisissez la forme juridique" }]}>
+                          <Select
+                            style={{ width: "100%" }}
+                            placeholder="Forme juridique"
+                            value={formeJuridique || undefined}
+                            onChange={(v) => setFormeJuridique(v)}
+                          >
+                            <Option value="societe">Société (SARL/SA - OHADA)</Option>
+                            <Option value="gie">Groupement d&apos;Intérêt Économique (GIE)</Option>
+                            <Option value="asbl_ong">ASBL / ONG</Option>
+                          </Select>
                         </Form.Item>
                       </Col>
                     }
@@ -2166,6 +2247,23 @@ const Home = () => {
                 </Form.Item>
               </Col>
             }
+            {
+              isformel == 1 &&
+              <Col span={12}>
+                <Form.Item name="forme_juridique" label="Forme juridique (droit congolais/OHADA)" rules={[{ required: true, message: "Choisissez la forme juridique" }]}>
+                  <Select
+                    style={{ width: "100%" }}
+                    placeholder="Forme juridique"
+                    value={formeJuridique || undefined}
+                    onChange={(v) => setFormeJuridique(v)}
+                  >
+                    <Option value="societe">Société (SARL/SA - OHADA)</Option>
+                    <Option value="gie">Groupement d&apos;Intérêt Économique (GIE)</Option>
+                    <Option value="asbl_ong">ASBL / ONG</Option>
+                  </Select>
+                </Form.Item>
+              </Col>
+            }
 
             <Col span={12}>
               <Form.Item
@@ -2277,16 +2375,7 @@ const Home = () => {
 
           <Row gutter={16}>
             <Col span={12}>
-              <Form.Item
-                name="logo"
-                label="Logo"
-                rules={[
-                  {
-                    required: true,
-                    message: "Entrez le logo ",
-                  },
-                ]}
-              >
+              <Form.Item name="logo" label="Logo">
                 <div className="col" style={{ marginTop: 15 }}>
                   <Image
                     className='form-control'
@@ -2296,8 +2385,8 @@ const Home = () => {
                   />
                   <br />
                   <label className={'badge bg-primary'} style={{ color: 'white' }}>
-                    Attacher le logo
-                    <input type='file' style={{ display: 'none' }} onChange={handleImageUpload} />
+                    {isUploadingLogo ? 'Envoi en cours...' : 'Changer le logo'}
+                    <input type='file' style={{ display: 'none' }} onChange={handleEditLogoUpload} disabled={isUploadingLogo} />
                   </label>
                 </div>
               </Form.Item>
@@ -2379,6 +2468,99 @@ const Home = () => {
                   value={pinModif}
                   onChange={(e) => setPinModif(e.target.value)}
                 />
+              </Form.Item>
+            </Col>
+          </Row>
+
+          <Divider orientation="left" plain>Frais d&apos;adhésion &amp; commission sur les ventes</Divider>
+          <Row gutter={16}>
+            <Col span={8}>
+              <Form.Item label="Montant des frais d'adhésion">
+                <Input
+                  type="number"
+                  min={0}
+                  style={{ width: "100%" }}
+                  value={fraisAdhesionMontantModif}
+                  onChange={(e) => setFraisAdhesionMontantModif(e.target.value)}
+                />
+              </Form.Item>
+            </Col>
+            <Col span={8}>
+              <Form.Item label="Périodicité">
+                <Select
+                  style={{ width: "100%" }}
+                  value={fraisAdhesionPeriodiciteModif}
+                  onChange={(v) => setFraisAdhesionPeriodiciteModif(v)}
+                >
+                  <Option value="unique">Unique</Option>
+                  <Option value="mensuelle">Mensuelle</Option>
+                  <Option value="saisonniere">Saisonnière</Option>
+                  <Option value="annuelle">Annuelle</Option>
+                  <Option value="datee">Période datée (début/fin)</Option>
+                </Select>
+              </Form.Item>
+            </Col>
+            <Col span={8}>
+              <Form.Item label="Taux de commission coopérative (%)">
+                <Input
+                  type="number"
+                  min={0}
+                  max={100}
+                  style={{ width: "100%" }}
+                  value={tauxCommissionVenteModif}
+                  onChange={(e) => setTauxCommissionVenteModif(e.target.value)}
+                />
+              </Form.Item>
+            </Col>
+          </Row>
+          <Row gutter={16}>
+            <Col span={8}>
+              <Form.Item label="Période active (libellé, ex. 2026, 2026-A)">
+                <Input
+                  style={{ width: "100%" }}
+                  placeholder="ex. 2026"
+                  value={fraisAdhesionPeriodeActuelleModif}
+                  onChange={(e) => setFraisAdhesionPeriodeActuelleModif(e.target.value)}
+                />
+              </Form.Item>
+            </Col>
+            {fraisAdhesionPeriodiciteModif === 'datee' && (
+              <>
+                <Col span={8}>
+                  <Form.Item label="Début de la période">
+                    <Input
+                      type="date"
+                      style={{ width: "100%" }}
+                      value={fraisAdhesionPeriodeDebutModif}
+                      onChange={(e) => setFraisAdhesionPeriodeDebutModif(e.target.value)}
+                    />
+                  </Form.Item>
+                </Col>
+                <Col span={8}>
+                  <Form.Item label="Fin de la période">
+                    <Input
+                      type="date"
+                      style={{ width: "100%" }}
+                      value={fraisAdhesionPeriodeFinModif}
+                      onChange={(e) => setFraisAdhesionPeriodeFinModif(e.target.value)}
+                    />
+                  </Form.Item>
+                </Col>
+              </>
+            )}
+          </Row>
+          <Divider orientation="left" plain>Coordonnées financières (RIB / compte business)</Divider>
+          <Row gutter={16}>
+            <Col span={8}>
+              <Form.Item label="Compte Mobile Money business enregistré ?">
+                <Select
+                  style={{ width: "100%" }}
+                  value={compteMobileMoneyBusiness ? "oui" : "non"}
+                  onChange={(v) => setCompteMobileMoneyBusiness(v === "oui")}
+                >
+                  <Option value="oui">Oui</Option>
+                  <Option value="non">Non</Option>
+                </Select>
               </Form.Item>
             </Col>
           </Row>

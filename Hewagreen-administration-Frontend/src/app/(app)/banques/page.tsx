@@ -16,6 +16,7 @@ import {
   SheetTrigger,
 } from "@/components/ui/sheet";
 import useDeleteBank from "@/controller/tanstack/banks/useDeleteBank";
+import { useRejeterBank, useToggleStatutBank, useCreerCompteBank } from "@/controller/tanstack/banks/useBankWorkflow";
 import { Button } from "@/components/ui/button";
 // import { Input } from "@/components/ui/input";
 import { _identification } from "@/controller/tanstack/identification/getIdentification.service";
@@ -59,6 +60,31 @@ const Home = () => {
   const {
     mutateAsync: _addBank,
   } = useBank();
+
+  const { mutateAsync: rejeterBank } = useRejeterBank();
+  const { mutateAsync: toggleStatutBank } = useToggleStatutBank();
+  const { mutateAsync: creerCompteBank } = useCreerCompteBank();
+
+  const handleRejeter = (bnkId: number) => {
+    const motif = window.prompt("Motif du rejet de cette demande de partenariat :");
+    if (!motif) return;
+    rejeterBank({ bankid: bnkId, motif_rejet: motif, token: token! });
+  };
+
+  const handleToggleStatut = (bnkId: number) => {
+    toggleStatutBank({ bankid: bnkId, token: token! });
+  };
+
+  const handleCreerCompte = (bnkId: number) => {
+    creerCompteBank({ bankid: bnkId, token: token! });
+  };
+
+  const LIBELLE_STATUT: Record<string, { label: string; color: string }> = {
+    en_attente: { label: "En attente", color: "orange" },
+    active: { label: "Active", color: "green" },
+    rejetee: { label: "Rejetée", color: "red" },
+    inactive: { label: "Inactive", color: "default" },
+  };
 
   const [credentials, setCredentials] = useState<BankCredentials>({
     phone: "",
@@ -375,6 +401,56 @@ const Home = () => {
 
                       render: (_, item) => (
                         <a>{frenchFormattedDate(item?.createdAt)}</a>
+                      ),
+                    },
+                    {
+                      title: "Statut",
+                      dataIndex: "statut",
+                      key: "statut",
+                      filters: Object.entries(LIBELLE_STATUT).map(([value, { label }]) => ({ text: label, value })),
+                      onFilter: (value, item: any) => item.statut === value,
+                      render: (_, item) => {
+                        const s = LIBELLE_STATUT[item?.statut || "en_attente"] || LIBELLE_STATUT.en_attente;
+                        return <Tag color={s.color}>{s.label}</Tag>;
+                      },
+                    },
+                    {
+                      title: "Partenariat",
+                      key: "workflow",
+                      align: "center",
+                      render: (_, item) => (
+                        <div className="flex gap-2 justify-center flex-wrap">
+                          {item?.statut === "en_attente" && !item?.id_responsable && (
+                            <Popconfirm
+                              placement="bottom"
+                              title="Créer le compte de connexion"
+                              description="Un code PIN sera généré et envoyé par SMS au numéro de la banque."
+                              okText="Créer"
+                              cancelText="Annuler"
+                              onConfirm={() => handleCreerCompte(item?.id)}
+                            >
+                              <Button size="sm">Créer le compte</Button>
+                            </Popconfirm>
+                          )}
+                          {item?.statut === "en_attente" && (
+                            <Button size="sm" variant="destructive" onClick={() => handleRejeter(item?.id)}>
+                              Rejeter
+                            </Button>
+                          )}
+                          {(item?.statut === "active" || item?.statut === "inactive") && (
+                            <Popconfirm
+                              placement="bottom"
+                              title={item.statut === "active" ? "Désactiver cette banque ?" : "Réactiver cette banque ?"}
+                              okText="OUI"
+                              cancelText="NON"
+                              onConfirm={() => handleToggleStatut(item?.id)}
+                            >
+                              <Button size="sm" variant="outline">
+                                {item.statut === "active" ? "Désactiver" : "Activer"}
+                              </Button>
+                            </Popconfirm>
+                          )}
+                        </div>
                       ),
                     },
                     {

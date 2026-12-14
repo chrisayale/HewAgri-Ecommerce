@@ -58,6 +58,45 @@ export const _deleteBank = async (
   }
 };
 
+export const _rejeterBank = async (
+  itemId: number,
+  motif_rejet: string,
+  itemToke: string
+): Promise<any> => {
+  const response = await apiRequest<any>({
+    method: "PUT",
+    endpoint: `${banks?.rejeterBank(itemId)}`,
+    data: { motif_rejet },
+    token: itemToke,
+  });
+  return response?.data;
+};
+
+export const _toggleStatutBank = async (
+  itemId: number,
+  itemToke: string
+): Promise<any> => {
+  const response = await apiRequest<any>({
+    method: "PUT",
+    endpoint: `${banks?.statutBank(itemId)}`,
+    token: itemToke,
+  });
+  return response?.data;
+};
+
+export const _creerCompteBank = async (
+  itemId: number,
+  itemToke: string
+): Promise<any> => {
+  const response = await apiRequest<any>({
+    method: "PUT",
+    endpoint: `${banks?.creerCompteBank(itemId)}`,
+    data: {},
+    token: itemToke,
+  });
+  return response?.data;
+};
+
 export const _addBank  = async (
   itemData: BankCredentials,
   itemToke: string

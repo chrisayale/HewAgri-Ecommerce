@@ -16,12 +16,12 @@ const apiUrlProd = process.env.NEXT_PUBLIC_BASE_URL;
 // const urlTest = process.env.NEXT_PUBLIC_BASE_URL_TEST;
 
 // Configuration initiale d'Axios avec withCredentials pour les cookies
+// Note: Pas de Content-Type par défaut pour laisser axios gérer FormData automatiquement
 const api = axios.create({
   baseURL: apiUrlProd,
   withCredentials: true, // Permet l'envoi/réception des cookies cross-origin
-  headers: {
-    "Content-Type": "application/json",
-  },
+  // Default timeout for regular requests (30 seconds)
+  timeout: 30000,
 });
 
 // Intercepteur pour ajouter le token dynamiquement depuis localStorage
@@ -32,6 +32,17 @@ api.interceptors.request.use((config: InternalAxiosRequestConfig) => {
       config.headers['x-ecommerce-kgreen-api'] = `Bearer ${token}`;
     }
   }
+
+  // Pour FormData, ne PAS définir de Content-Type (axios/navigateur le fait avec boundary)
+  if (config.data instanceof FormData) {
+    delete config.headers['Content-Type'];
+  }
+
+  // Extended timeout for import operations (10 minutes for 90k+ rows)
+  if (config.url?.includes('/localities/import')) {
+    config.timeout = 600000; // 10 minutes
+  }
+
   return config;
 });
 
@@ -43,6 +54,7 @@ interface ApiRequestParams<T> {
   params?: any;
   id?: string | number;
   token?: string; // Optionnel, lu depuis l'intercepteur si absent
+  responseType?: 'arraybuffer' | 'blob' | 'json' | 'text' | 'stream';
 }
 
 // Fonction générique pour exécuter toutes les requêtes HTTP
@@ -53,6 +65,7 @@ const apiRequest = async <T>({
   params,
   id,
   token,
+  responseType,
 }: ApiRequestParams<T>): Promise<ApiResponse<T>> => {
   const url = id ? `${endpoint}/${id}` : endpoint;
   const headers: any = {};
@@ -62,12 +75,16 @@ const apiRequest = async <T>({
     headers["x-ecommerce-kgreen-api"] = `Bearer ${token}`;
   }
 
+  // Détecter si c'est une requête d'import (FormData) pour éviter la redirection auto sur 401
+  const isImportRequest = endpoint.includes('/localities/import');
+
   const config: AxiosRequestConfig = {
     method,
     url,
     headers,
     data,
     params,
+    responseType,
   };
 
   try {
@@ -76,6 +93,12 @@ const apiRequest = async <T>({
   } catch (error) {
     // Gestion propre des erreurs 401 (Non autorisé)
     if (axios.isAxiosError(error) && error.response?.status === 401) {
+      // Pour les requêtes d'import, NE PAS déconnecter ni rediriger automatiquement
+      // Laisser le composant gérer l'erreur (afficher message, proposer reconnexion)
+      if (isImportRequest) {
+        throw new Error("Session expirée ou non autorisée pour l'import. Veuillez vous reconnecter et réessayer.");
+      }
+
       // Token expiré ou invalide - nettoyer le storage côté client
       if (typeof window !== 'undefined') {
         const wasAuthenticated = !!localStorage.getItem('authToken');

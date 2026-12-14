@@ -105,6 +105,21 @@ export const menuAdmin = [
         icon: <DoubleLeftOutlined />,
         label: <Link href="/banques">Banques</Link>,
       },
+      {
+        key: "/partenaires",
+        icon: <DoubleLeftOutlined />,
+        label: <Link href="/partenaires">Autres partenaires</Link>,
+      },
+      {
+        key: "/transporteurs",
+        icon: <DoubleLeftOutlined />,
+        label: <Link href="/transporteurs">Transporteurs</Link>,
+      },
+      {
+        key: "/preparationscommande",
+        icon: <DoubleLeftOutlined />,
+        label: <Link href="/preparationscommande">Validation préparation</Link>,
+      },
     ],
   },
   {

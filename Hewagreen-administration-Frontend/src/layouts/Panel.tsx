@@ -10,14 +10,14 @@ const Panel = ({ children }: { children: React.ReactNode }) => {
   const router = useRouter();
 
   useEffect(() => {
-    let token: string | null;
+    let token: string | null = null;
     if (typeof window !== "undefined") {
       token = localStorage.getItem("authToken");
     }
 
-    setLocalSession(token!);
+    setLocalSession(token);
 
-    if (!token!) {
+    if (!token) {
       router.push("/");
     }
   }, [router]);
