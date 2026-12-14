@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useReactToPrint } from "react-to-print";
+import QRCode from "react-qr-code";
 import { jsPDF } from "jspdf";
 import { autoTable } from "jspdf-autotable";
 import * as XLSX from "xlsx";
@@ -163,6 +164,50 @@ const Page = () => {
       21
     );
     autoTable(doc, { head: [colonnesExport], body: lignesExport(), startY: 26, styles: { fontSize: 8 } });
+
+    // Analyse financière, dépenses de la saison & Cash Flow BANCABLE - un
+    // instantané par dossier (pris à la demande, voir
+    // helper.cashflowbancable.ts côté backend - DISTINCT du Cash Flow
+    // "Agricole & Coopératif" général), une section par crédit possédant un
+    // instantané. Le QR code du dossier n'est imprimé que dans la vue
+    // @media print (pas de rendu raster QR disponible ici sans dépendance
+    // supplémentaire) - la référence #id fait office d'identifiant exporté.
+    const avecCashflow = creditsAffiches.filter((c: any) => c.cashflow_snapshot);
+    if (avecCashflow.length > 0) {
+      doc.addPage();
+      doc.setFontSize(14);
+      doc.text("Analyse financière, dépenses de la saison & Cash Flow par dossier", 14, 15);
+      let y = 24;
+      for (const c of avecCashflow) {
+        let cashflow: any = null;
+        try { cashflow = JSON.parse(c.cashflow_snapshot); } catch { continue; }
+        if (!cashflow) continue;
+        const { cooperative, membre } = nomCredit(c);
+        const postes: string[] = Array.from(new Set((cashflow.par_saison || []).flatMap((s: any) => Object.keys(s.decaissements_detail_cdf || {}))));
+        const niveauDscr = c.dscr_snapshot == null ? null : c.dscr_snapshot >= 1.5 ? "Solide" : c.dscr_snapshot >= 1.1 ? "Modéré" : "Tendu";
+        if (y > 240) { doc.addPage(); y = 15; }
+        doc.setFontSize(11);
+        doc.text(`Dossier #${c.id} - ${membre || cooperative || "—"} (${c.montant} ${c.currency})`, 14, y);
+        y += 5;
+        autoTable(doc, {
+          head: [["Saison", "Encaissements (CDF)", ...postes.map((p) => `${p} (CDF)`), "Net (CDF)", "Marge"]],
+          body: (cashflow.par_saison || []).map((s: any) => [
+            s.saison, s.encaissements_cdf, ...postes.map((p) => s.decaissements_detail_cdf?.[p] ?? 0), s.cash_flow_net_cdf, `${s.marge_saisonniere_pct}%`,
+          ]),
+          startY: y, styles: { fontSize: 7 }, margin: { left: 14 },
+        });
+        y = (doc as any).lastAutoTable.finalY + 5;
+        doc.setFontSize(9);
+        doc.text(
+          `Cash Flow Net cumulé : ${cashflow.cash_flow_net_cumule_cdf} CDF (~${cashflow.cash_flow_net_cumule_usd} USD) - Moyen/saison : ${cashflow.cash_flow_net_moyen_par_saison_cdf} CDF${c.dscr_snapshot != null ? ` - DSCR : ${c.dscr_snapshot} (${niveauDscr})` : ""}`,
+          14, y
+        );
+        y += 6;
+        doc.text(`Décision de la banque : ${LIBELLE_STATUT[c.status] ?? "—"}`, 14, y);
+        y += 10;
+      }
+    }
+
     doc.save(`credits-${moncompte?.bank || "banque"}-${new Date().toISOString().slice(0, 10)}.pdf`);
   };
 
@@ -417,6 +462,62 @@ const Page = () => {
                   </tr>
                 </tfoot>
               </table>
+            )}
+
+            {/* Analyse Financière, Dépenses de la Saison & Cash Flow BANCABLE -
+                un instantané par dossier (pris à la demande, voir
+                helper.cashflowbancable.ts côté backend - DISTINCT du Cash
+                Flow "Agricole & Coopératif" général) - visible à
+                l'impression/export PDF, pas dans la liste écran. */}
+            {creditsAffiches.some((c: any) => c.cashflow_snapshot) && (
+              <div className="hidden print:block mt-6 space-y-4">
+                <h2 className="text-lg font-bold">Analyse financière, dépenses de la saison &amp; Cash Flow par dossier</h2>
+                {creditsAffiches.filter((c: any) => c.cashflow_snapshot).map((c: any) => {
+                  let cashflow: any = null;
+                  try { cashflow = JSON.parse(c.cashflow_snapshot); } catch { /* instantané illisible, ignoré */ }
+                  if (!cashflow) return null;
+                  const { cooperative, membre } = nomCredit(c);
+                  const postes: string[] = Array.from(new Set((cashflow.par_saison || []).flatMap((s: any) => Object.keys(s.decaissements_detail_cdf || {}))));
+                  const niveauDscr = c.dscr_snapshot == null ? null : c.dscr_snapshot >= 1.5 ? "Solide" : c.dscr_snapshot >= 1.1 ? "Modéré" : "Tendu";
+                  return (
+                    <div key={c.id} className="border border-black/10 rounded-md p-3 break-inside-avoid">
+                      <div className="flex justify-between items-start">
+                        <p className="font-semibold">Dossier #{c.id} - {membre || cooperative || "—"} ({c.montant} {c.currency})</p>
+                        <QRCode value={`credit:${c.id}`} size={56} />
+                      </div>
+                      <table className="w-full text-[10px] mt-1">
+                        <thead>
+                          <tr className="text-left text-black/50">
+                            <th className="pr-1">Saison</th><th className="pr-1">Encaissements</th>
+                            {postes.map((p) => <th key={p} className="pr-1">{p}</th>)}
+                            <th className="pr-1">Net</th><th>Marge</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {(cashflow.par_saison || []).map((s: any) => (
+                            <tr key={s.saison}>
+                              <td className="pr-1">{s.saison}</td>
+                              <td className="pr-1 notranslate">{s.encaissements_cdf} CDF</td>
+                              {postes.map((p) => <td key={p} className="pr-1 notranslate">{s.decaissements_detail_cdf?.[p] ?? 0} CDF</td>)}
+                              <td className="pr-1 notranslate">{s.cash_flow_net_cdf} CDF</td>
+                              <td className="notranslate">{s.marge_saisonniere_pct}%</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                      <p className="text-[11px] mt-1 notranslate">
+                        Cash Flow Net cumulé : {cashflow.cash_flow_net_cumule_cdf} CDF (~{cashflow.cash_flow_net_cumule_usd} USD) · Moyen/saison : {cashflow.cash_flow_net_moyen_par_saison_cdf} CDF
+                        {c.dscr_snapshot != null && <> · DSCR : {c.dscr_snapshot} ({niveauDscr})</>}
+                      </p>
+                      <div className="mt-2 border border-black/20 rounded p-2 text-[11px]">
+                        <p className="font-semibold">Décision de la banque</p>
+                        <p>Statut : {LIBELLE_STATUT[c.status] ?? "—"} {c.date_validation ? `le ${new Date(c.date_validation).toLocaleDateString("fr-FR")}` : ""}</p>
+                        <p className="mt-3">Signature / cachet : ______________________</p>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
             )}
           </div>
         )}

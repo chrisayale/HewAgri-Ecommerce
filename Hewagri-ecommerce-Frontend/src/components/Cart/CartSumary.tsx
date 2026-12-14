@@ -34,6 +34,10 @@ const CartSummary = () => {
   const [isClient, setIsClient] = useState(false);
   const [openShipping, setOpenShipping] = useState(false);
   const [selectedShippingMethod, setSelectedShippingMethod] = useState(0);
+  // Mode de livraison final (entrepot/proximite/domicile) - voir
+  // helper.livraison.ts côté backend, distinct de la méthode de livraison
+  // ci-dessus (lieu/tarif configuré par l'admin, Typelivraisons).
+  const [modeLivraison, setModeLivraison] = useState<"entrepot" | "proximite" | "domicile">("entrepot");
   const [shippingData, setShippingData] = useState<any>({
     id: 0,
     type: "",
@@ -93,6 +97,7 @@ const CartSummary = () => {
       payament_phone: paymentPhone,
       currency_payement: paymentCurrency,
       type_livraison: selectedShippingMethod,
+      mode_livraison: modeLivraison,
       items: Object.values(cart.items).map((item) => ({
         id_produit: item.id,
         qte: item.quantity,
@@ -528,6 +533,32 @@ const CartSummary = () => {
                 </motion.div>
               )}
             </AnimatePresence>
+          </div>
+
+          <div className="w-full space-y-2">
+            <span className="text-[14px]">Modalité de livraison</span>
+            <div className="w-full flex gap-2">
+              {(
+                [
+                  { id: "entrepot", label: "Entrepôt" },
+                  { id: "proximite", label: "Proximité" },
+                  { id: "domicile", label: "Domicile" },
+                ] as const
+              ).map((m) => (
+                <button
+                  key={m.id}
+                  type="button"
+                  onClick={() => setModeLivraison(m.id)}
+                  className={`flex-1 text-[12px] py-2 rounded-md border ${
+                    modeLivraison === m.id
+                      ? "bg-primary-green text-white border-primary-green"
+                      : "bg-white border-gray-200"
+                  }`}
+                >
+                  {m.label}
+                </button>
+              ))}
+            </div>
           </div>
 
           {shippingData.type && (

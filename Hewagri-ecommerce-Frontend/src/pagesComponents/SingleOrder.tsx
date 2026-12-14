@@ -4,9 +4,99 @@ import { CustomImage } from "@/components/shared";
 import { resolveImageUrl } from "@/utils";
 import { useAppSelector } from "@/lib/hook";
 import { formatMoney } from "@/utils";
-import React, { useRef } from "react";
+import { baseUrl } from "@/constants";
+import axios from "axios";
+import React, { useEffect, useRef, useState } from "react";
 import QRCode from "react-qr-code";
 import { useReactToPrint } from "react-to-print";
+
+const MODE_LABELS: Record<string, string> = { entrepot: "Retrait entrepôt", proximite: "Proximité", domicile: "Domicile" };
+
+/**
+ * Suivi de la livraison finale (voir controller.livraisons.ts côté
+ * backend) - lecture publique + confirmation d'ouverture par l'acheteur
+ * (invité ou connecté). Le code de remise, reçu par SMS, sert de preuve de
+ * possession (antifraude - un tiers ne peut pas confirmer à sa place).
+ */
+const LivraisonSuivi = ({ transaction }: { transaction: string }) => {
+  const [livraison, setLivraison] = useState<any>(null);
+  const [codeRemise, setCodeRemise] = useState("");
+  const [anomalie, setAnomalie] = useState("");
+  const [loading, setLoading] = useState(false);
+  const [message, setMessage] = useState("");
+
+  useEffect(() => {
+    axios
+      .get(`${baseUrl}/api/livraisons/${transaction}`)
+      .then((res) => setLivraison(res.data?.data))
+      .catch(() => setLivraison(null));
+  }, [transaction]);
+
+  const confirmerOuverture = async (signalerAnomalie: boolean) => {
+    if (!codeRemise.trim()) {
+      setMessage("Entrez le code de remise reçu par SMS.");
+      return;
+    }
+    setLoading(true);
+    setMessage("");
+    try {
+      const res = await axios.put(`${baseUrl}/api/livraisons/${transaction}/ouverture`, {
+        code_remise: codeRemise.trim(),
+        anomalie: signalerAnomalie ? anomalie.trim() || "Anomalie signalée" : undefined,
+      });
+      setLivraison(res.data?.data);
+      setMessage("Confirmation enregistrée, merci !");
+    } catch (error: any) {
+      setMessage(error?.response?.data?.message || "Code de remise invalide.");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  if (!livraison) return null;
+
+  return (
+    <div className="w-full border rounded-lg p-4 space-y-2 text-[13px] bg-light/30">
+      <div className="font-semibold">Livraison - {MODE_LABELS[livraison.mode] || livraison.mode}</div>
+      <div>Prix de livraison : <span className="font-semibold">{livraison.prix_livraison} {livraison.currency}</span></div>
+      <div>Statut : <span className="font-semibold">{livraison.statut}</span></div>
+
+      {livraison.statut === "remise" && (
+        <div className="space-y-2 pt-2">
+          <p>Votre colis a été remis. Confirmez sa réception avec le code reçu par SMS.</p>
+          <input
+            type="text"
+            placeholder="Code de remise (SMS)"
+            value={codeRemise}
+            onChange={(e) => setCodeRemise(e.target.value)}
+            className="w-full border rounded-md p-2"
+          />
+          <textarea
+            placeholder="Anomalie éventuelle (facultatif)"
+            value={anomalie}
+            onChange={(e) => setAnomalie(e.target.value)}
+            className="w-full border rounded-md p-2"
+          />
+          <div className="flex gap-2">
+            <button type="button" disabled={loading} onClick={() => confirmerOuverture(false)} className="flex-1 bg-primary-green text-white py-2 rounded-md">
+              Reçu, tout va bien
+            </button>
+            <button type="button" disabled={loading} onClick={() => confirmerOuverture(true)} className="flex-1 bg-red-600 text-white py-2 rounded-md">
+              Signaler un problème
+            </button>
+          </div>
+          {message && <p className="text-red-600">{message}</p>}
+        </div>
+      )}
+
+      {livraison.statut === "ouverture_confirmee" && (
+        <p className="text-primary-green">
+          Ouverture confirmée{livraison.anomalie_ouverture ? ` - anomalie signalée : ${livraison.anomalie_ouverture}` : ""}.
+        </p>
+      )}
+    </div>
+  );
+};
 
 const SingleOrder = ({ data }: any) => {
   const invoiceRef = useRef<HTMLDivElement>(null);
@@ -56,6 +146,8 @@ const SingleOrder = ({ data }: any) => {
       prix_unit: item.prix_unit,
       currency: item.currency,
       __tbl_ecom_produit: item.__tbl_ecom_produit,
+      frais_transfert_unitaire: item.frais_transfert_unitaire,
+      frais_transfert_total: item.frais_transfert_total,
     });
 
     return acc;
@@ -201,10 +293,17 @@ const SingleOrder = ({ data }: any) => {
                     <p className="font-semibold">
                       Total : {formatMoney(product.prix_total, currency, rate)}
                     </p>
+                    {!!product.frais_transfert_unitaire && (
+                      <p className="text-[11px] text-black/50">
+                        Dont frais de transfert jusqu&apos;à l&apos;entrepôt : {formatMoney(product.frais_transfert_total, currency, rate)}
+                      </p>
+                    )}
                   </div>
                 </div>
               ))}
             </div>
+
+            <LivraisonSuivi transaction={order.transaction} />
           </div>
         ))}
         <button

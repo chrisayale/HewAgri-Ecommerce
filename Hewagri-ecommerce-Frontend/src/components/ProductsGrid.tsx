@@ -53,9 +53,12 @@ const ProductsGrid = () => {
       cooperatives.includes(product.TblEcomCooperativeId);
 
     const [minPrice, maxPrice] = priceRange;
+    // Prix e-commerce = Prix coopérative + Frais de transfert (voir
+    // helper.fraistransfert.ts côté backend) - filtre sur le prix réellement affiché.
+    const prixAffiche = product.prix_ecommerce ?? product.prix_plus_commission;
     const matchesPrice =
-      (minPrice === null || product.prix_plus_commission >= minPrice) &&
-      (maxPrice === null || product.prix_plus_commission <= maxPrice);
+      (minPrice === null || prixAffiche >= minPrice) &&
+      (maxPrice === null || prixAffiche <= maxPrice);
 
     return matchesName && matchesCategory && matchesCooperative && matchesPrice;
   });
@@ -182,7 +185,7 @@ const ProductsGrid = () => {
                   id={product.id}
                   key={index}
                   name={product.__tbl_ecom_produit.produit}
-                  price={parseFloat(product.prix_plus_commission)}
+                  price={parseFloat(product.prix_ecommerce ?? product.prix_plus_commission)}
                   image={resolveImageUrl(product.__tbl_ecom_produit.image)}
                   currency={product.currency}
                   unity={product.__tbl_ecom_unitesmesure.unity}
@@ -249,7 +252,7 @@ const ProductsGrid = () => {
                   id={product.id}
                   key={index}
                   name={product.__tbl_ecom_produit.produit}
-                  price={parseFloat(product.prix_plus_commission)}
+                  price={parseFloat(product.prix_ecommerce ?? product.prix_plus_commission)}
                   image={resolveImageUrl(product.__tbl_ecom_produit.image)}
                   currency={currency}
                   unity={product.__tbl_ecom_unitesmesure.unity}

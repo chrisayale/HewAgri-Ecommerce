@@ -21,7 +21,13 @@ const Page = ({ data }: any) => {
   const uniteMesure = data.__tbl_ecom_produit.unite_mesure || "kg";
   const equivalenceKg = data.__tbl_ecom_produit.equivalence_kg || 1;
   const [Quantity, setQuantity] = useState(qteMinCommande);
-  const price = data.prix_plus_commission;
+  // Prix e-commerce = Prix coopérative + Frais de transfert jusqu'à
+  // l'entrepôt KivuGreen (voir helper.fraistransfert.ts côté backend) -
+  // repli sur prix_plus_commission si la décoration n'est pas présente
+  // (ex. ancien cache).
+  const price = data.prix_ecommerce ?? data.prix_plus_commission;
+  const prixCooperative = data.prix_cooperative ?? data.prix_plus_commission;
+  const fraisTransfert = data.frais_transfert ?? 0;
   const tva = data.tva;
 
   // Galerie (jusqu'à 3 images, voir model.produits.ts image/image2/image3) -
@@ -98,6 +104,11 @@ const Page = ({ data }: any) => {
               / {data.__tbl_ecom_unitesmesure.unity}
             </span>
           </div>
+          {fraisTransfert > 0 && (
+            <div className="text-[12px] text-black/60 notranslate">
+              Prix coopérative {formatMoney(prixCooperative, currency, rate)} + Frais de transfert jusqu&apos;à l&apos;entrepôt {formatMoney(fraisTransfert, currency, rate)} = Prix e-commerce {formatMoney(price, currency, rate)}
+            </div>
+          )}
           <div className="text-[14px] text-black/70 flex flex-col items-start justify-center">
             <div className="inline-flex items-center justify-start space-x-1">
               <span>Tva :</span>

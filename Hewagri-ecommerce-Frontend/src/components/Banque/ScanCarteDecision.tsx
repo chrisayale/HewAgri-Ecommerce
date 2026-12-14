@@ -5,6 +5,69 @@ import { QrCodeIcon } from "@heroicons/react/24/solid";
 import { useAppDispatch, useAppSelector } from "@/lib/hook";
 import { scanCarteBanque, resetScan } from "@/lib/redux/slices/bankSlice";
 
+const LIBELLE_NIVEAU: Record<string, string> = {
+  solide: "Solide",
+  modere: "Modéré",
+  tendu: "Tendu",
+};
+const COULEUR_NIVEAU: Record<string, string> = {
+  solide: "text-green-700",
+  modere: "text-amber-600",
+  tendu: "text-red-600",
+};
+
+/**
+ * Analyse Financière, Dépenses de la Saison & Cash Flow BANCABLE - voir
+ * helper.cashflowbancable.ts (backend). DISTINCT du Cash Flow "Agricole &
+ * Coopératif" général (helper.cashflowengine.ts) : décaissements détaillés
+ * par poste/nature, aucun double comptage encaissements/rétributions.
+ */
+function CashFlowPanel({ cashflow, dscr }: { cashflow: any; dscr?: any }) {
+  if (!cashflow) return null;
+  const postes: string[] = Array.from(
+    new Set((cashflow.par_saison || []).flatMap((s: any) => Object.keys(s.decaissements_detail_cdf || {})))
+  );
+  return (
+    <div className="border border-black/10 rounded-md p-3 mt-2 space-y-2">
+      <p className="font-semibold">Analyse financière, dépenses de la saison &amp; Cash Flow</p>
+      <table className="w-full text-[11px]">
+        <thead>
+          <tr className="text-left text-black/50">
+            <th className="pr-2">Saison</th>
+            <th className="pr-2">Encaissements</th>
+            {postes.map((p) => <th key={p} className="pr-2">{p}</th>)}
+            <th className="pr-2">Net</th>
+            <th>Marge</th>
+          </tr>
+        </thead>
+        <tbody>
+          {(cashflow.par_saison || []).map((s: any) => (
+            <tr key={s.saison}>
+              <td className="pr-2">{s.saison}</td>
+              <td className="pr-2 notranslate">{s.encaissements_cdf} CDF</td>
+              {postes.map((p) => <td key={p} className="pr-2 notranslate">{s.decaissements_detail_cdf?.[p] ?? 0} CDF</td>)}
+              <td className={`pr-2 notranslate ${s.cash_flow_net_cdf < 0 ? "text-red-600" : ""}`}>{s.cash_flow_net_cdf} CDF</td>
+              <td className="notranslate">{s.marge_saisonniere_pct}%</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <p className="notranslate">
+        Cash Flow Net cumulé : <span className="font-semibold">{cashflow.cash_flow_net_cumule_cdf} CDF</span> (~{cashflow.cash_flow_net_cumule_usd} USD)
+      </p>
+      <p className="notranslate">
+        Cash Flow Net moyen par saison : {cashflow.cash_flow_net_moyen_par_saison_cdf} CDF (~{cashflow.cash_flow_net_moyen_par_saison_usd} USD)
+      </p>
+      {dscr && (
+        <p>
+          DSCR : <span className="font-semibold notranslate">{dscr.dscr}</span> ·{" "}
+          <span className={`font-semibold ${COULEUR_NIVEAU[dscr.niveau] || ""}`}>{LIBELLE_NIVEAU[dscr.niveau] || dscr.niveau}</span>
+        </p>
+      )}
+    </div>
+  );
+}
+
 /**
  * Scan QR (ou saisie manuelle de secours) d'une carte coopérative ou
  * agriculteur - fiche d'aide à la décision de crédit, voir
@@ -122,6 +185,9 @@ export default function ScanCarteDecision() {
                   <p className="mt-2 font-semibold">Dossier de crédit : score {resultat.dossier_credit.score}/100, classe {resultat.dossier_credit.classe}</p>
                 )}
               </div>
+              <div className="md:col-span-2">
+                <CashFlowPanel cashflow={resultat.cashflow_bancable} />
+              </div>
             </div>
           )}
 
@@ -143,6 +209,13 @@ export default function ScanCarteDecision() {
                   </p>
                 ))}
               </div>
+
+              {resultat.credit_en_attente && (
+                <p className="text-black/60 notranslate">
+                  Demande en attente : {resultat.credit_en_attente.montant} {resultat.credit_en_attente.currency}
+                </p>
+              )}
+              <CashFlowPanel cashflow={resultat.cashflow_bancable} dscr={resultat.dscr_bancable} />
 
               <div>
                 <p className="font-semibold mb-2">
