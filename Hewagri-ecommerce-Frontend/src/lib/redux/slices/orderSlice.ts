@@ -21,8 +21,18 @@ const initialState: OrderState = {
   orders: {},
 };
 
-const token =
+const getToken = () =>
   typeof window !== "undefined" ? localStorage.getItem("token") : null;
+
+// Commande invité (sans compte) acceptée côté backend : n'envoyer l'en-tête
+// d'authentification que si un token existe réellement, sinon "Bearer null"
+// serait traité comme un token invalide (401) au lieu d'un accès invité.
+const authHeaders = () => {
+  const token = getToken();
+  return token
+    ? { "Content-Type": "application/json", "x-ecommerce-kgreen-api": `Bearer ${token}` }
+    : { "Content-Type": "application/json" };
+};
 
 // Define the async thunk for creating an order
 export const createOrder = createAsyncThunk(
@@ -32,12 +42,7 @@ export const createOrder = createAsyncThunk(
       const response = await axios.post(
         `${baseUrl}/api/marketplace/command`,
         orderData,
-        {
-          headers: {
-            "Content-Type": "application/json",
-            "x-ecommerce-kgreen-api": `Bearer ${token}`,
-          },
-        }
+        { headers: authHeaders() }
       );
 
       return response.data;
@@ -54,10 +59,7 @@ export const createOrder = createAsyncThunk(
 export const fetchOrders = createAsyncThunk("order/fetchOrders", async () => {
   try {
     const response = await axios.get(`${baseUrl}/api/commandes/list/byowner/`, {
-      headers: {
-        "Content-Type": "application/json",
-        "x-ecommerce-kgreen-api": `Bearer ${token}`,
-      },
+      headers: authHeaders(),
     });
     return response.data;
   } catch (error: any) {
@@ -65,19 +67,16 @@ export const fetchOrders = createAsyncThunk("order/fetchOrders", async () => {
   }
 });
 
-// fetch single order
+// fetch single order (fonctionne aussi pour une commande invité : accessible
+// à quiconque possède la référence de transaction, voir
+// listcommandebytransaction côté backend)
 export const fetchOrder = createAsyncThunk(
   "order/fetchOrder",
   async (transactionId: string) => {
     try {
       const response = await axios.get(
         `${baseUrl}/api/commandes/list/bytransaction/${transactionId}`,
-        {
-          headers: {
-            "Content-Type": "application/json",
-            "x-ecommerce-kgreen-api": `Bearer ${token}`,
-          },
-        }
+        { headers: authHeaders() }
       );
 
       return response.data;
@@ -95,12 +94,7 @@ export const retryOrder = createAsyncThunk(
       const response = await axios.post(
         `${baseUrl}/api/marketplace/command/retry`,
         orderData,
-        {
-          headers: {
-            "Content-Type": "application/json",
-            "x-ecommerce-kgreen-api": `Bearer ${token}`,
-          },
-        }
+        { headers: authHeaders() }
       );
 
       console.log(orderData);

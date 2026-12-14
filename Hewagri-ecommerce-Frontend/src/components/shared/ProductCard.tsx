@@ -25,6 +25,7 @@ interface ProductCardProps {
   currency?: string;
   unity?: string;
   cooperative?: string;
+  qteMinCommande?: number;
 }
 
 const ProductCard = ({
@@ -37,6 +38,7 @@ const ProductCard = ({
   currency,
   unity,
   cooperative,
+  qteMinCommande,
 }: ProductCardProps) => {
   const dispatch = useAppDispatch();
   const { currency: newCurrency, rate } = useAppSelector(
@@ -133,7 +135,16 @@ const ProductCard = ({
             type="button"
             className="bg-white p-2 rounded-full overflow-hidden text-black hover:text-white hover:bg-primary-green transition-all duration-200 ease-in-out"
             onClick={() => {
-              dispatch(addItemToCart({ id, name, price, quantity: 1, image }));
+              dispatch(
+                addItemToCart({
+                  id,
+                  name,
+                  price,
+                  quantity: 1,
+                  image,
+                  qte_min_commande: qteMinCommande,
+                })
+              );
               notify(`${name} added to cart`, "success");
             }}
           >

@@ -6,6 +6,9 @@ type CartItem = {
   price: number;
   quantity: number;
   image: string | any;
+  // Quantité minimum à commander pour ce produit (voir model.produits.ts
+  // qte_min_commande) - plancher respecté par addItemToCart/decreaseQuantity.
+  qte_min_commande?: number;
 };
 
 type CartState = {
@@ -65,15 +68,19 @@ const cartSlice = createSlice({
 
       if (existingItem) {
         existingItem.quantity += 1;
+        state.totalQuantity += 1;
+        state.totalPrice += newItem.price;
       } else {
+        // Un ajout rapide (carte/liste produit) part toujours d'au moins
+        // qte_min_commande, jamais de 1 si le minimum est plus élevé.
+        const quantiteInitiale = Math.max(1, newItem.qte_min_commande || 1);
         state.items[newItem.id] = {
           ...newItem,
-          quantity: 1,
+          quantity: quantiteInitiale,
         };
+        state.totalQuantity += quantiteInitiale;
+        state.totalPrice += newItem.price * quantiteInitiale;
       }
-
-      state.totalQuantity += 1;
-      state.totalPrice += newItem.price;
 
       saveCartToLocalStorage(state);
     },
@@ -82,7 +89,8 @@ const cartSlice = createSlice({
       state,
       action: PayloadAction<{ item: CartItem; quantity: number }>
     ) {
-      const { item, quantity } = action.payload;
+      const { item, quantity: quantiteDemandee } = action.payload;
+      const quantity = Math.max(quantiteDemandee, item.qte_min_commande || 1);
       const existingItem = state.items[item.id];
 
       if (existingItem) {
@@ -139,18 +147,15 @@ const cartSlice = createSlice({
     decreaseQuantity(state, action: PayloadAction<string>) {
       const id = action.payload;
       const existingItem = state.items[id];
+      if (!existingItem) return;
 
-      if (existingItem && existingItem.quantity > 1) {
+      // Ne descend jamais sous qte_min_commande (retirer l'article passe
+      // par removeItemFromCart, action explicite et distincte).
+      const minimum = existingItem.qte_min_commande || 1;
+      if (existingItem.quantity > minimum) {
         existingItem.quantity -= 1;
         state.totalQuantity -= 1;
         state.totalPrice -= existingItem.price;
-
-        saveCartToLocalStorage(state);
-      } else if (existingItem && existingItem.quantity === 1) {
-        state.totalQuantity -= 1;
-        state.totalPrice -= existingItem.price;
-
-        delete state.items[id];
       }
 
       saveCartToLocalStorage(state);

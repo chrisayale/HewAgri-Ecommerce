@@ -10,6 +10,7 @@ import SingleOrder from "./SingleOrder";
 import ResetPassword from "./ResetPassword";
 import Services from "./Services";
 import Contact from "./Contact";
+import CooperativeProfile from "./CooperativeProfile";
 
 export {
   Home as HomePage,
@@ -24,4 +25,5 @@ export {
   ResetPassword as ResetPasswordPage,
   Services as ServicesPage,
   Contact as ContactPage,
+  CooperativeProfile,
 };

@@ -20,6 +20,8 @@ const ProfileButton = () => {
         postnom: string;
         email: string;
         phone: string;
+        bank?: { id: number; bank: string; statut: string };
+        transporteur?: { id: number; nom: string; statut: string };
       }
   );
 
@@ -70,12 +72,40 @@ const ProfileButton = () => {
 
         <MenuItem>
           <Link
+            href={"/espace-agriculteur"}
+            className="block px-4 py-2 text-sm text-gray-700 data-[focus]:bg-gray-100"
+          >
+            Espace agriculteur
+          </Link>
+        </MenuItem>
+        <MenuItem>
+          <Link
             href={"/orders"}
             className="block px-4 py-2 text-sm text-gray-700 data-[focus]:bg-gray-100"
           >
             Vos Commandes
           </Link>
         </MenuItem>
+        {user?.bank && user.bank.statut === "active" && (
+          <MenuItem>
+            <Link
+              href={"/espace-banque"}
+              className="block px-4 py-2 text-sm text-gray-700 data-[focus]:bg-gray-100"
+            >
+              Espace Banque
+            </Link>
+          </MenuItem>
+        )}
+        {user?.transporteur && user.transporteur.statut === "active" && (
+          <MenuItem>
+            <Link
+              href={"/espace-transporteur"}
+              className="block px-4 py-2 text-sm text-gray-700 data-[focus]:bg-gray-100"
+            >
+              Espace Transporteur
+            </Link>
+          </MenuItem>
+        )}
         <MenuItem>
           <button
             type="button"

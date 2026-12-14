@@ -17,16 +17,28 @@ const Page = ({ data }: any) => {
   const { currency, rate } = useAppSelector((state) => state.currency);
   const dispatch = useAppDispatch();
   const notify = useToast();
-  const [Quantity, setQuantity] = useState(1);
+  const qteMinCommande = data.__tbl_ecom_produit.qte_min_commande || 1;
+  const uniteMesure = data.__tbl_ecom_produit.unite_mesure || "kg";
+  const equivalenceKg = data.__tbl_ecom_produit.equivalence_kg || 1;
+  const [Quantity, setQuantity] = useState(qteMinCommande);
   const price = data.prix_plus_commission;
   const tva = data.tva;
+
+  // Galerie (jusqu'à 3 images, voir model.produits.ts image/image2/image3) -
+  // image reste la principale, image2/image3 facultatives.
+  const images = [
+    data.__tbl_ecom_produit.image,
+    data.__tbl_ecom_produit.image2,
+    data.__tbl_ecom_produit.image3,
+  ].filter(Boolean);
+  const [activeImage, setActiveImage] = useState(0);
 
   const IncrementQuantity = () => {
     setQuantity(Quantity + 1);
   };
 
   const DecrementQuantity = () => {
-    if (Quantity <= 1) return;
+    if (Quantity <= qteMinCommande) return;
     setQuantity(Quantity - 1);
   };
 
@@ -36,13 +48,37 @@ const Page = ({ data }: any) => {
         <div className="lg:col-span-2">
           <div className="w-full h-[300px] md:h-[350px] lg:h-[400px] overflow-hidden">
             <CustomImage
-              src={resolveImageUrl(data.__tbl_ecom_produit.image)}
+              src={resolveImageUrl(images[activeImage])}
               alt="product image"
               className="w-full h-full object-center object-cover"
               width={2000}
               height={2000}
             />
           </div>
+          {images.length > 1 && (
+            <div className="w-full flex items-center justify-start gap-3 mt-3">
+              {images.map((img: string, index: number) => (
+                <button
+                  key={index}
+                  type="button"
+                  onClick={() => setActiveImage(index)}
+                  className={`w-16 h-16 overflow-hidden border-2 ${
+                    activeImage === index
+                      ? "border-secondary-green"
+                      : "border-black/10"
+                  }`}
+                >
+                  <CustomImage
+                    src={resolveImageUrl(img)}
+                    alt={`product image ${index + 1}`}
+                    className="w-full h-full object-center object-cover"
+                    width={200}
+                    height={200}
+                  />
+                </button>
+              ))}
+            </div>
+          )}
         </div>
         <div className="lg:col-span-3 border border-black/10 p-5 text-[14px] space-y-3">
           <div className="text-black/70">
@@ -75,6 +111,12 @@ const Page = ({ data }: any) => {
                 {data.__tbl_ecom_cooperative.cooperative}
               </span>
             </div>
+            <div className="inline-flex items-center justify-start space-x-1 notranslate">
+              <span>Unité :</span>
+              <span className="text-secondary-green">
+                1 {uniteMesure} = {equivalenceKg} kg
+              </span>
+            </div>
             <div className="inline-flex items-center justify-start space-x-1">
               <span>Disponibilité :</span>
               <span
@@ -105,15 +147,51 @@ const Page = ({ data }: any) => {
             </p>
           )}
 
+          {data.__tbl_ecom_produit.caracteristiques && (
+            <div className="border-b border-gray-200 py-3">
+              <span className="font-semibold text-[13px] text-black">
+                Caractéristiques :
+              </span>
+              <dl className="grid grid-cols-2 gap-x-4 gap-y-1 mt-2 text-black/70">
+                {[
+                  ["Variété", data.__tbl_ecom_produit.caracteristiques.variete],
+                  ["Origine / Zone", data.__tbl_ecom_produit.caracteristiques.origine],
+                  ["Qualité / Grade", data.__tbl_ecom_produit.caracteristiques.qualite],
+                  ["Conditionnement", data.__tbl_ecom_produit.caracteristiques.conditionnement],
+                  ["Conservation", data.__tbl_ecom_produit.caracteristiques.conservation],
+                ]
+                  .filter(([, v]) => v)
+                  .map(([label, v]) => (
+                    <React.Fragment key={label}>
+                      <dt className="font-medium text-black">{label}</dt>
+                      <dd>{v}</dd>
+                    </React.Fragment>
+                  ))}
+                {(data.__tbl_ecom_produit.caracteristiques.libres || []).map(
+                  (l: { cle: string; valeur: string }) => (
+                    <React.Fragment key={l.cle}>
+                      <dt className="font-medium text-black">{l.cle}</dt>
+                      <dd>{l.valeur}</dd>
+                    </React.Fragment>
+                  )
+                )}
+              </dl>
+            </div>
+          )}
+
           <div className="w-full mx-auto flex flex-col lg:flex-row items-center justify-start gap-5">
             <div className="w-full lg:w-auto mx-auto flex flex-row items-center justify-center lg:justify-start gap-5">
               <div className="font-semibold">Quantité</div>
               <div className="relative flex-1 w-full lg:max-w-[100px] border border-black/30 flex flex-row items-center justify-between">
                 <input
                   type="text"
-                  min={1}
+                  min={qteMinCommande}
                   value={Quantity}
-                  onChange={(e) => setQuantity(Number(e.target.value))}
+                  onChange={(e) =>
+                    setQuantity(
+                      Math.max(qteMinCommande, Number(e.target.value) || qteMinCommande)
+                    )
+                  }
                   className="relative text-left lg:text-center  w-full pl-2 pr-4 py-4 lg:py-2 outline-none border-none"
                 />
                 <div className="absolute inset-y-0 right-0 border-l border-black/30 flex flex-col items-center justify-between w-14 lg:w-6">
@@ -138,6 +216,10 @@ const Page = ({ data }: any) => {
                 {data.__tbl_ecom_unitesmesure.unity}
               </span>
             </div>
+            <div className="text-[12px] text-black/60 notranslate">
+              Quantité minimum : {qteMinCommande} — Poids estimé :{" "}
+              {(Quantity * equivalenceKg).toLocaleString()} kg
+            </div>
             <div className="flex-1 h-full w-full">
               <button
                 type="button"
@@ -151,6 +233,7 @@ const Page = ({ data }: any) => {
                         price,
                         quantity: Quantity,
                         image: resolveImageUrl(data.__tbl_ecom_produit.image),
+                        qte_min_commande: qteMinCommande,
                       },
                       quantity: Quantity,
                     })

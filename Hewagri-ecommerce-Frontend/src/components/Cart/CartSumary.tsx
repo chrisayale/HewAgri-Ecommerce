@@ -27,6 +27,7 @@ const CartSummary = () => {
   const dispatch = useAppDispatch();
   const { currency, rate } = useAppSelector((state) => state.currency);
   const status = useAppSelector((state) => state.order.status);
+  const order = useAppSelector((state) => state.order.order);
   const isAuthenticated = useAppSelector((state) => state.auth.isAuthenticated);
   const { livraisons, loading } = useAppSelector((state) => state.livraisons);
   const cart = useAppSelector((state) => state.cart);
@@ -46,6 +47,9 @@ const CartSummary = () => {
   const [paymentCurrency, setPaymentCurrency] = useState(currency);
   const [errors, setErrors] = useState<any>({});
   const [step, setStep] = useState(0);
+  const [guestNom, setGuestNom] = useState("");
+  const [guestPhone, setGuestPhone] = useState("");
+  const [guestEmail, setGuestEmail] = useState("");
   const user = useAppSelector(
     (state) =>
       state.auth.user as unknown as {
@@ -78,26 +82,31 @@ const CartSummary = () => {
   const handleCheckout = () => {
     if (selectedShippingMethod === 0) {
       notify("Veuillez sélectionner une méthode d'expédition", "error");
-    } else {
-      const checkoutData = {
-        shipped_to: shippingAddress,
-        payament_phone: paymentPhone,
-        currency_payement: paymentCurrency,
-        type_livraison: selectedShippingMethod,
-        items: Object.values(cart.items).map((item) => ({
-          id_produit: item.id,
-          qte: item.quantity,
-        })),
-      };
-      try {
-        if (isAuthenticated) {
-          dispatch(createOrder(checkoutData));
-        } else {
-          notify("Veuillez vous connecter pour continuer", "error");
-        }
-      } catch (error: any) {
-        notify(error.message, "error");
-      }
+      return;
+    }
+    if (!isAuthenticated && (!guestNom.trim() || !guestPhone.trim())) {
+      notify("Veuillez renseigner votre nom et votre téléphone", "error");
+      return;
+    }
+    const checkoutData: any = {
+      shipped_to: shippingAddress,
+      payament_phone: paymentPhone,
+      currency_payement: paymentCurrency,
+      type_livraison: selectedShippingMethod,
+      items: Object.values(cart.items).map((item) => ({
+        id_produit: item.id,
+        qte: item.quantity,
+      })),
+    };
+    if (!isAuthenticated) {
+      checkoutData.guest_nom = guestNom.trim();
+      checkoutData.guest_phone = guestPhone.trim();
+      checkoutData.guest_email = guestEmail.trim() || undefined;
+    }
+    try {
+      dispatch(createOrder(checkoutData));
+    } catch (error: any) {
+      notify(error.message, "error");
     }
   };
 
@@ -109,7 +118,12 @@ const CartSummary = () => {
       // notify("Entrez votre code PIN pour confirmer la commande", "success");
       setStep(3);
       setTimeout(() => {
-        router.push("/orders");
+        // Invité : pas de liste "mes commandes" (pas de compte), on redirige
+        // directement vers le suivi par référence de transaction.
+        const idTransaction = order?.data?.id_transaction;
+        router.push(
+          !isAuthenticated && idTransaction ? `/orders/${idTransaction}` : "/orders"
+        );
         dispatch(clearCart());
         dispatch(resetStatus());
       }, 1000);
@@ -124,7 +138,7 @@ const CartSummary = () => {
       notify("La création de la commande a échoué", "error");
       dispatch(resetStatus());
     }
-  }, [dispatch, status, notify, router, closeModal]);
+  }, [dispatch, status, notify, router, closeModal, isAuthenticated, order]);
 
   const handleOpen = () => {
     openModal(renderModalContent());
@@ -139,9 +153,64 @@ const CartSummary = () => {
               Instructions de Paiement Mobile Money
             </DialogTitle>
             <div className="w-full space-y-3">
+              {!isAuthenticated && (
+                <div className="w-full md:w-[80%] space-y-3">
+                  <div>
+                    <label
+                      htmlFor="guest-nom"
+                      className="block text-[13px] font-medium leading-6 text-dark"
+                    >
+                      Nom complet
+                    </label>
+                    <input
+                      type="text"
+                      id="guest-nom"
+                      value={guestNom}
+                      placeholder="Entrer votre nom complet"
+                      onChange={(e) => setGuestNom(e.target.value)}
+                      className="outline-none block w-full border-0 rounded-md py-1.5 text-dark shadow-sm ring-1 ring-inset ring-gray-300 placeholder:text-gray-400 focus:ring-2 focus:ring-inset focus:ring-primary-green text-[12px] px-4"
+                    />
+                  </div>
+                  <div>
+                    <label
+                      htmlFor="guest-phone"
+                      className="block text-[13px] font-medium leading-6 text-dark"
+                    >
+                      Téléphone de contact
+                    </label>
+                    <input
+                      type="tel"
+                      id="guest-phone"
+                      value={guestPhone}
+                      placeholder="Entrer votre numéro de téléphone"
+                      onChange={(e) => setGuestPhone(e.target.value)}
+                      minLength={9}
+                      maxLength={13}
+                      className="outline-none block w-full border-0 rounded-md py-1.5 text-dark shadow-sm ring-1 ring-inset ring-gray-300 placeholder:text-gray-400 focus:ring-2 focus:ring-inset focus:ring-primary-green text-[12px] px-4"
+                    />
+                  </div>
+                  <div>
+                    <label
+                      htmlFor="guest-email"
+                      className="block text-[13px] font-medium leading-6 text-dark"
+                    >
+                      Email (optionnel)
+                    </label>
+                    <input
+                      type="email"
+                      id="guest-email"
+                      value={guestEmail}
+                      placeholder="Entrer votre email"
+                      onChange={(e) => setGuestEmail(e.target.value)}
+                      className="outline-none block w-full border-0 rounded-md py-1.5 text-dark shadow-sm ring-1 ring-inset ring-gray-300 placeholder:text-gray-400 focus:ring-2 focus:ring-inset focus:ring-primary-green text-[12px] px-4"
+                    />
+                  </div>
+                </div>
+              )}
+
               <p className="text-[13px] text-black/70">
                 Nous allons débiter le compte mobile money lié au{" "}
-                <strong>{user.phone}</strong>. Vous pouvez également choisir un
+                <strong>{isAuthenticated ? user?.phone : guestPhone || "votre numéro"}</strong>. Vous pouvez également choisir un
                 autre numéro pour le paiement.{" "}
               </p>
 
@@ -232,13 +301,13 @@ const CartSummary = () => {
               </div>
               <div className="w-full flex flex-row items-center justify-between hover:bg-light/70 text-[13px]">
                 <span>Compte &nbsp;</span>
-                {payWhitAnotherPhone ? (
+                {!isAuthenticated || payWhitAnotherPhone ? (
                   <span className="font-semibold notranslate">
-                    {paymentPhone}
+                    {paymentPhone || guestPhone}
                   </span>
                 ) : (
                   <span className="font-semibold notranslate">
-                    {user.phone}
+                    {user?.phone}
                   </span>
                 )}
               </div>
@@ -295,23 +364,21 @@ const CartSummary = () => {
               >
                 Annuler
               </button>
-              {payWhitAnotherPhone && paymentPhone.length >= 9 ? (
-                <button
-                  onClick={handleNextStep}
-                  className="px-4 py-2 text-[14px] bg-blue-400 text-white rounded-lg overflow-hidden"
-                >
-                  Suivant
-                </button>
-              ) : (
-                !payWhitAnotherPhone && (
-                  <button
-                    onClick={handleNextStep}
-                    className="px-4 py-2 text-[14px] bg-blue-400 text-white rounded-lg overflow-hidden"
-                  >
-                    Suivant
-                  </button>
-                )
-              )}
+              {(() => {
+                const canProceed = !isAuthenticated
+                  ? guestNom.trim() !== "" && guestPhone.trim().length >= 9
+                  : !payWhitAnotherPhone || paymentPhone.length >= 9;
+                return (
+                  canProceed && (
+                    <button
+                      onClick={handleNextStep}
+                      className="px-4 py-2 text-[14px] bg-blue-400 text-white rounded-lg overflow-hidden"
+                    >
+                      Suivant
+                    </button>
+                  )
+                );
+              })()}
             </>
           )}
 
@@ -348,12 +415,8 @@ const CartSummary = () => {
       notify("Veuillez entrer l'adresse de livraison", "error");
     } else {
       try {
-        if (isAuthenticated) {
-          setStep(1);
-          handleOpen();
-        } else {
-          notify("Veuillez vous connecter pour continuer", "error");
-        }
+        setStep(1);
+        handleOpen();
       } catch (error: any) {
         notify(error.message, "error");
       }
@@ -568,23 +631,21 @@ const CartSummary = () => {
             </div>
           </fieldset>
 
-          {isAuthenticated ? (
-            cart.totalPrice > 0 && (
-              <button
-                type="submit"
-                onClick={() => handleOpenModal()}
-                className="text-white bg-secondary-green hover:bg-primary-green py-3 px-5 text-center rounded-lg w-full"
-              >
-                {/* {status === "loading" ? "Traitement ..." : "Passer à la caisse"} */}
-                Passer à la caisse
-              </button>
-            )
-          ) : (
+          {cart.totalPrice > 0 && (
+            <button
+              type="submit"
+              onClick={() => handleOpenModal()}
+              className="text-white bg-secondary-green hover:bg-primary-green py-3 px-5 text-center rounded-lg w-full"
+            >
+              Passer à la caisse
+            </button>
+          )}
+          {!isAuthenticated && (
             <Link
               href={"/login"}
-              className="text-white block bg-primary-green hover:bg-secondary-green py-3 px-5 text-center rounded-lg w-full"
+              className="text-primary-green block text-center text-[13px] underline"
             >
-              Connectez-vous pour continuer
+              Déjà un compte ? Connectez-vous pour suivre vos commandes
             </Link>
           )}
           <div className="text-center text-[14px] space-y-5">

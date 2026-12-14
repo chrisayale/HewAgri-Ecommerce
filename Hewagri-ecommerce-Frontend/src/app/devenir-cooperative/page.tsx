@@ -67,6 +67,14 @@ const Page = () => {
   const [cultureLibre, setCultureLibre] = useState("");
   const [aParcellesCommunautaires, setAParcellesCommunautaires] = useState(false);
   const [parcellesCommunautaires, setParcellesCommunautaires] = useState<ParcelleEntry[]>([]);
+  const [logo, setLogo] = useState<File | null>(null);
+  const [logoPreview, setLogoPreview] = useState<string>("");
+
+  const handleLogoChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0] || null;
+    setLogo(file);
+    setLogoPreview(file ? URL.createObjectURL(file) : "");
+  };
 
   const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const { name, value } = e.target;
@@ -141,7 +149,7 @@ const Page = () => {
       return;
     }
     const { confirmPin, ...payload } = formData;
-    dispatch(demanderCooperative({
+    const champs = {
       ...payload,
       mobile_money: mobileMoney,
       comptes_bancaires: comptesBancaires,
@@ -149,7 +157,22 @@ const Page = () => {
       cultures_cultivees: culturesCultivees,
       a_parcelles_communautaires: aParcellesCommunautaires,
       parcelles_communautaires: aParcellesCommunautaires ? parcellesCommunautaires : [],
-    }));
+    };
+
+    // Logo facultatif : si fourni, bascule en multipart (voir
+    // cooperativeRequestSlice.ts) - les champs objets/tableaux sont
+    // JSON-stringifiés, lus côté backend via parseJSONField() (déjà prévu
+    // pour les deux cas, JSON direct ou multipart).
+    if (logo) {
+      const formDataToSend = new FormData();
+      Object.entries(champs).forEach(([key, value]) => {
+        formDataToSend.append(key, typeof value === "object" ? JSON.stringify(value) : String(value ?? ""));
+      });
+      formDataToSend.append("logo", logo);
+      dispatch(demanderCooperative(formDataToSend));
+    } else {
+      dispatch(demanderCooperative(champs));
+    }
   };
 
   useEffect(() => {
@@ -165,6 +188,8 @@ const Page = () => {
       setCulturesCultivees([]);
       setAParcellesCommunautaires(false);
       setParcellesCommunautaires([]);
+      setLogo(null);
+      setLogoPreview("");
       dispatch(setCooperativeRequestStatus(null));
     } else if (status && status !== 200 && !loading) {
       notify(message || "Une erreur est survenue lors de l'envoi de la demande.", "error");
@@ -185,6 +210,16 @@ const Page = () => {
         </p>
 
         <form className="space-y-5" onSubmit={handleSubmit}>
+          <div className="flex flex-col items-center gap-2">
+            {logoPreview && (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={logoPreview} alt="Logo" className="w-20 h-20 rounded-full object-cover border" />
+            )}
+            <label className="text-sm font-medium text-secondary-green cursor-pointer">
+              {logo ? "Changer le logo" : "Ajouter un logo (facultatif)"}
+              <input type="file" accept="image/*" className="hidden" onChange={handleLogoChange} />
+            </label>
+          </div>
           <TextInput
             type="text"
             error={errors.cooperative}

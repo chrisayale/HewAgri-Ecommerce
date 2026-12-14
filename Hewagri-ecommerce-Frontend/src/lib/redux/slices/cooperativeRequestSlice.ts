@@ -26,12 +26,17 @@ export const demanderCooperative = createAsyncThunk(
   "cooperativeRequest/demander",
   async (formData: any, { rejectWithValue }) => {
     try {
+      // Multipart (logo joint, voir /devenir-cooperative) : laisser axios
+      // déduire lui-même le Content-Type et sa boundary - ne jamais forcer
+      // application/json dans ce cas (le backend n'accepterait alors plus
+      // le fichier joint).
+      const isMultipart = typeof FormData !== "undefined" && formData instanceof FormData;
       const response = await axios.post(
         `${baseUrl}/api/cooperatives/cooperative/demande`,
         formData,
         {
           headers: {
-            "Content-Type": "application/json",
+            ...(isMultipart ? {} : { "Content-Type": "application/json" }),
             "x-ecommerce-kgreen-api": `Bearer ${token}`,
           },
         }

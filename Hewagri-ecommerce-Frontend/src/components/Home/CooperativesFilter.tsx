@@ -4,7 +4,9 @@ import { useAppDispatch, useAppSelector } from "@/lib/hook";
 import { fetchCooperatives } from "@/lib/redux/slices/cooperativesSlice";
 import { setCooperativeIds } from "@/lib/redux/slices/filterSlice";
 import { PlusIcon } from "@heroicons/react/24/solid";
+import { InformationCircleIcon } from "@heroicons/react/24/outline";
 import { motion, AnimatePresence } from "framer-motion";
+import Link from "next/link";
 import React, { useCallback, useEffect, useState } from "react";
 
 const CooperativesFilter = () => {
@@ -86,6 +88,13 @@ const CooperativesFilter = () => {
                     >
                       {item.cooperative.trim()}
                     </label>
+                    <Link
+                      href={`/cooperatives/${item.id}`}
+                      aria-label={`Voir le profil de ${item.cooperative}`}
+                      className="ms-2 text-black/40 hover:text-secondary-green"
+                    >
+                      <InformationCircleIcon className="w-4 h-4" />
+                    </Link>
                   </li>
                 )
               )}

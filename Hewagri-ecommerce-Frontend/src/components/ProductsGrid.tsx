@@ -187,6 +187,7 @@ const ProductsGrid = () => {
                   currency={product.currency}
                   unity={product.__tbl_ecom_unitesmesure.unity}
                   cooperative={product.__tbl_ecom_cooperative.cooperative}
+                  qteMinCommande={product.__tbl_ecom_produit.qte_min_commande}
                 />
               ))}
             </div>
@@ -253,6 +254,7 @@ const ProductsGrid = () => {
                   currency={currency}
                   unity={product.__tbl_ecom_unitesmesure.unity}
                   cooperative={product.__tbl_ecom_cooperative.cooperative}
+                  qteMinCommande={product.__tbl_ecom_produit.qte_min_commande}
                 />
               ))}
             </div>

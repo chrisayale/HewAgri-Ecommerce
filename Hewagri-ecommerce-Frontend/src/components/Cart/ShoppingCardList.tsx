@@ -53,7 +53,9 @@ const ShoppingCardList = () => {
   };
 
   const handleInputChange = (id: string, value: string) => {
-    const quantity = value.trim() === "" ? 1 : Math.max(1, Number(value));
+    const minimum = cart.items[id]?.qte_min_commande || 1;
+    const quantity =
+      value.trim() === "" ? minimum : Math.max(minimum, Number(value));
     handleQuantityChange(id, quantity);
   };
 

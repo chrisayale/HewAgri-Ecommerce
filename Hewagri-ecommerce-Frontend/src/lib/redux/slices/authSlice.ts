@@ -40,22 +40,13 @@ export const registerUser = createAsyncThunk(
       );
 
       const { status, message, data } = response.data;
-      if (status !== 200) {
+      if (status !== 201) {
         return rejectWithValue({ status, message, data });
       }
 
-      const { token, expires_in, user } = data;
-      const expirationTime = Date.now() + expires_in * 1000;
-
-      localStorage.setItem("token", token);
-      localStorage.setItem("tokenExpiration", expirationTime.toString());
-      localStorage.setItem("user", JSON.stringify(user));
-
-      axios.defaults.headers.common[
-        "x-ecommerce-kgreen-api"
-      ] = `Bearer ${token}`;
-
-      return { status, message, user, token, tokenExpiration: expirationTime };
+      // signup() ne renvoie pas de token : le compte doit d'abord être
+      // validé via le code OTP envoyé par SMS (voir /users/user/verify).
+      return { status, message, user: data };
     } catch (error: any) {
       const errorResponse = error.response?.data || {
         status: 500,
@@ -87,6 +78,46 @@ export const loginUser = createAsyncThunk(
 
       const { token, expires_in, user } = data;
       const expirationTime = Date.now() + expires_in * 1000;
+
+      localStorage.setItem("token", token);
+      localStorage.setItem("tokenExpiration", expirationTime.toString());
+      localStorage.setItem("user", JSON.stringify(user));
+
+      axios.defaults.headers.common[
+        "x-ecommerce-kgreen-api"
+      ] = `Bearer ${token}`;
+
+      return { status, message, user, token, tokenExpiration: expirationTime };
+    } catch (error: any) {
+      const errorResponse = error.response?.data || {
+        status: 500,
+        message: error.message,
+        data: null,
+      };
+      return rejectWithValue(errorResponse);
+    }
+  }
+);
+
+// Connexion agriculteur par scan de carte + code PIN (voir
+// controller.users.ts loginparcarte()) - alternative à loginUser (phone+
+// password), même forme de réponse/état.
+export const loginByCard = createAsyncThunk(
+  "auth/loginByCard",
+  async (credentials: { carte: string; pin: string }, { rejectWithValue }) => {
+    try {
+      const response = await axios.post(
+        `${baseUrl}/api/users/user/loginparcarte`,
+        credentials
+      );
+
+      const { status, message, data } = response.data;
+      if (status !== 200) {
+        return rejectWithValue({ status, message, data });
+      }
+
+      const { token, expires_in, user } = data;
+      const expirationTime = Date.now() + (expires_in || 0) * 1000;
 
       localStorage.setItem("token", token);
       localStorage.setItem("tokenExpiration", expirationTime.toString());
@@ -299,10 +330,6 @@ const authSlice = createSlice({
       })
       .addCase(registerUser.fulfilled, (state, action: any) => {
         state.loading = false;
-        state.user = action.payload.user;
-        state.token = action.payload.token;
-        state.tokenExpiration = action.payload.tokenExpiration;
-        state.isAuthenticated = true;
         state.status = action.payload.status;
         state.message = action.payload.message;
       })
@@ -328,6 +355,27 @@ const authSlice = createSlice({
         state.message = action.payload.message;
       })
       .addCase(loginUser.rejected, (state, action: any) => {
+        state.loading = false;
+        state.error = action.payload?.message || action.error.message;
+        state.status = action.payload?.status || 500;
+        state.message = action.payload?.message || "An error occurred";
+      })
+
+      // Connexion par carte + PIN
+      .addCase(loginByCard.pending, (state) => {
+        state.loading = true;
+        state.error = null;
+      })
+      .addCase(loginByCard.fulfilled, (state, action: any) => {
+        state.loading = false;
+        state.user = action.payload.user;
+        state.token = action.payload.token;
+        state.tokenExpiration = action.payload.tokenExpiration;
+        state.isAuthenticated = true;
+        state.status = action.payload.status;
+        state.message = action.payload.message;
+      })
+      .addCase(loginByCard.rejected, (state, action: any) => {
         state.loading = false;
         state.error = action.payload?.message || action.error.message;
         state.status = action.payload?.status || 500;

@@ -4,6 +4,7 @@ import { useToast } from "@/context";
 import { useAppDispatch, useAppSelector } from "@/lib/hook";
 import {
   loginUser,
+  loginByCard,
   resetAuthStatus,
   setStatus,
 } from "@/lib/redux/slices/authSlice";
@@ -13,6 +14,7 @@ import { useEffect, useState } from "react";
 import { useModal } from "../layout/Modal";
 import { CheckBadgeIcon } from "@heroicons/react/24/solid";
 import { DialogTitle } from "@headlessui/react";
+import CardPinLogin from "./CardPinLogin";
 
 export default function LoginForm() {
   const router = useRouter();
@@ -22,6 +24,7 @@ export default function LoginForm() {
   const { loading, status, message, data, error } = useAppSelector(
     (state) => state.auth
   );
+  const [mode, setMode] = useState<"password" | "carte">("password");
 
   const [credentials, setCredentials] = useState({
     phone: "",
@@ -63,15 +66,15 @@ export default function LoginForm() {
         closeModal();
         window.location.href = "/";
       }, 5000);
-    } else if (status === 406 && !loading) {
+    } else if (status === 406 && !loading && mode === "password") {
       if (typeof window !== "undefined") {
         localStorage.setItem("phone", credentials.phone);
       }
       router.push("/validation");
       notify("Please verify your account", "info");
       dispatch(setStatus(null));
-    } else if (status === 500 && !loading) {
-      notify("Invalid phone/email or password", "error");
+    } else if (status && status !== 200 && !loading) {
+      notify(message || "Connexion impossible", "error");
       dispatch(setStatus(null));
     }
   }, [
@@ -83,7 +86,13 @@ export default function LoginForm() {
     credentials.phone,
     dispatch,
     closeModal,
+    mode,
+    message,
   ]);
+
+  const handleCardLogin = (values: { carte: string; pin: string }) => {
+    dispatch(loginByCard(values));
+  };
 
   return (
     <>
@@ -95,6 +104,30 @@ export default function LoginForm() {
         </div>
 
         <div className="mt-10 sm:mx-auto sm:w-full sm:max-w-sm">
+          <div className="mb-6 flex rounded-md bg-gray-100 p-1 text-[13px] font-semibold">
+            <button
+              type="button"
+              onClick={() => setMode("password")}
+              className={`flex-1 rounded py-1.5 ${
+                mode === "password" ? "bg-white shadow text-primary-green" : "text-black/50"
+              }`}
+            >
+              Téléphone / mot de passe
+            </button>
+            <button
+              type="button"
+              onClick={() => setMode("carte")}
+              className={`flex-1 rounded py-1.5 ${
+                mode === "carte" ? "bg-white shadow text-primary-green" : "text-black/50"
+              }`}
+            >
+              Scanner ma carte
+            </button>
+          </div>
+
+          {mode === "carte" ? (
+            <CardPinLogin onSubmit={handleCardLogin} loading={loading} />
+          ) : (
           <form
             onSubmit={handleSubmit}
             className="space-y-6 transition-all duration-300 eas"
@@ -171,6 +204,7 @@ export default function LoginForm() {
               </button>
             </div>
           </form>
+          )}
 
           <p className="mt-10 text-center text-[14px] text-gray-500">
             Vous n&apos;avez pas de compte ?{" "}
