@@ -90,6 +90,9 @@ export const Colors = {
     secondary: '#424242',
     tertiary: '#757575',
     disabled: '#9E9E9E',
+    // Textes d'exemple (placeholder) : gris foncé lisible, contraste ~5,6:1
+    // sur blanc - distinct du texte saisi (primary) sans être pâle.
+    placeholder: '#5F6B66',
     inverse: '#FFFFFF',
     onPrimary: '#FFFFFF',
     onSurface: '#151E26',
@@ -145,11 +148,14 @@ export const Colors = {
 // ============================================================================
 export const Typography = {
   // Font families
+  // Polices chargées dans LoadingScreen (Poppins) : mons-a Regular,
+  // mons-m / mons-b Medium, mons SemiBold, mons-l Light, mons-e ExtraLight.
+  // regular pointait sur SemiBold et extraBold sur ExtraLight : corrigé.
   fontFamily: {
-    regular: 'mons',
+    regular: 'mons-a',
     medium: 'mons-m',
-    bold: 'mons-b',
-    extraBold: 'mons-e',
+    bold: 'mons',
+    extraBold: 'mons',
     light: 'mons-l',
   },
 

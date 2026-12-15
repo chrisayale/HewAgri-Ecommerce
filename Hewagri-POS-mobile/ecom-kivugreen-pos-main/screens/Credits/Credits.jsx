@@ -87,6 +87,18 @@ import { routes } from "../../assets/helper/helper.routes";
 import DialogBox from "react-native-dialogbox";
 import DatePicker from "react-native-date-picker";
 import { useWindowDimensions } from "react-native";
+import {
+  BlocSection,
+  Compteur,
+  SelecteurMotifs,
+  SelecteurGaranties,
+  RecapDemande,
+  REFERENTIEL_SECOURS,
+  CODE_AUTRE,
+  formatMontant,
+} from "../../components/CreditDemande/CreditDemandeBlocs";
+
+const DUREES_MOIS = [3, 6, 9, 12, 18, 24];
 
 // Web-compatible DatePicker fallback
 const WebDatePicker = ({ open, date, onConfirm, onCancel, ...props }) => {
@@ -208,6 +220,50 @@ export const CreditsScreen = ({ route, navigation }) => {
     });
   }, []);
   const ref = React.useRef();
+
+  // Objet du financement (multi-sélection + « autre ») et garanties
+  // proposées - voir components/CreditDemande et helper.creditmotifs.ts.
+  const [referentiel, setReferentiel] = React.useState(REFERENTIEL_SECOURS);
+  const [motifsSel, setMotifsSel] = React.useState([]);
+  const [motifAutre, setMotifAutre] = React.useState("");
+  const [aGarantie, setAGarantie] = React.useState(null);
+  const [garantiesSel, setGarantiesSel] = React.useState([]);
+  const [garantieAutre, setGarantieAutre] = React.useState("");
+  const [tentative, setTentative] = React.useState(false);
+  React.useEffect(() => {
+    onRunExternalRQST({ method: "GET", url: "/credits/referentiel/motifs-garanties" }, (err, done) => {
+      if (done && done.status === 200 && done.data?.motifs?.length) setReferentiel(done.data);
+    });
+  }, []);
+  // Membre transmis par le profil agriculteur (MemberMiniDashboard) :
+  // la demande s'ouvre directement « Pour un membre », membre prérempli.
+  const membreChoisi = !!(customer && customer.id);
+  React.useEffect(() => {
+    const pre = route?.params?.preselectedMember;
+    if (pre && pre.id) {
+      setcustomer(pre);
+      setstep(1);
+    }
+  }, [route?.params?.preselectedMember]);
+
+  const erreursMotifsGaranties = () => {
+    const e = {};
+    if (motifsSel.length === 0) e.motifs = "Sélectionnez au moins un motif de crédit.";
+    else if (motifsSel.includes(CODE_AUTRE) && !motifAutre.trim()) e.motifs = "Précisez l'autre motif.";
+    if (aGarantie === null) e.garanties = "Indiquez si une garantie est proposée (Oui ou Non).";
+    else if (aGarantie && garantiesSel.length === 0) e.garanties = "Sélectionnez au moins une garantie, ou répondez « Non ».";
+    else if (aGarantie && garantiesSel.some((g) => g.code === CODE_AUTRE) && !garantieAutre.trim())
+      e.garanties = "Décrivez l'autre garantie.";
+    return e;
+  };
+  const reinitialiserMotifsGaranties = () => {
+    setMotifsSel([]);
+    setMotifAutre("");
+    setAGarantie(null);
+    setGarantiesSel([]);
+    setGarantieAutre("");
+    setTentative(false);
+  };
 
   React.useEffect(() => {
     onRunExternalRQST({ method: "GET", url: "/configurations/get" }, (err, done) => {
@@ -376,34 +432,49 @@ export const CreditsScreen = ({ route, navigation }) => {
   };
 
   const creditSchema = Yup.object().shape({
-    motif: Yup.string().required("Entre le motif du crédit !"),
-    montant: Yup.string().required("Entre le montant du crédit !"),
-    currency: Yup.string().required("Entre la devise !"),
-    periode_remboursement: Yup.string().required(
-      "Entrer la periode de remboursement !",
-    ),
+    montant: Yup.number()
+      .typeError("Le montant doit être un nombre.")
+      .positive("Le montant doit être supérieur à 0.")
+      .required("Saisissez le montant du crédit."),
+    currency: Yup.string().required("Choisissez la devise."),
+    periode_remboursement: Yup.number()
+      .typeError("Choisissez la durée de remboursement.")
+      .positive("La durée doit être d'au moins 1 mois.")
+      .required("Choisissez la durée de remboursement."),
   });
 
-  const __handleSubmit = async ({ values }) => {
-    const {
-      id_cooperative,
-      id_member,
-      montant,
-      currency,
-      motif,
-      periode_remboursement,
-    } = values;
+  const __handleSubmit = async ({ values, helpers }) => {
+    const { montant, currency, periode_remboursement } = values;
 
-    // Determine if this is a cooperative credit (step 0) or member credit (step 1)
-    const isCooperativeCredit = step === 0;
+    setTentative(true);
+    if (Object.keys(erreursMotifsGaranties()).length > 0) {
+      setoutput("Complétez le motif et la garantie avant de confirmer.");
+      return;
+    }
+    setoutput("");
+
+    // Crédit MEMBRE dès qu'un membre a été choisi (scan / code / nom) : le
+    // choix d'un membre ramène sur l'onglet 0, donc `step` ne suffit pas -
+    // avant ce correctif, toute demande membre partait en crédit coopérative
+    // (id_member=null, parseInt sur un objet).
+    const idMembre = customer && customer.id ? parseInt(customer.id) : NaN;
+    const isCooperativeCredit = isNaN(idMembre);
 
     const data = {
-      ...values,
       id_cooperative: idcooperative,
-      // For cooperative credit: explicitly send null id_member and type_credit='cooperative'
-      // For member credit: send member ID and type_credit='member'
-      id_member: isCooperativeCredit ? null : (!isNaN(parseInt(customer)) ? parseInt(customer) : null),
+      id_member: isCooperativeCredit ? null : idMembre,
       type_credit: isCooperativeCredit ? 'cooperative' : 'member',
+      currency,
+      motifs: motifsSel,
+      motif_autre: motifsSel.includes(CODE_AUTRE) ? motifAutre.trim() : undefined,
+      a_garantie: aGarantie,
+      garanties: aGarantie
+        ? garantiesSel.map((g) => ({
+            code: g.code,
+            libelle: g.code === CODE_AUTRE ? garantieAutre.trim() : undefined,
+            valeur_cdf: g.valeur_cdf ? Number(g.valeur_cdf) : null,
+          }))
+        : [],
       periode_remboursement: parseInt(periode_remboursement),
       montant: parseFloat(montant),
       campagne: campagne || undefined,
@@ -416,20 +487,6 @@ export const CreditsScreen = ({ route, navigation }) => {
     if (modeBanques === "select" && banquesCiblees.length === 0) {
       Snackbar.show({
         text: "Veuillez sélectionner au moins une banque, ou choisir \"Toutes les banques\".",
-        duration: Snackbar.LENGTH_LONG,
-        backgroundColor: Colors.dangerColor,
-      });
-      setisloading(false);
-      return;
-    }
-
-    // Ensure id_member is explicitly null for cooperative credits
-    if (isCooperativeCredit) {
-      data.id_member = null;
-    } else if (isNaN(customer)) {
-      // For member credit, member selection is required
-      Snackbar.show({
-        text: "Veuillez sélectionner un membre pour cette demande de crédit",
         duration: Snackbar.LENGTH_LONG,
         backgroundColor: Colors.dangerColor,
       });
@@ -453,18 +510,22 @@ export const CreditsScreen = ({ route, navigation }) => {
           const { status, data, message } = done;
           if (status === 200) {
             Snackbar.show({
-              text: "Enregistrement effectué avec succès !",
+              text: "Demande de crédit enregistrée et transmise aux banques.",
               duration: Snackbar.LENGTH_LONG,
               backgroundColor: Colors.successColor,
             });
-            // Reset form on success
+            helpers?.resetForm();
+            reinitialiserMotifsGaranties();
+            setDate(new Date());
             if (!isCooperativeCredit) {
               setcustomer({});
               setrescann(true);
             }
           } else {
+            const raison = typeof data === "string" ? data : typeof message === "string" ? message : "";
+            setoutput(raison || "La demande n'a pas pu être enregistrée. Vérifiez les informations saisies.");
             Snackbar.show({
-              text: "Erreur d'enregistrement vient de se produire !, réessayer un peu plus tard; en entrant des informations valides ",
+              text: raison || "Erreur d'enregistrement, vérifiez les informations et réessayez.",
               duration: Snackbar.LENGTH_LONG,
               backgroundColor: Colors.dangerColor,
             });
@@ -838,7 +899,7 @@ export const CreditsScreen = ({ route, navigation }) => {
 
             setTimeout(() => {
               setcustomer(memberData);
-              setstep(0);
+              setstep(1);
             }, 1500);
           } else {
             setSearchCodeValid(false);
@@ -889,7 +950,7 @@ export const CreditsScreen = ({ route, navigation }) => {
 
               setTimeout(() => {
                 setcustomer(memberData);
-                setstep(0);
+                setstep(1);
               }, 1500);
             } else {
               setSearchCodeValid(false);
@@ -941,8 +1002,9 @@ export const CreditsScreen = ({ route, navigation }) => {
               duration: Snackbar.LENGTH_LONG,
               backgroundColor: Colors.primary[500],
             });
-            setcustomer({ id: id_customer, ...global.coopec });
-            setstep(0);
+            // Charge le VRAI profil du membre (avant : {id, ...global.coopec}
+            // - l'id de la coopérative écrasait celui du membre).
+            verifyMemberByCode({ id_customer, id_coopec, expiresin, source: "qr" });
           } else {
             ref.current.confirm({
               title: "Carte non autorisée",
@@ -1254,7 +1316,7 @@ export const CreditsScreen = ({ route, navigation }) => {
                                 );
                                 if (memberExists) {
                                   setcustomer(item);
-                                  setstep(0);
+                                  setstep(1);
                                 } else {
                                   Snackbar.show({
                                     text: "Ce membre n'appartient pas à votre coopérative",
@@ -1421,7 +1483,7 @@ export const CreditsScreen = ({ route, navigation }) => {
                                 );
                                 if (memberExists) {
                                   setcustomer(item);
-                                  setstep(0);
+                                  setstep(1);
                                 } else {
                                   Snackbar.show({
                                     text: "Ce membre n'appartient pas à votre coopérative",
@@ -1585,10 +1647,11 @@ export const CreditsScreen = ({ route, navigation }) => {
               fontSize: isWeb ? 13 : 14,
             }}
             values={[...Array.from(tabs).map((t) => t["name"])]}
-            selectedIndex={step}
+            selectedIndex={membreChoisi ? 1 : step}
             onChange={(event) => {
               const { nativeEvent } = event;
               const { selectedSegmentIndex } = nativeEvent;
+              if (selectedSegmentIndex === 0) setcustomer({});
               setstep(selectedSegmentIndex);
             }}
             activeStyle={{
@@ -1612,7 +1675,7 @@ export const CreditsScreen = ({ route, navigation }) => {
         keyboardShouldPersistTaps="handled"
       >
         <>
-          {step === 0 && (
+          {(step === 0 || membreChoisi) && (
             <>
               <View
                 style={{
@@ -1625,7 +1688,7 @@ export const CreditsScreen = ({ route, navigation }) => {
                     : "transparent",
                 }}
               >
-                {Object.keys(customer).length > 0 && (
+                {membreChoisi && (
                   <View
                     style={[
                       cardElevated,
@@ -1761,463 +1824,429 @@ export const CreditsScreen = ({ route, navigation }) => {
                 <Formik
                   key={2002}
                   initialValues={{
-                    key: 2002,
-                    id_cooperative: idcooperative,
-                    id_member: customer,
                     montant: "",
-                    currency: "",
-                    motif: "",
+                    currency: "CDF",
                     periode_remboursement: "",
                   }}
                   validationSchema={creditSchema}
-                  onSubmit={(values) => __handleSubmit({ values })}
+                  onSubmit={(values, helpers) => __handleSubmit({ values, helpers })}
                 >
-                  {({
-                    handleChange,
-                    handleBlur,
-                    handleSubmit,
-                    values,
-                    errors,
-                  }) => {
+                  {({ handleSubmit, setFieldValue, values, errors, submitCount }) => {
+                    const montre = submitCount > 0 || tentative;
+                    const errMG = montre ? erreursMotifsGaranties() : {};
+                    const montantNum = parseFloat(values.montant);
+                    const equivalent =
+                      tauxChange && montantNum > 0
+                        ? values.currency === "USD"
+                          ? `≈ ${formatMontant(montantNum * tauxChange)} CDF`
+                          : `≈ ${(montantNum / tauxChange).toFixed(2)} USD`
+                        : "";
+                    const mois = parseInt(values.periode_remboursement);
+                    const echeance =
+                      mois > 0
+                        ? new Date(new Date().setMonth(new Date().getMonth() + mois)).toLocaleDateString("fr-FR", { month: "long", year: "numeric" })
+                        : "";
+                    const choisirDuree = (n) => setFieldValue("periode_remboursement", String(n));
+                    const libellesMotifs = motifsSel
+                      .map((c) => (c === CODE_AUTRE ? motifAutre.trim() : referentiel.motifs.find((m) => m.code === c)?.libelle))
+                      .filter(Boolean);
+                    const libellesGaranties = garantiesSel
+                      .map((g) => {
+                        const lib = g.code === CODE_AUTRE ? garantieAutre.trim() : referentiel.garanties.find((x) => x.code === g.code)?.libelle;
+                        return lib ? (g.valeur_cdf ? `${lib} (${formatMontant(Number(g.valeur_cdf))} CDF)` : lib) : null;
+                      })
+                      .filter(Boolean);
+                    const totalGaranties = garantiesSel.reduce((t, g) => t + (Number(g.valeur_cdf) || 0), 0);
+                    const montantCdf = values.currency === "USD" ? (tauxChange ? montantNum * tauxChange : NaN) : montantNum;
+                    const couverture = aGarantie && totalGaranties > 0 && montantCdf > 0 ? Math.round((100 * totalGaranties) / montantCdf) : null;
+                    const nomMembre = customer && customer.id ? `${customer.nom || ""} ${customer.postnom || ""} ${customer.prenom || ""}`.trim() : "";
+
                     return (
                       <>
-                        <View style={section}>
-                          <Text style={sectionTitle}>Détails du crédit</Text>
-                          <Text style={sectionSubtitle}>
-                            Remplissez tous les champs obligatoires
+                        <View style={{ marginBottom: Spacing.lg, marginTop: Spacing.sm }}>
+                          <Text style={{ fontFamily: "mons", fontSize: 20, color: Colors.text.primary }}>
+                            Demande de crédit agricole
                           </Text>
+                          <Text style={{ fontFamily: "mons-a", fontSize: 13, color: Colors.text.secondary, marginTop: 4 }}>
+                            {nomMembre
+                              ? `Financement demandé pour ${nomMembre}. Les informations alimentent directement le dossier de crédit transmis à la banque.`
+                              : `Financement demandé au nom de la coopérative ${sigle || cooperative || ""}. Les informations alimentent directement le dossier de crédit transmis à la banque.`}
+                          </Text>
+                        </View>
 
-                          {customer && Object.keys(customer).length > 0 && (
-                            <View style={fieldGroup}>
-                              <Text
-                                style={[
-                                  inputLabel,
-                                  { fontSize: labelFontSize },
-                                ]}
-                              >
-                                Membre{" "}
-                                <Text style={{ color: Colors.danger.main }}>
-                                  *
-                                </Text>
-                              </Text>
-                              <View
-                                style={{
-                                  backgroundColor: Colors.neutral[50],
-                                  borderRadius: BorderRadius.input,
-                                  borderWidth: 1,
-                                  borderColor: Colors.border.main,
-                                }}
-                              >
-                                <TextInput
-                                  editable={false}
-                                  value={
-                                    values.id_member &&
-                                    typeof values.id_member === "object"
-                                      ? `${values.id_member.nom || ""} ${values.id_member.postnom || ""} ${values.id_member.prenom || ""}`.trim()
-                                      : String(values.id_member || "")
-                                  }
-                                  placeholder="ID Membre"
-                                  maxLength={50}
-                                  keyboardType={"numeric"}
-                                  onChangeText={(t) =>
-                                    handleChange("id_member")(`${t}`)
-                                  }
-                                  style={[
-                                    input,
-                                    {
-                                      fontFamily: "mons",
-                                      width: "100%",
-                                      height: inputHeight,
-                                      fontSize: inputFontSize,
-                                      backgroundColor: "transparent",
-                                      borderWidth: 0,
-                                      paddingHorizontal: 16,
-                                    },
-                                  ]}
-                                />
-                              </View>
-                            </View>
-                          )}
-
-                          <View style={fieldGroup}>
-                            <Text
-                              style={[inputLabel, { fontSize: labelFontSize }]}
-                            >
-                              Montant du crédit{" "}
-                              <Text style={{ color: Colors.danger.main }}>
-                                *
-                              </Text>
-                            </Text>
-                            <View
-                              style={{ flexDirection: "row", gap: Spacing.sm }}
-                            >
-                              <View
-                                style={{
-                                  width: isWeb ? 120 : "35%",
-                                  maxWidth: 120,
-                                }}
-                              >
-                                <CustomDropdown
-                                  data={[{ id: "CDF", label: "CDF" }, { id: "USD", label: "USD" }]}
-                                  value={values.currency}
-                                  onChange={(val) => handleChange("currency")(val)}
-                                  placeholder="Devise"
-                                  itemKey="id"
-                                  itemLabel="label"
-                                  inputHeight={inputHeight}
-                                  inputFontSize={inputFontSize}
-                                  labelFontSize={inputFontSize}
-                                  required
+                        {/* 1. Montant et durée */}
+                        <BlocSection
+                          numero="1"
+                          titre="Montant et durée"
+                          sousTitre="Combien et sur combien de temps"
+                          erreur={montre ? errors.montant || errors.currency || errors.periode_remboursement : null}
+                        >
+                          <Text style={[inputLabel, { fontFamily: "mons-m", fontSize: 13 }]}>
+                            Montant demandé <Text style={{ color: Colors.danger.main }}>*</Text>
+                          </Text>
+                          <View style={{ flexDirection: "row", gap: Spacing.sm, alignItems: "stretch" }}>
+                            <View style={{ flexDirection: "row", borderWidth: 1, borderColor: Colors.border.main, borderRadius: 10, overflow: "hidden" }}>
+                              {["CDF", "USD"].map((dv) => (
+                                <TouchableOpacity
+                                  key={dv}
+                                  onPress={() => setFieldValue("currency", dv)}
                                   disabled={isloading}
                                   style={{
-                                    width: isWeb ? 120 : "35%",
-                                    maxWidth: 120,
+                                    paddingHorizontal: 14,
+                                    justifyContent: "center",
+                                    backgroundColor: values.currency === dv ? Colors.primary[500] : Colors.whiteColor,
                                   }}
-                                />
-                              </View>
-                              <View style={{ flex: 1 }}>
-                                <TextInput
-                                  placeholder="1000"
-                                  maxLength={50}
-                                  keyboardType={"numeric"}
-                                  onChangeText={(t) =>
-                                    handleChange("montant")(`${t}`)
-                                  }
-                                  style={[
-                                    input,
-                                    {
-                                      fontFamily: "mons",
-                                      width: "100%",
-                                      height: inputHeight,
-                                      fontSize: inputFontSize,
-                                    },
-                                  ]}
-                                />
-                              </View>
-                            </View>
-                          </View>
-                          {(errors.montant || errors.currency) && (
-                            <Text
-                              style={[
-                                inputErrorText,
-                                { fontSize: 12, marginTop: Spacing.xs },
-                              ]}
-                            >
-                              {errors.montant || errors.currency}
-                            </Text>
-                          )}
-                          {!!(tauxChange && values.montant && values.currency) && (
-                            <Text style={{ fontFamily: "mons-e", fontSize: 11, color: Colors.greyColor, marginTop: 2 }}>
-                              ≈ {values.currency === "USD"
-                                ? `${(parseFloat(values.montant) * tauxChange).toFixed(0)} CDF`
-                                : `${(parseFloat(values.montant) / tauxChange).toFixed(2)} USD`} (taux: 1$ = {tauxChange} CDF)
-                            </Text>
-                          )}
-
-                          <View style={fieldGroup}>
-                            <Text style={[inputLabel, { fontSize: labelFontSize }]}>Saison & année (optionnel)</Text>
-                            <View style={{ flexDirection: "row", gap: Spacing.sm, flexWrap: "wrap", marginTop: Spacing.xs }}>
-                              {SAISON_OPTIONS.map((opt) => (
-                                <TouchableOpacity
-                                  key={opt.id}
-                                  onPress={() => setCampagne(campagne === opt.id ? "" : opt.id)}
-                                  style={[
-                                    campagne === opt.id ? btnPrimary : btnOutline,
-                                    { paddingHorizontal: Spacing.md, paddingVertical: Spacing.xs },
-                                  ]}
                                 >
-                                  <Text style={{ fontFamily: "mons-b", fontSize: 12, color: campagne === opt.id ? Colors.whiteColor : Colors.primary[500] }}>
-                                    {opt.label}
+                                  <Text style={{ fontFamily: "mons-m", fontSize: 13, color: values.currency === dv ? Colors.whiteColor : Colors.text.secondary }}>
+                                    {dv}
                                   </Text>
                                 </TouchableOpacity>
                               ))}
                             </View>
-                            <View style={{ flexDirection: "row", gap: Spacing.sm, flexWrap: "wrap", marginTop: Spacing.sm }}>
-                              {ANNEES_OPTIONS.map((an) => (
-                                <TouchableOpacity
-                                  key={an}
-                                  onPress={() => setAnneeCredit(an)}
-                                  style={[
-                                    anneeCredit === an ? btnPrimary : btnOutline,
-                                    { paddingHorizontal: Spacing.md, paddingVertical: Spacing.xs },
-                                  ]}
-                                >
-                                  <Text style={{ fontFamily: "mons-b", fontSize: 12, color: anneeCredit === an ? Colors.whiteColor : Colors.primary[500] }}>
-                                    {an}{an === ANNEE_COURANTE ? " (en cours)" : ""}
-                                  </Text>
-                                </TouchableOpacity>
-                              ))}
-                            </View>
-                          </View>
-
-                          <View style={fieldGroup}>
-                            <Text
-                              style={[inputLabel, { fontSize: labelFontSize }]}
-                            >
-                              Motif du crédit{" "}
-                              <Text style={{ color: Colors.danger.main }}>
-                                *
-                              </Text>
-                            </Text>
                             <TextInput
-                              multiline
-                              numberOfLines={3}
-                              placeholder="Motif du crédit"
-                              maxLength={200}
-                              keyboardType={"default"}
-                              onChangeText={(t) =>
-                                handleChange("motif")(`${t}`)
-                              }
-                              style={[
-                                input,
-                                {
-                                  fontFamily: "mons",
-                                  width: "100%",
-                                  height: 100,
-                                  fontSize: inputFontSize,
-                                  verticalAlign: "top",
-                                  paddingTop: 12,
-                                },
-                              ]}
+                              value={values.montant}
+                              placeholder="Ex. 1 500 000"
+                              placeholderTextColor={Colors.text.placeholder}
+                              maxLength={15}
+                              keyboardType="numeric"
+                              editable={!isloading}
+                              onChangeText={(t) => setFieldValue("montant", t.replace(/[^0-9.]/g, ""))}
+                              style={{
+                                flex: 1,
+                                minWidth: 0,
+                                height: inputHeight,
+                                borderWidth: 1,
+                                borderColor: montre && errors.montant ? Colors.danger.main : Colors.border.main,
+                                borderRadius: 10,
+                                paddingHorizontal: 14,
+                                fontFamily: "mons-m",
+                                fontSize: 16,
+                                color: Colors.text.primary,
+                              }}
                             />
                           </View>
-                          {errors.motif && (
-                            <Text
-                              style={[
-                                inputErrorText,
-                                { fontSize: 12, marginTop: Spacing.xs },
-                              ]}
+                          <Text style={{ fontFamily: "mons-a", fontSize: 12, color: Colors.text.secondary, marginTop: 6 }}>
+                            {montantNum > 0 ? `${formatMontant(montantNum)} ${values.currency}  ${equivalent}` : "Montant total à financer"}
+                            {tauxChange && montantNum > 0 ? `  · taux 1 $ = ${tauxChange} CDF` : ""}
+                          </Text>
+
+                          <Text style={[inputLabel, { fontFamily: "mons-m", fontSize: 13, marginTop: Spacing.lg }]}>
+                            Durée de remboursement <Text style={{ color: Colors.danger.main }}>*</Text>
+                          </Text>
+                          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+                            {DUREES_MOIS.map((n) => {
+                              const actif = mois === n;
+                              return (
+                                <TouchableOpacity
+                                  key={n}
+                                  onPress={() => choisirDuree(n)}
+                                  disabled={isloading}
+                                  style={{
+                                    paddingHorizontal: 14,
+                                    paddingVertical: 9,
+                                    borderRadius: 20,
+                                    borderWidth: 1,
+                                    borderColor: actif ? Colors.primary[500] : "#DDE5E0",
+                                    backgroundColor: actif ? Colors.primary[500] : Colors.whiteColor,
+                                  }}
+                                >
+                                  <Text style={{ fontFamily: "mons-m", fontSize: 12, color: actif ? Colors.whiteColor : Colors.text.primary }}>
+                                    {n} mois
+                                  </Text>
+                                </TouchableOpacity>
+                              );
+                            })}
+                            <TouchableOpacity
+                              onPress={() => setOpen(true)}
+                              disabled={isloading}
+                              style={{
+                                flexDirection: "row",
+                                alignItems: "center",
+                                gap: 6,
+                                paddingHorizontal: 14,
+                                paddingVertical: 9,
+                                borderRadius: 20,
+                                borderWidth: 1,
+                                borderStyle: "dashed",
+                                borderColor: mois > 0 && !DUREES_MOIS.includes(mois) ? Colors.primary[500] : "#B9C4BE",
+                              }}
                             >
-                              {errors.motif}
+                              <Ionicons name="calendar-outline" size={14} color={Colors.primary[500]} />
+                              <Text style={{ fontFamily: "mons-m", fontSize: 12, color: Colors.primary[500] }}>
+                                {mois > 0 && !DUREES_MOIS.includes(mois) ? `${mois} mois` : "Date de fin"}
+                              </Text>
+                            </TouchableOpacity>
+                          </View>
+                          {!!echeance && (
+                            <Text style={{ fontFamily: "mons-a", fontSize: 12, color: Colors.text.secondary, marginTop: 8 }}>
+                              Dernière échéance prévue : {echeance}
                             </Text>
                           )}
 
-                          {/* Native DatePicker (mobile) */}
                           {Platform.OS !== "web" && (
                             <DatePicker
-                              key={randomString({ length: 12 })}
                               title={null}
                               modal
                               mode="date"
+                              minimumDate={new Date()}
                               open={open}
                               date={date}
                               cancelText="Annuler"
                               confirmText="Confirmer"
-                              onConfirm={(date) => {
+                              onConfirm={(d) => {
                                 setOpen(false);
-                                setDate(date);
-                                const __ = differenceInMonths({
-                                  date1: new Date(),
-                                  date2: date,
-                                });
-                                handleChange("periode_remboursement")(`${__}`);
+                                setDate(d);
+                                const n = differenceInMonths({ date1: new Date(), date2: d });
+                                setFieldValue("periode_remboursement", n > 0 ? `${n}` : "");
                               }}
-                              onCancel={() => {
-                                setOpen(false);
-                              }}
+                              onCancel={() => setOpen(false)}
                             />
                           )}
-
-                          {/* Web DatePicker fallback */}
                           <WebDatePicker
                             open={open}
                             date={date}
-                            onConfirm={(date) => {
+                            onConfirm={(d) => {
                               setOpen(false);
-                              setDate(date);
-                              const __ = differenceInMonths({
-                                date1: new Date(),
-                                date2: date,
-                              });
-                              handleChange("periode_remboursement")(`${__}`);
+                              setDate(d);
+                              const n = differenceInMonths({ date1: new Date(), date2: d });
+                              setFieldValue("periode_remboursement", n > 0 ? `${n}` : "");
                             }}
-                            onCancel={() => {
-                              setOpen(false);
-                            }}
+                            onCancel={() => setOpen(false)}
                           />
+                        </BlocSection>
 
-                          <View
-                            style={{ ...fieldGroup, marginBottom: Spacing.lg }}
-                          >
-                            <Text
-                              style={[
-                                inputLabel,
-                                {
-                                  fontSize: labelFontSize,
-                                  marginBottom: Spacing.xs,
-                                },
-                              ]}
-                            >
-                              Période de remboursement{" "}
-                              <Text style={{ color: Colors.danger.main }}>
-                                *
-                              </Text>
-                            </Text>
-                            <TouchableOpacity
-                              underlayColor={Colors.neutral[200]}
-                              style={{
-                                width: "100%",
-                                backgroundColor: Colors.surface.primary,
-                                borderWidth: 1,
-                                borderColor: Colors.border.main,
-                                borderRadius: BorderRadius.input,
-                                paddingHorizontal: Spacing.md,
-                                paddingVertical: Spacing.md,
-                                flexDirection: "row",
-                                justifyContent: "space-between",
-                                alignItems: "center",
-                                minHeight: inputHeight,
-                              }}
-                              onPress={() => {
-                                setOpen(!open);
-                              }}
-                              activeOpacity={0.8}
-                            >
-                              <View style={flexRowCenter}>
-                                <Text
+                        {/* 2. Campagne agricole */}
+                        <BlocSection numero="2" titre="Campagne agricole" sousTitre="Saison financée (facultatif)">
+                          <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
+                            {SAISON_OPTIONS.map((opt) => {
+                              const actif = campagne === opt.id;
+                              return (
+                                <TouchableOpacity
+                                  key={opt.id}
+                                  onPress={() => setCampagne(actif ? "" : opt.id)}
                                   style={{
-                                    fontFamily: "mons",
-                                    color: Colors.primary[500],
-                                    fontSize: inputFontSize,
+                                    paddingHorizontal: 14,
+                                    paddingVertical: 9,
+                                    borderRadius: 20,
+                                    borderWidth: 1,
+                                    borderColor: actif ? Colors.primary[500] : "#DDE5E0",
+                                    backgroundColor: actif ? Colors.primary[500] : Colors.whiteColor,
                                   }}
                                 >
-                                  {values.periode_remboursement
-                                    ? String(
-                                        values.periode_remboursement,
-                                      ).concat(" Mois")
-                                    : "Sélectionner une période"}
-                                </Text>
-                                <Ionicons
-                                  name="calendar-outline"
-                                  size={22}
-                                  color={Colors.text.tertiary}
-                                  style={{ marginLeft: Spacing.md }}
-                                />
-                              </View>
-                            </TouchableOpacity>
+                                  <Text style={{ fontFamily: "mons-m", fontSize: 12, color: actif ? Colors.whiteColor : Colors.text.primary }}>
+                                    {opt.label}
+                                  </Text>
+                                </TouchableOpacity>
+                              );
+                            })}
                           </View>
-                          {errors.periode_remboursement && (
-                            <Text
-                              style={[
-                                inputErrorText,
-                                { fontSize: 12, marginTop: Spacing.xs },
-                              ]}
-                            >
-                              {errors.periode_remboursement}
+                          <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap", marginTop: Spacing.sm }}>
+                            {ANNEES_OPTIONS.map((an) => {
+                              const actif = anneeCredit === an;
+                              return (
+                                <TouchableOpacity
+                                  key={an}
+                                  onPress={() => setAnneeCredit(an)}
+                                  style={{
+                                    paddingHorizontal: 14,
+                                    paddingVertical: 9,
+                                    borderRadius: 20,
+                                    borderWidth: 1,
+                                    borderColor: actif ? Colors.primary[500] : "#DDE5E0",
+                                    backgroundColor: actif ? Colors.primary[50] : Colors.whiteColor,
+                                  }}
+                                >
+                                  <Text style={{ fontFamily: "mons-m", fontSize: 12, color: actif ? Colors.primary[700] : Colors.text.primary }}>
+                                    {an}{an === ANNEE_COURANTE ? " · en cours" : ""}
+                                  </Text>
+                                </TouchableOpacity>
+                              );
+                            })}
+                          </View>
+                        </BlocSection>
+
+                        {/* 3. Objet du financement */}
+                        <BlocSection
+                          numero="3"
+                          titre="Motifs du crédit"
+                          sousTitre="À quoi servira l'argent ? Plusieurs choix possibles"
+                          droite={<Compteur n={motifsSel.length} libelle="motif" />}
+                          erreur={errMG.motifs}
+                        >
+                          <SelecteurMotifs
+                            referentiel={referentiel.motifs}
+                            motifs={motifsSel}
+                            motifAutre={motifAutre}
+                            desactive={isloading}
+                            onChange={({ motifs, motifAutre: autre }) => {
+                              setMotifsSel(motifs);
+                              setMotifAutre(autre);
+                            }}
+                          />
+                        </BlocSection>
+
+                        {/* 4. Garanties */}
+                        <BlocSection
+                          numero="4"
+                          titre="Garanties"
+                          sousTitre="Ce que le demandeur peut apporter en sûreté"
+                          droite={aGarantie ? <Compteur n={garantiesSel.length} libelle="garantie" /> : null}
+                          erreur={errMG.garanties}
+                        >
+                          <SelecteurGaranties
+                            referentiel={referentiel.garanties}
+                            aGarantie={aGarantie}
+                            garanties={garantiesSel}
+                            garantieAutre={garantieAutre}
+                            desactive={isloading}
+                            onChange={({ aGarantie: a, garanties, garantieAutre: autre }) => {
+                              setAGarantie(a);
+                              setGarantiesSel(garanties);
+                              setGarantieAutre(autre);
+                            }}
+                          />
+                          {couverture !== null && (
+                            <Text style={{ fontFamily: "mons-m", fontSize: 12, color: couverture >= 100 ? Colors.primary[700] : Colors.text.secondary, marginTop: 6 }}>
+                              Valeur totale déclarée : {formatMontant(totalGaranties)} CDF · couvre {couverture} % du montant demandé
                             </Text>
                           )}
-                        </View>
+                        </BlocSection>
 
-                        {/* Ciblage bancaire de l'alerte - voir controller.credits.ts add() */}
-                        <View style={{ width: "100%", marginTop: Spacing.md }}>
-                          <Text style={{ fontFamily: "mons-b", fontSize: 13, marginBottom: 6 }}>
-                            Banques destinataires de l'alerte
-                          </Text>
-                          <View style={{ flexDirection: "row", gap: Spacing.sm, marginBottom: Spacing.sm }}>
-                            <TouchableOpacity
-                              onPress={() => setModeBanques("toutes")}
-                              style={[modeBanques === "toutes" ? btnPrimary : btnOutline, { flex: 1 }]}
-                            >
-                              <Text style={{ fontFamily: "mons-b", fontSize: 12, color: modeBanques === "toutes" ? Colors.whiteColor : Colors.primaryColor, textAlign: "center" }}>
-                                Toutes les banques (défaut)
-                              </Text>
-                            </TouchableOpacity>
-                            <TouchableOpacity
-                              onPress={() => setModeBanques("select")}
-                              style={[modeBanques === "select" ? btnPrimary : btnOutline, { flex: 1 }]}
-                            >
-                              <Text style={{ fontFamily: "mons-b", fontSize: 12, color: modeBanques === "select" ? Colors.whiteColor : Colors.primaryColor, textAlign: "center" }}>
-                                Sélectionner
-                              </Text>
-                            </TouchableOpacity>
+                        {/* 5. Banques destinataires - voir controller.credits.ts add() */}
+                        <BlocSection numero="5" titre="Banques destinataires" sousTitre="Qui reçoit l'alerte de cette demande">
+                          <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
+                            {[
+                              { id: "toutes", t: "Toutes les banques partenaires" },
+                              { id: "select", t: "Choisir les banques" },
+                            ].map((o) => {
+                              const actif = modeBanques === o.id;
+                              return (
+                                <TouchableOpacity
+                                  key={o.id}
+                                  onPress={() => setModeBanques(o.id)}
+                                  style={{
+                                    flexGrow: 1,
+                                    flexBasis: 200,
+                                    flexDirection: "row",
+                                    alignItems: "center",
+                                    gap: 10,
+                                    padding: 12,
+                                    borderRadius: 12,
+                                    borderWidth: 1,
+                                    borderColor: actif ? Colors.primary[500] : "#DDE5E0",
+                                    backgroundColor: actif ? "#F1F8F3" : Colors.whiteColor,
+                                  }}
+                                >
+                                  <Ionicons name={actif ? "radio-button-on" : "radio-button-off"} size={18} color={actif ? Colors.primary[500] : "#B9C4BE"} />
+                                  <Text style={{ fontFamily: "mons-m", fontSize: 13, color: Colors.text.primary }}>{o.t}</Text>
+                                </TouchableOpacity>
+                              );
+                            })}
                           </View>
                           {modeBanques === "select" && (
-                            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: Spacing.sm }}>
+                            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: Spacing.md }}>
                               {banquesActives.map((b) => {
-                                const selectionnee = banquesCiblees.includes(b.id);
+                                const sel = banquesCiblees.includes(b.id);
                                 return (
                                   <TouchableOpacity
                                     key={b.id}
                                     onPress={() =>
-                                      setBanquesCiblees((prev) =>
-                                        selectionnee ? prev.filter((id) => id !== b.id) : [...prev, b.id],
-                                      )
+                                      setBanquesCiblees((prev) => (sel ? prev.filter((id) => id !== b.id) : [...prev, b.id]))
                                     }
-                                    style={selectionnee ? btnPrimary : btnOutline}
+                                    style={{
+                                      flexDirection: "row",
+                                      alignItems: "center",
+                                      gap: 6,
+                                      paddingHorizontal: 12,
+                                      paddingVertical: 8,
+                                      borderRadius: 20,
+                                      borderWidth: 1,
+                                      borderColor: sel ? Colors.primary[500] : "#DDE5E0",
+                                      backgroundColor: sel ? Colors.primary[500] : Colors.whiteColor,
+                                    }}
                                   >
-                                    <Text style={{ fontFamily: "mons-b", fontSize: 12, color: selectionnee ? Colors.whiteColor : Colors.primaryColor }}>
-                                      {b.bank}
-                                    </Text>
+                                    <Ionicons name="business-outline" size={14} color={sel ? Colors.whiteColor : Colors.text.secondary} />
+                                    <Text style={{ fontFamily: "mons-m", fontSize: 12, color: sel ? Colors.whiteColor : Colors.text.primary }}>{b.bank}</Text>
                                   </TouchableOpacity>
                                 );
                               })}
                               {banquesActives.length === 0 && (
-                                <Text style={{ fontFamily: "mons", fontSize: 12, color: Colors.greyColor }}>
+                                <Text style={{ fontFamily: "mons-a", fontSize: 12, color: Colors.text.secondary }}>
                                   Aucune banque partenaire active.
                                 </Text>
                               )}
                             </View>
                           )}
-                        </View>
+                        </BlocSection>
 
-                        <View
-                          style={{
-                            width: "100%",
-                            marginTop: 24,
-                            marginBottom: 40,
-                          }}
-                        >
+                        {/* Récapitulatif */}
+                        <BlocSection icone="document-text-outline" titre="Récapitulatif" sousTitre="Vérifiez avant de confirmer">
+                          <RecapDemande
+                            lignes={[
+                              { libelle: "Demandeur", valeur: nomMembre || `Coopérative ${sigle || cooperative || ""}`.trim() },
+                              { libelle: "Montant", valeur: montantNum > 0 ? `${formatMontant(montantNum)} ${values.currency}` : "" },
+                              { libelle: "Durée", valeur: mois > 0 ? `${mois} mois${echeance ? ` (jusqu'à ${echeance})` : ""}` : "" },
+                              { libelle: "Campagne", valeur: [campagne ? SAISON_OPTIONS.find((o) => o.id === campagne)?.label : null, anneeCredit].filter(Boolean).join(" · ") },
+                              { libelle: "Motifs", valeur: libellesMotifs.join(", ") },
+                              { libelle: "Garanties", valeur: aGarantie === false ? "Aucune garantie proposée" : libellesGaranties.join(", ") },
+                              {
+                                libelle: "Banques",
+                                valeur: modeBanques === "toutes"
+                                  ? "Toutes les banques partenaires"
+                                  : banquesActives.filter((b) => banquesCiblees.includes(b.id)).map((b) => b.bank).join(", "),
+                              },
+                            ]}
+                          />
+                        </BlocSection>
+
+                        <View style={{ width: "100%", marginTop: Spacing.sm, marginBottom: 40 }}>
+                          {!!output && (
+                            <View
+                              style={{
+                                flexDirection: "row",
+                                gap: 8,
+                                alignItems: "center",
+                                backgroundColor: Colors.danger.main + "12",
+                                borderRadius: 10,
+                                padding: 12,
+                                marginBottom: Spacing.md,
+                              }}
+                            >
+                              <Ionicons name="alert-circle" size={16} color={Colors.danger.main} />
+                              <Text style={{ fontFamily: "mons-m", fontSize: 13, color: Colors.danger.main, flex: 1 }}>{output}</Text>
+                            </View>
+                          )}
                           <TouchableOpacity
-                            onPress={() => handleSubmit()}
+                            onPress={() => {
+                              setTentative(true);
+                              handleSubmit();
+                            }}
                             disabled={isloading}
-                            underlayColor={Colors.primary[600]}
                             style={[
                               btnPrimaryLg,
                               {
                                 width: "100%",
-                                height: inputHeight,
+                                height: inputHeight + 4,
+                                flexDirection: "row",
+                                gap: 8,
+                                opacity: isloading ? 0.7 : 1,
                                 ...Shadows.shadow.sm,
                               },
                             ]}
                             activeOpacity={0.9}
                           >
                             {isloading ? (
-                              <Text
-                                style={{
-                                  color: Colors.whiteColor,
-                                  fontFamily: "mons",
-                                  fontSize: inputFontSize,
-                                  fontWeight: "600",
-                                }}
-                              >
-                                Enregistrement...
-                              </Text>
+                              <ActivityIndicator color={Colors.whiteColor} />
                             ) : (
-                              <Text
-                                style={{
-                                  color: Colors.whiteColor,
-                                  fontFamily: "mons",
-                                  fontSize: inputFontSize,
-                                  fontWeight: "600",
-                                }}
-                              >
-                                Confirmer
-                              </Text>
+                              <Ionicons name="paper-plane-outline" size={18} color={Colors.whiteColor} />
                             )}
-                          </TouchableOpacity>
-                          {output && (
-                            <Text
-                              style={{
-                                fontFamily: "mons",
-                                fontSize: 13,
-                                marginTop: 10,
-                                color: Colors.danger.main,
-                                textAlign: "center",
-                              }}
-                            >
-                              {output}
+                            <Text style={{ color: Colors.whiteColor, fontFamily: "mons", fontSize: 15 }}>
+                              {isloading ? "Envoi en cours…" : "Envoyer la demande de crédit"}
                             </Text>
-                          )}
+                          </TouchableOpacity>
+                          <Text style={{ fontFamily: "mons-a", fontSize: 11, color: Colors.text.secondary, textAlign: "center", marginTop: 8 }}>
+                            Les garanties sont déclarées par le demandeur ; la banque les vérifie lors de l'étude du dossier.
+                          </Text>
                         </View>
                       </>
                     );
@@ -2227,7 +2256,7 @@ export const CreditsScreen = ({ route, navigation }) => {
             </>
           )}
 
-          {step === 1 && (
+          {step === 1 && !membreChoisi && (
             <KeyboardAvoidingView
               style={styles.mainContainer}
               behavior={Platform.OS === "web" ? "padding" : "height"}

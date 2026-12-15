@@ -397,6 +397,7 @@ export const ParcellesManager = ({
                       </Text>
                     </View>
                     <TextInput
+                      placeholderTextColor={Colors.text.placeholder}
                       value={parcelle.code_parcelle}
                       onChangeText={(t) => handleUpdateParcelle(index, 'code_parcelle', t)}
                       style={[input, { fontFamily: Typography.fontFamily.regular, width: "100%" }]}
@@ -453,6 +454,7 @@ export const ParcellesManager = ({
                   <View style={fieldGroup}>
                     <Text style={[inputLabel, { fontSize: Typography.fontSize.sm }]}>Adresse / Lieu-dit</Text>
                     <TextInput
+                      placeholderTextColor={Colors.text.placeholder}
                       value={parcelle.adresse}
                       onChangeText={(t) => handleUpdateParcelle(index, 'adresse', t)}
                       placeholder="Ex: Quartier Mudja, Avenue des Palmiers"
@@ -464,12 +466,13 @@ export const ParcellesManager = ({
 
                   {/* GPS Coordinates */}
                   <View style={fieldGroup}>
-                    <Text style={[inputLabel, { fontSize: Typography.fontSize.sm }]}>Coordonnées GPS <Text style={{ color: Colors.text.tertiary, fontWeight: 'normal' }}> (optionnel)</Text></Text>
+                    <Text style={[inputLabel, { fontSize: Typography.fontSize.sm }]}>Coordonnées GPS <Text style={{ color: Colors.text.placeholder, fontFamily: Typography.fontFamily.regular }}> (optionnel)</Text></Text>
                     <View style={fieldRow}>
                       <View style={[fieldRowItem, { flex: 1 }]}>
                         <View style={fieldGroup}>
                           <Text style={[inputLabel, { fontSize: Typography.fontSize.xs }]}>Latitude</Text>
                           <TextInput
+                            placeholderTextColor={Colors.text.placeholder}
                             value={parcelle.gps_latitude}
                             onChangeText={(t) => handleUpdateParcelle(index, 'gps_latitude', t)}
                             placeholder="-2.123456"
@@ -484,6 +487,7 @@ export const ParcellesManager = ({
                         <View style={fieldGroup}>
                           <Text style={[inputLabel, { fontSize: Typography.fontSize.xs }]}>Longitude</Text>
                           <TextInput
+                            placeholderTextColor={Colors.text.placeholder}
                             value={parcelle.gps_longitude}
                             onChangeText={(t) => handleUpdateParcelle(index, 'gps_longitude', t)}
                             placeholder="28.123456"
@@ -528,6 +532,7 @@ export const ParcellesManager = ({
                       <View style={fieldGroup}>
                         <Text style={[inputLabel, { fontSize: Typography.fontSize.sm }]}>Superficie (ha) <Text style={{ color: Colors.danger.main }}>*</Text></Text>
                         <TextInput
+                          placeholderTextColor={Colors.text.placeholder}
                           value={parcelle.superficie_ha}
                           onChangeText={(t) => handleUpdateParcelle(index, 'superficie_ha', t)}
                           placeholder="1.50"
@@ -568,6 +573,7 @@ export const ParcellesManager = ({
                         </View>
                         {parcelle.culture === 'autre' && (
                           <TextInput
+                            placeholderTextColor={Colors.text.placeholder}
                             value={parcelle.culture_libre}
                             onChangeText={(t) => handleUpdateParcelle(index, 'culture_libre', t)}
                             placeholder="Précisez la culture"
@@ -618,6 +624,7 @@ export const ParcellesManager = ({
                         <View style={fieldRow}>
                           <View style={[fieldRowItem, { flex: 1 }]}>
                             <TextInput
+                              placeholderTextColor={Colors.text.placeholder}
                               value={parcelle.rendement_observe}
                               onChangeText={(t) => handleUpdateParcelle(index, 'rendement_observe', t)}
                               placeholder="2.5"
@@ -629,6 +636,7 @@ export const ParcellesManager = ({
                           </View>
                           <View style={[fieldRowItem, { flex: 1 }]}>
                             <TextInput
+                              placeholderTextColor={Colors.text.placeholder}
                               value={parcelle.unite_rendement}
                               onChangeText={(t) => handleUpdateParcelle(index, 'unite_rendement', t)}
                               placeholder="kg/ha"
@@ -706,6 +714,7 @@ export const ParcellesManager = ({
                           </View>
                           <View style={[fieldRowItem, { flex: 1 }]}>
                             <TextInput
+                              placeholderTextColor={Colors.text.placeholder}
                               value={parcelle.annee}
                               onChangeText={(t) => handleUpdateParcelle(index, 'annee', t)}
                               placeholder="2024"
@@ -760,6 +769,7 @@ export const ParcellesManager = ({
                   </View>
                   <View style={fieldGroup}>
                     <TextInput
+                      placeholderTextColor={Colors.text.placeholder}
                       value={parcelle.observations}
                       onChangeText={(t) => handleUpdateParcelle(index, 'observations', t)}
                       placeholder="Notes additionnelles sur cette parcelle..."

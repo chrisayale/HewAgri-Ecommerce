@@ -7,7 +7,8 @@ import { Header } from '../../components/Header/comp.header';
 import { SafeIcon, Ionicons, FontAwesome5, Entypo } from '../../components/Icon/Icon';
 import { btn, inputGroup } from '../../assets/styles/Styles';
 import Toast from 'react-native-toast-message';
-import { onRunExternalRQST, onRunInsertQRY, onRunRemoveQRY } from '../../services/communications';
+import { onRunExternalRQST, onRunInsertQRY, onRunRemoveQRY, CLE_SESSION_EXPIREE } from '../../services/communications';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import DialogBox from 'react-native-dialogbox';
 import { Loader } from '../../components/Loader/comp.loader';
 import { tbl_users } from '../../services/tables/tables';
@@ -88,6 +89,17 @@ export const SigninScreen = ({ navigation, route }) => {
     (typeof data === 'string' && data.trim()) ? data : (data?.message || defaut || message);
   const [output, setoutput] = React.useState("");
   const ref = React.useRef();
+
+  // Retour ici suite à une session expirée (401, voir communications.js) :
+  // on l'explique au lieu d'un retour à la connexion sans message.
+  React.useEffect(() => {
+    AsyncStorage.getItem(CLE_SESSION_EXPIREE).then(v => {
+      if (v === '1') {
+        setoutput("Votre session a expiré. Reconnectez-vous pour continuer.");
+        AsyncStorage.removeItem(CLE_SESSION_EXPIREE).catch(() => { });
+      }
+    }).catch(() => { });
+  }, []);
 
   const onSubmit = async () => {
     setoutput("");

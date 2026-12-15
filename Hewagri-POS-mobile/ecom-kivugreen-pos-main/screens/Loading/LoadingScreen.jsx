@@ -400,7 +400,11 @@ export const LoadingSceen = ({ navigation }) => {
             "mons-e": require("../../assets/fonts/Poppins-ExtraLight.ttf"),
             "mons-a": require("../../assets/fonts/Poppins-Regular.ttf"),
             "mons": require("../../assets/fonts/Poppins-SemiBold.ttf"),
-            "mons-b": require("../../assets/fonts/Poppins-Medium.ttf")
+            "mons-b": require("../../assets/fonts/Poppins-Medium.ttf"),
+            // Utilisées par DesignTokens (Typography.fontFamily.medium/light) :
+            // sans elles, le texte retombait sur une police à empattements.
+            "mons-m": require("../../assets/fonts/Poppins-Medium.ttf"),
+            "mons-l": require("../../assets/fonts/Poppins-Light.ttf")
           }),
           new Promise((_, reject) => setTimeout(() => reject(new Error('Font loading timeout')), 15000))
         ]);

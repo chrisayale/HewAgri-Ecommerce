@@ -1,6 +1,6 @@
 import * as React from 'react'
 import { Title } from '../../components/Title/Title'
-import { RefreshControl, Text, TextInput, TouchableHighlight, TouchableOpacity, View, Platform, KeyboardAvoidingView, StyleSheet, ScrollView, Dimensions, SafeAreaView, Pressable, Modal } from 'react-native';
+import { ActivityIndicator, RefreshControl, Text, TextInput, TouchableHighlight, TouchableOpacity, View, Platform, KeyboardAvoidingView, StyleSheet, ScrollView, Dimensions, SafeAreaView, Pressable, Modal } from 'react-native';
 import { Dims } from '../../assets/dimensions/Dimemensions';
 import DialogBox from 'react-native-dialogbox';
 import Snackbar from 'react-native-snackbar';
@@ -12,9 +12,9 @@ import {
   btnGhostLg,
   btnOutline,
   btnOutlineLg,
-  input,
-  inputLabel,
-  inputErrorText,
+  input as inputBase,
+  inputLabel as inputLabelBase,
+  inputErrorText as inputErrorTextBase,
   inputHelperText,
   inputGroup,
   dropdown,
@@ -53,6 +53,13 @@ import {
   Responsive,
 } from '../../assets/styles/Styles';
 import { Formik, Form, Field } from 'formik';
+
+// Charte de l'écran (fond, vert, encre, bordures) - surcharges locales des
+// styles partagés pour un formulaire plus aéré et lisible.
+const UI = { bg: '#F3F6F4', vert: '#048343', vertFonce: '#03622F', ink: '#17251D', muted: '#5F6B66', soft: '#8A968F', line: '#E3EAE6', champ: '#D5DED9' };
+const input = { ...inputBase, borderColor: UI.champ, borderRadius: 12, backgroundColor: '#FFFFFF', color: UI.ink };
+const inputLabel = { ...inputLabelBase, color: '#2B3A32', lineHeight: 20 };
+const inputErrorText = { ...inputErrorTextBase, color: '#D92D20', lineHeight: 16 };
 import * as Yup from 'yup';
 import { SafeIcon, Ionicons } from '../../components/Icon/Icon';
 import { Divider } from 'react-native-paper';
@@ -71,6 +78,21 @@ import { KYCPhotoPicker } from '../../components/KYCPhotoPicker/KYCPhotoPicker';
 import { AdminLocationPicker } from '../../components/AdminLocationPicker/AdminLocationPicker';
 import { ParcellesManager, getFarmingTypeLabel } from '../../components/ParcellesManager/ParcellesManager';
 import { BarcodereaderComponenent } from '../../components/Scanner/ScannerComponent';
+
+// Joint une photo KYC au FormData : sur le Web l'URI est un blob:/data:
+// (KYCPhotoPicker) à relire en Blob ; en natif, objet { uri, type, name }.
+const joindrePhoto = async (fd, champ, uri) => {
+  if (!uri) return;
+  if (Platform.OS === 'web') {
+    const blob = await (await fetch(uri)).blob();
+    const ext = blob.type === 'image/png' ? 'png' : blob.type === 'image/webp' ? 'webp' : 'jpg';
+    fd.append(champ, blob, `${champ}.${ext}`);
+    return;
+  }
+  const ext = (String(uri).split('?')[0].split('.').pop() || 'jpg').toLowerCase();
+  const type = ext === 'png' ? 'image/png' : ext === 'webp' ? 'image/webp' : 'image/jpeg';
+  fd.append(champ, { uri, type, name: `${champ}.${ext === 'jpeg' ? 'jpg' : ext}` });
+};
 
 // Stepper steps configuration
 const STEPS = [
@@ -168,8 +190,6 @@ export const AddmemberScreen = ({ route, navigation }) => {
   const [step, setstep] = React.useState(0);
 
   // Member search/list state
-  const [list, setlist] = React.useState([])
-  const [temps, settemps] = React.useState([]);
   const [keyword, setkeyword] = React.useState("");
   const [villages, setvillages] = React.useState([])
 
@@ -192,12 +212,14 @@ export const AddmemberScreen = ({ route, navigation }) => {
   const [hasNavigated, setHasNavigated] = React.useState(false);
   // Track if user has attempted to submit step 1 (for conditional error display)
   const [isStep1Submitted, setIsStep1Submitted] = React.useState(false);
+  const [isStep2Submitted, setIsStep2Submitted] = React.useState(false);
   // Track touched fields for conditional error display
   const [touchedFields, setTouchedFields] = React.useState({});
 
   // Nouveaux états pour KYC
   const [photoKyc, setPhotoKyc] = React.useState(null);
   const [photoCarteIdentite, setPhotoCarteIdentite] = React.useState(null);
+  const [photoKycError, setPhotoKycError] = React.useState(false);
   const [showTermsModal, setShowTermsModal] = React.useState(false);
   const [parcelles, setParcelles] = React.useState(() => [
     { id: `parcelle_${Date.now()}_0`, code_parcelle: 'PAR-001', superficie_ha: '', adresse: '', culture: '', culture_libre: '', gps_latitude: '', gps_longitude: '', type_agriculture: '', rendement_observe: '', unite_rendement: 'kg/ha', tenure_fonciere: '', campagne: '', annee: new Date().getFullYear().toString(), statut: 'active', observations: '', idvillage_parcelle: '', gps_use_current: false }
@@ -322,6 +344,18 @@ export const AddmemberScreen = ({ route, navigation }) => {
 
   // Validate step and update status
   const validateAndUpdateStepStatus = async (stepIndex, values) => {
+    // Photo KYC obligatoire (hors Formik : état local photoKyc).
+    if (stepIndex === 0 && !photoKyc) {
+      setPhotoKycError(true);
+      setStepStatus(prev => ({ ...prev, [stepIndex]: 'has-errors' }));
+      return { valid: false, errors: {} };
+    }
+    // Localisation administrative obligatoire (état local, hors Formik).
+    if (stepIndex === 1 && (!idprovince || !idterritoire || !idvillage || !String(adresse_lieu_dit || '').trim())) {
+      setIsStep2Submitted(true);
+      setStepStatus(prev => ({ ...prev, [stepIndex]: 'has-errors' }));
+      return { valid: false, errors: {} };
+    }
     try {
       if (stepIndex === 0) await step1Schema.validate(values, { abortEarly: false });
       if (stepIndex === 1) await step2Schema.validate(values, { abortEarly: false });
@@ -348,6 +382,9 @@ export const AddmemberScreen = ({ route, navigation }) => {
     if (step === 0) {
       setIsStep1Submitted(true);
     }
+    if (step === 1) {
+      setIsStep2Submitted(true);
+    }
 
     const { valid, errors } = await validateAndUpdateStepStatus(step, values);
     if (valid) {
@@ -359,7 +396,12 @@ export const AddmemberScreen = ({ route, navigation }) => {
       }
     } else {
       formikHelpers.setErrors(errors);
-      setoutput("Veuillez corriger les erreurs de l'étape actuelle avant de continuer");
+      const sansErreurFormik = Object.keys(errors).length === 0;
+      setoutput(step === 0 && !photoKyc && sansErreurFormik
+        ? "Ajoutez la photo KYC de l'agriculteur avant de continuer."
+        : step === 1 && sansErreurFormik
+          ? "Complétez la localisation : province, territoire, village et adresse."
+          : "Veuillez corriger les erreurs de l'étape actuelle avant de continuer");
     }
   };
 
@@ -546,16 +588,30 @@ export const AddmemberScreen = ({ route, navigation }) => {
       hectare_cultive: computedSuperficie,
       culturesPhares: computedCultures.length > 0 ? computedCultures : [],
       typeAgriculture: computedTypesAgriculture.length > 0 ? computedTypesAgriculture : [],
-      // Photo KYC
-      photo_kyc: photoKyc,
-      // Photo carte d'identité (optionnelle)
-      photo_carte_identite: photoCarteIdentite,
+    }
+
+    // Multipart : les photos KYC partent en vrais fichiers (téléversées et
+    // rangées dans le dossier KYC du membre côté backend) ; les objets et
+    // tableaux (idroles, parcelles, ...) sont JSON-stringifiés.
+    let fd;
+    try {
+      fd = new FormData();
+      Object.entries(data).forEach(([k, v]) => {
+        if (v === undefined || v === null || v === '') return;
+        if (['photo_kyc', 'photo_carte_identite', 'password_confirm'].includes(k)) return;
+        fd.append(k, typeof v === 'object' ? JSON.stringify(v) : String(v));
+      });
+      await joindrePhoto(fd, 'photo_kyc', photoKyc);
+      await joindrePhoto(fd, 'photo_carte_identite', photoCarteIdentite);
+    } catch (e) {
+      setoutput("Impossible de lire la photo. Reprenez-la puis réessayez.");
+      return;
     }
 
     setisloading(true)
     onRunExternalRQST({
       url: '/users/user/register',
-      data,
+      data: fd,
       method: "POST",
     }, (err, done) => {
       console.log('====================================');
@@ -594,150 +650,37 @@ export const AddmemberScreen = ({ route, navigation }) => {
           setLienProcheAutre('')
           setNomProche('')
           setTelephoneProche('')
+          setIsStep2Submitted(false)
           setstep(0)
         } else {
+          const motif = typeof data === 'string' && data.trim() ? data
+            : Array.isArray(data) && data[0]?.msg ? data.map(e => e.msg).filter(m => m !== 'Invalid value').join(' · ')
+              : message;
+          setoutput(motif || "Erreur d'enregistrement, réessayez plus tard");
           Snackbar.show({
-            text: message || "Erreur d'enregistrement, réessayez plus tard",
+            text: motif || "Erreur d'enregistrement, réessayez plus tard",
             duration: Snackbar.LENGTH_LONG,
             backgroundColor: Colors.dangerColor
           });
         }
       } else {
         // Network error or other failure
-        if (isLocalDev && isNetworkError) {
+        if (isLocalDev && isNetError) {
           console.log('[Addmember] Local dev mode with network error (ECONNREFUSED), showing offline message');
           Snackbar.show({
-            text: "Mode hors-ligne : membre enregistré localement. Sera synchronisé au prochain démarrage.",
+            text: "Serveur injoignable : le membre n'a PAS été enregistré. Vos saisies sont conservées, réessayez.",
             duration: Snackbar.LENGTH_LONG,
             backgroundColor: Colors.warningColor
           });
-          // In a real offline-first app, you would save to local DB/IndexedDB here
-          // For now, show a warning but allow the form to be "submitted" locally
-          // Reset local state to allow new entry
-          setPhotoKyc(null)
-          setPhotoCarteIdentite(null)
-          setParcelles([createEmptyParcelleLocal(0)])
-          setIdpays('')
-          setIdprovince('')
-          setIdterritoire('')
-          setIdchefferie('')
-          setIdgroupement('')
-          setIdvillage('')
-          setAdresseLieuDit('')
-          setstep(0)
+          // Aucune file hors-ligne n'existe : on garde le formulaire rempli
+          // (avant : formulaire vidé et faux message « enregistré localement »).
+          setoutput("Serveur injoignable : le membre n'a pas été enregistré. Réessayez.");
         } else {
           Snackbar.show({
             text: "Erreur d'enregistrement, réessayez plus tard",
             duration: Snackbar.LENGTH_LONG,
             backgroundColor: Colors.dangerColor
           });
-        }
-      }
-    })
-  }
-
-  const __onSearch = async ({ k }) => {
-    setisloading(true);
-    handleSearch({
-      rows: temps,
-      columns: ['id'],
-      keyword: k,
-      cb: ({ rows, length }) => {
-        setisloading(false)
-        setlist(rows)
-      }
-    })
-  }
-
-  const renderItem = ({ item, index }) => {
-    const { carte, createdAt, date_expiration, date_expiration_unix, id: asid, updatedAt, __tbl_ecom_user, __tbl_ecom_cooperative } = item;
-    const { email, id, nom, postnom, phone, prenom } = __tbl_ecom_user;
-    const { sigle, cooperative } = __tbl_ecom_cooperative;
-    const isWebView = Platform.OS === 'web';
-    const itemFontSize = isWebView ? Typography.fontSize.sm : Typography.fontSize.md;
-    const itemTitleFontSize = isWebView ? Typography.fontSize.lg : Typography.fontSize.xl;
-
-    return (
-      <View style={{
-        width: "100%",
-        padding: isWebView ? Spacing.md : Spacing.lg,
-        backgroundColor: Colors.surface.primary,
-        marginTop: isWebView ? Spacing.sm : Spacing.md,
-        flexDirection: "row",
-        alignItems: "flex-start",
-        borderRadius: isWebView ? BorderRadius.md : 0,
-        ...(isWebView ? { boxShadow: Shadows.boxShadow.sm } : Shadows.shadow.md),
-      }}>
-        <View style={{ width: "90%", paddingRight: Spacing.md }}>
-          <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: Spacing.sm }}>
-            <View>
-              <Text style={{ fontFamily: Typography.fontFamily.medium, fontSize: itemTitleFontSize }}>ID: <Text style={{ fontFamily: Typography.fontFamily.bold, color: Colors.primary[500] }}>{asid}</Text></Text>
-              <Text style={{ fontFamily: Typography.fontFamily.medium, fontSize: itemFontSize }}>Coopec: <Text style={{ fontFamily: Typography.fontFamily.bold, color: Colors.primary[500] }}>{cooperative}</Text></Text>
-            </View>
-            <View style={{ alignItems: "flex-end" }}>
-              <Text style={{ fontFamily: Typography.fontFamily.medium, fontSize: itemFontSize }}>Membre depuis</Text>
-              <Text style={{ fontFamily: Typography.fontFamily.bold, fontSize: itemFontSize }}>{formatDate({ date: createdAt })}</Text>
-            </View>
-          </View>
-          <Divider style={{ marginVertical: Spacing.sm }} />
-          <View style={{ flexDirection: "row", justifyContent: "space-between", flexWrap: "wrap", gap: Spacing.md }}>
-            <View style={{ marginTop: isWebView ? Spacing.xs : Spacing.sm, minWidth: useTwoColumns ? "45%" : "100%" }}>
-              <Text style={{ fontFamily: Typography.fontFamily.medium, fontSize: itemFontSize }}>Nom: <Text style={{ fontFamily: Typography.fontFamily.bold }}>{nom}</Text></Text>
-              <Text style={{ fontFamily: Typography.fontFamily.medium, fontSize: itemFontSize }}>Postnom: <Text style={{ fontFamily: Typography.fontFamily.bold }}>{postnom}</Text></Text>
-              <Text style={{ fontFamily: Typography.fontFamily.medium, fontSize: itemFontSize }}>Prénom: <Text style={{ fontFamily: Typography.fontFamily.bold }}>{prenom}</Text></Text>
-            </View>
-            <View style={{ marginTop: isWebView ? Spacing.xs : Spacing.sm, minWidth: useTwoColumns ? "50%" : "100%" }}>
-              <Text style={{ fontFamily: Typography.fontFamily.medium, fontSize: itemFontSize }}>Télé.: <Text style={{ fontFamily: Typography.fontFamily.bold }}>{phone}</Text></Text>
-              <Text style={{ fontFamily: Typography.fontFamily.medium, fontSize: itemFontSize }}>Email: <Text style={{ fontFamily: Typography.fontFamily.bold }}>{email}</Text></Text>
-              <Text style={{ fontFamily: Typography.fontFamily.medium, fontSize: itemFontSize }}>Exp.: <Text style={{ fontFamily: Typography.fontFamily.bold, color: Colors.danger.main }}>{unixToDate({ unix: date_expiration_unix })}</Text></Text>
-            </View>
-          </View>
-        </View>
-        <View style={{ width: "10%", alignContent: "center", alignItems: "center", justifyContent: "center", backgroundColor: Colors.surface.primary }}>
-          <SafeIcon IconComponent={Ionicons} name="chevron-forward-outline" size={24} color={Colors.primary[500]} />
-        </View>
-      </View>
-    )
-  }
-
-  const __onLoad = async () => {
-    setisloading(true)
-    onRunExternalRQST({
-      method: "GET",
-      url: `/members/list/byothercooperatives/${idcooperative}`
-    }, (err, done) => {
-      setisloading(false)
-      const isLocalDev = isLocalDevMode();
-      const isNetError = isNetworkError(err) || err?.isNetworkError === true;
-
-      if (done) {
-        const { status, message, data } = done;
-        if (status === 200) {
-          const { rows } = data;
-          setlist(rows || [])
-          settemps(rows || [])
-        } else {
-          setlist([])
-          if (!isLocalDev || !isNetError) {
-            Snackbar.show({
-              text: "Erreur de chargement veuillez réessayez encore",
-              duration: Snackbar.LENGTH_LONG,
-              backgroundColor: Colors.dangerColor
-            });
-          } else {
-            console.log('[Addmember] Local dev mode with network error, silently using empty list');
-          }
-        }
-      } else {
-        setlist([])
-        if (!isLocalDev || !isNetError) {
-          Snackbar.show({
-            text: "Erreur de chargement veuillez réessayez encore",
-            duration: Snackbar.LENGTH_LONG,
-            backgroundColor: Colors.dangerColor
-          });
-        } else {
-          console.log('[Addmember] Local dev mode with network error (ECONNREFUSED), silently using empty list');
         }
       }
     })
@@ -799,13 +742,13 @@ export const AddmemberScreen = ({ route, navigation }) => {
     });
   };
 
+  // Référentiel chargé en arrière-plan : ne bloque pas le formulaire
+  // (isloading est réservé à l'enregistrement / la recherche).
   const __onLoadVillages = async () => {
-    setisloading(true)
     onRunExternalRQST({
       method: "GET",
       url: `/villages/list`
     }, (err, done) => {
-      setisloading(false)
       const isLocalDev = isLocalDevMode();
       const isNetError = isNetworkError(err) || err?.isNetworkError === true;
 
@@ -843,7 +786,6 @@ export const AddmemberScreen = ({ route, navigation }) => {
 
   React.useEffect(() => {
     __onLoadVillages()
-    __onLoad()
   }, [])
 
   // Helper component for responsive field row
@@ -861,62 +803,49 @@ export const AddmemberScreen = ({ route, navigation }) => {
   );
 
   // Step indicator component with status visualization
-  const StepIndicator = () => (
-    <View style={styles.stepperContainer}>
-      {STEPS.map((s, index) => (
-        <TouchableOpacity
-          key={s.key}
-          style={styles.stepperItem}
-          onPress={() => handleStepClick(index)}
-          activeOpacity={0.8}
-          disabled={hasNavigated && index > step && !Array.from({ length: index }, (_, i) => i).every(i => stepStatus[i] === 'complete')}
-        >
-          <View style={[
-            styles.stepperCircle,
-            stepStatus[index] === 'complete' ? styles.stepperCircleCompleted :
-            index === step ? styles.stepperCircleActive :
-            stepStatus[index] === 'has-errors' ? styles.stepperCircleError :
-            styles.stepperCirclePending
-          ]}>
-            {stepStatus[index] === 'complete' ? (
-              <SafeIcon IconComponent={Ionicons} name="checkmark" size={16} color={Colors.whiteColor} />
-            ) : stepStatus[index] === 'has-errors' ? (
-              <SafeIcon IconComponent={Ionicons} name="alert-circle-outline" size={16} color={Colors.whiteColor} />
-            ) : (
-              <Text style={[
-                styles.stepperCircleNumber,
-                index === step ? { color: Colors.whiteColor } : { color: Colors.text.tertiary }
-              ]}>
-                {index + 1}
-              </Text>
-            )}
+  // Indicateur d'étapes : barre de progression + étapes cliquables
+  // (même règle d'accès que précédemment via handleStepClick).
+  const StepIndicator = () => {
+    const courant = STEPS[step] || STEPS[0];
+    const pct = ((step + 1) / STEPS.length) * 100;
+    return (
+      <View style={styles.stepperCard}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
+          <View style={{ flex: 1, minWidth: 0 }}>
+            <Text style={styles.stepperKicker}>Étape {step + 1} sur {STEPS.length}</Text>
+            <Text style={styles.stepperTitle}>{courant.title}</Text>
+            <Text style={styles.stepperSubtitle}>{courant.subtitle}</Text>
           </View>
-          <View style={styles.stepperLineContainer}>
-            {index < STEPS.length - 1 && (
-              <View style={[
-                styles.stepperLine,
-                stepStatus[index] === 'complete' ? styles.stepperLineCompleted : styles.stepperLinePending
-              ]} />
-            )}
+          <View style={styles.stepperBadge}>
+            <Text style={styles.stepperBadgeText}>{Math.round(pct)}%</Text>
           </View>
-          <View style={styles.stepperLabelContainer}>
-            <Text style={[
-              styles.stepperLabel,
-              index === step ? styles.stepperLabelActive :
-              stepStatus[index] === 'complete' ? styles.stepperLabelCompleted :
-              stepStatus[index] === 'has-errors' ? styles.stepperLabelError :
-              styles.stepperLabelPending
-            ]}>
-              {s.title}
-            </Text>
-            {hasNavigated && stepStatus[index] === 'has-errors' && (
-              <SafeIcon IconComponent={Ionicons} name="alert-circle-outline" size={12} color={Colors.danger.main} style={styles.stepperErrorIcon} />
-            )}
-          </View>
-        </TouchableOpacity>
-      ))}
-    </View>
-  );
+        </View>
+        <View style={styles.stepperTrack}>
+          <View style={[styles.stepperFill, { width: `${pct}%` }]} />
+        </View>
+        <View style={{ flexDirection: 'row', gap: 8, marginTop: 14 }}>
+          {STEPS.map((s, index) => {
+            const actif = index === step;
+            const fini = stepStatus[index] === 'complete' && !actif;
+            const erreur = hasNavigated && stepStatus[index] === 'has-errors' && !actif;
+            const bloque = hasNavigated && index > step && !Array.from({ length: index }, (_, k) => k).every(k => stepStatus[k] === 'complete');
+            const couleur = actif ? UI.vert : erreur ? '#D92D20' : fini ? UI.vert : UI.soft;
+            return (
+              <TouchableOpacity key={s.key} onPress={() => handleStepClick(index)} disabled={bloque} activeOpacity={0.8}
+                style={[styles.stepPill, actif && styles.stepPillActive, erreur && styles.stepPillError, bloque && { opacity: 0.55 }]}>
+                <View style={[styles.stepDot, { backgroundColor: actif ? UI.vert : fini ? '#E3F3EA' : erreur ? '#FDECEA' : '#EEF2F0' }]}>
+                  {fini ? <SafeIcon IconComponent={Ionicons} name="checkmark" size={13} color={UI.vert} />
+                    : erreur ? <SafeIcon IconComponent={Ionicons} name="alert" size={13} color="#D92D20" />
+                    : <Text style={{ fontFamily: 'mons', fontSize: 11, lineHeight: 14, color: actif ? '#FFFFFF' : UI.muted }}>{index + 1}</Text>}
+                </View>
+                {isMobile ? null : <Text numberOfLines={1} style={{ flexShrink: 1, fontFamily: actif ? 'mons-b' : 'mons-a', fontSize: 12, lineHeight: 16, color: couleur }}>{s.title}</Text>}
+              </TouchableOpacity>
+            );
+          })}
+        </View>
+      </View>
+    );
+  };
 
   // Step 1: Informations personnelles
   const renderStep1 = ({ handleChange, handleBlur, handleSubmit, values, errors, setFieldValue, setFieldTouched }) => (
@@ -924,7 +853,7 @@ export const AddmemberScreen = ({ route, navigation }) => {
       {/* Photo KYC */}
       <View style={styles.card}>
         <View style={styles.cardHeader}>
-          <SafeIcon IconComponent={Ionicons} name="camera-outline" size={24} color={Colors.primary[500]} style={styles.cardIcon} />
+          <View style={styles.cardIconBox}><SafeIcon IconComponent={Ionicons} name="camera-outline" size={20} color={UI.vert} /></View>
           <View style={styles.cardTitleContainer}>
             <Text style={styles.cardTitle}>Photo KYC</Text>
             <Text style={styles.cardSubtitle}>Photo d'identité de l'agriculteur</Text>
@@ -934,7 +863,7 @@ export const AddmemberScreen = ({ route, navigation }) => {
           <View style={{ alignItems: 'center' }}>
             <KYCPhotoPicker
               photoUri={photoKyc}
-              onPhotoChange={setPhotoKyc}
+              onPhotoChange={(uri) => { setPhotoKyc(uri); if (uri) setPhotoKycError(false); }}
               onPhotoRemove={() => setPhotoKyc(null)}
               disabled={isloading}
               label="Photo de l'agriculteur *"
@@ -946,6 +875,9 @@ export const AddmemberScreen = ({ route, navigation }) => {
               aspectRatio={[3, 4]}
               quality={0.85}
             />
+            {photoKycError && !photoKyc ? (
+              <Text style={[styles.inputErrorText, { textAlign: 'center', marginTop: 8 }]}>La photo KYC de l'agriculteur est obligatoire.</Text>
+            ) : null}
           </View>
         </View>
       </View>
@@ -953,7 +885,7 @@ export const AddmemberScreen = ({ route, navigation }) => {
       {/* Identité & État civil */}
       <View style={styles.card}>
         <View style={styles.cardHeader}>
-          <SafeIcon IconComponent={Ionicons} name="id-card-outline" size={24} color={Colors.primary[500]} style={styles.cardIcon} />
+          <View style={styles.cardIconBox}><SafeIcon IconComponent={Ionicons} name="id-card-outline" size={20} color={UI.vert} /></View>
           <View style={styles.cardTitleContainer}>
             <Text style={styles.cardTitle}>Identité & État civil</Text>
             <Text style={styles.cardSubtitle}>Informations personnelles et dossier KYC</Text>
@@ -965,6 +897,7 @@ export const AddmemberScreen = ({ route, navigation }) => {
               <View style={fieldGroup}>
                 <Text style={[inputLabel, { fontSize: labelFontSize }]}>Nom <Text style={{ color: Colors.danger.main }}>*</Text></Text>
                 <TextInput
+                  placeholderTextColor={Colors.text.placeholder}
                   value={values.nom}
                   placeholder='Ex: Kabila'
                   maxLength={50}
@@ -982,6 +915,7 @@ export const AddmemberScreen = ({ route, navigation }) => {
               <View style={fieldGroup}>
                 <Text style={[inputLabel, { fontSize: labelFontSize }]}>Postnom <Text style={{ color: Colors.danger.main }}>*</Text></Text>
                 <TextInput
+                  placeholderTextColor={Colors.text.placeholder}
                   value={values.postnom}
                   placeholder='Ex: Mukendi'
                   maxLength={50}
@@ -999,6 +933,7 @@ export const AddmemberScreen = ({ route, navigation }) => {
           <View style={fieldGroup}>
             <Text style={[inputLabel, { fontSize: labelFontSize }]}>Prénom</Text>
             <TextInput
+              placeholderTextColor={Colors.text.placeholder}
               value={values.prenom}
               placeholder='Prénom'
               maxLength={50}
@@ -1014,8 +949,8 @@ export const AddmemberScreen = ({ route, navigation }) => {
             <FieldRowItem>
               <View style={fieldGroup}>
                 <Text style={[inputLabel, { fontSize: labelFontSize }]}>Sexe <Text style={{ color: Colors.danger.main }}>*</Text></Text>
-                <View style={inputGroup.container}>
-                  <View style={[inputGroup.inputcontainer, { width: "100%" }]}>
+                <View style={{ width: '100%' }}>
+                  <View style={{ width: '100%' }}>
                     <CustomDropdown
                       data={[...genders]}
                       value={values.genre}
@@ -1029,19 +964,18 @@ export const AddmemberScreen = ({ route, navigation }) => {
                       labelFontSize={labelFontSize}
                       required
                       disabled={isloading}
-                      showError={isStep1Submitted || touchedFields.genre}
+                      showError={!!(isStep1Submitted || touchedFields.genre)}
                     />
                   </View>
                 </View>
-                {(isStep1Submitted || touchedFields.genre) && errors.genre && <Text style={[inputErrorText, { fontSize: Typography.fontSize.xs, marginTop: Spacing.xs }]}>{errors.genre}</Text>}
               </View>
             </FieldRowItem>
 
             <FieldRowItem>
               <View style={fieldGroup}>
                 <Text style={[inputLabel, { fontSize: labelFontSize }]}>État civil</Text>
-                <View style={inputGroup.container}>
-                  <View style={[inputGroup.inputcontainer, { width: "100%" }]}>
+                <View style={{ width: '100%' }}>
+                  <View style={{ width: '100%' }}>
                     <CustomDropdown
                       data={[...MARITAL_STATUSES]}
                       value={values.etat_civil}
@@ -1067,6 +1001,7 @@ export const AddmemberScreen = ({ route, navigation }) => {
               <View style={fieldGroup}>
                 <Text style={[inputLabel, { fontSize: labelFontSize }]}>Taille du ménage</Text>
                 <TextInput
+                  placeholderTextColor={Colors.text.placeholder}
                   value={values.taille_menage}
                   placeholder='1'
                   maxLength={2}
@@ -1084,6 +1019,7 @@ export const AddmemberScreen = ({ route, navigation }) => {
                   <View style={[fieldRowItem, { flex: 1 }]}>
                     <View style={fieldGroup}>
                       <TextInput
+                        placeholderTextColor={Colors.text.placeholder}
                         placeholder='JJ'
                         maxLength={2}
                         keyboardType={"numeric"}
@@ -1096,6 +1032,7 @@ export const AddmemberScreen = ({ route, navigation }) => {
                   <View style={[fieldRowItem, { flex: 1 }]}>
                     <View style={fieldGroup}>
                       <TextInput
+                        placeholderTextColor={Colors.text.placeholder}
                         placeholder='MM'
                         maxLength={2}
                         keyboardType={"numeric"}
@@ -1108,6 +1045,7 @@ export const AddmemberScreen = ({ route, navigation }) => {
                   <View style={[fieldRowItem, { flex: 1 }]}>
                     <View style={fieldGroup}>
                       <TextInput
+                        placeholderTextColor={Colors.text.placeholder}
                         placeholder={`AAAA`}
                         maxLength={4}
                         keyboardType={"numeric"}
@@ -1119,9 +1057,9 @@ export const AddmemberScreen = ({ route, navigation }) => {
                   </View>
                 </View>
                 <View style={{ flexDirection: 'row', justifyContent: 'space-around', marginTop: Spacing.xs }}>
-                  <Text style={[inputLabel, { fontSize: labelFontSize, color: Colors.text.tertiary }]}>Jour</Text>
-                  <Text style={[inputLabel, { fontSize: labelFontSize, color: Colors.text.tertiary }]}>Mois</Text>
-                  <Text style={[inputLabel, { fontSize: labelFontSize, color: Colors.text.tertiary }]}>Année</Text>
+                  <Text style={[inputLabel, { fontSize: labelFontSize, color: Colors.text.placeholder }]}>Jour</Text>
+                  <Text style={[inputLabel, { fontSize: labelFontSize, color: Colors.text.placeholder }]}>Mois</Text>
+                  <Text style={[inputLabel, { fontSize: labelFontSize, color: Colors.text.placeholder }]}>Année</Text>
                 </View>
               </View>
             </FieldRowItem>
@@ -1132,7 +1070,7 @@ export const AddmemberScreen = ({ route, navigation }) => {
       {/* Pièce d'identité + Photo carte */}
       <View style={styles.card}>
         <View style={styles.cardHeader}>
-          <SafeIcon IconComponent={Ionicons} name="shield-outline" size={24} color={Colors.primary[500]} style={styles.cardIcon} />
+          <View style={styles.cardIconBox}><SafeIcon IconComponent={Ionicons} name="shield-outline" size={20} color={UI.vert} /></View>
           <View style={styles.cardTitleContainer}>
             <Text style={styles.cardTitle}>Pièce d'identité & Photo</Text>
             <Text style={styles.cardSubtitle}>Type, numéro, zone de délivrance et photo recto/verso</Text>
@@ -1143,8 +1081,8 @@ export const AddmemberScreen = ({ route, navigation }) => {
             <FieldRowItem>
               <View style={fieldGroup}>
                 <Text style={[inputLabel, { fontSize: labelFontSize }]}>Type de pièce</Text>
-                <View style={inputGroup.container}>
-                  <View style={[inputGroup.inputcontainer, { width: "100%" }]}>
+                <View style={{ width: '100%' }}>
+                  <View style={{ width: '100%' }}>
                     <CustomDropdown
                       data={[...ID_DOCUMENT_TYPES]}
                       value={values.type_piece_identite}
@@ -1168,6 +1106,7 @@ export const AddmemberScreen = ({ route, navigation }) => {
               <View style={fieldGroup}>
                 <Text style={[inputLabel, { fontSize: labelFontSize }]}>Numéro de pièce</Text>
                 <TextInput
+                  placeholderTextColor={Colors.text.placeholder}
                   value={values.numero_piece_identite}
                   placeholder='Ex: 123456789'
                   maxLength={50}
@@ -1182,8 +1121,9 @@ export const AddmemberScreen = ({ route, navigation }) => {
 
           {/* Zone de délivrance - nouveau champ */}
           <View style={fieldGroup}>
-            <Text style={[inputLabel, { fontSize: labelFontSize }]}>Zone de délivrance / Zone liée au numéro <Text style={{ color: Colors.text.tertiary, fontWeight: 'normal' }}> (optionnel)</Text></Text>
+            <Text style={[inputLabel, { fontSize: labelFontSize }]}>Zone de délivrance / Zone liée au numéro <Text style={{ color: Colors.text.placeholder, fontFamily: Typography.fontFamily.regular }}> (optionnel)</Text></Text>
             <TextInput
+              placeholderTextColor={Colors.text.placeholder}
               value={values.zone_delivrance_piece}
               placeholder='Ex: Kinshasa, Goma, Zone urbaine...'
               maxLength={100}
@@ -1196,7 +1136,7 @@ export const AddmemberScreen = ({ route, navigation }) => {
 
           {/* Photo carte d'identité */}
           <View style={{ marginTop: Spacing.md }}>
-            <Text style={[inputLabel, { fontSize: labelFontSize }]}>Photo de la carte d'identité (recto/verso) <Text style={{ color: Colors.text.tertiary, fontWeight: 'normal' }}> (optionnel)</Text></Text>
+            <Text style={[inputLabel, { fontSize: labelFontSize }]}>Photo de la carte d'identité (recto/verso) <Text style={{ color: Colors.text.placeholder, fontFamily: Typography.fontFamily.regular }}> (optionnel)</Text></Text>
             <View style={{ alignItems: 'center', marginTop: Spacing.sm }}>
               <KYCPhotoPicker
                 photoUri={photoCarteIdentite}
@@ -1220,7 +1160,7 @@ export const AddmemberScreen = ({ route, navigation }) => {
       {/* Contact & Mobile Money */}
       <View style={styles.card}>
         <View style={styles.cardHeader}>
-          <SafeIcon IconComponent={Ionicons} name="call-outline" size={24} color={Colors.primary[500]} style={styles.cardIcon} />
+          <View style={styles.cardIconBox}><SafeIcon IconComponent={Ionicons} name="call-outline" size={20} color={UI.vert} /></View>
           <View style={styles.cardTitleContainer}>
             <Text style={styles.cardTitle}>Contact & Mobile Money</Text>
             <Text style={styles.cardSubtitle}>Téléphone, email et informations de paiement mobile</Text>
@@ -1264,6 +1204,7 @@ export const AddmemberScreen = ({ route, navigation }) => {
               </View>
               {lienProche === 'Autre' && (
                 <TextInput
+                  placeholderTextColor={Colors.text.placeholder}
                   value={lienProcheAutre}
                   onChangeText={setLienProcheAutre}
                   placeholder="Précisez le lien"
@@ -1273,6 +1214,7 @@ export const AddmemberScreen = ({ route, navigation }) => {
               )}
               <Text style={[inputLabel, { fontSize: labelFontSize }]}>Nom complet du proche <Text style={{ color: Colors.danger.main }}>*</Text></Text>
               <TextInput
+                placeholderTextColor={Colors.text.placeholder}
                 value={nomProche}
                 onChangeText={setNomProche}
                 placeholder="Nom complet"
@@ -1281,6 +1223,7 @@ export const AddmemberScreen = ({ route, navigation }) => {
               />
               <Text style={[inputLabel, { fontSize: labelFontSize }]}>Téléphone du proche <Text style={{ color: Colors.danger.main }}>*</Text></Text>
               <TextInput
+                placeholderTextColor={Colors.text.placeholder}
                 value={telephoneProche}
                 onChangeText={setTelephoneProche}
                 placeholder="+243 81 23 45 67"
@@ -1297,8 +1240,9 @@ export const AddmemberScreen = ({ route, navigation }) => {
           <ResponsiveFieldRow>
             <FieldRowItem>
               <View style={fieldGroup}>
-                <Text style={[inputLabel, { fontSize: labelFontSize }]}>Téléphone personnel {aTelephone ? <Text style={{ color: Colors.danger.main }}>*</Text> : <Text style={{ color: Colors.text.tertiary, fontWeight: 'normal' }}> (sans objet)</Text>}</Text>
+                <Text style={[inputLabel, { fontSize: labelFontSize }]}>Téléphone personnel {aTelephone ? <Text style={{ color: Colors.danger.main }}>*</Text> : <Text style={{ color: Colors.text.placeholder, fontFamily: Typography.fontFamily.regular }}> (sans objet)</Text>}</Text>
                 <TextInput
+                  placeholderTextColor={Colors.text.placeholder}
                   value={values.phone}
                   placeholder='+243 81 23 45 67'
                   maxLength={50}
@@ -1315,6 +1259,7 @@ export const AddmemberScreen = ({ route, navigation }) => {
               <View style={fieldGroup}>
                 <Text style={[inputLabel, { fontSize: labelFontSize }]}>Email</Text>
                 <TextInput
+                  placeholderTextColor={Colors.text.placeholder}
                   value={values.email}
                   placeholder='email@exemple.com'
                   maxLength={50}
@@ -1330,11 +1275,12 @@ export const AddmemberScreen = ({ route, navigation }) => {
           </ResponsiveFieldRow>
 
           <View style={fieldGroup}>
-            <Text style={[inputLabel, { fontSize: labelFontSize }]}>Mobile Money <Text style={{ color: Colors.text.tertiary, fontWeight: 'normal' }}> (optionnel)</Text></Text>
+            <Text style={[inputLabel, { fontSize: labelFontSize }]}>Mobile Money <Text style={{ color: Colors.text.placeholder, fontFamily: Typography.fontFamily.regular }}> (optionnel)</Text></Text>
             <ResponsiveFieldRow>
               <FieldRowItem>
                 <View style={fieldGroup}>
                   <TextInput
+                    placeholderTextColor={Colors.text.placeholder}
                     value={values.telephone_mobile_money}
                     placeholder='Téléphone Mobile Money'
                     maxLength={50}
@@ -1347,8 +1293,8 @@ export const AddmemberScreen = ({ route, navigation }) => {
               <FieldRowItem>
                 <View style={fieldGroup}>
                   <Text style={[inputLabel, { fontSize: labelFontSize }]}>Opérateur</Text>
-                  <View style={inputGroup.container}>
-                    <View style={[inputGroup.inputcontainer, { width: "100%" }]}>
+                  <View style={{ width: '100%' }}>
+                    <View style={{ width: '100%' }}>
                       <CustomDropdown
                         data={[...MOBILE_MONEY_OPERATORS]}
                         value={values.operateur_mobile_money}
@@ -1375,7 +1321,7 @@ export const AddmemberScreen = ({ route, navigation }) => {
       {/* Consentement KYC */}
       <View style={styles.card}>
         <View style={styles.cardHeader}>
-          <SafeIcon IconComponent={Ionicons} name="document-text-outline" size={24} color={Colors.primary[500]} style={styles.cardIcon} />
+          <View style={styles.cardIconBox}><SafeIcon IconComponent={Ionicons} name="document-text-outline" size={20} color={UI.vert} /></View>
           <View style={styles.cardTitleContainer}>
             <Text style={styles.cardTitle}>Consentement & KYC</Text>
             <Text style={styles.cardSubtitle}>Autorisation de traitement des données personnelles</Text>
@@ -1840,9 +1786,8 @@ export const AddmemberScreen = ({ route, navigation }) => {
               accessibilityLabel="Fermer sans accepter"
             >
               <Text style={{
-                fontFamily: Typography.fontFamily.medium,
+                fontFamily: Typography.fontFamily.bold,
                 fontSize: 14,
-                fontWeight: '600',
                 color: '#374151',
               }}>
                 Fermer
@@ -1870,9 +1815,8 @@ export const AddmemberScreen = ({ route, navigation }) => {
               accessibilityLabel="Accepter les conditions d'utilisation"
             >
               <Text style={{
-                fontFamily: Typography.fontFamily.medium,
+                fontFamily: Typography.fontFamily.bold,
                 fontSize: 14,
-                fontWeight: '600',
                 color: '#FFFFFF',
               }}>
                 J'accepte les conditions
@@ -1890,7 +1834,7 @@ export const AddmemberScreen = ({ route, navigation }) => {
       {/* Localisation administrative structurée */}
       <View style={styles.card}>
         <View style={styles.cardHeader}>
-          <SafeIcon IconComponent={Ionicons} name="location-outline" size={24} color={Colors.primary[500]} style={styles.cardIcon} />
+          <View style={styles.cardIconBox}><SafeIcon IconComponent={Ionicons} name="location-outline" size={20} color={UI.vert} /></View>
           <View style={styles.cardTitleContainer}>
             <Text style={styles.cardTitle}>Localisation administrative</Text>
             <Text style={styles.cardSubtitle}>Pays → Province → Territoire → Chefferie/Groupement → Village → Lieu-dit</Text>
@@ -1916,6 +1860,8 @@ export const AddmemberScreen = ({ route, navigation }) => {
             required={true}
             showPays={true}
             showChefferieGroupement={true}
+            searchable={true}
+            showErrors={isStep2Submitted}
             inputHeight={inputHeight}
             labelFontSize={labelFontSize}
             inputFontSize={inputFontSize}
@@ -1926,7 +1872,7 @@ export const AddmemberScreen = ({ route, navigation }) => {
       {/* Parcours coopératif */}
       <View style={styles.card}>
         <View style={styles.cardHeader}>
-          <SafeIcon IconComponent={Ionicons} name="people-outline" size={24} color={Colors.primary[500]} style={styles.cardIcon} />
+          <View style={styles.cardIconBox}><SafeIcon IconComponent={Ionicons} name="people-outline" size={20} color={UI.vert} /></View>
           <View style={styles.cardTitleContainer}>
             <Text style={styles.cardTitle}>Parcours coopératif</Text>
             <Text style={styles.cardSubtitle}>Année d'adhésion et ancienneté calculée automatiquement</Text>
@@ -1937,8 +1883,8 @@ export const AddmemberScreen = ({ route, navigation }) => {
             <FieldRowItem>
               <View style={fieldGroup}>
                 <Text style={[inputLabel, { fontSize: labelFontSize }]}>Année d'adhésion <Text style={{ color: Colors.danger.main }}>*</Text></Text>
-                <View style={inputGroup.container}>
-                  <View style={[inputGroup.inputcontainer, { width: "100%" }]}>
+                <View style={{ width: '100%' }}>
+                  <View style={{ width: '100%' }}>
                     <CustomDropdown
                       data={anneeAdhesionOptions}
                       value={values.annee_adhesion}
@@ -1952,7 +1898,7 @@ export const AddmemberScreen = ({ route, navigation }) => {
                       labelFontSize={labelFontSize}
                       required
                       disabled={isloading}
-                      showError={isStep1Submitted || touchedFields.annee_adhesion}
+                      showError={!!(isStep1Submitted || touchedFields.annee_adhesion)}
                     />
                   </View>
                 </View>
@@ -1963,7 +1909,7 @@ export const AddmemberScreen = ({ route, navigation }) => {
               <View style={fieldGroup}>
                 <Text style={[inputLabel, { fontSize: labelFontSize }]}>Ancienneté (calculée)</Text>
                 <View style={[input, { fontFamily: Typography.fontFamily.regular, width: "100%", height: inputHeight, fontSize: inputFontSize, backgroundColor: Colors.background.secondary, justifyContent: 'center' }]}>
-                  <Text style={{ color: Colors.text.secondary, fontWeight: '600' }}>
+                  <Text style={{ fontFamily: Typography.fontFamily.regular, fontSize: inputFontSize, color: Colors.text.primary }}>
                     {values.annee_adhesion && values.annee_adhesion > 0 ? `${Math.max(0, new Date().getFullYear() - values.annee_adhesion)} ans` : '—'}
                   </Text>
                 </View>
@@ -1982,7 +1928,7 @@ export const AddmemberScreen = ({ route, navigation }) => {
       {parcelles.length > 0 && (
         <View style={styles.card}>
           <View style={styles.cardHeader}>
-            <SafeIcon IconComponent={Ionicons} name="analytics-outline" size={24} color={Colors.primary[500]} style={styles.cardIcon} />
+            <View style={styles.cardIconBox}><SafeIcon IconComponent={Ionicons} name="analytics-outline" size={20} color={UI.vert} /></View>
             <View style={styles.cardTitleContainer}>
               <Text style={styles.cardTitle}>Profil agricole (calculé automatiquement)</Text>
               <Text style={styles.cardSubtitle}>Ces valeurs sont dérivées des parcelles saisies ci-dessous</Text>
@@ -2054,7 +2000,7 @@ export const AddmemberScreen = ({ route, navigation }) => {
       {/* Parcelles agricoles */}
       <View style={styles.card}>
         <View style={styles.cardHeader}>
-          <SafeIcon IconComponent={Ionicons} name="grid-outline" size={24} color={Colors.primary[500]} style={styles.cardIcon} />
+          <View style={styles.cardIconBox}><SafeIcon IconComponent={Ionicons} name="grid-outline" size={20} color={UI.vert} /></View>
           <View style={styles.cardTitleContainer}>
             <Text style={styles.cardTitle}>Parcelles agricoles</Text>
             <Text style={styles.cardSubtitle}>Ajoutez une ou plusieurs parcelles cultivées par l'agriculteur</Text>
@@ -2075,58 +2021,37 @@ export const AddmemberScreen = ({ route, navigation }) => {
   );
 
   return (
-    <View style={{ flex: 1, backgroundColor: Colors.background.primary }}>
+    <View style={{ flex: 1, backgroundColor: UI.bg }}>
       <Title navigation={navigation} title={"Ajout membre"} subtitle={"Gestion des membres - Enregistrement et recherche"} />
 
-      {/* Mode Selector - Sticky Header */}
-      <View style={{ width: formMaxWidth, alignSelf: "center", marginTop: isWeb ? Spacing.md : Spacing['2xl'], paddingHorizontal: formPadding, zIndex: 100, ...Shadows.shadow.xl }}>
-        <View style={[styles.modeSelector, { backgroundColor: Colors.background.primary }]}>
-          <TouchableOpacity
-            style={[
-              styles.modeButton,
-              mode === 'new' ? styles.modeButtonActive : styles.modeButtonInactive
-            ]}
-            onPress={() => {
-              setMode('new');
-              setstep(0);
-              setoutput("");
-            }}
-            activeOpacity={0.8}
-          >
-            <SafeIcon IconComponent={Ionicons} name="person-add-outline" size={20} color={mode === 'new' ? Colors.whiteColor : Colors.primary[500]} style={{ marginRight: Spacing.sm }} />
-            <Text style={[
-              styles.modeButtonText,
-              mode === 'new' ? styles.modeButtonTextActive : styles.modeButtonTextInactive
-            ]}>
-              Nouveau membre
-            </Text>
-          </TouchableOpacity>
-          <TouchableOpacity
-            style={[
-              styles.modeButton,
-              mode === 'existing' ? styles.modeButtonActive : styles.modeButtonInactive
-            ]}
-            onPress={() => {
-              setMode('existing');
-              setoutput("");
-              setIdentiteTrouvee(null);
-              setRechercheError('');
-              setManualPhone('');
-            }}
-            activeOpacity={0.8}
-          >
-            <SafeIcon IconComponent={Ionicons} name="people-outline" size={20} color={mode === 'existing' ? Colors.whiteColor : Colors.primary[500]} style={{ marginRight: Spacing.sm }} />
-            <Text style={[
-              styles.modeButtonText,
-              mode === 'existing' ? styles.modeButtonTextActive : styles.modeButtonTextInactive
-            ]}>
-              Déjà dans une autre coopérative
-            </Text>
-          </TouchableOpacity>
+      {/* Sélecteur de mode : nouveau membre ou agriculteur déjà enregistré ailleurs */}
+      <View style={{ width: '100%', backgroundColor: '#FFFFFF', borderBottomWidth: 1, borderBottomColor: UI.line }}>
+        <View style={{ width: formMaxWidth, maxWidth: '100%', alignSelf: 'center', paddingHorizontal: formPadding, paddingVertical: isMobile ? 12 : 14 }}>
+          <View style={styles.segment}>
+            {[
+              { id: 'new', label: 'Nouveau membre', court: 'Nouveau', icon: 'person-add-outline' },
+              { id: 'existing', label: 'Déjà dans une autre coopérative', court: 'Membre existant', icon: 'people-outline' },
+            ].map(m => {
+              const actif = mode === m.id;
+              return (
+                <TouchableOpacity key={m.id} activeOpacity={0.85}
+                  onPress={() => {
+                    setMode(m.id);
+                    setoutput("");
+                    if (m.id === 'new') setstep(0);
+                    else { setIdentiteTrouvee(null); setRechercheError(''); setManualPhone(''); }
+                  }}
+                  style={[styles.segmentBtn, actif && styles.segmentBtnActive]}>
+                  <SafeIcon IconComponent={Ionicons} name={m.icon} size={18} color={actif ? UI.vert : UI.muted} />
+                  <Text numberOfLines={1} style={[styles.segmentText, actif && styles.segmentTextActive]}>{isMobile ? m.court : m.label}</Text>
+                </TouchableOpacity>
+              );
+            })}
+          </View>
         </View>
       </View>
 
-      <View style={{ width: "100%", flex: 1, paddingTop: isWeb ? Spacing.md : Spacing.xl }}>
+      <View style={{ width: "100%", flex: 1 }}>
         {/* Mode: Nouveau membre - 3-step form */}
         {mode === 'new' && (
           <Formik
@@ -2181,7 +2106,7 @@ export const AddmemberScreen = ({ route, navigation }) => {
                         onRefresh={() => { }}
                       />}
                     >
-                      <View style={{ width: formMaxWidth, alignSelf: 'center', marginTop: isWeb ? Spacing.md : Spacing.lg, flex: 1, minWidth: 0 }}>
+                      <View style={{ width: formMaxWidth, maxWidth: '100%', alignSelf: 'center', marginTop: 16, flex: 1, minWidth: 0 }}>
 
                         {/* Stepper Header */}
                         <StepIndicator />
@@ -2195,111 +2120,40 @@ export const AddmemberScreen = ({ route, navigation }) => {
                         {/* Step 3 Content */}
                         {step === 2 && renderStep3({ handleChange, handleBlur: handleBlurWithTracking, handleSubmit, values, errors, setFieldValue })}
 
-                        {/* Navigation Buttons */}
-                        <View style={styles.buttonContainer}>
-                          {step > 0 && (
-                            <TouchableOpacity
-                              onPress={handlePrevStep}
-                              disabled={isloading}
-                              style={[styles.buttonSecondary, { height: buttonHeight, flex: useTwoColumns ? 1 : 0, width: useTwoColumns ? 'auto' : '100%' }]}
-                              activeOpacity={0.8}
-                            >
-                              <SafeIcon IconComponent={Ionicons} name="chevron-back-outline" size={20} color={Colors.primary[500]} style={{ marginRight: Spacing.sm }} />
-                              <Text style={{ color: Colors.primary[500], fontFamily: Typography.fontFamily.medium, fontSize: inputFontSize, fontWeight: '600' }}>Précédent</Text>
-                            </TouchableOpacity>
-                          )}
-
-                          {/* Slide 1 (step 0): Suivant */}
-                          {step === 0 && (
-                            <TouchableOpacity
-                              onPress={function() { handleNextStep(values, { handleSubmit: handleSubmit, setErrors: setErrors }); }}
-                              disabled={isloading}
-                              style={[
-                                styles.buttonPrimary,
-                                {
-                                  height: buttonHeight,
-                                  flex: useTwoColumns ? 1 : 0,
-                                  width: useTwoColumns ? 'auto' : '100%',
-                                  opacity: isloading ? 0.7 : 1,
-                                }
-                              ]}
-                              activeOpacity={0.9}
-                            >
-                              {isloading ? (
-                                <Loader />
-                              ) : (
-                                <View style={{ flexDirection: 'row', alignItems: 'center', gap: Spacing.sm, justifyContent: 'center' }}>
-                                  <Text style={{ color: Colors.whiteColor, fontFamily: Typography.fontFamily.medium, fontSize: inputFontSize, fontWeight: '600' }}>Suivant</Text>
-                                  <SafeIcon IconComponent={Ionicons} name="chevron-forward-outline" size={20} color={Colors.whiteColor} />
-                                </View>
-                              )}
-                            </TouchableOpacity>
-                          )}
-
-                          {/* Slide 2 (step 1): Suivant */}
-                          {step === 1 && (
-                            <TouchableOpacity
-                              onPress={function() { handleNextStep(values, { handleSubmit: handleSubmit, setErrors: setErrors }); }}
-                              disabled={isloading}
-                              style={[
-                                styles.buttonPrimary,
-                                {
-                                  height: buttonHeight,
-                                  flex: useTwoColumns ? 1 : 0,
-                                  width: useTwoColumns ? 'auto' : '100%',
-                                  opacity: isloading ? 0.7 : 1,
-                                }
-                              ]}
-                              activeOpacity={0.9}
-                            >
-                              {isloading ? (
-                                <Loader />
-                              ) : (
-                                <View style={{ flexDirection: 'row', alignItems: 'center', gap: Spacing.sm, justifyContent: 'center' }}>
-                                  <Text style={{ color: Colors.whiteColor, fontFamily: Typography.fontFamily.medium, fontSize: inputFontSize, fontWeight: '600' }}>Suivant</Text>
-                                  <SafeIcon IconComponent={Ionicons} name="chevron-forward-outline" size={20} color={Colors.whiteColor} />
-                                </View>
-                              )}
-                            </TouchableOpacity>
-                          )}
-
-                          {/* Slide 3 (step 2): Enregistrer le membre */}
-                          {step === 2 && (
-                            <TouchableOpacity
-                              onPress={function() { handleNextStep(values, { handleSubmit: handleSubmit, setErrors: setErrors }); }}
-                              disabled={isloading}
-                              style={[
-                                styles.buttonPrimary,
-                                {
-                                  height: buttonHeight,
-                                  flex: useTwoColumns ? 1 : 0,
-                                  width: useTwoColumns ? 'auto' : '100%',
-                                  opacity: isloading ? 0.7 : 1,
-                                }
-                              ]}
-                              activeOpacity={0.9}
-                            >
-                              {isloading ? (
-                                <Loader />
-                              ) : (
-                                <View style={{ flexDirection: 'row', alignItems: 'center', gap: Spacing.sm, justifyContent: 'center' }}>
-                                  <SafeIcon IconComponent={Ionicons} name="save-outline" size={20} color={Colors.whiteColor} style={{ marginRight: Spacing.sm }} />
-                                  <Text style={{ color: Colors.whiteColor, fontFamily: Typography.fontFamily.medium, fontSize: inputFontSize, fontWeight: '600' }}>Enregistrer le membre</Text>
-                                </View>
-                              )}
-                            </TouchableOpacity>
-                          )}
-
-                          {output && (
-                            <View style={{ width: '100%', marginTop: Spacing.md, paddingHorizontal: Spacing.sm }}>
-                              <Text style={{ fontFamily: Typography.fontFamily.regular, fontSize: Typography.fontSize.sm, color: Colors.danger.main, textAlign: "center" }}>
-                                {output}
-                              </Text>
-                            </View>
-                          )}
-                        </View>
                       </View>
                     </ScrollView>
+
+                    {/* Barre d'actions fixe : toujours visible, jamais tronquée */}
+                    <View style={styles.footer}>
+                      <View style={{ width: formMaxWidth, maxWidth: '100%', alignSelf: 'center', paddingHorizontal: formPadding }}>
+                        {!!output && (
+                          <View style={styles.footerError}>
+                            <SafeIcon IconComponent={Ionicons} name="alert-circle-outline" size={16} color="#D92D20" />
+                            <Text style={{ flex: 1, fontFamily: 'mons-a', fontSize: 13, lineHeight: 18, color: '#B42318' }}>{output}</Text>
+                          </View>
+                        )}
+                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+                          {step > 0 ? (
+                            <TouchableOpacity onPress={handlePrevStep} disabled={isloading} activeOpacity={0.8} style={styles.btnSecondary}>
+                              <SafeIcon IconComponent={Ionicons} name="chevron-back" size={18} color={UI.ink} />
+                              {isMobile ? null : <Text style={styles.btnSecondaryText}>Précédent</Text>}
+                            </TouchableOpacity>
+                          ) : null}
+                          <TouchableOpacity
+                            onPress={function () { handleNextStep(values, { handleSubmit: handleSubmit, setErrors: setErrors }); }}
+                            disabled={isloading} activeOpacity={0.9}
+                            style={[styles.btnPrimary, isloading && { opacity: 0.75 }]}>
+                            {isloading ? <ActivityIndicator color="#FFFFFF" /> : (
+                              <>
+                                {step === STEPS.length - 1 ? <SafeIcon IconComponent={Ionicons} name="checkmark-circle-outline" size={19} color="#FFFFFF" /> : null}
+                                <Text style={styles.btnPrimaryText}>{step === STEPS.length - 1 ? 'Enregistrer le membre' : `Continuer · ${STEPS[step + 1].title}`}</Text>
+                                {step < STEPS.length - 1 ? <SafeIcon IconComponent={Ionicons} name="chevron-forward" size={18} color="#FFFFFF" /> : null}
+                              </>
+                            )}
+                          </TouchableOpacity>
+                        </View>
+                      </View>
+                    </View>
                   </KeyboardAvoidingView>
                 </>
               )
@@ -2323,61 +2177,53 @@ export const AddmemberScreen = ({ route, navigation }) => {
               keyboardShouldPersistTaps="handled"
               keyboardDismissMode={isWeb ? 'none' : 'on-drag'}
             >
-              <View style={{ width: formMaxWidth, alignSelf: 'center', marginTop: isWeb ? Spacing.md : Spacing.lg, flex: 1, minWidth: 0 }}>
+              <View style={{ width: formMaxWidth, maxWidth: '100%', alignSelf: 'center', marginTop: 16, flex: 1, minWidth: 0 }}>
                 <View style={styles.card}>
                   <View style={styles.cardHeader}>
-                    <SafeIcon IconComponent={Ionicons} name="qr-code-outline" size={24} color={Colors.primary[500]} style={styles.cardIcon} />
+                    <View style={styles.cardIconBox}><SafeIcon IconComponent={Ionicons} name="qr-code-outline" size={20} color={UI.vert} /></View>
                     <View style={styles.cardTitleContainer}>
-                      <Text style={styles.cardTitle}>Cet agriculteur est-il déjà enregistré dans une autre coopérative ?</Text>
-                      <Text style={styles.cardSubtitle}>Scannez sa carte de membre (QR) pour l'identifier - ou, à défaut, saisissez son numéro de téléphone.</Text>
+                      <Text style={styles.cardTitle}>Agriculteur déjà enregistré ailleurs</Text>
+                      <Text style={styles.cardSubtitle}>Identifiez-le par sa carte de membre ou son téléphone, puis rattachez-le à votre coopérative sans recréer son profil.</Text>
                     </View>
                   </View>
                   <View style={styles.cardContent}>
-                    <TouchableHighlight
-                      underlayColor={Colors.primary[600]}
-                      onPress={() => setShowScanner(true)}
-                      style={[btnPrimaryLg, { backgroundColor: Colors.primary[500], marginBottom: Spacing.md, height: buttonHeight, ...Shadows.shadow.md }]}
-                      activeOpacity={0.9}
-                    >
-                      <View style={{ flexDirection: "row", alignContent: "center", alignItems: "center", justifyContent: "center", paddingVertical: Spacing.xs, height: "100%" }}>
-                        <SafeIcon IconComponent={Ionicons} name='qr-code-outline' color={Colors.whiteColor} size={22} />
-                        <Text style={{ fontFamily: Typography.fontFamily.bold, color: Colors.whiteColor, paddingLeft: Spacing.sm, fontSize: inputFontSize, fontWeight: '600' }}>Scanner la carte du membre</Text>
+                    <TouchableOpacity onPress={() => setShowScanner(true)} activeOpacity={0.85} style={styles.scanTile}>
+                      <View style={styles.scanIcon}><SafeIcon IconComponent={Ionicons} name="scan-outline" size={26} color={UI.vert} /></View>
+                      <View style={{ flex: 1, minWidth: 0 }}>
+                        <Text style={{ fontFamily: 'mons', fontSize: 15, lineHeight: 21, color: UI.ink }}>Scanner la carte du membre</Text>
+                        <Text style={{ fontFamily: 'mons-a', fontSize: 12, lineHeight: 17, color: UI.muted }}>Méthode recommandée · QR code de la carte</Text>
                       </View>
-                    </TouchableHighlight>
+                      <SafeIcon IconComponent={Ionicons} name="chevron-forward" size={18} color={UI.soft} />
+                    </TouchableOpacity>
 
-                    <View style={fieldGroup}>
-                      <TextInput
-                        placeholder="Ou son numéro de téléphone"
-                        maxLength={20}
-                        keyboardType="phone-pad"
-                        value={manualPhone}
-                        onChangeText={setManualPhone}
-                        style={{
-                          borderColor: Colors.primary[500],
-                          borderWidth: 1,
-                          backgroundColor: Colors.surface.primary,
-                          paddingHorizontal: Spacing.md,
-                          height: inputHeight,
-                          borderRadius: BorderRadius.input,
-                          fontFamily: Typography.fontFamily.bold,
-                          width: "100%",
-                          color: Colors.primary[500],
-                          fontSize: inputFontSize
-                        }}
-                      />
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, marginVertical: 16 }}>
+                      <View style={{ flex: 1, height: 1, backgroundColor: UI.line }} />
+                      <Text style={{ fontFamily: 'mons-a', fontSize: 12, lineHeight: 16, color: UI.soft }}>ou par téléphone</Text>
+                      <View style={{ flex: 1, height: 1, backgroundColor: UI.line }} />
                     </View>
-                    <TouchableHighlight
-                      underlayColor={Colors.border.main}
-                      onPress={() => manualPhone.trim() && __onRechercherIdentite({ phone: manualPhone.trim() })}
-                      style={[btnOutlineLg, { marginVertical: Spacing.md, height: buttonHeight }]}
-                      activeOpacity={0.9}
-                      disabled={!manualPhone.trim() || isloading}
-                    >
-                      <View style={{ flexDirection: "row", alignContent: "center", alignItems: "center", justifyContent: "center", paddingVertical: Spacing.xs, height: "100%" }}>
-                        <SafeIcon IconComponent={Ionicons} name='search' color={Colors.primary[500]} size={20} />
-                        <Text style={{ fontFamily: Typography.fontFamily.bold, color: Colors.primary[500], paddingLeft: Spacing.sm, fontSize: inputFontSize, fontWeight: '600' }}>Rechercher par téléphone</Text>
+
+                    <View style={{ flexDirection: isMobile ? 'column' : 'row', gap: 10 }}>
+                      <View style={[styles.phoneField, { flex: isMobile ? undefined : 1 }]}>
+                        <SafeIcon IconComponent={Ionicons} name="call-outline" size={18} color={UI.soft} />
+                        <TextInput
+                          placeholder="Ex. 0812345678"
+                          placeholderTextColor={Colors.text.placeholder}
+                          maxLength={20}
+                          keyboardType="phone-pad"
+                          value={manualPhone}
+                          onChangeText={setManualPhone}
+                          onSubmitEditing={() => manualPhone.trim() && __onRechercherIdentite({ phone: manualPhone.trim() })}
+                          style={{ flex: 1, height: '100%', fontFamily: 'mons-a', fontSize: 15, color: UI.ink, outlineStyle: 'none' }}
+                        />
                       </View>
-                    </TouchableHighlight>
+                      <TouchableOpacity
+                        onPress={() => manualPhone.trim() && __onRechercherIdentite({ phone: manualPhone.trim() })}
+                        disabled={!manualPhone.trim() || isloading} activeOpacity={0.85}
+                        style={[styles.btnSearch, (!manualPhone.trim() || isloading) && { opacity: 0.5 }]}>
+                        <SafeIcon IconComponent={Ionicons} name="search" size={18} color="#FFFFFF" />
+                        <Text style={{ fontFamily: 'mons-b', fontSize: 14, lineHeight: 19, color: '#FFFFFF' }}>Rechercher</Text>
+                      </TouchableOpacity>
+                    </View>
 
                     {isloading && <Loader />}
 
@@ -2388,39 +2234,43 @@ export const AddmemberScreen = ({ route, navigation }) => {
                     )}
 
                     {identiteTrouvee && (
-                      <View style={{ marginTop: Spacing.lg, padding: Spacing.lg, backgroundColor: Colors.surface.primary, borderRadius: BorderRadius.md, ...Shadows.shadow.md }}>
-                        <Text style={{ fontFamily: Typography.fontFamily.bold, fontSize: Typography.fontSize.lg, color: Colors.primary[500] }}>
-                          {identiteTrouvee.nom} {identiteTrouvee.postnom} {identiteTrouvee.prenom}
-                        </Text>
-                        <Text style={{ fontFamily: Typography.fontFamily.medium, marginTop: Spacing.xs }}>Téléphone: {identiteTrouvee.phone || '---'}</Text>
-                        <Text style={{ fontFamily: Typography.fontFamily.medium }}>Genre: {identiteTrouvee.sexe || '---'}</Text>
-                        <Text style={{ fontFamily: Typography.fontFamily.regular, fontSize: Typography.fontSize.sm, color: Colors.text.tertiary, marginTop: Spacing.sm }}>
-                          Identité de base uniquement - aucune donnée financière, de stock ou de production des autres coopératives n'est affichée ici.
-                        </Text>
-
-                        {identiteTrouvee.deja_membre_ici ? (
-                          <View style={{ marginTop: Spacing.md, padding: Spacing.sm, backgroundColor: '#FDEDEC', borderRadius: BorderRadius.md }}>
-                            <Text style={{ fontFamily: Typography.fontFamily.bold, color: Colors.dangerColor, textAlign: 'center' }}>
-                              Déjà membre de cette coopérative
+                      <View style={styles.resultCard}>
+                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+                          <View style={styles.resultAvatar}>
+                            <Text style={{ fontFamily: 'mons', fontSize: 16, lineHeight: 20, color: UI.vertFonce }}>
+                              {`${(identiteTrouvee.prenom || identiteTrouvee.nom || '?')[0]}${(identiteTrouvee.nom || '')[0] || ''}`.toUpperCase()}
                             </Text>
                           </View>
+                          <View style={{ flex: 1, minWidth: 0 }}>
+                            <Text numberOfLines={1} style={{ fontFamily: 'mons', fontSize: 16, lineHeight: 22, color: UI.ink }}>
+                              {[identiteTrouvee.prenom, identiteTrouvee.nom, identiteTrouvee.postnom].filter(Boolean).join(' ')}
+                            </Text>
+                            <Text style={{ fontFamily: 'mons-a', fontSize: 13, lineHeight: 18, color: UI.muted }}>
+                              {identiteTrouvee.phone || 'Sans téléphone'}{identiteTrouvee.sexe ? ` · ${identiteTrouvee.sexe}` : ''}
+                            </Text>
+                          </View>
+                        </View>
+                        <View style={{ flexDirection: 'row', gap: 8, marginTop: 12, padding: 10, borderRadius: 10, backgroundColor: '#F6F8F7' }}>
+                          <SafeIcon IconComponent={Ionicons} name="lock-closed-outline" size={15} color={UI.soft} />
+                          <Text style={{ flex: 1, fontFamily: 'mons-a', fontSize: 12, lineHeight: 17, color: UI.muted }}>
+                            Identité de base uniquement : aucune donnée financière, de stock ou de production des autres coopératives n'est affichée.
+                          </Text>
+                        </View>
+
+                        {identiteTrouvee.deja_membre_ici ? (
+                          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, marginTop: 14, padding: 12, backgroundColor: '#E8F5EE', borderRadius: 12 }}>
+                            <SafeIcon IconComponent={Ionicons} name="checkmark-circle" size={18} color={UI.vert} />
+                            <Text style={{ fontFamily: 'mons-b', fontSize: 14, lineHeight: 19, color: UI.vertFonce }}>Déjà membre de cette coopérative</Text>
+                          </View>
                         ) : (
-                          <TouchableHighlight
-                            underlayColor={Colors.primary[600]}
-                            onPress={__onAttacherMembre}
-                            disabled={isAttaching}
-                            style={[btnPrimaryLg, { backgroundColor: Colors.primary[500], marginTop: Spacing.md, height: buttonHeight, ...Shadows.shadow.md }]}
-                            activeOpacity={0.9}
-                          >
-                            <View style={{ flexDirection: "row", alignContent: "center", alignItems: "center", justifyContent: "center", paddingVertical: Spacing.xs, height: "100%" }}>
-                              {isAttaching ? <Loader /> : (
-                                <>
-                                  <SafeIcon IconComponent={Ionicons} name='person-add-outline' color={Colors.whiteColor} size={20} />
-                                  <Text style={{ fontFamily: Typography.fontFamily.bold, color: Colors.whiteColor, paddingLeft: Spacing.sm, fontSize: inputFontSize, fontWeight: '600' }}>Ajouter comme notre nouveau membre</Text>
-                                </>
-                              )}
-                            </View>
-                          </TouchableHighlight>
+                          <TouchableOpacity onPress={__onAttacherMembre} disabled={isAttaching} activeOpacity={0.9} style={[styles.btnPrimary, { marginTop: 14, flex: 0 }]}>
+                            {isAttaching ? <Loader /> : (
+                              <>
+                                <SafeIcon IconComponent={Ionicons} name="person-add-outline" size={18} color="#FFFFFF" />
+                                <Text style={styles.btnPrimaryText}>Ajouter à notre coopérative</Text>
+                              </>
+                            )}
+                          </TouchableOpacity>
                         )}
                       </View>
                     )}
@@ -2542,44 +2392,57 @@ const styles = StyleSheet.create({
 
   card: {
     width: '100%',
-    backgroundColor: Colors.surface.primary,
-    borderRadius: BorderRadius.xl,
-    marginBottom: Spacing.lg,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 16,
+    marginBottom: 16,
     borderWidth: 1,
-    borderColor: Colors.border.light,
+    borderColor: UI.line,
     overflow: 'hidden',
-    ...Shadows.shadow.sm,
+    ...(Platform.OS === 'web' ? { boxShadow: '0 1px 2px rgba(16,40,28,0.05), 0 4px 14px rgba(16,40,28,0.04)' } : Shadows.shadow.sm),
   },
   cardHeader: {
     flexDirection: 'row',
     alignItems: 'center',
-    padding: Spacing.md,
-    backgroundColor: Colors.primary[50],
-    borderBottomWidth: 1,
-    borderBottomColor: Colors.border.light,
-    gap: Spacing.md,
+    paddingHorizontal: 18,
+    paddingTop: 16,
+    paddingBottom: 12,
+    backgroundColor: '#FFFFFF',
+    gap: 12,
   },
   cardIcon: {
-    backgroundColor: Colors.primary[100],
-    padding: Spacing.sm,
-    borderRadius: BorderRadius.md,
+    backgroundColor: '#EAF5EF',
+    padding: 8,
+    borderRadius: 10,
+  },
+  cardIconBox: {
+    width: 38,
+    height: 38,
+    borderRadius: 11,
+    backgroundColor: '#EAF5EF',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   cardTitleContainer: {
     flex: 1,
+    minWidth: 0,
   },
   cardTitle: {
-    fontFamily: Typography.fontFamily.bold,
-    fontSize: Typography.fontSize.md,
-    color: Colors.text.primary,
+    fontFamily: 'mons',
+    fontSize: 15,
+    lineHeight: 21,
+    color: UI.ink,
   },
   cardSubtitle: {
-    fontFamily: Typography.fontFamily.regular,
-    fontSize: Typography.fontSize.xs,
-    color: Colors.text.tertiary,
-    marginTop: 2,
+    fontFamily: 'mons-a',
+    fontSize: 12,
+    lineHeight: 17,
+    color: UI.soft,
+    marginTop: 1,
   },
   cardContent: {
-    padding: Spacing.md,
+    paddingHorizontal: 18,
+    paddingTop: 6,
+    paddingBottom: 18,
   },
 
   warningBanner: {
@@ -2658,75 +2521,84 @@ const styles = StyleSheet.create({
     color: Colors.primary[700],
   },
 
-  buttonContainer: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginTop: Spacing.xl,
-    marginBottom: Spacing['2xl'],
-    paddingHorizontal: Spacing.sm,
-    gap: Spacing.md,
-    flexWrap: 'wrap',
-  },
-  buttonPrimary: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: Colors.primary[500],
-    borderRadius: BorderRadius.button,
-    paddingHorizontal: Spacing.xl,
-    ...Shadows.shadow.md,
-  },
-  buttonSecondary: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: Colors.surface.primary,
-    borderRadius: BorderRadius.button,
-    paddingHorizontal: Spacing.xl,
+  // Indicateur d'étapes
+  stepperCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 16,
     borderWidth: 1,
-    borderColor: Colors.primary[500],
+    borderColor: UI.line,
+    padding: 18,
+    marginBottom: 16,
+    ...(Platform.OS === 'web' ? { boxShadow: '0 1px 2px rgba(16,40,28,0.05)' } : {}),
   },
+  stepperKicker: { fontFamily: 'mons-b', fontSize: 12, lineHeight: 16, color: UI.vert, textTransform: 'uppercase', letterSpacing: 0.6 },
+  stepperTitle: { fontFamily: 'mons', fontSize: 19, lineHeight: 26, color: UI.ink, marginTop: 2 },
+  stepperSubtitle: { fontFamily: 'mons-a', fontSize: 13, lineHeight: 18, color: UI.muted, marginTop: 2 },
+  stepperBadge: { width: 52, height: 52, borderRadius: 26, borderWidth: 3, borderColor: '#D3EBDD', alignItems: 'center', justifyContent: 'center' },
+  stepperBadgeText: { fontFamily: 'mons', fontSize: 13, lineHeight: 17, color: UI.vertFonce },
+  stepperTrack: { height: 6, borderRadius: 3, backgroundColor: '#EDF2EF', marginTop: 14, overflow: 'hidden' },
+  stepperFill: { height: '100%', borderRadius: 3, backgroundColor: UI.vert },
+  stepPill: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, paddingVertical: 8, paddingHorizontal: 10, borderRadius: 10, borderWidth: 1, borderColor: UI.line, backgroundColor: '#FFFFFF', minWidth: 0 },
+  stepPillActive: { borderColor: '#9ED3B4', backgroundColor: '#F2FAF5' },
+  stepPillError: { borderColor: '#F5C2BC', backgroundColor: '#FFF7F6' },
+  stepDot: { width: 22, height: 22, borderRadius: 11, alignItems: 'center', justifyContent: 'center' },
 
-  // Mode Selector styles
-  modeSelector: {
-    flexDirection: 'row',
-    backgroundColor: Colors.background.primary,
-    borderRadius: BorderRadius.lg,
-    padding: Spacing.xs,
-    borderWidth: 1,
-    borderColor: Colors.border.light,
-    ...Shadows.shadow.md,
-    zIndex: 100,
+  // Barre d'actions fixe
+  footer: {
+    backgroundColor: '#FFFFFF',
+    borderTopWidth: 1,
+    borderTopColor: UI.line,
+    paddingTop: 12,
+    paddingBottom: Platform.OS === 'web' ? 12 : 18,
+    ...(Platform.OS === 'web' ? { boxShadow: '0 -4px 16px rgba(16,40,28,0.06)' } : { elevation: 8 }),
   },
-  modeButton: {
+  footerError: { flexDirection: 'row', alignItems: 'center', gap: 8, padding: 10, borderRadius: 10, backgroundColor: '#FEF3F2', marginBottom: 10 },
+  btnPrimary: {
     flex: 1,
+    height: 50,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    paddingVertical: Spacing.md,
-    paddingHorizontal: Spacing.lg,
-    borderRadius: BorderRadius.md,
-    gap: Spacing.sm,
+    gap: 8,
+    paddingHorizontal: 18,
+    borderRadius: 12,
+    backgroundColor: UI.vert,
   },
-  modeButtonActive: {
-    backgroundColor: Colors.primary[500],
-    ...Shadows.shadow.md,
+  btnPrimaryText: { fontFamily: 'mons', fontSize: 15, lineHeight: 20, color: '#FFFFFF' },
+  btnSecondary: {
+    height: 50,
+    minWidth: 50,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    paddingHorizontal: 16,
+    borderRadius: 12,
+    borderWidth: 1.5,
+    borderColor: UI.champ,
+    backgroundColor: '#FFFFFF',
   },
-  modeButtonInactive: {
-    backgroundColor: 'transparent',
-  },
-  modeButtonText: {
-    fontFamily: Typography.fontFamily.medium,
-    fontSize: Typography.fontSize.sm,
-    fontWeight: '600',
-  },
-  modeButtonTextActive: {
-    color: Colors.whiteColor,
-  },
-  modeButtonTextInactive: {
-    color: Colors.primary[500],
-  },
+  btnSecondaryText: { fontFamily: 'mons-b', fontSize: 14, lineHeight: 19, color: UI.ink },
+
+  // Sélecteur de mode (segmenté)
+  segment: { flexDirection: 'row', backgroundColor: '#EEF2F0', borderRadius: 12, padding: 4, gap: 4 },
+  segmentBtn: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, paddingVertical: 10, paddingHorizontal: 10, borderRadius: 9, minWidth: 0 },
+  // Choix Oui / Non (« L'agriculteur a-t-il un téléphone ? »)
+  modeButtonActive: { borderRadius: 12, borderWidth: 1.5, borderColor: UI.vert, backgroundColor: '#E9F6EF' },
+  modeButtonInactive: { borderRadius: 12, borderWidth: 1, borderColor: UI.champ, backgroundColor: '#FFFFFF' },
+  modeButtonTextActive: { fontFamily: Typography.fontFamily.medium, fontSize: 14, color: UI.vertFonce },
+  modeButtonTextInactive: { fontFamily: Typography.fontFamily.regular, fontSize: 14, color: UI.muted },
+  segmentBtnActive: { backgroundColor: '#FFFFFF', ...(Platform.OS === 'web' ? { boxShadow: '0 1px 3px rgba(16,40,28,0.12)' } : Shadows.shadow.sm) },
+  segmentText: { flexShrink: 1, fontFamily: 'mons-b', fontSize: 13, lineHeight: 18, color: UI.muted },
+  segmentTextActive: { color: UI.ink },
+
+  // Mode « membre existant »
+  scanTile: { flexDirection: 'row', alignItems: 'center', gap: 14, padding: 14, borderRadius: 14, borderWidth: 1.5, borderColor: '#9ED3B4', backgroundColor: '#F2FAF5' },
+  scanIcon: { width: 48, height: 48, borderRadius: 12, backgroundColor: '#FFFFFF', alignItems: 'center', justifyContent: 'center' },
+  phoneField: { height: 50, flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 14, borderRadius: 12, borderWidth: 1.5, borderColor: UI.champ, backgroundColor: '#FFFFFF' },
+  btnSearch: { height: 50, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, paddingHorizontal: 20, borderRadius: 12, backgroundColor: UI.ink },
+  resultCard: { marginTop: 18, padding: 16, borderRadius: 14, borderWidth: 1, borderColor: UI.line, backgroundColor: '#FFFFFF' },
+  resultAvatar: { width: 46, height: 46, borderRadius: 23, backgroundColor: '#E3F3EA', alignItems: 'center', justifyContent: 'center' },
 });
 
 // Wrapped component with Error Boundary

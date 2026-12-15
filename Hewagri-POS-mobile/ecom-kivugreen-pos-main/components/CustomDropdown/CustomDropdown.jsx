@@ -14,6 +14,7 @@ import {
   fieldGroup,
 } from '../../assets/styles/Styles'
 import { Shadows as DesignTokenShadows } from '../../assets/tokens/DesignTokens'
+import { SafeIcon, Ionicons } from '../Icon/Icon'
 
 // Fallback token values for defensive rendering
 const fallbackComponentTokens = {
@@ -65,6 +66,7 @@ export const CustomDropdown = ({
   onFocus,
   accessibilityLabel,
   showError = true,
+  searchPlaceholder,
 }) => {
   const [isOpen, setIsOpen] = React.useState(false)
   const [searchText, setSearchText] = React.useState('')
@@ -191,13 +193,15 @@ export const CustomDropdown = ({
         justifyContent: 'space-between',
         width: '100%',
         height: inputHeight,
-        paddingHorizontal: CT.input.paddingHorizontal,
+        paddingHorizontal: 0, // marge déjà portée par dropdownButtonStyle : texte aligné sur les champs
         minHeight: inputHeight,
       }}>
         <Text style={{
           ...dropdown.dropdownButtonTxtStyle,
-          fontFamily: Typography.fontFamily.bold,
-          color: disabled ? Colors.text.tertiary : (selectedItem ? Colors.primary[500] : Colors.text.tertiary),
+          // Même police que les champs texte (Regular) ; valeur choisie en
+          // couleur de saisie, texte d'exemple en gris foncé lisible.
+          fontFamily: Typography.fontFamily.regular,
+          color: selectedItem ? Colors.text.primary : Colors.text.placeholder,
           fontSize: inputFontSize,
           flex: 1,
           minHeight: inputHeight,
@@ -208,9 +212,13 @@ export const CustomDropdown = ({
         }}>
           {selectedItem && selectedItem[itemLabel] ? String(selectedItem[itemLabel]) : (placeholder || '—')}
         </Text>
-        <Text style={{ fontSize: 18, color: disabled ? Colors.text.tertiary : Colors.text.primary, marginLeft: Spacing.sm, lineHeight: inputHeight }}>
-          {isOpened ? '▲' : '▼'}
-        </Text>
+        <SafeIcon
+          IconComponent={Ionicons}
+          name={isOpened ? 'chevron-up' : 'chevron-down'}
+          size={18}
+          color={Colors.text.placeholder}
+          style={{ marginLeft: Spacing.sm }}
+        />
         {loading && (
           <ActivityIndicator size="small" color={Colors.primary[500]} style={{ marginLeft: Spacing.sm }} />
         )}
@@ -261,14 +269,7 @@ export const CustomDropdown = ({
             {String(item[itemLabel] || item.village || item.province || item.territoire || item.chefferie || item.groupement || item.pays || item.label || '—')}
           </Text>
           {isSelected && (
-            <Text style={{
-              fontSize: 18,
-              color: '#15803D',
-              fontWeight: 'bold',
-              marginLeft: Spacing.sm,
-            }}>
-              ✓
-            </Text>
+            <SafeIcon IconComponent={Ionicons} name="checkmark" size={18} color="#15803D" style={{ marginLeft: Spacing.sm }} />
           )}
         </View>
       </Pressable>
@@ -302,21 +303,41 @@ export const CustomDropdown = ({
       onStartShouldSetResponder={() => true}
     >
       {searchable && (
-        <TextInput
-          placeholder="Rechercher..."
-          value={searchText}
-          onChangeText={setSearchText}
-          enterKeyHint="search"
-          style={{
-            padding: Spacing.sm,
-            borderBottomWidth: 1,
-            borderBottomColor: Colors.border.main,
-            fontSize: inputFontSize,
-            fontFamily: Typography.fontFamily.regular,
-            backgroundColor: Colors.whiteColor,
-          }}
-          autoFocus
-        />
+        <View style={{ padding: 8, borderBottomWidth: 1, borderBottomColor: '#EEF2EF', backgroundColor: '#FFFFFF' }}>
+          <View style={{
+            flexDirection: 'row', alignItems: 'center', gap: 8,
+            height: 40, paddingHorizontal: 12, borderRadius: 10,
+            backgroundColor: '#F4F7F5', borderWidth: 1, borderColor: searchText ? '#0A8A4B' : '#E3E9E5',
+          }}>
+            <SafeIcon IconComponent={Ionicons} name="search" size={16} color={searchText ? '#0A8A4B' : '#8A968F'} />
+            <TextInput
+              placeholder={searchPlaceholder || 'Rechercher…'}
+              placeholderTextColor={Colors.text.placeholder}
+              value={searchText}
+              onChangeText={setSearchText}
+              enterKeyHint="search"
+              autoCorrect={false}
+              style={{
+                flex: 1, height: '100%', padding: 0,
+                fontSize: 14,
+                fontFamily: Typography.fontFamily.regular,
+                color: '#17231D',
+                ...(Platform.OS === 'web' ? { outlineStyle: 'none' } : {}),
+              }}
+              autoFocus
+            />
+            {searchText ? (
+              <Pressable onPress={() => setSearchText('')} hitSlop={8} accessibilityLabel="Effacer la recherche">
+                <SafeIcon IconComponent={Ionicons} name="close-circle" size={16} color="#8A968F" />
+              </Pressable>
+            ) : null}
+          </View>
+          {searchText ? (
+            <Text style={{ marginTop: 6, marginLeft: 2, fontSize: 11, fontFamily: Typography.fontFamily.regular, color: '#6B7A72' }}>
+              {filteredData.length} résultat{filteredData.length > 1 ? 's' : ''}
+            </Text>
+          ) : null}
+        </View>
       )}
       <ScrollView
         showsVerticalScrollIndicator={false}

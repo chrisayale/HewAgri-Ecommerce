@@ -1,12 +1,12 @@
 import * as React from 'react'
 import { Title } from '../../components/Title/Title'
-import { FlatList, ScrollView, Text, Touchable, View, PermissionsAndroid, Platform } from 'react-native';
+import { ScrollView, Text, View, PermissionsAndroid, Platform, Pressable } from 'react-native';
 import { Divider } from 'react-native-elements';
 import { Colors } from '../../assets/colors/Colors';
 import { encodeBase64, formatDate, renderState, trucString } from '../../assets/helper/helper.all';
 import { Dims } from '../../assets/dimensions/Dimemensions';
 import { TouchableHighlight } from 'react-native';
-import { btn, cel, createStylesSafe } from '../../assets/styles/Styles';
+import { btn, cel } from '../../assets/styles/Styles';
 import Snackbar from 'react-native-snackbar';
 import BleManager from 'react-native-ble-manager';
 import PosPrinter from 'react-native-pos-printer';
@@ -17,7 +17,9 @@ import Spinner from 'react-native-loading-spinner-overlay';
 import Modal from "react-native-modal";
 import QRCode from 'react-native-qrcode-svg';
 import { io } from 'socket.io-client';
-import { Shadows } from '../../assets/tokens/DesignTokens';
+import { SafeIcon, Ionicons } from '../../components/Icon/Icon';
+import { libelleLieuLivraison } from '../../assets/helper/helper.commandes';
+import { ETATS_COMMANDE } from '../Commandes/Commandebystate';
 
 import {
     CodeField,
@@ -28,7 +30,7 @@ import {
 
 export const DetailscommandeScreen = ({ navigation, route }) => {
 
-    const { item, group: asgroup } = route['params'] || {};
+    const { item, group: asgroup, partMembre } = route['params'] || {};
     const { __tbl_ecom_user, __tbl_ecom_typelivraison, state, transaction, createdAt, id } = item || {};
     const { nom, postnom, prenom, phone, email, sexe, id: customerId } = __tbl_ecom_user || {}; // as customer
     const { type, frais_livraison } = __tbl_ecom_typelivraison || {};
@@ -254,36 +256,6 @@ export const DetailscommandeScreen = ({ navigation, route }) => {
         }
     };
 
-    const renderItem = ({ item, index }) => {
-
-        const { transaction, prix_unit, prix_total, qte, currency, payament_phone, state, __tbl_ecom_produit, __tbl_ecom_typelivraison, __tbl_ecom_user, __tbl_ecom_unitesmesure, createdAt } = item;
-        const { produit, image, description } = __tbl_ecom_produit;
-        const { type, lieux, frais_livraison } = __tbl_ecom_typelivraison;
-        const { unity } = __tbl_ecom_unitesmesure;
-        const { nom, postnom, prenom, phone, email } = __tbl_ecom_user;
-        const { name, color } = renderState({ state })
-
-        return (
-            <View style={[styles.item, { flexDirection: "row", width: "100%", justifyContent: "space-between" }]}>
-                <View style={{ width: "10%" }}>
-                    <Text style={[styles.text, { fontFamily: "mons-e" }]}>{index + 1}</Text>
-                </View>
-                <View style={{ width: "20%" }}>
-                    <Text style={[styles.text, { fontFamily: "mons-e" }]}> {trucString({ nomItem: produit, longueurMax: 3 })}</Text>
-                </View>
-                <View style={{ width: "20%" }}>
-                    <Text style={[styles.text, { fontFamily: "mons-e" }]}>{prix_unit}{currency}</Text>
-                </View>
-                <View style={{ width: "20%" }}>
-                    <Text style={[styles.text, { fontFamily: "mons-e" }]}>X {qte}{unity}</Text>
-                </View>
-                <View style={{ width: "20%" }}>
-                    <Text style={[styles.text, { fontFamily: "mons" }]}>{prix_total}{currency}</Text>
-                </View>
-            </View>
-        )
-    };
-
     const _handleChangeState = async () => {
         // _handleChangeStateForClient()
         setshow(true)
@@ -346,98 +318,18 @@ export const DetailscommandeScreen = ({ navigation, route }) => {
         })
     };
 
-    const Renderbutton = ({ s, ass }) => {
-        switch (ass) {
-            case 2:
-                return (
-                    <>
-                        <TouchableHighlight
-                            underlayColor={Colors.pInRGBA}
-                            // disabled={state === 3 ? false : true}
-                            style={[btn, { ...Shadows.shadow.md, backgroundColor: asstate === 3 ? Colors.primaryColor : Colors.pillColor }]}
-                            onPress={async () => {
-                                // alert(asstate)
-                                if (asstate === 2 && s === 1) {
-                                    // __handlePrint()
-                                    await _handleChangeStateForClient()
-                                } else {
-                                    Snackbar.show({
-                                        numberOfLines: 5,
-                                        text: "Cette action n'est pas possible sur cette commande car elle n'est pas livrable, S'il s'agit d'une erreur contacter directement le service commercial de Kivugreen ",
-                                        duration: Snackbar.LENGTH_SHORT,
-                                        backgroundColor: Colors.dangerColor
-                                    });
-                                }
-                            }}
-                        >
-                            <Text style={{ color: state === 3 ? Colors.whiteColor : Colors.pInRGBA, fontFamily: "mons" }}>Confirmation de la livraison</Text>
-                        </TouchableHighlight>
-                    </>
-                )
-                break;
-            case 3:
-                return (
-                    <TouchableHighlight
-                        underlayColor={Colors.pInRGBA}
-                        // disabled={s === 3 ? false : true}
-                        style={[btn, { ...Shadows.shadow.md, backgroundColor: asstate === 3 && s === 2 ? Colors.primaryColor : Colors.pillColor }]}
-                        onPress={async () => {
-                            if (asstate === 3 && s === 2) { // && s === 2
-                                await _handleChangeState()
-                            } else {
-                                Snackbar.show({
-                                    numberOfLines: 5,
-                                    text: "Cette action n'est pas possible car vous n'êtes pas connectez avec les autorisations d'une coopérative, S'il s'agit d'une erreur contacter directement le service commercial de " + appnamecompangyname,
-                                    duration: Snackbar.LENGTH_SHORT,
-                                    backgroundColor: Colors.dangerColor
-                                });
-                            }
-                        }}
-                    >
-                        <Text style={{ color: state === 3 && s === 2 ? Colors.whiteColor : Colors.pInRGBA, fontFamily: "mons" }}>Transferer cette commande à Kivu Green</Text>
-                    </TouchableHighlight>
-                )
-            default:
-                return (
-                    <TouchableHighlight
-                        underlayColor={Colors.pInRGBA}
-                        // disabled={state === 3 ? false : true}
-                        style={[btn, { ...Shadows.shadow.md, backgroundColor: asstate === 3 ? Colors.primaryColor : Colors.pillColor }]}
-                        onPress={() => {
-                            if (asstate === 3) {
-                                _handleChangeState()
-                            } else {
-                                Snackbar.show({
-                                    numberOfLines: 5,
-                                    text: "Cette action n'est pas possible sur cette commande car elle n'est pas livrable, S'il s'agit d'une erreur contacter directement le service commercial de Kivugreen ",
-                                    duration: Snackbar.LENGTH_SHORT,
-                                    backgroundColor: Colors.dangerColor
-                                });
-                            }
-                        }}
-                    >
-                        <Text style={{ color: state === 3 ? Colors.whiteColor : Colors.pInRGBA, fontFamily: "mons" }}>Transferer cette commande à Kivu Green</Text>
-                    </TouchableHighlight>
-                )
-                break;
-        }
-    };
-
     const loadCommandeByTransaction = async () => {
         // Use transaction from item (id_transaction was undefined in route.params)
         const txId = transaction || id;
         if (!txId) {
-            setisloading(false);
-            return;
+                        return;
         }
 
-        setisloading(true)
-        onRunExternalRQST({
+                onRunExternalRQST({
             method: "GET",
             url: `/commandes/list/bytransaction/${txId}`,
         }, (err, done) => {
-            setisloading(false)
-            if (done) {
+                        if (done) {
                 const { status, message, data } = done
                 if (status === 200) {
                     const { count, rows } = data
@@ -473,7 +365,13 @@ export const DetailscommandeScreen = ({ navigation, route }) => {
                                 __tbl_ecom_user: row.__tbl_ecom_user || item.__tbl_ecom_user,
                             };
                         });
-                        setgroup(normalizedRows)
+                        // Les montants financiers (commissions, net) ne sont renvoyés que par
+                        // la liste coopérative : on les conserve depuis le groupe reçu.
+                        const financier = new Map((asgroup || []).map(g => [g.id, g]))
+                        setgroup(normalizedRows.map(r => {
+                            const f = financier.get(r.id) || (r.id === item?.id ? item : null)
+                            return f ? { ...r, montant_commission_cooperative: f.montant_commission_cooperative, montant_commission_kivugreen: f.montant_commission_kivugreen, montant_net_producteur: f.montant_net_producteur } : r
+                        }))
                     }
                 } else {
                     Snackbar.show({
@@ -533,76 +431,179 @@ export const DetailscommandeScreen = ({ navigation, route }) => {
         }
     }, [group.length, item, transaction]);
 
+    // ----------------------------------------------------- Affichage
+    const D = { bg: '#F3F6F4', vert: '#048343', vertPale: '#E9F6EF', ink: '#17251D', muted: '#5F6B66', soft: '#8A968F', line: '#E3EAE6', blanc: '#FFFFFF', piste: '#EDF2EF' };
+    const TONS = { bon: { fg: '#067647', bg: '#E7F6EC' }, attention: { fg: '#B54708', bg: '#FEF3E2' }, critique: { fg: '#B42318', bg: '#FDECEA' }, info: { fg: '#1D4E89', bg: '#E6F0FA' }, neutre: { fg: '#5F6B66', bg: '#EEF2F0' } };
+    const ombreCarte = Platform.OS === 'web' ? { boxShadow: '0 1px 2px rgba(16,40,28,0.05), 0 4px 14px rgba(16,40,28,0.04)' } : { elevation: 1 };
+    const nb = (n, dec = 0) => Number(n || 0).toLocaleString('fr-FR', { maximumFractionDigits: dec });
+    const etatAff = ETATS_COMMANDE[asstate] || ETATS_COMMANDE[4];
+    const devise = group[0]?.currency || item?.currency || 'CDF';
+    const total = group.reduce((t, l) => t + (Number(l.prix_total) || 0), 0);
+    const comCoop = group.reduce((t, l) => t + (Number(l.montant_commission_cooperative) || 0), 0);
+    const comKg = group.reduce((t, l) => t + (Number(l.montant_commission_kivugreen) || 0), 0);
+    const netConnu = group.some(l => l.montant_net_producteur !== null && l.montant_net_producteur !== undefined);
+    const netProd = group.reduce((t, l) => t + (Number(l.montant_net_producteur) || 0), 0);
+    const dateCmd = new Date(createdAt);
+    // Lieu réel : adresse de livraison saisie (shipped_to). `lieux` du type de
+    // livraison est la LISTE des points possibles, pas celui de la commande.
+    const adresse = group.map(l => l.shipped_to).find(v => v && !/non sp[ée]cifi/i.test(String(v)));
+    const lieu = adresse || libelleLieuLivraison(null, type);
+    // Action disponible selon l'état et le profil (même logique que Renderbutton).
+    const action = asstate === 2 && typeaccount === 1
+        ? { label: 'Confirmer la livraison', icone: 'checkmark-done-outline', go: _handleChangeStateForClient, aide: 'Un code de vérification sera envoyé au client.' }
+        : asstate === 3 && typeaccount === 2
+            ? { label: `Transférer à ${appnamecompangyname}`, icone: 'qr-code-outline', go: _handleChangeState, aide: 'Affiche le QR code à scanner par le livreur.' }
+            : null;
+    const etapes = [
+        { label: 'Commande passée', fait: true, detail: isNaN(dateCmd.getTime()) ? '' : dateCmd.toLocaleString('fr-FR', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) },
+        { label: 'Paiement reçu', fait: asstate >= 2, detail: asstate === 0 ? 'En attente du paiement' : asstate === 1 ? 'Commande annulée' : 'Payée' },
+        { label: 'Prise en charge', fait: asstate >= 2 && asstate !== 3 ? true : false, detail: asstate === 3 ? 'Prête à être transférée' : asstate >= 2 ? 'Remise au livreur' : '—' },
+        { label: 'Livrée au client', fait: asstate === 4, detail: asstate === 4 ? 'Livraison confirmée' : 'En attente' },
+    ];
+
+    const Bloc = ({ titre, icone, children, droite }) => (
+        <View style={{ backgroundColor: D.blanc, borderRadius: 18, borderWidth: 1, borderColor: D.line, padding: 18, marginBottom: 16, ...ombreCarte }}>
+            {titre ? (
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 12 }}>
+                    <View style={{ width: 32, height: 32, borderRadius: 10, backgroundColor: D.vertPale, alignItems: 'center', justifyContent: 'center' }}>
+                        <SafeIcon IconComponent={Ionicons} name={icone} size={16} color={D.vert} />
+                    </View>
+                    <Text style={{ flex: 1, fontFamily: 'mons', fontSize: 15, color: D.ink }}>{titre}</Text>
+                    {droite}
+                </View>
+            ) : null}
+            {children}
+        </View>
+    );
+    const Info = ({ icone, label, valeur }) => (
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 8 }}>
+            <SafeIcon IconComponent={Ionicons} name={icone} size={15} color={D.muted} />
+            <Text style={{ fontFamily: 'mons-a', fontSize: 13, color: D.muted, flex: 1 }}>{label}</Text>
+            <Text style={{ fontFamily: 'mons-m', fontSize: 13, color: valeur ? D.ink : D.soft, textAlign: 'right', flexShrink: 1 }}>{valeur || 'Non renseigné'}</Text>
+        </View>
+    );
+    const LigneMontant = ({ label, valeur, fort, moins }) => (
+        <View style={{ flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 6, borderTopWidth: fort ? 1 : 0, borderTopColor: D.line, marginTop: fort ? 4 : 0 }}>
+            <Text style={{ fontFamily: fort ? 'mons-m' : 'mons-a', fontSize: 13, color: fort ? D.ink : D.muted }}>{label}</Text>
+            <Text style={{ fontFamily: fort ? 'mons' : 'mons-m', fontSize: fort ? 15 : 13, color: D.ink }}>{moins ? '−' : ''}{nb(valeur)} {devise}</Text>
+        </View>
+    );
+
     return (
         <>
-            <View style={{ flex: 1, backgroundColor: Colors.whiteColor }}>
-                <Title navigation={navigation} title={"Commande"} subtitle={"Détails commande"} />
-                <View style={{ width: "90%", alignSelf: "center" }} >
-                    <View style={{ width: "100%", padding: 10, flexDirection: "row", backgroundColor: Colors.pillColor, marginTop: Dims.iconsize, justifyContent: "center", alignContent: "center", alignItems: "center" }}>
-                        <Text style={{ fontFamily: "mons-b", fontSize: 14, color: color, alignSelf: "center" }}>
-                            {name}
-                        </Text>
-                        {/* <Entypo name='bookmark' color={color} size={45} /> */}
-                    </View>
-                    <View style={{ flexDirection: "row", alignItems: "stretch", justifyContent: "space-between", marginTop: 20, padding: 20, backgroundColor: Colors.pillColor }}>
-                        <View style={{ width: "49.5%" }}>
-                            <Text style={{ textAlign: "center", fontFamily: "mons-b" }}>Client</Text>
-                            <Divider style={{ paddingVertical: 5 }} />
-                            <Text style={{ textAlign: "center", fontFamily: "mons-e", paddingTop: 10 }}>Nom : <Text style={{ textAlign: "right", fontFamily: "mons-b" }}>{nom}</Text> </Text>
-                            <Text style={{ textAlign: "center", fontFamily: "mons-e" }} >Postnom : <Text style={{ textAlign: "right", fontFamily: "mons" }}>{postnom}</Text> </Text>
-                            <Text style={{ textAlign: "center", fontFamily: "mons-e" }} >Tél. : <Text style={{ textAlign: "right", fontFamily: "mons" }}>{phone}</Text> </Text>
-                            {/* <Text style={{ textAlign: "right", fontFamily: "mons-e" }} >Sexe : <Text style={{ textAlign: "right", fontFamily: "mons" }}>{sexe}</Text> </Text> */}
+            <View style={{ flex: 1, backgroundColor: D.bg }}>
+                <Title navigation={navigation} title={"Détail de la commande"} subtitle={transaction} />
+                <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: action ? 140 : 60, width: '100%', maxWidth: 820, alignSelf: 'center' }}>
+                    {/* Synthèse */}
+                    <Bloc>
+                        <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 12 }}>
+                            <View style={{ width: 48, height: 48, borderRadius: 14, backgroundColor: D.vertPale, alignItems: 'center', justifyContent: 'center' }}>
+                                <SafeIcon IconComponent={Ionicons} name="receipt-outline" size={23} color={D.vert} />
+                            </View>
+                            <View style={{ flex: 1, minWidth: 0 }}>
+                                <Text style={{ fontFamily: 'mons-a', fontSize: 12, color: D.muted }}>Référence</Text>
+                                <Text style={{ fontFamily: 'mons', fontSize: 16, color: D.ink }} selectable>{transaction}</Text>
+                            </View>
+                            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, paddingVertical: 5, paddingHorizontal: 10, borderRadius: 999, backgroundColor: TONS[etatAff.ton].bg }}>
+                                <SafeIcon IconComponent={Ionicons} name={etatAff.icone} size={13} color={TONS[etatAff.ton].fg} />
+                                <Text style={{ fontFamily: 'mons-m', fontSize: 12, color: TONS[etatAff.ton].fg }}>{etatAff.label}</Text>
+                            </View>
                         </View>
-                        <View style={{ width: "1%" }} />
-                        <View style={{ width: "49.5%" }}>
-                            <Text style={{ textAlign: "center", fontFamily: "mons-b" }}>Type de livraison</Text>
-                            <Divider style={{ paddingVertical: 5 }} />
-                            <Text style={{ textAlign: "center", fontFamily: "mons-e", paddingTop: 10 }} >Type: <Text style={{ textAlign: "right", fontFamily: "mons" }}>{type}</Text> </Text>
-                            <Text style={{ textAlign: "center", fontFamily: "mons-e" }}>Frais: <Text style={{ textAlign: "right", fontFamily: "mons" }} >{frais_livraison ? frais_livraison : 0}USD</Text> </Text>
-                            <Text style={{ textAlign: "center", fontFamily: "mons-e" }}>Nbr. produits: <Text style={{ textAlign: "right", fontFamily: "mons" }} >{group.length || 0}</Text> </Text>
-                            <Text style={{ textAlign: "center", fontFamily: "mons-e" }}>ID.: <Text style={{ textAlign: "right", fontFamily: "mons" }} >{transaction}</Text> </Text>
+                        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12, marginTop: 16 }}>
+                            <View style={{ flexGrow: 1, flexBasis: 140, padding: 12, borderRadius: 12, backgroundColor: D.piste }}>
+                                <Text style={{ fontFamily: 'mons-a', fontSize: 12, color: D.muted }}>Total de la commande</Text>
+                                <Text style={{ fontFamily: 'mons', fontSize: 22, color: D.ink, marginTop: 2 }}>{nb(total)} <Text style={{ fontFamily: 'mons-m', fontSize: 14, color: D.muted }}>{devise}</Text></Text>
+                                <Text style={{ fontFamily: 'mons-a', fontSize: 12, color: D.muted }}>{group.length} produit{group.length > 1 ? 's' : ''}</Text>
+                            </View>
+                            <View style={{ flexGrow: 1, flexBasis: 140, padding: 12, borderRadius: 12, backgroundColor: D.piste }}>
+                                <Text style={{ fontFamily: 'mons-a', fontSize: 12, color: D.muted }}>Commandée le</Text>
+                                <Text style={{ fontFamily: 'mons', fontSize: 16, color: D.ink, marginTop: 4 }}>{isNaN(dateCmd.getTime()) ? '—' : dateCmd.toLocaleDateString('fr-FR', { day: '2-digit', month: 'long', year: 'numeric' })}</Text>
+                                <Text style={{ fontFamily: 'mons-a', fontSize: 12, color: D.muted }}>{isNaN(dateCmd.getTime()) ? '' : `à ${dateCmd.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}`}</Text>
+                            </View>
                         </View>
-                    </View>
-                </View>
-                {/* <View style={{ width: "90%", alignSelf: "center", marginTop: 20 }}>
-                    <Divider />
-                    <View>
-                        <Text style={{ fontFamily: "mons", paddingVertical: 15 }}>Commandes ( {group.length} )</Text>
-                    </View>
-                    <Divider />
-                </View> */}
-                <FlatList
-                    showsVerticalScrollIndicator={false}
-                    contentContainerStyle={{ paddingBottom: 40, paddingHorizontal: 20 }}
-                    data={group}
-                    renderItem={renderItem}
-                    ListHeaderComponent={() => {
-                        return (
-                            <>
-                                <View style={{ padding: 10, borderWidth: 1, borderColor: "#ccc", marginTop: 20, flexDirection: "row", width: "100%", justifyContent: "space-between" }}>
-                                    <View style={{ width: "10%" }}>
-                                        <Text style={{ fontFamily: "mons-e" }}>#</Text>
-                                    </View>
-                                    <View style={{ width: "20%" }}>
-                                        <Text style={{ fontFamily: "mons-e" }}>Produit</Text>
-                                    </View>
-                                    <View style={{ width: "20%" }}>
-                                        <Text style={{ fontFamily: "mons-e" }}>P.U</Text>
-                                    </View>
-                                    <View style={{ width: "20%" }}>
-                                        <Text style={{ fontFamily: "mons-e" }}>Qté</Text>
-                                    </View>
-                                    <View style={{ width: "20%" }}>
-                                        <Text style={{ fontFamily: "mons-e" }}>P.T</Text>
-                                    </View>
+                    </Bloc>
+
+                    {/* Part du membre (ouvert depuis les ventes d'un agriculteur) */}
+                    {partMembre ? (
+                        <Bloc titre={`Part de ${partMembre.nom || 'l\'agriculteur'}`} icone="person-outline">
+                            <Text style={{ fontFamily: 'mons-a', fontSize: 12.5, color: D.muted, marginBottom: 6 }}>
+                                {nb(partMembre.qte, 2)} {partMembre.unite} servis depuis ses lots, soit {nb((partMembre.part || 0) * 100)} % de la ligne commandée.
+                            </Text>
+                            <LigneMontant label="Montant attribué" valeur={partMembre.montant_brut} />
+                            {partMembre.net_producteur !== null && partMembre.net_producteur !== undefined ? <LigneMontant label="Net producteur" valeur={partMembre.net_producteur} fort /> : null}
+                        </Bloc>
+                    ) : null}
+
+                    {/* Produits */}
+                    <Bloc titre="Produits commandés" icone="basket-outline">
+                        {group.length === 0 ? (
+                            <Text style={{ fontFamily: 'mons-a', fontSize: 13, color: D.muted }}>Chargement des lignes…</Text>
+                        ) : group.map((l, i) => (
+                            <View key={l.id || i} style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 10, borderTopWidth: i ? 1 : 0, borderTopColor: D.line }}>
+                                <View style={{ width: 36, height: 36, borderRadius: 10, backgroundColor: D.vertPale, alignItems: 'center', justifyContent: 'center' }}>
+                                    <SafeIcon IconComponent={Ionicons} name="leaf-outline" size={17} color={D.vert} />
                                 </View>
-                            </>
-                        )
-                    }}
-                />
-                <View style={{ position: "absolute", width: "100%", bottom: 20, paddingHorizontal: 20 }}>
-                    <Renderbutton key={9030} ass={asstate} s={typeaccount} />
-                </View>
+                                <View style={{ flex: 1, minWidth: 0 }}>
+                                    <Text style={{ fontFamily: 'mons', fontSize: 13.5, color: D.ink }} numberOfLines={2}>{l.__tbl_ecom_produit?.produit || 'Produit'}</Text>
+                                    <Text style={{ fontFamily: 'mons-a', fontSize: 12, color: D.muted, marginTop: 1 }}>{nb(l.qte, 2)} {l.__tbl_ecom_unitesmesure?.unity || ''} × {nb(l.prix_unit)} {l.currency || devise}</Text>
+                                </View>
+                                <Text style={{ fontFamily: 'mons', fontSize: 13.5, color: D.ink }}>{nb(l.prix_total)} {l.currency || devise}</Text>
+                            </View>
+                        ))}
+                        <LigneMontant label="Total" valeur={total} fort />
+                    </Bloc>
+
+                    {/* Répartition financière (si disponible) */}
+                    {comCoop > 0 || comKg > 0 || netConnu ? (
+                        <Bloc titre="Répartition de la vente" icone="pie-chart-outline">
+                            <LigneMontant label="Montant payé par le client" valeur={total} />
+                            <LigneMontant label="Commission coopérative" valeur={comCoop} moins />
+                            <LigneMontant label={`Commission ${appnamecompangyname}`} valeur={comKg} moins />
+                            {netConnu ? <LigneMontant label="Net reversé aux producteurs" valeur={netProd} fort /> : null}
+                        </Bloc>
+                    ) : null}
+
+                    {/* Client & livraison */}
+                    <Bloc titre="Client & livraison" icone="person-circle-outline">
+                        <Info icone="person-outline" label="Client" valeur={[nom, postnom].filter(Boolean).join(' ')} />
+                        <Info icone="call-outline" label="Téléphone" valeur={phone} />
+                        <Info icone="navigate-outline" label="Mode de livraison" valeur={type} />
+                        <Info icone="location-outline" label="Lieu" valeur={lieu} />
+                        {frais_livraison ? <Info icone="cash-outline" label="Frais de livraison" valeur={`${nb(frais_livraison, 2)} USD`} /> : null}
+                    </Bloc>
+
+                    {/* Suivi */}
+                    <Bloc titre="Suivi" icone="git-commit-outline">
+                        {asstate === 1 ? (
+                            <Text style={{ fontFamily: 'mons-a', fontSize: 13, color: D.muted }}>Cette commande a été annulée.</Text>
+                        ) : etapes.map((e, i) => (
+                            <View key={e.label} style={{ flexDirection: 'row', gap: 12 }}>
+                                <View style={{ alignItems: 'center' }}>
+                                    <View style={{ width: 24, height: 24, borderRadius: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: e.fait ? D.vert : D.piste, borderWidth: e.fait ? 0 : 1.5, borderColor: D.line }}>
+                                        <SafeIcon IconComponent={Ionicons} name={e.fait ? 'checkmark' : 'ellipse-outline'} size={e.fait ? 14 : 8} color={e.fait ? '#FFFFFF' : D.soft} />
+                                    </View>
+                                    {i < etapes.length - 1 ? <View style={{ width: 2, flex: 1, minHeight: 18, backgroundColor: e.fait && etapes[i + 1].fait ? D.vert : D.line, marginVertical: 2 }} /> : null}
+                                </View>
+                                <View style={{ flex: 1, paddingBottom: i < etapes.length - 1 ? 12 : 0 }}>
+                                    <Text style={{ fontFamily: e.fait ? 'mons' : 'mons-m', fontSize: 13.5, color: e.fait ? D.ink : D.muted }}>{e.label}</Text>
+                                    {e.detail ? <Text style={{ fontFamily: 'mons-a', fontSize: 12, color: D.muted, marginTop: 1 }}>{e.detail}</Text> : null}
+                                </View>
+                            </View>
+                        ))}
+                    </Bloc>
+                </ScrollView>
+
+                {action ? (
+                    <View style={{ position: 'absolute', left: 0, right: 0, bottom: 0, padding: 16, backgroundColor: 'rgba(243,246,244,0.96)', borderTopWidth: 1, borderTopColor: D.line }}>
+                        <View style={{ width: '100%', maxWidth: 820, alignSelf: 'center' }}>
+                            <Pressable onPress={action.go} style={{ height: 50, borderRadius: 14, flexDirection: 'row', gap: 8, alignItems: 'center', justifyContent: 'center', backgroundColor: D.vert }}>
+                                <SafeIcon IconComponent={Ionicons} name={action.icone} size={18} color="#FFFFFF" />
+                                <Text style={{ fontFamily: 'mons', fontSize: 14.5, color: '#FFFFFF' }}>{action.label}</Text>
+                            </Pressable>
+                            <Text style={{ fontFamily: 'mons-a', fontSize: 12, color: D.muted, textAlign: 'center', marginTop: 6 }}>{action.aide}</Text>
+                        </View>
+                    </View>
+                ) : null}
                 <Spinner
                     overlayColor='rgba(0,0,0,.9)'
                     visible={isloading}
@@ -610,12 +611,9 @@ export const DetailscommandeScreen = ({ navigation, route }) => {
                     color={Colors.primaryColor}
                     textContent={<View style={{ flexDirection: "column", alignContent: "center", alignItems: "center" }}>
                         <Text style={{ fontSize: 25, fontFamily: "mons", color: Colors.primaryColor }}>Traitement en cours</Text>
-                        <Text style={{ fontFamily: "mons-e", color: Colors.primaryColor }}>Envoie de la requête de connexion en cours veuillez pationtez</Text>
+                        <Text style={{ fontFamily: "mons-e", color: Colors.primaryColor }}>Envoi de la requête en cours, veuillez patienter</Text>
                     </View>}
-                    textStyle={{
-                        alignSelf: "center",
-
-                    }}
+                    textStyle={{ alignSelf: "center" }}
                 />
             </View>
             {/* ===================================== */}
@@ -754,26 +752,3 @@ export const DetailscommandeScreen = ({ navigation, route }) => {
 
     )
 }
-
-const _rawStyles = {
-    container: {
-        flex: 1,
-        backgroundColor: '#fff',
-        paddingHorizontal: 0,
-        paddingTop: 20,
-    },
-    item: {
-        width: Dims.width,
-        marginBottom: 0,
-        borderTopWidth: 0,
-        borderWidth: 1,
-        borderColor: '#ccc',
-        padding: 10,
-    },
-    text: {
-        alignSelf: "flex-start",
-        marginBottom: 5,
-    },
-};
-
-const styles = createStylesSafe(_rawStyles, 'DetailscommandeScreen');

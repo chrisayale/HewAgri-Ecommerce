@@ -28,6 +28,7 @@ export const Title = ({ title, subtitle, action, navigation }) => {
                     <Appbar.Action
                         size={Dims.iconsize * 1.5}
                         icon="arrow-left-circle"
+                        color="#FFFFFF"
                         onPress={() => {
                             if (typeof action === "function") action();
                             else navigation.goBack();
@@ -37,8 +38,8 @@ export const Title = ({ title, subtitle, action, navigation }) => {
                     <></>
                 }
                 <Appbar.Content
-                    title={<Text style={{ fontFamily: "mons", fontSize: Dims.subtitletextsize }}>{title}</Text>}
-                    subtitle={<Text style={{ fontFamily: "mons-e", fontSize: Dims.subtitletextsize }}>{subtitle}</Text>}
+                    title={<Text style={{ fontFamily: "mons", fontSize: Dims.subtitletextsize, color: "#FFFFFF" }}>{title}</Text>}
+                    subtitle={<Text style={{ fontFamily: "mons-a", fontSize: Dims.subtitletextsize, color: "rgba(255,255,255,0.8)" }}>{subtitle}</Text>}
                 />
                 {/* <Appbar.Action icon={MORE_ICON} onPress={() => openMenu()} /> */}
                 {/* <Appbar.Header>

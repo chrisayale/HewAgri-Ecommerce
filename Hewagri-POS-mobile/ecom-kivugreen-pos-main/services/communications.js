@@ -4,6 +4,10 @@ import { db } from './dbconnect/dbconnect';
 
 import { OnInitialize, tbl_users } from './tables/tables';
 import { handleLogout } from '../assets/helper/helper.restart';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+
+// Drapeau lu par l'écran de connexion après une expiration de session.
+export const CLE_SESSION_EXPIREE = 'kg_session_expiree';
 
 OnInitialize(); // initialize tables and create them if not exist
 
@@ -37,7 +41,11 @@ axios.interceptors.response.use(
         if (er && er.status === 401 && global.token && !/\/users\/user\//.test(reqUrl) && !sessionExpiredHandled) {
             sessionExpiredHandled = true;
             console.warn('[communications] 401 - session expirée, retour à la connexion');
-            handleLogout(null, onDeconnextion);
+            // Mémorisé AVANT le rechargement : l'écran de connexion affiche
+            // alors « session expirée » au lieu d'un retour inexpliqué.
+            AsyncStorage.setItem(CLE_SESSION_EXPIREE, '1')
+                .catch(() => { })
+                .finally(() => handleLogout(null, onDeconnextion));
         }
         return er ? er : Promise.reject(error);
     }

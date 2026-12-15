@@ -108,6 +108,11 @@ export const AdminLocationPicker = ({
   showPays = true,
   showChefferieGroupement = true,
   onLoadComplete,
+  // Listes avec champ de recherche (provinces, territoires, villages longs)
+  searchable = true,
+  // Erreurs « requis » affichées seulement après une tentative de validation
+  // (le parent passe false tant que l'utilisateur n'a pas cliqué Continuer).
+  showErrors = true,
 
   // Styles
   style,
@@ -338,10 +343,10 @@ export const AdminLocationPicker = ({
               }}>
                 <Text style={{
                   ...dropdown.dropdownButtonTxtStyle,
-                  fontFamily: Typography.fontFamily.bold,
-                  color: Colors.primary[500],
+                  fontFamily: Typography.fontFamily.regular,
+                  color: Colors.text.primary,
                   fontSize: inputFontSize,
-                  textAlign: 'center',
+                  textAlign: 'left',
                 }}>
                   République Démocratique du Congo (RDC)
                 </Text>
@@ -369,9 +374,12 @@ export const AdminLocationPicker = ({
           disabled={disabled || !idpays}
           loading={loading.provinces}
           itemLabel='province'
+          searchPlaceholder="Rechercher une province…"
           inputHeight={inputHeight}
           labelFontSize={labelFontSize}
           inputFontSize={inputFontSize}
+          searchable={searchable}
+          showError={showErrors}
         />
       </View>
 
@@ -392,9 +400,12 @@ export const AdminLocationPicker = ({
           disabled={disabled || !idprovince}
           loading={loading.territoires}
           itemLabel='territoire'
+          searchPlaceholder="Rechercher un territoire…"
           inputHeight={inputHeight}
           labelFontSize={labelFontSize}
           inputFontSize={inputFontSize}
+          searchable={searchable}
+          showError={showErrors}
         />
       </View>
 
@@ -415,9 +426,12 @@ export const AdminLocationPicker = ({
           disabled={disabled || !idterritoire}
           loading={loading.villages}
           itemLabel='village'
+          searchPlaceholder="Rechercher un village ou une ville…"
           inputHeight={inputHeight}
           labelFontSize={labelFontSize}
           inputFontSize={inputFontSize}
+          searchable={searchable}
+          showError={showErrors}
         />
       </View>
 
@@ -427,6 +441,7 @@ export const AdminLocationPicker = ({
           Adresse / Lieu-dit {required && <Text style={{ color: Colors.danger.main }}>*</Text>}
         </Text>
         <TextInput
+          placeholderTextColor={Colors.text.placeholder}
           value={adresse_lieu_dit}
           onChangeText={onAdresseChange}
           placeholder="Ex: Quartier Mudja, Avenue des Palmiers, Numéro 12"
@@ -441,7 +456,7 @@ export const AdminLocationPicker = ({
           maxLength={200}
           autoCapitalize="words"
         />
-        {required && !adresse_lieu_dit && !loading.villages && (
+        {showErrors && required && !adresse_lieu_dit && !loading.villages && (
           <Text style={[inputLabel, { fontSize: Typography.fontSize.xs, marginTop: Spacing.xs, color: Colors.danger.main }]}>
             Ce champ est requis
           </Text>
