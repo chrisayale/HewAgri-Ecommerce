@@ -19,6 +19,18 @@ interface BankState {
   scanStatus: "idle" | "loading" | "succeeded" | "failed";
   scanResultat: any;
   scanError: string | null;
+  moncompteStatus: "idle" | "loading" | "succeeded" | "failed";
+  moncompteErreur: string | null;
+  options: { cooperatives: any[]; membres: any[] };
+  totalVisibles: number;
+  detail: any;
+  detailStatus: "idle" | "loading" | "succeeded" | "failed";
+  detailErreur: string | null;
+  actionMessage: string | null;
+  suivi: any;
+  suiviStatus: "idle" | "loading" | "succeeded" | "failed";
+  suiviErreur: string | null;
+  demandeResultat: any;
 }
 
 const initialState: BankState = {
@@ -33,7 +45,26 @@ const initialState: BankState = {
   scanStatus: "idle",
   scanResultat: null,
   scanError: null,
+  moncompteStatus: "idle",
+  moncompteErreur: null,
+  options: { cooperatives: [], membres: [] },
+  totalVisibles: 0,
+  detail: null,
+  detailStatus: "idle",
+  detailErreur: null,
+  actionMessage: null,
+  suivi: null,
+  suiviStatus: "idle",
+  suiviErreur: null,
+  demandeResultat: null,
 };
+
+const messageErreur = (error: any) => {
+  const d = error?.response?.data;
+  return (typeof d?.data === "string" && d.data) || d?.message || error?.message || "Erreur réseau";
+};
+
+export type FiltresBanque = { status?: string; id_cooperative?: string; id_membre?: string; type_credit?: string; devise?: string; q?: string; tri?: string; ordre?: string };
 
 // Scan QR carte (coopérative ou agriculteur) - fiche d'aide à la décision
 // de crédit, voir controller.banks.ts scanQr(). `code` peut venir d'un
@@ -93,34 +124,55 @@ export const fetchBankDashboard = createAsyncThunk(
   }
 );
 
+// Liste filtrée/triée CÔTÉ SERVEUR (helper.espacebanque.ts) - mêmes règles
+// que le tableau de bord et les exports.
 export const fetchBankCredits = createAsyncThunk(
   "bank/fetchCredits",
-  async (status: number | undefined, { rejectWithValue }) => {
+  async (filtres: FiltresBanque | undefined, { rejectWithValue }) => {
     try {
-      const { data } = await axios.get(`${baseUrl}/api/credits/banque/list`, {
-        params: status !== undefined ? { status } : {},
-      });
-      return data.data?.rows || [];
+      const params = Object.fromEntries(Object.entries(filtres || {}).filter(([, v]) => v !== undefined && v !== ""));
+      const { data } = await axios.get(`${baseUrl}/api/credits/banque/list`, { params });
+      return { rows: data.data?.rows || [], options: data.data?.options || { cooperatives: [], membres: [] }, total: data.data?.total_visibles ?? 0 };
     } catch (error: any) {
-      return rejectWithValue(error.response?.data?.message || error.message);
+      return rejectWithValue(messageErreur(error));
     }
   }
 );
 
-export const validateBankCredit = createAsyncThunk(
-  "bank/validateCredit",
-  async (
-    { id_credit, state }: { id_credit: number; state: 0 | 1 | 2 | 3 },
-    { rejectWithValue }
-  ) => {
+export const fetchBankCreditDetail = createAsyncThunk(
+  "bank/fetchCreditDetail",
+  async (id_credit: number, { rejectWithValue }) => {
     try {
-      const { data } = await axios.put(
-        `${baseUrl}/api/credits/credit/validate/${id_credit}`,
-        { state }
-      );
+      const { data } = await axios.get(`${baseUrl}/api/credits/banque/credit/${id_credit}`);
       return data.data;
     } catch (error: any) {
-      return rejectWithValue(error.response?.data?.message || error.message);
+      return rejectWithValue(messageErreur(error));
+    }
+  }
+);
+
+// Décision bancaire : 1 valider, 2 mettre en examen, 3 rejeter (motif requis).
+export const decideBankCredit = createAsyncThunk(
+  "bank/decideCredit",
+  async ({ id_credit, state, motif }: { id_credit: number; state: 1 | 2 | 3; motif?: string }, { rejectWithValue }) => {
+    try {
+      const { data } = await axios.put(`${baseUrl}/api/credits/banque/credit/${id_credit}/decision`, { state, motif });
+      return data.data;
+    } catch (error: any) {
+      return rejectWithValue(messageErreur(error));
+    }
+  }
+);
+
+// Suivi PUBLIC d'une demande de partenariat (e-mail + téléphone).
+export const suivreDemandeBanque = createAsyncThunk(
+  "bank/suivreDemande",
+  async ({ email, phone }: { email: string; phone: string }, { rejectWithValue }) => {
+    try {
+      const { data } = await axios.get(`${baseUrl}/api/banks/bank/demande/suivi`, { params: { email, phone } });
+      return data.data;
+    } catch (error: any) {
+      return rejectWithValue(messageErreur(error));
     }
   }
 );
@@ -131,6 +183,17 @@ const bankSlice = createSlice({
   reducers: {
     resetBankActionStatus: (state) => {
       state.actionStatus = "idle";
+      state.actionMessage = null;
+    },
+    fermerDetail: (state) => {
+      state.detail = null;
+      state.detailStatus = "idle";
+      state.detailErreur = null;
+    },
+    resetSuivi: (state) => {
+      state.suivi = null;
+      state.suiviStatus = "idle";
+      state.suiviErreur = null;
     },
     resetDemandeStatus: (state) => {
       state.demandeStatus = "idle";
@@ -159,16 +222,63 @@ const bankSlice = createSlice({
       .addCase(demanderBanque.pending, (state) => {
         state.demandeStatus = "loading";
       })
-      .addCase(demanderBanque.fulfilled, (state) => {
+      .addCase(demanderBanque.fulfilled, (state, action: any) => {
         state.demandeStatus = "succeeded";
+        state.demandeResultat = action.payload?.data || null;
       })
       .addCase(demanderBanque.rejected, (state, action: any) => {
         state.demandeStatus = "failed";
         state.demandeMessage =
           typeof action.payload === "string" ? action.payload : "Erreur lors de l'envoi de la demande.";
       })
+      .addCase(fetchMonCompteBanque.pending, (state) => {
+        state.moncompteStatus = "loading";
+      })
       .addCase(fetchMonCompteBanque.fulfilled, (state, action: any) => {
+        state.moncompteStatus = "succeeded";
         state.moncompte = action.payload;
+        state.moncompteErreur = null;
+      })
+      .addCase(fetchMonCompteBanque.rejected, (state, action: any) => {
+        state.moncompteStatus = "failed";
+        state.moncompte = null;
+        state.moncompteErreur = action.payload || null;
+      })
+      .addCase(fetchBankCreditDetail.pending, (state) => {
+        state.detailStatus = "loading";
+        state.detailErreur = null;
+      })
+      .addCase(fetchBankCreditDetail.fulfilled, (state, action: any) => {
+        state.detailStatus = "succeeded";
+        state.detail = action.payload;
+      })
+      .addCase(fetchBankCreditDetail.rejected, (state, action: any) => {
+        state.detailStatus = "failed";
+        state.detailErreur = action.payload || "Dossier introuvable.";
+      })
+      .addCase(decideBankCredit.pending, (state) => {
+        state.actionStatus = "loading";
+        state.actionMessage = null;
+      })
+      .addCase(decideBankCredit.fulfilled, (state) => {
+        state.actionStatus = "succeeded";
+      })
+      .addCase(decideBankCredit.rejected, (state, action: any) => {
+        state.actionStatus = "failed";
+        state.actionMessage = action.payload || "La décision n'a pas pu être enregistrée.";
+      })
+      .addCase(suivreDemandeBanque.pending, (state) => {
+        state.suiviStatus = "loading";
+        state.suiviErreur = null;
+        state.suivi = null;
+      })
+      .addCase(suivreDemandeBanque.fulfilled, (state, action: any) => {
+        state.suiviStatus = "succeeded";
+        state.suivi = action.payload;
+      })
+      .addCase(suivreDemandeBanque.rejected, (state, action: any) => {
+        state.suiviStatus = "failed";
+        state.suiviErreur = action.payload || "Aucune demande trouvée.";
       })
       .addCase(fetchBankDashboard.pending, (state) => {
         state.loading = true;
@@ -187,24 +297,16 @@ const bankSlice = createSlice({
       })
       .addCase(fetchBankCredits.fulfilled, (state, action: any) => {
         state.loading = false;
-        state.credits = action.payload;
+        state.credits = action.payload.rows;
+        state.options = action.payload.options;
+        state.totalVisibles = action.payload.total;
       })
       .addCase(fetchBankCredits.rejected, (state, action: any) => {
         state.loading = false;
-        state.error = action.payload;
-      })
-      .addCase(validateBankCredit.pending, (state) => {
-        state.actionStatus = "loading";
-      })
-      .addCase(validateBankCredit.fulfilled, (state) => {
-        state.actionStatus = "succeeded";
-      })
-      .addCase(validateBankCredit.rejected, (state, action: any) => {
-        state.actionStatus = "failed";
         state.error = action.payload;
       });
   },
 });
 
-export const { resetBankActionStatus, resetDemandeStatus, resetScan } = bankSlice.actions;
+export const { resetBankActionStatus, resetDemandeStatus, resetScan, fermerDetail, resetSuivi } = bankSlice.actions;
 export default bankSlice.reducer;

@@ -1,254 +1,165 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { QrCodeIcon } from "@heroicons/react/24/solid";
+import { useReactToPrint } from "react-to-print";
+import { QrCodeIcon, XMarkIcon, PrinterIcon, ArrowPathIcon } from "@heroicons/react/24/outline";
 import { useAppDispatch, useAppSelector } from "@/lib/hook";
 import { scanCarteBanque, resetScan } from "@/lib/redux/slices/bankSlice";
+import { Carte, EnTeteCarte, Bouton, Alerte, Badge, TableauCashFlow, montant, nombre, dateFr, REMBOURSEMENT } from "./ui";
 
-const LIBELLE_NIVEAU: Record<string, string> = {
-  solide: "Solide",
-  modere: "Modéré",
-  tendu: "Tendu",
-};
-const COULEUR_NIVEAU: Record<string, string> = {
-  solide: "text-green-700",
-  modere: "text-amber-600",
-  tendu: "text-red-600",
-};
+const Stat = ({ label, valeur }: { label: string; valeur: React.ReactNode }) => (
+  <div className="rounded-xl bg-slate-50 px-3 py-2">
+    <p className="text-[11.5px] text-slate-500">{label}</p>
+    <p className="text-[14px] font-semibold tabular-nums text-slate-900 notranslate">{valeur}</p>
+  </div>
+);
 
 /**
- * Analyse Financière, Dépenses de la Saison & Cash Flow BANCABLE - voir
- * helper.cashflowbancable.ts (backend). DISTINCT du Cash Flow "Agricole &
- * Coopératif" général (helper.cashflowengine.ts) : décaissements détaillés
- * par poste/nature, aucun double comptage encaissements/rétributions.
- */
-function CashFlowPanel({ cashflow, dscr }: { cashflow: any; dscr?: any }) {
-  if (!cashflow) return null;
-  const postes: string[] = Array.from(
-    new Set((cashflow.par_saison || []).flatMap((s: any) => Object.keys(s.decaissements_detail_cdf || {})))
-  );
-  return (
-    <div className="border border-black/10 rounded-md p-3 mt-2 space-y-2">
-      <p className="font-semibold">Analyse financière, dépenses de la saison &amp; Cash Flow</p>
-      <table className="w-full text-[11px]">
-        <thead>
-          <tr className="text-left text-black/50">
-            <th className="pr-2">Saison</th>
-            <th className="pr-2">Encaissements</th>
-            {postes.map((p) => <th key={p} className="pr-2">{p}</th>)}
-            <th className="pr-2">Net</th>
-            <th>Marge</th>
-          </tr>
-        </thead>
-        <tbody>
-          {(cashflow.par_saison || []).map((s: any) => (
-            <tr key={s.saison}>
-              <td className="pr-2">{s.saison}</td>
-              <td className="pr-2 notranslate">{s.encaissements_cdf} CDF</td>
-              {postes.map((p) => <td key={p} className="pr-2 notranslate">{s.decaissements_detail_cdf?.[p] ?? 0} CDF</td>)}
-              <td className={`pr-2 notranslate ${s.cash_flow_net_cdf < 0 ? "text-red-600" : ""}`}>{s.cash_flow_net_cdf} CDF</td>
-              <td className="notranslate">{s.marge_saisonniere_pct}%</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-      <p className="notranslate">
-        Cash Flow Net cumulé : <span className="font-semibold">{cashflow.cash_flow_net_cumule_cdf} CDF</span> (~{cashflow.cash_flow_net_cumule_usd} USD)
-      </p>
-      <p className="notranslate">
-        Cash Flow Net moyen par saison : {cashflow.cash_flow_net_moyen_par_saison_cdf} CDF (~{cashflow.cash_flow_net_moyen_par_saison_usd} USD)
-      </p>
-      {dscr && (
-        <p>
-          DSCR : <span className="font-semibold notranslate">{dscr.dscr}</span> ·{" "}
-          <span className={`font-semibold ${COULEUR_NIVEAU[dscr.niveau] || ""}`}>{LIBELLE_NIVEAU[dscr.niveau] || dscr.niveau}</span>
-        </p>
-      )}
-    </div>
-  );
-}
-
-/**
- * Scan QR (ou saisie manuelle de secours) d'une carte coopérative ou
- * agriculteur - fiche d'aide à la décision de crédit, voir
- * controller.banks.ts scanQr(). Même lib de scan que CardPinLogin.tsx
- * (html5-qrcode).
+ * Scan QR (ou saisie) d'une carte coopérative ou agriculteur - fiche d'aide
+ * à la décision (GET /banks/bank/scan/:code, controller.banks.ts scanQr).
+ * Formats acceptés : n° d'enregistrement, n° de carte, QR carte membre POS,
+ * « coop:ID ». Agriculteur : seules SES coopératives sont présentées.
  */
 export default function ScanCarteDecision() {
   const dispatch = useAppDispatch();
-  const { scanStatus, scanResultat, scanError } = useAppSelector((state) => state.bank);
+  const { scanStatus, scanResultat: r, scanError } = useAppSelector((state) => state.bank);
   const [code, setCode] = useState("");
-  const [scanning, setScanning] = useState(false);
+  const [camera, setCamera] = useState(false);
+  const [erreurCamera, setErreurCamera] = useState<string | null>(null);
   const scannerRef = useRef<any>(null);
+  const zone = useRef<HTMLDivElement>(null);
+  const imprimer = useReactToPrint({ content: () => zone.current, documentTitle: "Fiche carte" });
 
   useEffect(() => {
-    if (!scanning) return;
+    if (!camera) return;
     let actif = true;
+    setErreurCamera(null);
     import("html5-qrcode").then(({ Html5Qrcode }) => {
       if (!actif) return;
       const scanner = new Html5Qrcode("banque-qr-reader");
       scannerRef.current = scanner;
       scanner
-        .start(
-          { facingMode: "environment" },
-          { fps: 10, qrbox: 220 },
-          (decodedText: string) => {
-            setCode(decodedText.trim());
-            setScanning(false);
-          },
-          () => {}
-        )
-        .catch(() => setScanning(false));
+        .start({ facingMode: "environment" }, { fps: 10, qrbox: 220 }, (texte: string) => {
+          const v = texte.trim();
+          setCode(v);
+          setCamera(false);
+          dispatch(scanCarteBanque(v));
+        }, () => {})
+        .catch(() => { setCamera(false); setErreurCamera("Caméra indisponible : saisissez le code imprimé sous le QR."); });
     });
     return () => {
       actif = false;
       scannerRef.current?.stop().then(() => scannerRef.current?.clear()).catch(() => {});
     };
-  }, [scanning]);
+  }, [camera, dispatch]);
 
-  const handleScanSubmit = (e: React.FormEvent) => {
+  const verifier = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!code.trim()) return;
-    dispatch(scanCarteBanque(code.trim()));
+    if (code.trim()) dispatch(scanCarteBanque(code.trim()));
   };
+  const effacer = () => { setCode(""); dispatch(resetScan()); };
 
-  const resultat = scanResultat;
-  const estAgriculteur = resultat?.type === "agriculteur";
-  const estCooperative = resultat && !estAgriculteur;
+  const agriculteur = r?.type === "agriculteur";
+  const credits: any[] = agriculteur ? r?.credits_bruts || [] : [];
 
   return (
-    <div className="border border-black/10 rounded-lg p-4 space-y-4">
-      <h2 className="font-semibold text-lg">Scanner une carte (coopérative / agriculteur)</h2>
-
-      <form onSubmit={handleScanSubmit} className="flex gap-2">
-        <input
-          type="text"
-          placeholder="Saisir le code de la carte (ou scanner)"
-          value={code}
-          onChange={(e) => setCode(e.target.value)}
-          className="flex-1 border border-black/10 rounded-md px-3 py-1.5 text-[14px]"
-        />
-        <button
-          type="button"
-          onClick={() => setScanning((s) => !s)}
-          className="flex items-center gap-1 rounded-md bg-secondary-green px-3 py-1.5 text-white text-[13px] font-semibold hover:bg-primary-green"
-        >
-          <QrCodeIcon className="w-5 h-5" />
-          {scanning ? "Arrêter" : "Scanner"}
-        </button>
-        <button
-          type="submit"
-          className="rounded-md bg-primary-green px-3 py-1.5 text-white text-[13px] font-semibold hover:bg-secondary-green"
-        >
-          Rechercher
-        </button>
-      </form>
-
-      {scanning && <div id="banque-qr-reader" className="w-full max-w-xs rounded-md overflow-hidden" />}
-
-      {scanStatus === "loading" && <p className="text-black/60">Recherche en cours...</p>}
-      {scanStatus === "failed" && <p className="text-red-600">{scanError}</p>}
-
-      {resultat && (
-        <div className="border-t border-black/10 pt-4 space-y-4">
-          <div className="flex items-center justify-between">
-            <h3 className="font-semibold">
-              Fiche de décision - {estAgriculteur ? "Agriculteur" : "Coopérative"}
-            </h3>
-            <button onClick={() => { setCode(""); dispatch(resetScan()); }} className="text-[13px] text-black/50 underline">
-              Nouvelle recherche
-            </button>
+    <Carte>
+      <EnTeteCarte icone={<QrCodeIcon className="h-5 w-5" />} titre="Scanner une carte" sousTitre="Carte coopérative ou carte agriculteur : fiche d’aide à la décision"
+        droite={r ? <div className="flex gap-2"><Bouton onClick={imprimer}><PrinterIcon className="h-4 w-4" />Imprimer la fiche</Bouton><Bouton variante="fantome" onClick={effacer}><XMarkIcon className="h-4 w-4" />Effacer</Bouton></div> : null} />
+      <div className="space-y-4 px-5 py-4">
+        <form onSubmit={verifier} className="flex flex-col gap-2 sm:flex-row">
+          <input value={code} onChange={(e) => setCode(e.target.value)} placeholder="N° d’enregistrement, n° de carte ou contenu du QR"
+            className="flex-1 rounded-lg border-0 px-3 py-2 text-[13.5px] ring-1 ring-inset ring-slate-300 focus:ring-2 focus:ring-primary-green" />
+          <div className="flex gap-2">
+            <Bouton onClick={() => setCamera((v) => !v)}><QrCodeIcon className="h-4 w-4" />{camera ? "Arrêter" : "Caméra"}</Bouton>
+            <Bouton type="submit" variante="primaire" disabled={!code.trim() || scanStatus === "loading"}>
+              {scanStatus === "loading" ? <ArrowPathIcon className="h-4 w-4 animate-spin" /> : null}Vérifier
+            </Bouton>
           </div>
+        </form>
+        {camera ? <div id="banque-qr-reader" className="mx-auto w-full max-w-xs overflow-hidden rounded-xl bg-slate-900" /> : null}
+        {erreurCamera ? <Alerte ton="ambre">{erreurCamera}</Alerte> : null}
+        {scanStatus === "failed" ? <Alerte ton="rouge" titre="Carte non reconnue">{scanError}</Alerte> : null}
 
-          {estCooperative && (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-[14px]">
-              <div>
-                <p className="font-semibold">{resultat.profil?.cooperative} {resultat.profil?.sigle ? `(${resultat.profil.sigle})` : ""}</p>
-                <p className="text-black/60">
-                  {resultat.profil?.isformel ? "Formelle" : "Informelle"}
-                  {resultat.profil?.forme_juridique ? ` · ${resultat.profil.forme_juridique}` : ""}
-                </p>
-                <p className="text-black/60">
-                  RIB : {resultat.profil?.comptes_bancaires?.length ? "Oui" : "Non"} · Mobile Money business : {resultat.profil?.compte_mobile_money_business ? "Oui" : "Non"}
-                </p>
-                <p className="text-black/60">
-                  Digitalisation : {resultat.profil?.taux_digitalisation_membres ?? 0}% · Formalisation : {resultat.profil?.formalisation?.score_total ?? 0}%
-                </p>
-              </div>
-              <div>
-                <p>Membres : {resultat.membres?.membres_actifs ?? 0} (Femmes : {resultat.membres?.pourcentage_femmes ?? 0}%)</p>
-                <p>Approvisionnements : {resultat.kpis?.approvisionnements?.count ?? 0}</p>
-                <p>Ventes : {resultat.kpis?.ventes?.count ?? 0} · Commission coopérative : {resultat.kpis?.ventes?.commission_cooperative ?? 0}</p>
-                <p>Adhésions à jour : {resultat.kpis?.adhesions?.membres_a_jour ?? 0}/{resultat.kpis?.adhesions?.total_membres ?? 0}</p>
-                <p>Crédits coopérative : {resultat.kpis?.credits?.cooperative?.count ?? 0} · Crédits membres : {resultat.kpis?.credits?.membre?.count ?? 0}</p>
-                {resultat.dossier_credit && (
-                  <p className="mt-2 font-semibold">Dossier de crédit : score {resultat.dossier_credit.score}/100, classe {resultat.dossier_credit.classe}</p>
-                )}
-              </div>
-              <div className="md:col-span-2">
-                <CashFlowPanel cashflow={resultat.cashflow_bancable} />
-              </div>
-            </div>
-          )}
-
-          {estAgriculteur && (
-            <div className="space-y-4 text-[14px]">
-              <div>
-                <p className="font-semibold">
-                  {resultat.profil?.nom} {resultat.profil?.postnom} {resultat.profil?.prenom}
-                </p>
-                <p className="text-black/60">{resultat.profil?.phone} {resultat.profil?.email ? `· ${resultat.profil.email}` : ""}</p>
-              </div>
-
-              <div>
-                <p className="font-semibold mb-1">Historique crédits ({resultat.credits_bruts?.length ?? 0})</p>
-                {(resultat.credits_bruts || []).map((c: any) => (
-                  <p key={c.id} className="text-black/70 notranslate">
-                    {c.montant} {c.currency} - {LIBELLE_STATUT_CREDIT[c.status] ?? "—"}
-                    {c.statut_remboursement ? ` (${c.statut_remboursement})` : ""}
-                  </p>
-                ))}
-              </div>
-
-              {resultat.credit_en_attente && (
-                <p className="text-black/60 notranslate">
-                  Demande en attente : {resultat.credit_en_attente.montant} {resultat.credit_en_attente.currency}
-                </p>
-              )}
-              <CashFlowPanel cashflow={resultat.cashflow_bancable} dscr={resultat.dscr_bancable} />
-
-              <div>
-                <p className="font-semibold mb-2">
-                  Coopératives dont il est membre ({resultat.cooperatives?.length ?? 0})
-                </p>
-                <div className="space-y-3">
-                  {(resultat.cooperatives || []).map((c: any, idx: number) => (
-                    <div key={idx} className="border border-black/10 rounded-md p-3">
-                      <p className="font-semibold">
-                        {c.cooperative?.cooperative || `Coopérative #${c.cooperative?.id}`} {c.cooperative?.sigle ? `(${c.cooperative.sigle})` : ""}
-                        {c.est_principale && <span className="ml-2 text-[11px] bg-green-100 text-green-700 px-2 py-0.5 rounded-full">Principale</span>}
-                      </p>
-                      <p className="text-black/60">
-                        Statut membre : {c.statut_membre} · Cotisation à jour : {c.cotisation_a_jour ? "Oui" : "Non"}
-                      </p>
-                      <p className="text-black/60">
-                        Saisons livrées : {c.saisons?.length ?? 0} · Cash flow net : {c.cashflow?.total_revenus_net ?? 0} CDF (dépenses : {c.cashflow?.total_depenses ?? 0})
-                      </p>
-                    </div>
-                  ))}
+        {r ? (
+          <div ref={zone} className="space-y-4 print:p-6">
+            {!agriculteur ? (
+              <>
+                <div className="flex flex-wrap items-start gap-3">
+                  <div className="min-w-0 flex-1">
+                    <p className="text-[12px] font-medium text-slate-500">Coopérative</p>
+                    <p className="text-[17px] font-bold text-slate-900">{r.profil?.cooperative} {r.profil?.sigle ? <span className="font-medium text-slate-500">({r.profil.sigle})</span> : null}</p>
+                    <p className="text-[12.5px] text-slate-500">{r.profil?.isformel ? "Formelle" : "Informelle"}{r.profil?.forme_juridique ? ` · ${r.profil.forme_juridique}` : ""} · n° {r.profil?.num_enregistrement || "—"}</p>
+                  </div>
+                  {r.dossier_credit ? <div className="rounded-xl bg-emerald-50 px-3 py-2 text-right"><p className="text-[11.5px] text-emerald-700">Score dossier</p><p className="text-[18px] font-bold text-emerald-800">{r.dossier_credit.score}/100 · {r.dossier_credit.classe}</p></div> : null}
                 </div>
-              </div>
-            </div>
-          )}
-        </div>
-      )}
-    </div>
+                <div className="grid grid-cols-2 gap-2 md:grid-cols-4">
+                  <Stat label="Membres actifs" valeur={`${nombre(r.membres?.membres_actifs)} (${nombre(r.membres?.pourcentage_femmes)} % femmes)`} />
+                  <Stat label="Adhésions à jour" valeur={`${nombre(r.kpis?.adhesions?.membres_a_jour)} / ${nombre(r.kpis?.adhesions?.total_membres)}`} />
+                  <Stat label="Ventes payées" valeur={`${nombre(r.kpis?.ventes?.count)} · ${montant(r.kpis?.ventes?.valorisation)}`} />
+                  <Stat label="Approvisionnements" valeur={nombre(r.kpis?.approvisionnements?.count)} />
+                  <Stat label="Digitalisation" valeur={`${nombre(r.profil?.taux_digitalisation_membres)} %`} />
+                  <Stat label="Formalisation" valeur={`${nombre(r.profil?.formalisation?.score_total)} %`} />
+                  <Stat label="Compte bancaire / MoMo" valeur={`${r.profil?.comptes_bancaires?.length ? "Oui" : "Non"} / ${r.profil?.compte_mobile_money_business ? "Oui" : "Non"}`} />
+                  <Stat label="Crédits coop. / membres" valeur={`${nombre(r.kpis?.credits?.cooperative?.count)} / ${nombre(r.kpis?.credits?.membre?.count)}`} />
+                </div>
+                <div>
+                  <p className="mb-2 text-[12px] font-semibold uppercase tracking-wide text-slate-500">Cash flow bancable</p>
+                  <TableauCashFlow cashflow={r.cashflow_bancable} />
+                </div>
+              </>
+            ) : (
+              <>
+                <div className="flex flex-wrap items-start gap-3">
+                  <div className="min-w-0 flex-1">
+                    <p className="text-[12px] font-medium text-slate-500">Agriculteur</p>
+                    <p className="text-[17px] font-bold text-slate-900">{[r.profil?.nom, r.profil?.postnom, r.profil?.prenom].filter(Boolean).join(" ")}</p>
+                    <p className="text-[12.5px] text-slate-500">{r.profil?.phone}{r.profil?.email ? ` · ${r.profil.email}` : ""}</p>
+                  </div>
+                  {r.credit_en_attente ? <div className="rounded-xl bg-amber-50 px-3 py-2 text-right"><p className="text-[11.5px] text-amber-700">Demande en attente</p><p className="text-[16px] font-bold text-amber-800 notranslate">{montant(r.credit_en_attente.montant, r.credit_en_attente.currency)}</p><p className="text-[11.5px] text-amber-700">sur {r.credit_en_attente.periode_remboursement} mois</p></div> : null}
+                </div>
+                <div className="grid grid-cols-2 gap-2 md:grid-cols-4">
+                  <Stat label="Coopératives" valeur={nombre(r.cooperatives?.length)} />
+                  <Stat label="Crédits antérieurs" valeur={nombre(credits.length)} />
+                  <Stat label="En défaut" valeur={nombre(credits.filter((c) => c.statut_remboursement === "defaut").length)} />
+                  <Stat label="Rétributions reçues" valeur={montant(r.total_retributions_recues_cdf)} />
+                </div>
+                <div>
+                  <p className="mb-2 text-[12px] font-semibold uppercase tracking-wide text-slate-500">Cash flow bancable (toutes ses coopératives)</p>
+                  <TableauCashFlow cashflow={r.cashflow_bancable} dscr={r.dscr_bancable} />
+                </div>
+                <div>
+                  <p className="mb-2 text-[12px] font-semibold uppercase tracking-wide text-slate-500">Coopératives dont il est membre</p>
+                  <div className="grid gap-2 md:grid-cols-2">
+                    {(r.cooperatives || []).map((c: any, i: number) => (
+                      <div key={i} className="rounded-xl border border-slate-200 p-3 text-[12.5px]">
+                        <p className="font-semibold text-slate-900">{c.cooperative?.cooperative || `Coopérative #${c.cooperative?.id}`}{c.est_principale ? <span className="ml-2 rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] text-emerald-700">Principale</span> : null}</p>
+                        <p className="mt-1 text-slate-500">Membre {c.statut_membre || "—"} depuis {dateFr(c.date_adhesion)} · cotisation {c.cotisation_a_jour ? "à jour" : "non à jour"}</p>
+                        <p className="text-slate-500">{c.saisons?.length ?? 0} saison(s) livrée(s) · revenu net {montant(c.cashflow?.total_revenus_net)} · dépenses {montant(c.cashflow?.total_depenses)}</p>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+                {credits.length ? (
+                  <div>
+                    <p className="mb-2 text-[12px] font-semibold uppercase tracking-wide text-slate-500">Historique de crédit</p>
+                    <ul className="divide-y divide-slate-100 rounded-xl border border-slate-200">
+                      {credits.map((c) => (
+                        <li key={c.id} className="flex flex-wrap items-center gap-3 px-3 py-2 text-[12.5px]">
+                          <span className="font-medium tabular-nums notranslate">{montant(c.montant, c.currency)}</span>
+                          <span className="min-w-0 flex-1 truncate text-slate-500">{c.motif || "—"}</span>
+                          {c.statut_remboursement ? <span className="text-slate-500">{REMBOURSEMENT[c.statut_remboursement]}</span> : null}
+                          <Badge status={c.status} />
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                ) : null}
+              </>
+            )}
+          </div>
+        ) : null}
+      </div>
+    </Carte>
   );
 }
-
-const LIBELLE_STATUT_CREDIT: Record<number, string> = {
-  0: "En attente",
-  1: "Validée",
-  2: "En examen",
-  3: "Rejetée",
-};
