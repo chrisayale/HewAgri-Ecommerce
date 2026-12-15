@@ -4,7 +4,10 @@ import { Responder } from "../__helpers/helper.responseserver";
 import { Users } from "../__models";
 import { Banks } from "../__models/model.banks";
 import { NextFunction, Request, Response } from "express";
-import { hashPWD } from "../__helpers/helper.passwords";
+import { comparePWD, hashPWD } from "../__helpers/helper.passwords";
+import { Middleware } from "../__middlewares/middleware.cookies";
+import { Op } from "sequelize";
+import { Hasroles } from "../__models/model.hasroles";
 import { randomLongNumber } from "../__helpers/helper.random";
 import { Services } from "../__services/serives.all";
 import { peutTraiterDemande, construireMessageCompteCree } from "../__helpers/helper.partenaires";
@@ -21,7 +24,7 @@ import { calculerCashFlowSaison } from "../__helpers/helper.cashflowsaison";
 import { Retributions } from "../__models/model.retributions";
 import { Configs } from "../__models/model.configs";
 import { calculerCashFlowBancableMembre, calculerDSCRBancable } from "../__helpers/helper.cashflowbancable";
-import { validerDemandeBanque, suiviDemandeBanque, accesEspaceBanque, decoderCodeCarte } from "../__helpers/helper.espacebanque";
+import { validerDemandeBanque, suiviDemandeBanque, accesEspaceBanque, decoderCodeCarte, decisionConnexionBanque } from "../__helpers/helper.espacebanque";
 
 
 /**
@@ -42,7 +45,52 @@ export async function trouverBanqueUtilisateur(idUser: any): Promise<any | null>
 // restriction de rôle, voir serives.all.ts).
 const ROLE_BANQUE_PARTENAIRE = 6
 
+// Durée de session de l'espace banque (secondes) - journée de travail.
+const DUREE_SESSION_BANQUE_S = 8 * 3600
+
 export const __controllerBanks = {
+    /**
+     * Connexion d'une banque partenaire à l'espace banque e-commerce :
+     * téléphone ou e-mail + code PIN reçu par SMS (voir creerCompte()).
+     * Réservée aux comptes responsables d'une banque ACTIVE - à la différence
+     * de /users/user/auth/bank, utilisée par le portail d'administration.
+     */
+    connexion: async (req: Request, res: Response) => {
+        const identifiant = String((req.body as any)?.identifiant || (req.body as any)?.phone || '').trim()
+        const pin = String((req.body as any)?.pin || (req.body as any)?.password || '')
+        if (!identifiant || !pin) return Responder(res, HttpStatusCode.NotAcceptable, "Saisissez l'identifiant et le code PIN de la banque.")
+        try {
+            const conditions: any[] = [{ email: identifiant.toLowerCase() }]
+            if (/\d{6,}/.test(identifiant.replace(/\D/g, ''))) conditions.push({ phone: fillphone({ phone: identifiant }) })
+            const compte = await Users.findOne({ where: { [Op.or]: conditions } })
+            const c = compte ? (compte.toJSON() as any) : null
+            const motDePasseValide = c ? await comparePWD({ hashedtext: c.password || '', plaintext: pin }).catch(() => false) : false
+            const banqueModele = c && motDePasseValide ? await trouverBanqueUtilisateur(c.id) : null
+            const banque = banqueModele ? (banqueModele.toJSON() as any) : null
+            const decision = decisionConnexionBanque({ compte: c, motDePasseValide: !!motDePasseValide, banque })
+            if (!decision.autorise) return Responder(res, decision.code === 406 ? HttpStatusCode.NotAcceptable : HttpStatusCode.Forbidden, decision.message)
+
+            const roles = (await Hasroles.findAll({ where: { TblEcomUserId: c.id }, attributes: ['TblEcomRoleId'], raw: true }).catch(() => []) as any[])
+                .map((r) => r.TblEcomRoleId).filter(Boolean)
+            Middleware.onSignin({
+                expiresIn: `${DUREE_SESSION_BANQUE_S}s`,
+                data: { phone: c.phone, uuid: c.uuid, __id: c.id, roles: roles.length ? roles : [ROLE_BANQUE_PARTENAIRE] },
+            }, (reject: string, token: string) => {
+                if (!token) return Responder(res, HttpStatusCode.InternalServerError, "Impossible d'ouvrir la session, réessayez.")
+                const { password, pin_hash, isvalidated, ...user } = c
+                return Responder(res, HttpStatusCode.Ok, {
+                    token,
+                    expires_in: DUREE_SESSION_BANQUE_S,
+                    // creerCompte() remplit postnom avec « --- » : on ne l'affiche pas.
+                    user: { ...user, postnom: user.postnom === '---' ? '' : user.postnom, id_bank: banque.id },
+                    banque: { id: banque.id, bank: banque.bank, statut: banque.statut, reference: suiviDemandeBanque(banque).reference },
+                })
+            })
+        } catch (error) {
+            log(error)
+            return Responder(res, HttpStatusCode.InternalServerError, "Connexion impossible pour le moment.")
+        }
+    },
     /**
      * Banques ACTIVES, champs minimaux - utilisé par les formulaires de
      * demande de crédit (POS + espace agriculteur e-commerce) pour choisir

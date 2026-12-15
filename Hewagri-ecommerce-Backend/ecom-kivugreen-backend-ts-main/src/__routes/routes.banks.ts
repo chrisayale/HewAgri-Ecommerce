@@ -2,6 +2,7 @@ import { bankModelValidator, onValidate } from '../__middlewares/middleware.data
 import { cooperativeIsolation } from '../__middlewares/middleware.cooperativeIsolation';
 import { __controllerBanks } from '../__controllers/controller.banks'
 import express from 'express'
+import { limiterSignin } from '../__middlewares/middleware.ratelimit'
 
 export const __routesBanks = express.Router();
 
@@ -20,6 +21,8 @@ __routesBanks.delete("/bank/:idbank", cooperativeIsolation.platformAdminOnly, __
 __routesBanks.post("/bank/demande", __controllerBanks.demande)
 // Suivi PUBLIC de la demande (e-mail + téléphone) - whitelisted aussi.
 __routesBanks.get("/bank/demande/suivi", __controllerBanks.suiviDemande)
+// Connexion de l'espace banque e-commerce (identifiant + code PIN), publique et limitée en fréquence.
+__routesBanks.post("/bank/connexion", limiterSignin as any, __controllerBanks.connexion)
 __routesBanks.put("/bank/:idbank/rejeter", cooperativeIsolation.platformAdminOnly, __controllerBanks.rejeter)
 __routesBanks.put("/bank/:idbank/statut", cooperativeIsolation.platformAdminOnly, __controllerBanks.activerDesactiver)
 // Création du compte de connexion (PIN + SMS) - réservée au super_admin

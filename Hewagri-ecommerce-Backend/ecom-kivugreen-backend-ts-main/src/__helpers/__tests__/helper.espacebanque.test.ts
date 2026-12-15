@@ -1,4 +1,4 @@
-import { validerDemandeBanque, suiviDemandeBanque, accesEspaceBanque, peutDeciderCredit, filtrerTrierCreditsBanque, optionsFiltresBanque, syntheseBanque, decoderCodeCarte } from '../helper.espacebanque'
+import { validerDemandeBanque, suiviDemandeBanque, accesEspaceBanque, decisionConnexionBanque, peutDeciderCredit, filtrerTrierCreditsBanque, optionsFiltresBanque, syntheseBanque, decoderCodeCarte } from '../helper.espacebanque'
 
 const coop = (id: number, nom: string) => ({ id_cooperative: id, __tbl_ecom_cooperative: { cooperative: nom } })
 const membre = (id: number, nom: string, postnom: string) => ({ id_user: id, __tbl_ecom_user: { nom, postnom } })
@@ -106,5 +106,27 @@ describe('décodage des QR de carte', () => {
         expect(decoderCodeCarte('RG-2024-PLAT-001')).toEqual({ type: 'brut', code: 'RG-2024-PLAT-001' })
         expect(decoderCodeCarte(' 702937607212 ')).toEqual({ type: 'brut', code: '702937607212' })
         expect(decoderCodeCarte('ABCDEFGHIJ')).toEqual({ type: 'brut', code: 'ABCDEFGHIJ' })
+    })
+})
+
+describe('connexion à l’espace banque', () => {
+    const compte = { isvalidated: 1 }
+    test('identifiant inconnu ou PIN faux : même message, sans révéler le compte', () => {
+        const a = decisionConnexionBanque({ compte: null, motDePasseValide: false, banque: null })
+        const b = decisionConnexionBanque({ compte, motDePasseValide: false, banque: { statut: 'active' } })
+        expect(a).toEqual({ autorise: false, code: 403, message: 'Identifiant ou code PIN incorrect.' })
+        expect(b).toEqual(a)
+    })
+    test('compte non validé ou sans banque refusé', () => {
+        expect(decisionConnexionBanque({ compte: { isvalidated: 0 }, motDePasseValide: true, banque: { statut: 'active' } }).code).toBe(406)
+        expect(decisionConnexionBanque({ compte, motDePasseValide: true, banque: null }).message).toMatch(/aucune banque/)
+    })
+    test('banque en attente, suspendue ou rejetée refusée avec le motif', () => {
+        expect(decisionConnexionBanque({ compte, motDePasseValide: true, banque: { statut: 'en_attente' } }).message).toMatch(/en cours d'examen/)
+        expect(decisionConnexionBanque({ compte, motDePasseValide: true, banque: { statut: 'inactive' } }).message).toMatch(/suspendu/)
+        expect(decisionConnexionBanque({ compte, motDePasseValide: true, banque: { statut: 'rejetee' } }).autorise).toBe(false)
+    })
+    test('banque active acceptée', () => {
+        expect(decisionConnexionBanque({ compte, motDePasseValide: true, banque: { statut: 'active' } })).toEqual({ autorise: true })
     })
 })

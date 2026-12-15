@@ -87,6 +87,23 @@ export function accesEspaceBanque(banque?: { statut?: string } | null): Decision
 }
 
 /**
+ * Connexion à l'espace banque : identifiant (téléphone ou e-mail) + code PIN
+ * reçu par SMS à la création du compte. Le même message couvre « compte
+ * inconnu » et « PIN faux » pour ne pas révéler quels identifiants existent.
+ */
+export interface DecisionConnexion { autorise: boolean, code?: 403 | 406, message?: string }
+export function decisionConnexionBanque({ compte, motDePasseValide, banque }: {
+    compte?: { isvalidated?: number } | null, motDePasseValide: boolean, banque?: { statut?: string } | null,
+}): DecisionConnexion {
+    if (!compte || !motDePasseValide) return { autorise: false, code: 403, message: 'Identifiant ou code PIN incorrect.' }
+    if (compte.isvalidated !== 1) return { autorise: false, code: 406, message: "Ce compte n'est pas encore validé. Contactez l'équipe KivuGreen." }
+    if (!banque) return { autorise: false, code: 403, message: "Ce compte n'est rattaché à aucune banque partenaire." }
+    const acces = accesEspaceBanque(banque)
+    if (!acces.autorise) return { autorise: false, code: 403, message: acces.motif_rejet }
+    return { autorise: true }
+}
+
+/**
  * Décision bancaire sur une demande de crédit : 1 valider, 2 mettre en
  * examen, 3 rejeter (motif obligatoire). Le dossier doit être adressé à la
  * banque (banques_cibles) et ne pas être déjà tranché (validé ou rejeté).

@@ -99,6 +99,34 @@ export const loginUser = createAsyncThunk(
   }
 );
 
+// Connexion de l'espace banque : identifiant (téléphone ou e-mail) + code PIN
+// reçu par SMS (voir controller.banks.ts connexion()). Réservée aux banques
+// partenaires actives ; même forme d'état que loginUser.
+export const loginBanque = createAsyncThunk(
+  "auth/loginBanque",
+  async (credentials: { identifiant: string; pin: string }, { rejectWithValue }) => {
+    try {
+      const response = await axios.post(`${baseUrl}/api/banks/bank/connexion`, credentials);
+      const { status, message, data } = response.data;
+      if (status !== 200) return rejectWithValue({ status, message: typeof data === "string" ? data : message });
+
+      const { token, expires_in, user } = data;
+      const expirationTime = Date.now() + (expires_in || 0) * 1000;
+      localStorage.setItem("token", token);
+      localStorage.setItem("tokenExpiration", expirationTime.toString());
+      localStorage.setItem("user", JSON.stringify(user));
+      axios.defaults.headers.common["x-ecommerce-kgreen-api"] = `Bearer ${token}`;
+      return { status, message, user, token, tokenExpiration: expirationTime };
+    } catch (error: any) {
+      const r = error.response?.data;
+      return rejectWithValue({
+        status: r?.status || 500,
+        message: typeof r?.data === "string" ? r.data : r?.message || "Connexion impossible. Vérifiez votre connexion internet.",
+      });
+    }
+  }
+);
+
 // Connexion agriculteur par scan de carte + code PIN (voir
 // controller.users.ts loginparcarte()) - alternative à loginUser (phone+
 // password), même forme de réponse/état.
@@ -359,6 +387,27 @@ const authSlice = createSlice({
         state.error = action.payload?.message || action.error.message;
         state.status = action.payload?.status || 500;
         state.message = action.payload?.message || "An error occurred";
+      })
+
+      // Connexion espace banque
+      .addCase(loginBanque.pending, (state) => {
+        state.loading = true;
+        state.error = null;
+      })
+      .addCase(loginBanque.fulfilled, (state, action: any) => {
+        state.loading = false;
+        state.user = action.payload.user;
+        state.token = action.payload.token;
+        state.tokenExpiration = action.payload.tokenExpiration;
+        state.isAuthenticated = true;
+        state.status = action.payload.status;
+        state.message = action.payload.message;
+      })
+      .addCase(loginBanque.rejected, (state, action: any) => {
+        state.loading = false;
+        state.error = action.payload?.message || action.error.message;
+        state.status = action.payload?.status || 500;
+        state.message = action.payload?.message || "Connexion impossible.";
       })
 
       // Connexion par carte + PIN

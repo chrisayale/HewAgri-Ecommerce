@@ -1,10 +1,10 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { BuildingLibraryIcon, LockClosedIcon, ShieldCheckIcon, ChartBarIcon, QrCodeIcon } from "@heroicons/react/24/outline";
 import { useAppDispatch, useAppSelector } from "@/lib/hook";
-import { loginUser } from "@/lib/redux/slices/authSlice";
+import { loginBanque, resetAuthStatus } from "@/lib/redux/slices/authSlice";
 import { Bouton, Alerte } from "./ui";
 
 const champ = "w-full rounded-lg border-0 px-3 py-2.5 text-[14px] ring-1 ring-inset ring-slate-300 focus:ring-2 focus:ring-primary-green";
@@ -12,10 +12,22 @@ const champ = "w-full rounded-lg border-0 px-3 py-2.5 text-[14px] ring-1 ring-in
 /** Connexion d'une banque partenaire (identifiant + code PIN reçu par SMS). */
 export function ConnexionBanque() {
   const dispatch = useAppDispatch();
-  const { loading, error, message } = useAppSelector((s) => s.auth);
+  const { loading } = useAppSelector((s) => s.auth);
   const [phone, setPhone] = useState("");
   const [password, setPassword] = useState("");
-  const [envoye, setEnvoye] = useState(false);
+  const [erreur, setErreur] = useState("");
+  const [voirPin, setVoirPin] = useState(false);
+
+  // L'état d'authentification partagé ne doit pas garder l'erreur d'une autre page.
+  useEffect(() => { dispatch(resetAuthStatus()); }, [dispatch]);
+
+  const connecter = (e: React.FormEvent) => {
+    e.preventDefault();
+    setErreur("");
+    dispatch(loginBanque({ identifiant: phone.trim(), pin: password }))
+      .unwrap()
+      .catch((r: any) => { setErreur(r?.message || "Connexion impossible."); dispatch(resetAuthStatus()); });
+  };
 
   return (
     <div className="mx-auto grid max-w-5xl gap-6 lg:grid-cols-2">
@@ -33,14 +45,18 @@ export function ConnexionBanque() {
       <div className="rounded-3xl border border-slate-200 bg-white p-8 shadow-sm">
         <h2 className="text-lg font-semibold text-slate-900">Connexion</h2>
         <p className="mt-1 text-[13px] text-slate-500">Utilisez le téléphone ou l’e-mail de la banque et le code PIN reçu par SMS à la validation du partenariat.</p>
-        <form className="mt-6 space-y-4" onSubmit={(e) => { e.preventDefault(); setEnvoye(true); dispatch(loginUser({ phone: phone.trim(), password })); }}>
+        <form className="mt-6 space-y-4" onSubmit={connecter}>
           <label className="block text-[13px] font-medium text-slate-700">Téléphone ou e-mail
             <input className={`${champ} mt-1`} value={phone} onChange={(e) => setPhone(e.target.value)} autoComplete="username" placeholder="0810000000 ou credit@banque.cd" />
           </label>
-          <label className="block text-[13px] font-medium text-slate-700">Code PIN / mot de passe
-            <input className={`${champ} mt-1`} type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" />
+          <label className="block text-[13px] font-medium text-slate-700">Code PIN
+            <span className="relative mt-1 block">
+              <input className={`${champ} pr-20 tracking-widest`} type={voirPin ? "text" : "password"} inputMode="numeric" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" placeholder="••••••" />
+              <button type="button" onClick={() => setVoirPin((v) => !v)} className="absolute inset-y-0 right-2 my-auto h-7 rounded-md px-2 text-[12px] font-semibold text-slate-500 hover:bg-slate-100">{voirPin ? "Masquer" : "Afficher"}</button>
+            </span>
+            <span className="mt-1 block text-[12px] font-normal text-slate-500">Code à 6 chiffres reçu par SMS à la validation du partenariat.</span>
           </label>
-          {envoye && !loading && (error || (message && message !== "OK")) ? <Alerte ton="rouge">{typeof error === "string" ? error : message || "Identifiants incorrects."}</Alerte> : null}
+          {erreur ? <Alerte ton="rouge">{erreur}</Alerte> : null}
           <Bouton type="submit" variante="primaire" className="w-full py-2.5" disabled={loading || !phone.trim() || !password}>
             <LockClosedIcon className="h-4 w-4" />{loading ? "Connexion…" : "Se connecter"}
           </Bouton>
