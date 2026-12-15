@@ -38,6 +38,30 @@ const initialForm: FormData = {
 // Mêmes règles que controller.cooperatives.ts validerMoyensPaiement() :
 // Mobile Money 1 à 4 entrées obligatoires, comptes bancaires 0 à 4 facultatifs.
 const OPERATEURS_MOBILE_MONEY = ["Airtel Money", "M-Pesa", "Orange Money", "Afrimoney"];
+
+// Formes juridiques et pièces - Acte uniforme OHADA sur les sociétés
+// coopératives et Manuel des procédures du SNCOOP (Registre des Sociétés
+// Coopératives). Mêmes clés que le backend (helper.formalisation.ts).
+const FORMES_JURIDIQUES = [
+  { id: "scoops", label: "Société coopérative simplifiée (SCOOPS) - 5 membres min.", min: 5 },
+  { id: "scoop_ca", label: "Société coopérative avec conseil d'administration (SCOOP-CA) - 15 membres min.", min: 15 },
+  { id: "faitiere", label: "Société coopérative faîtière (union, fédération)", min: 0 },
+  { id: "societe", label: "Société (SARL / SA) - ancien cadre", min: 0 },
+  { id: "gie", label: "Groupement d'intérêt économique - ancien cadre", min: 0 },
+  { id: "asbl_ong", label: "ASBL / ONG - ancien cadre", min: 0 },
+];
+const DOCUMENTS_LEGAUX: Record<string, string> = {
+  certificat_rscoop: "Certificat d'immatriculation (RSCOOP / SNCOOP)",
+  statuts: "Statuts",
+  pv_ag_constitutive: "PV de l'assemblée générale constitutive",
+  recepisse_depot_rscoop: "Récépissé de dépôt SNCOOP",
+  attestation_reconnaissance: "Attestation de reconnaissance (autorité locale)",
+  agrement_tutelle: "Agrément de tutelle",
+  rccm: "RCCM",
+  attestation_enregistrement: "Attestation d'enregistrement",
+  arrete_ministeriel: "Arrêté ministériel",
+  id_nat: "Id. Nat.",
+};
 const BANQUES_CONNUES = ["Equity BCDC", "Rawbank", "Trust Merchant Bank (TMB)", "FIBANK", "Ecobank"];
 
 type MobileMoneyEntry = { operateur: string; numero: string; nom_compte: string };
@@ -68,6 +92,10 @@ const Page = () => {
   const [aParcellesCommunautaires, setAParcellesCommunautaires] = useState(false);
   const [parcellesCommunautaires, setParcellesCommunautaires] = useState<ParcelleEntry[]>([]);
   const [logo, setLogo] = useState<File | null>(null);
+  const [isFormel, setIsFormel] = useState(false);
+  const [formeJuridique, setFormeJuridique] = useState("");
+  const [documentCategorie, setDocumentCategorie] = useState("");
+  const [documentLegal, setDocumentLegal] = useState<File | null>(null);
   const [logoPreview, setLogoPreview] = useState<string>("");
 
   const handleLogoChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -123,6 +151,14 @@ const Page = () => {
       if (!/^\d{4}$/.test(formData.pin)) e.pin = "Le code PIN doit comporter exactement 4 chiffres";
       if (formData.pin !== formData.confirmPin) e.confirmPin = "Les codes PIN ne correspondent pas";
     }
+    const forme = FORMES_JURIDIQUES.find((f) => f.id === formeJuridique);
+    if (isFormel && !forme) e.forme_juridique = "Choisissez la forme juridique";
+    else if (isFormel && forme && forme.min && formData.nombre_membres_declares && parseInt(formData.nombre_membres_declares) < forme.min) {
+      e.forme_juridique = `Cette forme exige au moins ${forme.min} membres`;
+    }
+    if (!documentCategorie) e.document_legal = "Choisissez le type de document légal joint";
+    else if (!documentLegal) e.document_legal = "Joignez au moins un document légal (PDF ou image)";
+    else if (documentLegal.size > 10 * 1024 * 1024) e.document_legal = "Le document dépasse 10 Mo";
     if (mobileMoney.length < 1 || mobileMoney.length > 4 || mobileMoney.some((m) => !m.operateur || !m.numero || !m.nom_compte)) {
       e.mobile_money = "Au moins 1 moyen Mobile Money complet (opérateur, numéro, nom du compte) est requis (max 4)";
     }
@@ -157,22 +193,21 @@ const Page = () => {
       cultures_cultivees: culturesCultivees,
       a_parcelles_communautaires: aParcellesCommunautaires,
       parcelles_communautaires: aParcellesCommunautaires ? parcellesCommunautaires : [],
+      isformel: isFormel ? 1 : 0,
+      ...(isFormel ? { forme_juridique: formeJuridique } : {}),
+      document_categorie: documentCategorie,
     };
 
-    // Logo facultatif : si fourni, bascule en multipart (voir
-    // cooperativeRequestSlice.ts) - les champs objets/tableaux sont
-    // JSON-stringifiés, lus côté backend via parseJSONField() (déjà prévu
-    // pour les deux cas, JSON direct ou multipart).
-    if (logo) {
-      const formDataToSend = new FormData();
-      Object.entries(champs).forEach(([key, value]) => {
-        formDataToSend.append(key, typeof value === "object" ? JSON.stringify(value) : String(value ?? ""));
-      });
-      formDataToSend.append("logo", logo);
-      dispatch(demanderCooperative(formDataToSend));
-    } else {
-      dispatch(demanderCooperative(champs));
-    }
+    // Toujours en multipart : le document légal est obligatoire (logo
+    // facultatif) - les champs objets/tableaux sont JSON-stringifiés, lus
+    // côté backend via parseJSONField().
+    const formDataToSend = new FormData();
+    Object.entries(champs).forEach(([key, value]) => {
+      formDataToSend.append(key, typeof value === "object" ? JSON.stringify(value) : String(value ?? ""));
+    });
+    if (documentLegal) formDataToSend.append("document", documentLegal);
+    if (logo) formDataToSend.append("logo", logo);
+    dispatch(demanderCooperative(formDataToSend));
   };
 
   useEffect(() => {
@@ -190,6 +225,10 @@ const Page = () => {
       setParcellesCommunautaires([]);
       setLogo(null);
       setLogoPreview("");
+      setIsFormel(false);
+      setFormeJuridique("");
+      setDocumentCategorie("");
+      setDocumentLegal(null);
       dispatch(setCooperativeRequestStatus(null));
     } else if (status && status !== 200 && !loading) {
       notify(message || "Une erreur est survenue lors de l'envoi de la demande.", "error");
@@ -324,6 +363,41 @@ const Page = () => {
             placeholder="1234"
             maxLength={4}
           />
+
+          {/* Statut juridique + document légal OBLIGATOIRE (au moins un ; les
+              autres pièces s'ajoutent ensuite depuis l'espace coopérative). */}
+          <div className="border-t pt-5">
+            <h2 className="text-[16px] font-semibold text-dark mb-2">
+              Statut juridique et document légal <span className="text-red-600">*</span>
+            </h2>
+            <label className="flex items-center gap-2 text-sm mb-3">
+              <input type="checkbox" checked={isFormel} onChange={(e) => { setIsFormel(e.target.checked); if (!e.target.checked) setFormeJuridique(""); }} />
+              La coopérative est immatriculée (ou en cours) au Registre des Sociétés Coopératives
+            </label>
+            {isFormel && (
+              <select className="border rounded p-2 w-full mb-2" value={formeJuridique} onChange={(e) => setFormeJuridique(e.target.value)}>
+                <option value="">Forme juridique</option>
+                {FORMES_JURIDIQUES.map((f) => <option key={f.id} value={f.id}>{f.label}</option>)}
+              </select>
+            )}
+            {errors.forme_juridique && <p className="text-red-600 text-sm mb-2">{errors.forme_juridique}</p>}
+            <select className="border rounded p-2 w-full mb-2" value={documentCategorie} onChange={(e) => setDocumentCategorie(e.target.value)}>
+              <option value="">Type du document joint</option>
+              {Object.entries(DOCUMENTS_LEGAUX)
+                .filter(([k]) => isFormel || ["attestation_reconnaissance", "pv_ag_constitutive", "statuts", "recepisse_depot_rscoop"].includes(k))
+                .map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+            </select>
+            <label className="flex items-center justify-between gap-3 border border-dashed rounded p-3 cursor-pointer text-sm">
+              <span className="truncate">{documentLegal ? documentLegal.name : "Joindre le document (PDF, JPG, PNG, WEBP - 10 Mo max.)"}</span>
+              <span className="text-primary-green font-medium shrink-0">{documentLegal ? "Changer" : "Parcourir"}</span>
+              <input type="file" accept="application/pdf,image/jpeg,image/png,image/webp" className="hidden" onChange={(e) => setDocumentLegal(e.target.files?.[0] || null)} />
+            </label>
+            {errors.document_legal && <p className="text-red-600 text-sm mt-2">{errors.document_legal}</p>}
+            <p className="text-xs text-gray-500 mt-2">
+              Un document suffit pour déposer la demande. Les autres pièces (statuts, PV de l&apos;AG constitutive, liste des coopérateurs,
+              certificat SNCOOP…) s&apos;ajoutent ensuite et améliorent la cote de formalisation.
+            </p>
+          </div>
 
           {/* Moyens de paiement Mobile Money - obligatoire, 1 à 4 entrées */}
           <div className="border-t pt-5">

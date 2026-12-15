@@ -25,15 +25,14 @@ const CategoriesFilter = ({}) => {
   }, [dispatch, categoryIds]);
 
   const handleCategoryChange = (id: number) => {
-    setSelectedCategories((prevSelected) => {
-      const updatedCategories = prevSelected.includes(id)
-        ? prevSelected.filter((categoryId) => categoryId !== id)
-        : [...prevSelected, id];
-
-      dispatch(setCategoryIds(updatedCategories));
-
-      return updatedCategories;
-    });
+    // Calculé depuis l'état courant puis appliqué hors de l'updater : un dispatch
+    // Redux dans la fonction passée à setState s'exécute pendant le rendu
+    // ("Cannot update a component while rendering a different component").
+    const updatedCategories = selectedCategories.includes(id)
+      ? selectedCategories.filter((categoryId) => categoryId !== id)
+      : [...selectedCategories, id];
+    setSelectedCategories(updatedCategories);
+    dispatch(setCategoryIds(updatedCategories));
   };
 
   return (

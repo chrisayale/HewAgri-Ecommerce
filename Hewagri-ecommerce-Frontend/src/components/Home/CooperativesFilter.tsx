@@ -22,15 +22,14 @@ const CooperativesFilter = () => {
   ]);
 
   const handleCooperativeChange = (id: number) => {
-    setSelectedCooperatives((prevSelected) => {
-      const updatedCooperatives = prevSelected.includes(id)
-        ? prevSelected.filter((cooperativeId) => cooperativeId !== id)
-        : [...prevSelected, id];
-
-      dispatch(setCooperativeIds(updatedCooperatives));
-
-      return updatedCooperatives;
-    });
+    // Calculé depuis l'état courant puis appliqué hors de l'updater : un dispatch
+    // Redux dans la fonction passée à setState s'exécute pendant le rendu
+    // ("Cannot update a component while rendering a different component").
+    const updatedCooperatives = selectedCooperatives.includes(id)
+      ? selectedCooperatives.filter((cooperativeId) => cooperativeId !== id)
+      : [...selectedCooperatives, id];
+    setSelectedCooperatives(updatedCooperatives);
+    dispatch(setCooperativeIds(updatedCooperatives));
   };
 
   useEffect(() => {
