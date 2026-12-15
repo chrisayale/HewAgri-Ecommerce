@@ -15,6 +15,8 @@ export interface IdentificationCredentials {
   email?: string;
   idprovince: number;
   idterritoire: number;
+  idchefferie?: number;
+  idgroupement?: number;
   idvillage: number;
   adresse: string;
 
@@ -74,6 +76,8 @@ export interface RowIdentification {
   __tbl_ecom_roles: TblEcomRoleIdentification[];
   __tbl_ecom_province?: TblEcomProvince;
   __tbl_ecom_territoire?: TblEcomTerritoire;
+  __tbl_ecom_chefferie?: TblEcomChefferie;
+  __tbl_ecom_groupement?: TblEcomGroupement;
   __tbl_ecom_village: any;
   __tbl_ecom_extra?: TblEcomExtra;
 
@@ -114,6 +118,17 @@ export interface TblEcomProvince {
 export interface TblEcomTerritoire {
   id: number;
   territoire: string;
+}
+
+export interface TblEcomChefferie {
+  id: number;
+  chefferie_secteur: string;
+  type?: string;
+}
+
+export interface TblEcomGroupement {
+  id: number;
+  groupement: string;
 }
 
 // Extras/KYC Documents
@@ -160,6 +175,8 @@ export interface ParcelleCredentials {
   id_cooperative?: number;
   idprovince?: number;
   idterritoire?: number;
+  idchefferie?: number;
+  idgroupement?: number;
   idvillage?: number;
   observations?: string;
 }
@@ -195,6 +212,8 @@ export interface RowParcelle {
   id_cooperative?: number;
   idprovince?: number;
   idterritoire?: number;
+  idchefferie?: number;
+  idgroupement?: number;
   idvillage?: number;
   observations?: string;
   createdAt: string;
@@ -208,6 +227,8 @@ export interface RowParcelle {
   };
   province?: TblEcomProvince;
   territoire?: TblEcomTerritoire;
+  chefferie?: TblEcomChefferie;
+  groupement?: TblEcomGroupement;
   village?: TblEcomVillage;
 }
 
@@ -1456,6 +1477,8 @@ export interface profileCredentials {
   sexe: string,
   idprovince: number,
   idterritoire: number,
+  idchefferie?: number,
+  idgroupement?: number,
   idvillage: number  // not required
   role?: number[] | undefined;
 

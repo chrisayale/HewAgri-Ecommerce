@@ -22,6 +22,7 @@ import {
   Image,
   Tooltip,
   InputNumber,
+  Select,
 } from "antd";
 import { useQuery } from "react-query";
 import { EditIcon, ListCollapse, Trash2, Camera, Image as ImageIcon, X, Plus, MapPin, FileText, User, CreditCard, Settings } from "lucide-react";
@@ -38,7 +39,6 @@ import { baseURL } from "@/controller/api/config/baseUrl";
 
 import { Input } from "antd";
 
-const { Option } = Select;
 import {
   _addIdentification,
   _identification,
@@ -47,13 +47,16 @@ import {
 import { useEffect, useState, useRef } from "react";
 import { IdentificationCredentials, ParcelleCredentials, TblEcomVillage } from "@/types";
 
-import { _province } from "@/controller/tanstack/province/getProvince.service";
-import { _territoire } from "@/controller/tanstack/territoire/getTerritoire.service";
-import { _village } from "@/controller/tanstack/village/getVillage.service";
+import {
+  useHierarchyProvinces,
+  useHierarchyTerritoires,
+  useHierarchyChefferies,
+  useHierarchyGroupements,
+  useHierarchyVillages
+} from "@/controller/tanstack/localities/useHierarchyForForms";
 
 import { _roles } from "@/controller/tanstack/role/getRole.service";
 import useIdentification from "@/controller/tanstack/identification/useIdentification";
-import { Select } from "antd";
 import useDeleteIdentification from "@/controller/tanstack/identification/useDeleteIdenty";
 import "react-phone-input-2/lib/style.css";
 import { Moment } from "moment";
@@ -109,6 +112,8 @@ interface PlotFormData {
   id_cooperative?: number;
   idprovince?: number;
   idterritoire?: number;
+  idchefferie?: number;
+  idgroupement?: number;
   idvillage?: number;
   observations?: string;
 }
@@ -123,8 +128,24 @@ interface KYCDocuments {
 
 const Home = () => {
   const { token } = useAuth();
-  const [idProvince, _setIdProvince] = useState("");
-  const [idTerritoire, _setIdTerritoire] = useState("");
+
+  // State for hierarchical selectors
+  const [selectedProvinceId, setSelectedProvinceId] = useState<number | undefined>();
+  const [selectedTerritoireId, setSelectedTerritoireId] = useState<number | undefined>();
+  const [selectedChefferieId, setSelectedChefferieId] = useState<number | undefined>();
+  const [selectedGroupementId, setSelectedGroupementId] = useState<number | undefined>();
+  const [selectedVillageId, setSelectedVillageId] = useState<number | undefined>();
+
+  // New hierarchical queries
+  const { data: provincesData, isLoading: provincesLoading } = useHierarchyProvinces(token!);
+  const { data: territoiresData, isLoading: territoiresLoading } = useHierarchyTerritoires(token!, selectedProvinceId);
+  const { data: chefferiesData, isLoading: chefferiesLoading } = useHierarchyChefferies(token!, selectedTerritoireId);
+  const { data: groupementsData, isLoading: groupementsLoading } = useHierarchyGroupements(token!, selectedChefferieId);
+  const { data: villagesData, isLoading: villagesLoading } = useHierarchyVillages(token!, {
+    idgroupement: selectedGroupementId,
+    idterritoire: selectedTerritoireId,
+    idprovince: selectedProvinceId,
+  });
 
   const { data: dataIdentification, isLoading: dataIdentificationLoad } =
     useQuery("data-identification", () => _identification(token!),
@@ -137,30 +158,6 @@ const Home = () => {
   const { data: dataRole } = useQuery(
     "data-role",
     () => _roles(token!),
-    {
-      enabled: Boolean(token),
-      retry: (failureCount, error: any) => error?.response?.status !== 401 && failureCount < 2,
-    }
-  );
-  const { data: dataProvince } = useQuery(
-    "data-province",
-    () => _province(token!),
-    {
-      enabled: Boolean(token),
-      retry: (failureCount, error: any) => error?.response?.status !== 401 && failureCount < 2,
-    }
-  );
-  const { data: dataTerritoire } = useQuery(
-    "auth-territoire",
-    () => _territoire(token!, idProvince),
-    {
-      enabled: Boolean(token),
-      retry: (failureCount, error: any) => error?.response?.status !== 401 && failureCount < 2,
-    }
-  );
-  const { data: dataVillage } = useQuery(
-    "auth-village",
-    () => _village(token!, idTerritoire),
     {
       enabled: Boolean(token),
       retry: (failureCount, error: any) => error?.response?.status !== 401 && failureCount < 2,
@@ -224,6 +221,8 @@ const Home = () => {
     email: "",
     idprovince: 0,
     idterritoire: 0,
+    idchefferie: 0,
+    idgroupement: 0,
     idvillage: 0,
     adresse: "",
     ...kycFields,
@@ -240,6 +239,8 @@ const Home = () => {
     email: "",
     idprovince: 0,
     idterritoire: 0,
+    idchefferie: 0,
+    idgroupement: 0,
     idvillage: 0,
     adresse: "",
     etat_civil: "",
@@ -317,6 +318,8 @@ const Home = () => {
         email: credentials?.email,
         idprovince: credentials?.idprovince,
         idterritoire: credentials?.idterritoire,
+        idchefferie: credentials?.idchefferie,
+        idgroupement: credentials?.idgroupement,
         idvillage: credentials?.idvillage,
         adresse: credentials?.adresse,
       },
@@ -403,32 +406,58 @@ const Home = () => {
     form.setFieldsValue(initialFormValues);
   };
 
-  const [selectedProvinceId, setSelectedProvinceId] = useState<
-    number | undefined
-  >();
-
+  // Hierarchy change handlers
   const handleProvinceChange = (value: number) => {
     setSelectedProvinceId(value);
+    setSelectedTerritoireId(undefined);
+    setSelectedChefferieId(undefined);
+    setSelectedGroupementId(undefined);
+    setSelectedVillageId(undefined);
     setCredentials((prevCredentials) => ({
       ...prevCredentials,
       idprovince: value,
+      idterritoire: 0,
+      idchefferie: 0,
+      idgroupement: 0,
+      idvillage: 0,
     }));
   };
-  const [selectedTerritoirId, setSelectedTerritoirId] = useState<
-    number | undefined
-  >();
 
-  const handleTerritoirChange = (value: number) => {
-    setSelectedTerritoirId(value);
+  const handleTerritoireChange = (value: number) => {
+    setSelectedTerritoireId(value);
+    setSelectedChefferieId(undefined);
+    setSelectedGroupementId(undefined);
+    setSelectedVillageId(undefined);
     setCredentials((prevCredentials) => ({
       ...prevCredentials,
       idterritoire: value,
+      idchefferie: 0,
+      idgroupement: 0,
+      idvillage: 0,
     }));
   };
 
-  const [selectedVillageId, setSelectedVillageId] = useState<
-    number | undefined
-  >();
+  const handleChefferieChange = (value: number) => {
+    setSelectedChefferieId(value);
+    setSelectedGroupementId(undefined);
+    setSelectedVillageId(undefined);
+    setCredentials((prevCredentials) => ({
+      ...prevCredentials,
+      idchefferie: value,
+      idgroupement: 0,
+      idvillage: 0,
+    }));
+  };
+
+  const handleGroupementChange = (value: number) => {
+    setSelectedGroupementId(value);
+    setSelectedVillageId(undefined);
+    setCredentials((prevCredentials) => ({
+      ...prevCredentials,
+      idgroupement: value,
+      idvillage: 0,
+    }));
+  };
 
   const handleVillage = (value: number) => {
     setSelectedVillageId(value)
@@ -475,8 +504,21 @@ const Home = () => {
     setPassword(element?.password);
     setFormattedDate(formattedDate);
     setEmail(element?.email);
+
+    // Set hierarchical values
     handleProvinceChange(element?.__tbl_ecom_province?.id);
-    handleTerritoirChange(element?.__tbl_ecom_territoire?.id);
+    handleTerritoireChange(element?.__tbl_ecom_territoire?.id);
+
+    // Handle chefferie if exists
+    if (element?.__tbl_ecom_chefferie?.id) {
+      handleChefferieChange(element?.__tbl_ecom_chefferie?.id);
+    }
+
+    // Handle groupement if exists
+    if (element?.__tbl_ecom_groupement?.id) {
+      handleGroupementChange(element?.__tbl_ecom_groupement?.id);
+    }
+
     handleVillage(element?.__tbl_ecom_village?.id);
     setAdresse(element?.addresse);
     setId(element?.id);
@@ -493,21 +535,12 @@ const Home = () => {
       date_naiss: formattedDate,
       idprovince: element?.__tbl_ecom_province?.id,
       idterritoire: element?.__tbl_ecom_territoire?.id,
+      idchefferie: element?.__tbl_ecom_chefferie?.id || 0,
+      idgroupement: element?.__tbl_ecom_groupement?.id || 0,
       idvillage: element?.__tbl_ecom_village?.id,
       adresse: element?.addresse
     });
   };
-
-  // const handleUpdateId = async (userId: number) => {
-  //   const values: IdentificationCredentials = await formIdentificationUpdate.validateFields()
-  //   await _updateIdentification({
-  //     credentials: values, 
-  //     useid: userId,
-
-  //     token: token!
-  //   })
-
-  // }
 
   const handleUpdateId = async (userId: number) => {
     // Valide les champs et obtient les valeurs du formulaire
@@ -679,7 +712,7 @@ const Home = () => {
     identityFields.forEach(f => { total++; if (credentials[f as keyof typeof credentials]) completed++; });
 
     // Address fields
-    const addressFields = ["idprovince", "idterritoire", "idvillage", "adresse"];
+    const addressFields = ["idprovince", "idterritoire", "idchefferie", "idgroupement", "idvillage", "adresse"];
     addressFields.forEach(f => { total++; if (credentials[f as keyof typeof credentials]) completed++; });
 
     // KYC Extended fields
@@ -701,8 +734,8 @@ const Home = () => {
     return completion;
   };
 
-  // Update handleSubmit to include KYC fields and plots
-  const handleSubmit = async () => {
+  // Handle submit for adding identification with KYC fields and plots
+  const handleSubmitWithKyc = async () => {
     calculateKycCompletion();
     await _addIdentification({
       credentials: {
@@ -716,6 +749,8 @@ const Home = () => {
         email: credentials?.email,
         idprovince: credentials?.idprovince,
         idterritoire: credentials?.idterritoire,
+        idchefferie: credentials?.idchefferie,
+        idgroupement: credentials?.idgroupement,
         idvillage: credentials?.idvillage,
         adresse: credentials?.adresse,
         ...kycFields,
@@ -749,7 +784,7 @@ const Home = () => {
               {<>
                 <Space>
                   {/* <Button onClick={onClose}>Cancel</Button> */}
-                  <Button onClick={handleSubmit}>
+                  <Button onClick={handleSubmitWithKyc}>
                     {loadAddIdentification ? <Loader /> : "Enregistrer"}
                   </Button>
                 </Space>
@@ -862,9 +897,9 @@ const Home = () => {
                           onChange={handleGenreChange}
                         >
                           {genreOptions.map((option) => (
-                            <Option key={option.value} value={option.value}>
+                            <Select.Option key={option.value} value={option.value}>
                               {option.label}
-                            </Option>
+                            </Select.Option>
                           ))}
                         </Select>
                       </Form.Item>
@@ -905,13 +940,12 @@ const Home = () => {
                         </dd>
 
 
-
                       </Form.Item>
                     </Col>
                   </Row>
 
                   <Row gutter={16}>
-                    <Col span={12}>
+                    <Col span={8}>
                       <Form.Item
                         name="idprovince"
                         label="Province"
@@ -924,7 +958,7 @@ const Home = () => {
                       >
                         <Select
                           showSearch
-                          placeholder="Entrez le province"
+                          placeholder="Sélectionnez une province"
                           onChange={handleProvinceChange}
                           filterOption={(input: string, option: any) =>
                             option.children
@@ -932,17 +966,16 @@ const Home = () => {
                               .indexOf(input.toLowerCase()) >= 0
                           }
                         >
-                          {dataProvince?.data?.rows?.map((item, i) => (
-                            <Option
-                              key={i}
-                              value={item.id}
-                            >{`${item.province}`}</Option>
+                          {provincesData?.map((item) => (
+                            <Select.Option key={item.id} value={item.id}>
+                              {item.province}
+                            </Select.Option>
                           ))}
                         </Select>
                       </Form.Item>
                     </Col>
 
-                    <Col span={12}>
+                    <Col span={8}>
                       <Form.Item
                         name="idterritoire"
                         label="Territoire"
@@ -954,39 +987,95 @@ const Home = () => {
                         ]}
                       >
                         <Select
-                          placeholder="Entrez le territoire"
-                          onChange={handleTerritoirChange}
+                          placeholder="Sélectionnez un territoire"
+                          onChange={handleTerritoireChange}
                           showSearch
                           filterOption={(input: string, option: any) =>
                             option.children
                               .toLowerCase()
                               .indexOf(input.toLowerCase()) >= 0
                           }
+                          disabled={!selectedProvinceId || territoiresLoading}
                         >
-                          {selectedProvinceId &&
-                            dataTerritoire?.data?.rows
-                              .filter(
-                                (item) => item.idprovince === selectedProvinceId
-                              )
-                              .map((item, index) => (
-                                <Option key={index} value={item.id}>
-                                  {item.territoire}
-                                </Option>
-                              ))}
+                          {territoiresData?.map((item) => (
+                            <Select.Option key={item.id} value={item.id}>
+                              {item.territoire}
+                            </Select.Option>
+                          ))}
+                          {territoiresLoading && <Select.Option disabled>Chargement...</Select.Option>}
+                        </Select>
+                      </Form.Item>
+                    </Col>
+
+                    <Col span={8}>
+                      <Form.Item
+                        name="idchefferie"
+                        label="Chefferie / Secteur"
+                        rules={[
+                          {
+                            required: false,
+                            message: "Entrez la chefferie/secteur ",
+                          },
+                        ]}
+                      >
+                        <Select
+                          placeholder="Sélectionnez une chefferie/secteur"
+                          onChange={handleChefferieChange}
+                          showSearch
+                          filterOption={(input: string, option: any) =>
+                            option.children
+                              .toLowerCase()
+                              .indexOf(input.toLowerCase()) >= 0
+                          }
+                          disabled={!selectedTerritoireId || chefferiesLoading}
+                        >
+                          {chefferiesData?.map((item) => (
+                            <Select.Option key={item.id} value={item.id}>
+                              {item.chefferie_secteur} ({item.type})
+                            </Select.Option>
+                          ))}
+                          {chefferiesLoading && <Select.Option disabled>Chargement...</Select.Option>}
                         </Select>
                       </Form.Item>
                     </Col>
                   </Row>
 
                   <Row gutter={16}>
-                    <Col span={12}>
+                    <Col span={8}>
                       <Form.Item
-                        name="idvillage"
-                        label="Village"
+                        name="idgroupement"
+                        label="Groupement"
 
                       >
                         <Select
-                          placeholder="Entrez le village"
+                          placeholder="Sélectionnez un groupement"
+                          onChange={handleGroupementChange}
+                          showSearch
+                          filterOption={(input: string, option: any) =>
+                            option.children
+                              .toLowerCase()
+                              .indexOf(input.toLowerCase()) >= 0
+                          }
+                          disabled={!selectedChefferieId || groupementsLoading}
+                        >
+                          {groupementsData?.map((item) => (
+                            <Select.Option key={item.id} value={item.id}>
+                              {item.groupement}
+                            </Select.Option>
+                          ))}
+                          {groupementsLoading && <Select.Option disabled>Chargement...</Select.Option>}
+                        </Select>
+                      </Form.Item>
+                    </Col>
+
+                    <Col span={8}>
+                      <Form.Item
+                        name="idvillage"
+                        label="Village / Ville / Quartier"
+
+                      >
+                        <Select
+                          placeholder="Sélectionnez un village"
                           onChange={handleVillage}
                           showSearch
                           filterOption={(input: string, option: any) =>
@@ -994,30 +1083,26 @@ const Home = () => {
                               .toLowerCase()
                               .indexOf(input.toLowerCase()) >= 0
                           }
+                          disabled={(!selectedGroupementId && !selectedTerritoireId && !selectedProvinceId) || villagesLoading}
                         >
-                          {selectedTerritoirId &&
-                            dataVillage?.data?.rows
-                              .filter(
-                                (item) =>
-                                  item.idterritoire === selectedTerritoirId
-                              )
-                              .map((item, index) => (
-                                <Option key={index} value={item.id}>
-                                  {item.village}
-                                </Option>
-                              ))}
+                          {villagesData?.map((item) => (
+                            <Select.Option key={item.id} value={item.id}>
+                              {item.village} ({item.type_localite})
+                            </Select.Option>
+                          ))}
+                          {villagesLoading && <Select.Option disabled>Chargement...</Select.Option>}
                         </Select>
                       </Form.Item>
                     </Col>
 
-                    <Col span={12}>
+                    <Col span={8}>
                       <Form.Item
                         name="password"
                         label="Mot de passe par defaut"
                         rules={[
                           {
                             required: true,
-                            message: "Entrez le genre",
+                            message: "Entrez le mot de passe",
                           },
                         ]}
                       >
@@ -1175,9 +1260,9 @@ const Home = () => {
                             onChange={handleGenreChange}
                           >
                             {genreOptions.map((option) => (
-                              <Option key={option.value} value={option.value}>
+                              <Select.Option key={option.value} value={option.value}>
                                 {option.label}
-                              </Option>
+                              </Select.Option>
                             ))}
                           </Select>
                         </Form.Item>
@@ -1185,9 +1270,8 @@ const Home = () => {
                     </Row>
 
 
-
                     <Row gutter={16}>
-                      <Col span={8}>
+                      <Col span={6}>
                         <Form.Item
                           name="idprovince"
                           label="Province"
@@ -1200,7 +1284,7 @@ const Home = () => {
                         >
                           <Select
                             showSearch
-                            placeholder="Entrez le province"
+                            placeholder="Sélectionnez une province"
                             onChange={handleProvinceChange}
                             filterOption={(input: string, option: any) =>
                               option.children
@@ -1208,17 +1292,16 @@ const Home = () => {
                                 .indexOf(input.toLowerCase()) >= 0
                             }
                           >
-                            {dataProvince?.data?.rows?.map((item, i) => (
-                              <Option
-                                key={i}
-                                value={item.id}
-                              >{`${item.province}`}</Option>
+                            {provincesData?.map((item) => (
+                              <Select.Option key={item.id} value={item.id}>
+                                {item.province}
+                              </Select.Option>
                             ))}
                           </Select>
                         </Form.Item>
                       </Col>
 
-                      <Col span={8}>
+                      <Col span={6}>
                         <Form.Item
                           name="idterritoire"
                           label="Territoire"
@@ -1230,37 +1313,93 @@ const Home = () => {
                           ]}
                         >
                           <Select
-                            placeholder="Entrez le territoire"
-                            onChange={handleTerritoirChange}
+                            placeholder="Sélectionnez un territoire"
+                            onChange={handleTerritoireChange}
                             showSearch
                             filterOption={(input: string, option: any) =>
                               option.children
                                 .toLowerCase()
                                 .indexOf(input.toLowerCase()) >= 0
                             }
+                            disabled={!selectedProvinceId || territoiresLoading}
                           >
-                            {selectedProvinceId &&
-                              dataTerritoire?.data?.rows
-                                .filter(
-                                  (item) => item.idprovince === selectedProvinceId
-                                )
-                                .map((item, index) => (
-                                  <Option key={index} value={item.id}>
-                                    {item.territoire}
-                                  </Option>
-                                ))}
+                            {territoiresData?.map((item) => (
+                              <Select.Option key={item.id} value={item.id}>
+                                {item.territoire}
+                              </Select.Option>
+                            ))}
+                            {territoiresLoading && <Select.Option disabled>Chargement...</Select.Option>}
                           </Select>
                         </Form.Item>
                       </Col>
 
-                      <Col span={8}>
+                      <Col span={6}>
                         <Form.Item
-                          name="idvillage"
-                          label="Village"
+                          name="idchefferie"
+                          label="Chefferie / Secteur"
+                          rules={[
+                            {
+                              required: false,
+                              message: "Entrez la chefferie/secteur ",
+                            },
+                          ]}
+                        >
+                          <Select
+                            placeholder="Sélectionnez une chefferie/secteur"
+                            onChange={handleChefferieChange}
+                            showSearch
+                            filterOption={(input: string, option: any) =>
+                              option.children
+                                .toLowerCase()
+                                .indexOf(input.toLowerCase()) >= 0
+                            }
+                            disabled={!selectedTerritoireId || chefferiesLoading}
+                          >
+                            {chefferiesData?.map((item) => (
+                              <Select.Option key={item.id} value={item.id}>
+                                {item.chefferie_secteur} ({item.type})
+                              </Select.Option>
+                            ))}
+                            {chefferiesLoading && <Select.Option disabled>Chargement...</Select.Option>}
+                          </Select>
+                        </Form.Item>
+                      </Col>
+
+                      <Col span={6}>
+                        <Form.Item
+                          name="idgroupement"
+                          label="Groupement"
 
                         >
                           <Select
-                            placeholder="Entrez le village"
+                            placeholder="Sélectionnez un groupement"
+                            onChange={handleGroupementChange}
+                            showSearch
+                            filterOption={(input: string, option: any) =>
+                              option.children
+                                .toLowerCase()
+                                .indexOf(input.toLowerCase()) >= 0
+                            }
+                            disabled={!selectedChefferieId || groupementsLoading}
+                          >
+                            {groupementsData?.map((item) => (
+                              <Select.Option key={item.id} value={item.id}>
+                                {item.groupement}
+                              </Select.Option>
+                            ))}
+                            {groupementsLoading && <Select.Option disabled>Chargement...</Select.Option>}
+                          </Select>
+                        </Form.Item>
+                      </Col>
+
+                      <Col span={6}>
+                        <Form.Item
+                          name="idvillage"
+                          label="Village / Ville / Quartier"
+
+                        >
+                          <Select
+                            placeholder="Sélectionnez un village"
                             showSearch
                             filterOption={(input: string, option: any) =>
                               option.children
@@ -1268,25 +1407,23 @@ const Home = () => {
                                 .indexOf(input.toLowerCase()) >= 0
                             }
                             onChange={handleVillage}
+                            disabled={(!selectedGroupementId && !selectedTerritoireId && !selectedProvinceId) || villagesLoading}
                           >
-                            {selectedTerritoirId &&
-                              dataVillage?.data?.rows
-                                .filter(
-                                  (item) =>
-                                    item.idterritoire === selectedTerritoirId
-                                )
-                                .map((item, index) => (
-                                  <Option key={index} value={item.id}>
-                                    {item.village}
-                                  </Option>
-                                ))}
+                            {villagesData?.map((item) => (
+                              <Select.Option key={item.id} value={item.id}>
+                                {item.village} ({item.type_localite})
+                              </Select.Option>
+                            ))}
+                            {villagesLoading && <Select.Option disabled>Chargement...</Select.Option>}
                           </Select>
                         </Form.Item>
                       </Col>
                     </Row>
 
-                    <Row gutter={16}>
+                    <Row gutter={16}
 
+
+                    >
 
                       {/* <Col span={12}>
                         <Form.Item
