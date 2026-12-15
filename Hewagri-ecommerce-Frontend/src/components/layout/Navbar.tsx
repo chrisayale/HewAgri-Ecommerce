@@ -28,10 +28,14 @@ const navigation = [
   { name: "Home", href: "/", current: true, class: "notranslate" },
   { name: "Market", href: "/shop", current: true, class: "" },
   { name: "Services", href: "/services", current: false, class: "" },
-  { name: "Nous Contacter", href: "contact", current: false, class: "" },
-  { name: "Devenir coopérative", href: "/devenir-cooperative", current: false, class: "" },
+  { name: "Nous Contacter", href: "/contact", current: false, class: "" },
+  // Point de vente des coopératives, intégré au site (voir app/cooperative).
+  { name: "Coopérative", href: "/cooperative", current: false, class: "", badge: "POS" },
   { name: "Panier", href: "/cart", current: false, class: "" },
 ];
+
+const estActif = (href: string, chemin: string | null) =>
+  href === "/" ? chemin === "/" : !!chemin && (chemin === href || chemin.startsWith(`${href}/`));
 
 export default function Navbar() {
   const { currency, rate } = useAppSelector((state) => state.currency);
@@ -180,11 +184,14 @@ export default function Navbar() {
                   key={item.name}
                   href={item.href}
                   aria-current={item.current ? "page" : undefined}
-                  className={`relative font-semibold hover:text-primary-green ${
-                    pathName === item.href ? "text-primary-green" : "text-black"
+                  className={`relative inline-flex items-center gap-1.5 py-1 font-semibold transition-colors hover:text-primary-green after:absolute after:-bottom-1 after:left-0 after:h-0.5 after:rounded-full after:bg-primary-green after:transition-all ${
+                    estActif(item.href, pathName) ? "text-primary-green after:w-full" : "text-black after:w-0"
                   }  ${item.class}`}
                 >
                   {item.name}
+                  {"badge" in item && item.badge ? (
+                    <span className="rounded-md bg-primary-green px-1.5 py-0.5 text-[10px] font-bold leading-none tracking-wide text-white notranslate">{item.badge}</span>
+                  ) : null}
                   {isClient &&
                     item.name === "Panier" &&
                     cart.totalPrice !== 0 && (
@@ -258,9 +265,10 @@ export default function Navbar() {
                   key={item.name}
                   href={item.href}
                   aria-current={item.current ? "page" : undefined}
-                  className={`relative text-black w-full bg-dark/20 hover:bg-dark hover:text-white border-black p-3 inline-flex items-center justify-start space-x-5 ${item.class}`}
+                  className={`relative w-full hover:bg-dark hover:text-white border-black p-3 inline-flex items-center justify-start space-x-5 ${estActif(item.href, pathName) ? "bg-primary-green text-white" : "bg-dark/20 text-black"} ${item.class}`}
                 >
                   <span>{item.name}</span>
+                  {"badge" in item && item.badge ? <span className="rounded-md bg-white/90 px-1.5 py-0.5 text-[10px] font-bold text-primary-green notranslate">{item.badge}</span> : null}
                   {isClient &&
                     item.name === "Panier" &&
                     cart.totalPrice !== 0 && (

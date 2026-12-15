@@ -12,7 +12,8 @@ const ThemeProvider = ({ children }: { children: React.ReactNode }) => {
       {/* <Provider defaultTheme="light" enableSystem> */}
       {pathName === "/login" || pathName === "/register" ? null : <Navbar />}
       {children}
-      {pathName === "/login" || pathName === "/register" ? null : <Footer />}
+      {/* Pas de pied de page dans l'espace coopérative : le point de vente occupe la page. */}
+      {pathName === "/login" || pathName === "/register" || pathName === "/cooperative" ? null : <Footer />}
       {/* </Provider> */}
     </main>
   );

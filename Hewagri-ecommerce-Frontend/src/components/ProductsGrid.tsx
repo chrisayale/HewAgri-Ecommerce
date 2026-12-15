@@ -2,13 +2,15 @@
 "use client";
 
 import { useAppDispatch, useAppSelector } from "@/lib/hook";
-import { EmptyData, ErrorComponent, ProductCard } from "./shared";
+import { ErrorComponent, ProductCard } from "./shared";
 import { useEffect, useRef, useState } from "react";
 import { fetchProducts } from "@/lib/redux/slices/productsSlice";
 import { resolveImageUrl } from "@/utils";
 import LoadingProduct from "./LoadingProduct";
 import { ListBulletIcon, Squares2X2Icon } from "@heroicons/react/24/solid";
 import ListProductCard from "./shared/ListProductCard";
+import { AucunProduitEnLigne } from "./Home/ChiffresMarche";
+import { clearFilters } from "@/lib/redux/slices/filterSlice";
 
 const ProductsGrid = () => {
   const dispatch = useAppDispatch();
@@ -134,10 +136,9 @@ const ProductsGrid = () => {
     );
   if (error) return <ErrorComponent error={error} />;
 
-  if (!(products as { data: { rows: any[] } })?.data?.rows)
-    return (
-      <EmptyData title="Aucun Produit Disponible" message="Reviens plutard !" />
-    );
+  const filtreActif = search !== "" || categories.length > 0 || cooperatives.length > 0;
+  if (!(products as { data: { rows: any[] } })?.data?.rows?.length)
+    return <AucunProduitEnLigne filtre={false} onEffacer={() => dispatch(clearFilters())} />;
 
   return (
     <section ref={productsRef} className="w-full mx-auto space-y-5">
@@ -195,7 +196,7 @@ const ProductsGrid = () => {
               ))}
             </div>
           ) : (
-            <EmptyData title="Aucun Produit disponible" />
+            <AucunProduitEnLigne filtre={filtreActif} onEffacer={() => dispatch(clearFilters())} />
           )}
 
           <div className="mt-5 w-full mx-auto flex flex-col items-center justify-center notranslate">
@@ -262,7 +263,7 @@ const ProductsGrid = () => {
               ))}
             </div>
           ) : (
-            <EmptyData title="Aucun produit !" />
+            <AucunProduitEnLigne filtre={filtreActif} onEffacer={() => dispatch(clearFilters())} />
           )}
 
           <div className="mt-5 w-full mx-auto flex flex-col items-center justify-center notranslate">

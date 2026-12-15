@@ -4,6 +4,7 @@ import React, { useState } from "react";
 import Hero from "./Hero";
 import Filter from "./Filter";
 import ProductsGrid from "../ProductsGrid";
+import ChiffresMarche from "./ChiffresMarche";
 import { SliderValue } from "@nextui-org/react";
 import { useAppSelector } from "@/lib/hook";
 
@@ -23,7 +24,10 @@ const Page = () => {
             {search === "" &&
             categories.length === 0 &&
             cooperatives.length === 0 ? (
-              <Hero />
+              <>
+                <Hero />
+                <ChiffresMarche />
+              </>
             ) : null}
             <ProductsGrid />
           </div>
