@@ -31,6 +31,10 @@ const navigation = [
   { name: "Nous Contacter", href: "/contact", current: false, class: "" },
   // Point de vente des coopératives, intégré au site (voir app/cooperative).
   { name: "Coopérative", href: "/cooperative", current: false, class: "", badge: "POS" },
+  // Espace des banques partenaires : connexion, dossiers de crédit, scan (voir app/espace-banque).
+  // Espace des membres agriculteurs : connexion par carte + PIN (voir app/espace-agriculteur).
+  { name: "Agriculteur", href: "/espace-agriculteur", current: false, class: "" },
+  { name: "Banque", href: "/espace-banque", current: false, class: "" },
   { name: "Panier", href: "/cart", current: false, class: "" },
 ];
 
@@ -178,13 +182,13 @@ export default function Navbar() {
               <BreadCrumbs />
             </nav>
 
-            <nav className="hidden md:inline-flex items-center justify-start space-x-10">
+            <nav className="hidden md:inline-flex items-center justify-start space-x-4 lg:space-x-8 xl:space-x-10 md:text-[13px] lg:text-[14px]">
               {navigation.map((item) => (
                 <Link
                   key={item.name}
                   href={item.href}
                   aria-current={item.current ? "page" : undefined}
-                  className={`relative inline-flex items-center gap-1.5 py-1 font-semibold transition-colors hover:text-primary-green after:absolute after:-bottom-1 after:left-0 after:h-0.5 after:rounded-full after:bg-primary-green after:transition-all ${
+                  className={`relative inline-flex items-center gap-1.5 whitespace-nowrap py-1 font-semibold transition-colors hover:text-primary-green after:absolute after:-bottom-1 after:left-0 after:h-0.5 after:rounded-full after:bg-primary-green after:transition-all ${
                     estActif(item.href, pathName) ? "text-primary-green after:w-full" : "text-black after:w-0"
                   }  ${item.class}`}
                 >
