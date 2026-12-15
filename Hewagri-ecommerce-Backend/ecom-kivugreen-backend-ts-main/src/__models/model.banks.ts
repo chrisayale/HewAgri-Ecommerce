@@ -2,7 +2,6 @@ import { DataTypes, Model } from 'sequelize'
 import { connect } from '../__databases/connecte'
 import { IBank, IRoles, IStocks, IUsers } from '__enums/enum.interfacemodels';
 import dotenv from 'dotenv';
-import { now } from '../__helpers/helper.moment';
 
 dotenv.config()
 
@@ -20,7 +19,7 @@ export const Banks = connect.define<Bank>('__tbl_ecom_banks', {
     id_responsable: {
         type: DataTypes.INTEGER,
         allowNull: true,
-        defaultValue: 0
+        defaultValue: null
     },
     email: {
         type: DataTypes.STRING,
@@ -62,7 +61,7 @@ export const Banks = connect.define<Bank>('__tbl_ecom_banks', {
     },
     createdAt: {
         type: DataTypes.DATE,
-        defaultValue: new Date() || now({ options: {} }),
+        defaultValue: DataTypes.NOW,
         allowNull: true
     }
 

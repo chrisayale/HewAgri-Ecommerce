@@ -15,6 +15,81 @@ import { Hasmembers } from "../__models/model.hasmembers";
 import { mapCreditsAnterieurs } from "../__helpers/helper.dossierscredit";
 import { determinerTypeCredit, resoudreCooperativeCible, validerDemandeCredit, normaliserBanquesCibles, estVisiblePourBanque } from "../__helpers/helper.creditrequest";
 import { calculerDSCRBancable } from "../__helpers/helper.cashflowbancable";
+import { trouverBanqueUtilisateur } from "./controller.banks";
+import { accesEspaceBanque, peutDeciderCredit, filtrerTrierCreditsBanque, optionsFiltresBanque, syntheseBanque, nomMembreCredit } from "../__helpers/helper.espacebanque";
+
+/** Banque active de l'appelant, ou réponse 403 déjà envoyée (null). */
+async function banqueActiveOuRefus(req: Request, res: Response): Promise<any | null> {
+    const bank = await trouverBanqueUtilisateur((req as any).currentuser?.__id)
+    const b = bank ? (bank.toJSON() as any) : null
+    const acces = accesEspaceBanque(b)
+    if (!acces.autorise) { Responder(res, HttpStatusCode.Forbidden, acces.motif_rejet); return null }
+    return b
+}
+
+/** Demandes de crédit visibles par la banque, avec demandeur et coopérative. */
+async function creditsVisiblesBanque(id_bank: number, where: any = {}) {
+    Credits.belongsTo(Users, { foreignKey: "id_user" })
+    Credits.belongsTo(Cooperatives, { foreignKey: "id_cooperative" })
+    Credits.belongsTo(Banks, { foreignKey: "validated_by_bank" })
+    const list = await Credits.findAll({
+        order: [['id', 'DESC']],
+        where,
+        include: [
+            { model: Cooperatives, required: false, attributes: ['id', 'cooperative', 'sigle', 'num_enregistrement', 'phone', 'email', 'adresse', 'isformel', 'statut'] },
+            { model: Banks, required: false, attributes: ['id', 'bank', 'email', 'phone'] },
+            { model: Users, required: false, attributes: ['id', 'nom', 'postnom', 'prenom', 'phone', 'email', 'sexe'] },
+        ],
+    })
+    return list.map(c => c.toJSON() as any).filter(c => estVisiblePourBanque({ banques_cibles: c.banques_cibles, id_bank }))
+}
+
+const lireJSON = (v: any) => { if (v == null || typeof v === 'object') return v ?? null; try { return JSON.parse(v) } catch { return null } }
+
+/**
+ * Décision bancaire (valider / mettre en examen / rejeter) - partagée par
+ * PUT /credits/banque/credit/:id/decision et les anciennes routes
+ * /credit/validate et /credit/changestatus. Règles : helper.espacebanque.ts.
+ */
+async function deciderPourBanque(req: Request, res: Response) {
+    const id_credit = (req.params as any).id_credit
+    const { state, motif } = req.body as any
+    try {
+        const bank = await trouverBanqueUtilisateur((req as any).currentuser?.__id)
+        const b = bank ? (bank.toJSON() as any) : null
+        if (!b) return Responder(res, HttpStatusCode.Forbidden, "Aucune banque partenaire associée à votre compte.")
+        Credits.belongsTo(Users, { foreignKey: "id_user" })
+        const credit = await Credits.findOne({ where: { id: id_credit }, include: [{ model: Users, attributes: ['id', 'phone', 'email', 'nom', 'postnom'], required: false }] })
+        const c = credit ? (credit.toJSON() as any) : null
+        const decision = peutDeciderCredit({ banque: b, credit: c, etat: state, motif })
+        if (!decision.autorise || !credit) {
+            const code = decision.code === 404 ? HttpStatusCode.NotFound : decision.code === 409 ? HttpStatusCode.Conflict : decision.code === 406 ? HttpStatusCode.NotAcceptable : HttpStatusCode.Forbidden
+            return Responder(res, code, decision.motif_rejet)
+        }
+        const etat = parseInt(state, 10)
+        const maj: any = { status: etat, validated_by_bank: b.id }
+        if (etat === 1) {
+            const dateValidation = new Date()
+            maj.date_validation = dateValidation
+            maj.date_echeance = addMonths({ date: dateValidation, months: c.periode_remboursement })
+            maj.statut_remboursement = 'en_cours'
+        }
+        await credit.update(maj)
+        const u = c.__tbl_ecom_user
+        if (u?.phone) {
+            const libelle = returnStateCredit({ state: etat })
+            Services.onSendSMS({
+                is_flash: false,
+                to: u.phone,
+                content: `Bonjour ${u.nom || ''} ${u.postnom || ''}, votre demande de crédit de ${c.montant} ${c.currency} (${b.bank}) est maintenant : ${libelle}.${etat === 3 && motif ? ` Motif : ${String(motif).slice(0, 120)}.` : ''}`,
+            }).then(() => { }).catch(() => { })
+        }
+        return Responder(res, HttpStatusCode.Ok, { ...credit.toJSON(), decision: { etat, motif: motif || null, banque: b.bank } })
+    } catch (error) {
+        log(error)
+        return Responder(res, HttpStatusCode.InternalServerError, error)
+    }
+}
 
 export const __controllersCredits = {
     list: async (req: Request, res: Response) => {
@@ -501,146 +576,11 @@ export const __controllersCredits = {
             return Responder(res, HttpStatusCode.InternalServerError, error)
         }
     },
-    validate: async (req: Request, res: Response,) => {
-        const { id_credit } = req.params as any;
-        const { state } = req.body as any
-        if (!id_credit) return Responder(res, HttpStatusCode.NotAcceptable, "This request must have at least id_credit !")
-        const { currentuser } = req as any;
-        const { __id, roles, uuid } = currentuser;
-        try {
-            const bank = await Banks.findOne({
-                where: {
-                    id_responsable: __id
-                }
-            })
-            if (bank instanceof Banks) {
-                const { id, id_responsable } = bank
-                Credits.belongsTo(Users, { foreignKey: "id_user" })
-                Credits.findOne({
-                    include: [
-                        {
-                            model: Users,
-                            attributes: ['id', 'phone', 'email', 'nom', 'postnom'],
-                            required: false,
-                        }
-                    ],
-                    where: {
-                        id: id_credit
-                    }
-                })
-                    .then(credit => {
-                        if (credit instanceof Credits) {
-                            const { status, __tbl_ecom_user, montant, currency, motif, periode_remboursement } = credit.toJSON() as any
-                            // log(credit.toJSON())
-                            if (status === 1) {
-                                return Responder(res, HttpStatusCode.BadRequest, "The credit already validated !")
-                            } else {
-                                const maj: any = { status: state, validated_by_bank: id }
-                                // Initialise le suivi de remboursement à la validation :
-                                // c'est le seul moment où l'échéance peut être calculée
-                                // (periode_remboursement + date de validation réelle).
-                                if (parseInt(state) === 1) {
-                                    const dateValidation = new Date()
-                                    maj.date_validation = dateValidation
-                                    maj.date_echeance = addMonths({ date: dateValidation, months: periode_remboursement })
-                                    maj.statut_remboursement = 'en_cours'
-                                }
-                                credit.update(maj)
-                                    .then(__ => {
-                                        const { phone, nom, postnom, email } = __tbl_ecom_user as any
-                                        Services.onSendSMS({
-                                            is_flash: false,
-                                            to: phone,
-                                            content: `Bonjour ${nom} ${postnom}, votre démande de crédit de ${montant}${currency} pour motif de ${motif} son état en maintenant ${returnStateCredit({ state })}; les autres informations vous seront transmises dans un bref délais`
-                                        })
-                                            .then(_ => { })
-                                            .catch(err => { })
-                                        return Responder(res, HttpStatusCode.Ok, credit)
-                                    })
-                                    .catch(err => {
-                                        return Responder(res, HttpStatusCode.BadGateway, err)
-                                    })
-                            }
-                        } else {
-                            return Responder(res, HttpStatusCode.NotFound, credit)
-                        }
-                    })
-                    .catch(err => {
-                        return Responder(res, HttpStatusCode.InternalServerError, err)
-                    })
-            } else {
-                return Responder(res, HttpStatusCode.NotFound, "Informations about bank not found !")
-            }
-        } catch (error) {
-            return Responder(res, HttpStatusCode.InternalServerError, error)
-        }
-    },
-    changestatus: async (req: Request, res: Response,) => {
-        const { id_credit } = req.params as any;
-        const { state } = req.body as any
-        if (!id_credit) return Responder(res, HttpStatusCode.NotAcceptable, "This request must have at least id_credit !")
-        const { currentuser } = req as any;
-        const { __id, roles, uuid } = currentuser;
-        try {
-            const bank = await Banks.findOne({
-                where: {
-                    id_responsable: __id
-                }
-            })
-            if (bank instanceof Banks) {
-                const { id, id_responsable } = bank
-                Credits.belongsTo(Users, { foreignKey: "id_user" })
-                Credits.findOne({
-                    include: [
-                        {
-                            model: Users,
-                            attributes: ['id', 'phone', 'email', 'nom', 'postnom'],
-                            required: false,
-                        }
-                    ],
-                    where: {
-                        id: id_credit
-                    }
-                })
-                    .then(credit => {
-                        if (credit instanceof Credits) {
-                            const { status, __tbl_ecom_user, montant, currency, motif, periode_remboursement } = credit.toJSON() as any
-                            const maj: any = { status: state, validated_by_bank: id }
-                            if (parseInt(state) === 1 && status !== 1) {
-                                const dateValidation = new Date()
-                                maj.date_validation = dateValidation
-                                maj.date_echeance = addMonths({ date: dateValidation, months: periode_remboursement })
-                                maj.statut_remboursement = 'en_cours'
-                            }
-                            credit.update(maj)
-                                .then(__ => {
-                                    const { phone, nom, postnom, email } = __tbl_ecom_user as any
-                                    Services.onSendSMS({
-                                        is_flash: false,
-                                        to: phone,
-                                        content: `Bonjour ${nom} ${postnom}, votre démande de crédit de ${montant}${currency} pour motif de ${motif} a changé de statut, son statut est ${returnStateCredit({ state })}; les autres informations vous seront transmises dans un bref délais`
-                                    })
-                                        .then(_ => { })
-                                        .catch(err => { })
-                                    return Responder(res, HttpStatusCode.Ok, credit)
-                                })
-                                .catch(err => {
-                                    return Responder(res, HttpStatusCode.BadGateway, err)
-                                })
-                        } else {
-                            return Responder(res, HttpStatusCode.NotFound, credit)
-                        }
-                    })
-                    .catch(err => {
-                        return Responder(res, HttpStatusCode.InternalServerError, err)
-                    })
-            } else {
-                return Responder(res, HttpStatusCode.NotFound, "Informations about bank not found !")
-            }
-        } catch (error) {
-            return Responder(res, HttpStatusCode.InternalServerError, error)
-        }
-    },
+    // Anciennes routes bancaires : mêmes règles que la décision bancaire
+    // (banque active, dossier adressé à la banque, pas déjà tranché).
+    validate: deciderPourBanque,
+    changestatus: deciderPourBanque,
+    decisionBanque: deciderPourBanque,
 
     /**
      * Liste des demandes de crédit pour l'espace banque (toutes coopératives
@@ -652,39 +592,15 @@ export const __controllersCredits = {
      * ?status= optionnel (0 en attente, 1 validé, 2 en examen, 3 rejeté).
      */
     listPourBanque: async (req: Request, res: Response) => {
-        const { currentuser } = req as any
-        const { status } = req.query as any
         try {
-            const bank = await Banks.findOne({ where: { id_responsable: currentuser?.__id } })
-            if (!(bank instanceof Banks)) return Responder(res, HttpStatusCode.Forbidden, "Aucune banque associée à votre compte.")
-            const { id: id_bank } = bank.toJSON() as any
-
-            Credits.belongsTo(Users, { foreignKey: "id_user" })
-            Credits.belongsTo(Cooperatives, { foreignKey: "id_cooperative" })
-            Credits.belongsTo(Banks, { foreignKey: "validated_by_bank" })
-
-            const where: any = {}
-            if (status !== undefined) where.status = parseInt(status)
-
-            const list = await Credits.findAll({
-                order: [['id', 'DESC']],
-                where,
-                include: [
-                    { model: Cooperatives, required: false },
-                    { model: Banks, required: false, attributes: ['id', 'bank', 'email', 'phone'] },
-                    { model: Users, required: false, attributes: ['id', 'nom', 'postnom', 'phone', 'email', 'sexe'] }
-                ]
-            })
-
-            // Visibilité : une banque ne voit que les demandes qui lui sont
-            // adressées (toutes les banques, ou explicitement ciblée) - voir
-            // helper.creditrequest.ts estVisiblePourBanque(). Le super_admin
-            // garde la vue complète via /credits/list (jamais filtré ici).
-            const visibles = list
-                .map(c => c.toJSON() as any)
-                .filter(c => estVisiblePourBanque({ banques_cibles: c.banques_cibles, id_bank }))
-
-            return Responder(res, HttpStatusCode.Ok, { count: visibles.length, rows: visibles })
+            const b = await banqueActiveOuRefus(req, res)
+            if (!b) return
+            // Visibilité : banques_cibles (helper.creditrequest.ts) ; filtres
+            // et tri : ?status, id_cooperative, id_membre, type_credit,
+            // devise, q, tri (date|montant|statut|cooperative|membre|dscr), ordre.
+            const visibles = await creditsVisiblesBanque(b.id)
+            const rows = filtrerTrierCreditsBanque(visibles, req.query as any)
+            return Responder(res, HttpStatusCode.Ok, { count: rows.length, total_visibles: visibles.length, rows, options: optionsFiltresBanque(visibles) })
         } catch (error) {
             log(error)
             return Responder(res, HttpStatusCode.InternalServerError, error)
@@ -692,35 +608,52 @@ export const __controllersCredits = {
     },
 
     /**
-     * Dashboard/statistiques de l'espace banque : compteurs par statut et
-     * montants cumulés par devise (CDF/USD), pour les alertes (en attente)
-     * et le suivi global. Mêmes règles d'autorisation que listPourBanque().
+     * Tableau de bord de l'espace banque : compteurs et montants par statut
+     * et devise, taux d'acceptation, DSCR, remboursements, par coopérative.
      */
     dashboardBanque: async (req: Request, res: Response) => {
-        const { currentuser } = req as any
         try {
-            const bank = await Banks.findOne({ where: { id_responsable: currentuser?.__id } })
-            if (!(bank instanceof Banks)) return Responder(res, HttpStatusCode.Forbidden, "Aucune banque associée à votre compte.")
-            const { id: id_bank } = bank.toJSON() as any
+            const b = await banqueActiveOuRefus(req, res)
+            if (!b) return
+            const synthese = syntheseBanque(await creditsVisiblesBanque(b.id))
+            return Responder(res, HttpStatusCode.Ok, { ...synthese, par_statut: synthese.par_statut_compte, montants_par_statut: synthese.par_statut, banque: { id: b.id, bank: b.bank } })
+        } catch (error) {
+            log(error)
+            return Responder(res, HttpStatusCode.InternalServerError, error)
+        }
+    },
 
-            const tousRows = await Credits.findAll({ where: {}, attributes: ['id', 'status', 'montant', 'currency', 'banques_cibles'] })
-            const tous = tousRows
-                .map(c => c.toJSON() as any)
-                .filter(c => estVisiblePourBanque({ banques_cibles: c.banques_cibles, id_bank }))
-            const parStatut = { en_attente: 0, validees: 0, en_examen: 0, rejetees: 0 }
-            const montants: Record<string, number> = { CDF: 0, USD: 0 }
-
-            for (const { status, montant, currency } of tous) {
-                if (status === 0) parStatut.en_attente++
-                else if (status === 1) { parStatut.validees++; montants[currency === 'USD' ? 'USD' : 'CDF'] += parseFloat(montant) || 0 }
-                else if (status === 2) parStatut.en_examen++
-                else if (status === 3) parStatut.rejetees++
-            }
-
+    /**
+     * Détail complet d'un dossier pour la banque : demande, demandeur,
+     * coopérative, motifs et garanties, cash flow bancable / DSCR figés à la
+     * demande, et historique de crédit du même demandeur.
+     */
+    detailPourBanque: async (req: Request, res: Response) => {
+        const { id_credit } = req.params as any
+        try {
+            const b = await banqueActiveOuRefus(req, res)
+            if (!b) return
+            const [credit] = await creditsVisiblesBanque(b.id, { id: id_credit })
+            if (!credit) return Responder(res, HttpStatusCode.NotFound, "Dossier introuvable ou non adressé à votre banque.")
+            const whereHisto: any = credit.type_credit === 'cooperative' ? { id_cooperative: credit.id_cooperative, type_credit: 'cooperative' } : { id_user: credit.id_user }
+            const [histo, adhesions] = await Promise.all([
+                Credits.findAll({ where: whereHisto, order: [['id', 'DESC']] }),
+                credit.id_user ? Hasmembers.findAll({ where: { TblEcomUserId: credit.id_user }, attributes: ['TblEcomCooperativeId', 'carte', 'statut', 'date_adhesion', 'is_payed'] }) : Promise.resolve([]),
+            ])
+            const historique = histo.map(h => h.toJSON() as any).filter(h => h.id !== credit.id)
+            const cashflow = lireJSON(credit.cashflow_snapshot)
             return Responder(res, HttpStatusCode.Ok, {
-                total: tous.length,
-                par_statut: parStatut,
-                montants_valides: montants,
+                credit: { ...credit, cashflow_snapshot: undefined, motifs: lireJSON(credit.motifs), garanties: lireJSON(credit.garanties), banques_cibles: lireJSON(credit.banques_cibles) },
+                demandeur: credit.type_credit === 'cooperative'
+                    ? { ...credit.__tbl_ecom_cooperative, type: 'cooperative', nom: credit.__tbl_ecom_cooperative?.cooperative }
+                    : { ...credit.__tbl_ecom_user, type: 'membre', nom: nomMembreCredit(credit), adhesions: (adhesions as any[]).map(a => a.toJSON()) },
+                cashflow_bancable: cashflow,
+                dscr: credit.dscr_snapshot != null ? { valeur: Number(credit.dscr_snapshot), niveau: Number(credit.dscr_snapshot) >= 1.5 ? 'solide' : Number(credit.dscr_snapshot) >= 1.1 ? 'modere' : 'tendu' } : null,
+                historique: {
+                    credits: historique.map(h => ({ id: h.id, montant: h.montant, currency: h.currency, status: h.status, statut_remboursement: h.statut_remboursement, date: h.createdat || h.created_at, date_echeance: h.date_echeance, retard_max_jours: h.retard_max_jours })),
+                    anterieurs: mapCreditsAnterieurs(historique),
+                },
+                decision_possible: credit.status === 0 || credit.status === 2,
             })
         } catch (error) {
             log(error)

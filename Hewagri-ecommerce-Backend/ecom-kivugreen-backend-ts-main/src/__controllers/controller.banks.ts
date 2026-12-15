@@ -21,6 +21,19 @@ import { calculerCashFlowSaison } from "../__helpers/helper.cashflowsaison";
 import { Retributions } from "../__models/model.retributions";
 import { Configs } from "../__models/model.configs";
 import { calculerCashFlowBancableMembre, calculerDSCRBancable } from "../__helpers/helper.cashflowbancable";
+import { validerDemandeBanque, suiviDemandeBanque, accesEspaceBanque, decoderCodeCarte } from "../__helpers/helper.espacebanque";
+
+
+/**
+ * Banque rattachée à l'utilisateur connecté (id_responsable). Un même
+ * utilisateur peut apparaître sur plusieurs lignes (données historiques) :
+ * la banque ACTIVE est prioritaire, sinon la plus récente.
+ */
+export async function trouverBanqueUtilisateur(idUser: any): Promise<any | null> {
+    if (!idUser) return null
+    const lignes = await Banks.findAll({ where: { id_responsable: idUser }, order: [['id', 'DESC']] })
+    return lignes.find((b) => (b.toJSON() as any).statut === 'active') || lignes[0] || null
+}
 
 // Rôle attribué au responsable d'une banque partenaire à la création du
 // compte (voir startup.seed.ts seedRoles) - purement identificatoire pour
@@ -136,16 +149,40 @@ export const __controllerBanks = {
     demande: async (req: Request, res: Response) => {
         const { bank, email, phone, description } = req.body as any
         const { currentuser } = req as any
-        if (!bank || !email || !phone) return Responder(res, HttpStatusCode.NotAcceptable, "Ces champs sont requis : bank, email, phone.")
         try {
+            const existantes = (await Banks.findAll({ attributes: ['id', 'bank', 'email', 'phone', 'statut'] })).map((b) => b.toJSON() as any)
+            const decision = validerDemandeBanque({ bank, email, phone, description, existantes })
+            if (!decision.valide || !decision.donnees) return Responder(res, decision.motif_rejet?.includes('déjà') ? HttpStatusCode.Conflict : HttpStatusCode.NotAcceptable, decision.motif_rejet)
+            const d = decision.donnees
             const banque = await Banks.create({
-                bank, email, phone: fillphone({ phone }), description,
+                bank: d.bank, email: d.email, phone: fillphone({ phone: d.phone }), description: d.description || '',
+                id_responsable: null as any,
                 statut: 'en_attente',
                 demande_par: currentuser?.__id,
             })
-            return Responder(res, HttpStatusCode.Created, banque)
+            return Responder(res, HttpStatusCode.Created, suiviDemandeBanque(banque.toJSON()))
         } catch (error) {
-            return Responder(res, HttpStatusCode.Conflict, error)
+            log(error)
+            return Responder(res, HttpStatusCode.InternalServerError, error)
+        }
+    },
+
+    /**
+     * Suivi PUBLIC d'une demande de partenariat (whitelisted) : e-mail ET
+     * téléphone doivent correspondre - jamais de recherche par un seul champ.
+     */
+    suiviDemande: async (req: Request, res: Response) => {
+        const { email, phone } = req.query as any
+        if (!email || !phone) return Responder(res, HttpStatusCode.NotAcceptable, "L'e-mail et le téléphone utilisés pour la demande sont requis.")
+        try {
+            const banque = await Banks.findOne({
+                where: { email: String(email).trim().toLowerCase(), phone: fillphone({ phone: String(phone) }) },
+                order: [['id', 'DESC']],
+            })
+            if (!(banque instanceof Banks)) return Responder(res, HttpStatusCode.NotFound, "Aucune demande ne correspond à cet e-mail et ce téléphone.")
+            return Responder(res, HttpStatusCode.Ok, suiviDemandeBanque(banque.toJSON()))
+        } catch (error) {
+            return Responder(res, HttpStatusCode.InternalServerError, error)
         }
     },
 
@@ -230,13 +267,15 @@ export const __controllerBanks = {
         }
     },
 
-    /** Profil de la banque de l'appelant (espace banque e-commerce). */
+    /** Profil de la banque de l'appelant (espace banque e-commerce), avec l'état d'accès. */
     moncompte: async (req: Request, res: Response) => {
         const { currentuser } = req as any
         try {
-            const banque = await Banks.findOne({ where: { id_responsable: currentuser?.__id } })
+            const banque = await trouverBanqueUtilisateur(currentuser?.__id)
             if (!(banque instanceof Banks)) return Responder(res, HttpStatusCode.NotFound, "Aucune banque associée à votre compte.")
-            return Responder(res, HttpStatusCode.Ok, banque)
+            const b = banque.toJSON() as any
+            const acces = accesEspaceBanque(b)
+            return Responder(res, HttpStatusCode.Ok, { ...b, acces_actif: acces.autorise, message_acces: acces.motif_rejet || null, reference: `BNK-${String(b.id).padStart(5, '0')}` })
         } catch (error) {
             return Responder(res, HttpStatusCode.InternalServerError, error)
         }
@@ -265,16 +304,23 @@ export const __controllerBanks = {
         const code = (req.params.code || req.query.code) as string
         if (!code) return Responder(res, HttpStatusCode.NotAcceptable, "Le code de la carte est requis.")
         try {
-            const bank = await Banks.findOne({ where: { id_responsable: currentuser?.__id } })
-            if (!(bank instanceof Banks)) return Responder(res, HttpStatusCode.Forbidden, "Aucune banque associée à votre compte.")
+            const bank = await trouverBanqueUtilisateur(currentuser?.__id)
+            const acces = accesEspaceBanque(bank ? (bank.toJSON() as any) : null)
+            if (!acces.autorise) return Responder(res, HttpStatusCode.Forbidden, acces.motif_rejet)
 
-            const coop = await Cooperatives.findOne({ where: { num_enregistrement: code } })
+            const decode = decoderCodeCarte(code)
+            const coop = decode.type === 'cooperative_id'
+                ? await Cooperatives.findOne({ where: { id: decode.id_cooperative } })
+                : decode.type === 'brut' ? await Cooperatives.findOne({ where: { num_enregistrement: decode.code } }) : null
             if (coop instanceof Cooperatives) {
                 (req.params as any).idcooperative = String((coop.toJSON() as any).id)
                 return __controllerCooperatives.dashboard(req, res)
             }
+            if (decode.type === 'cooperative_id') return Responder(res, HttpStatusCode.NotFound, "Coopérative introuvable pour ce QR code.")
 
-            const adhesion = await Hasmembers.findOne({ where: { carte: code } })
+            const adhesion = decode.type === 'membre_id'
+                ? await Hasmembers.findOne({ where: { TblEcomUserId: decode.id_membre, ...(decode.id_cooperative ? { TblEcomCooperativeId: decode.id_cooperative } : {}) } })
+                : await Hasmembers.findOne({ where: { carte: decode.code } })
             if (!adhesion) return Responder(res, HttpStatusCode.NotFound, "Aucune carte coopérative ou agriculteur ne correspond à ce code.")
             const { TblEcomUserId: id_membre } = adhesion.toJSON() as any
 
@@ -355,6 +401,7 @@ export const __controllerBanks = {
 
             return Responder(res, HttpStatusCode.Ok, {
                 type: 'agriculteur',
+                format_code: decode.type,
                 cashflow_bancable,
                 dscr_bancable,
                 total_retributions_recues_cdf,

@@ -23,6 +23,8 @@ __routesCredits.get("/bystatus/:status", cooperativeIsolation.listFilter, __cont
 // listFilter (coop-scopé, incompatible avec une banque).
 __routesCredits.get("/banque/list", __controllersCredits.listPourBanque)
 __routesCredits.get("/banque/dashboard", __controllersCredits.dashboardBanque)
+__routesCredits.get("/banque/credit/:id_credit", __controllersCredits.detailPourBanque)
+__routesCredits.put("/banque/credit/:id_credit/decision", __controllersCredits.decisionBanque)
 // SECURITY : réservé au membre concerné ou à un responsable de SA
 // coopérative (financialMemberAccess) - pas à n'importe quel utilisateur
 // authentifié d'une AUTRE coopérative.

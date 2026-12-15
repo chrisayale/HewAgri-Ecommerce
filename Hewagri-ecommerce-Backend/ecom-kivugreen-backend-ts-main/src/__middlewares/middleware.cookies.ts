@@ -58,6 +58,7 @@ export const exludedRoutes: string[] = [
     // Demandes publiques de partenariat (banque/autre) - à valider par le
     // super_admin, voir controller.banks.ts/controller.partenaires.ts.
     "/banks/bank/demande",
+    "/banks/bank/demande/suivi",
     "/partenaires/partenaire/demande",
     "/transporteurs/transporteur/demande",
     // Connexion rapide par scan de carte membre + code PIN - voir
@@ -93,6 +94,7 @@ export const exludedRoutes: string[] = [
     "/api/credits/dossier/verifier",
     "/api/cooperatives/cooperative/verifierpin",
     "/api/banks/bank/demande",
+    "/api/banks/bank/demande/suivi",
     "/api/partenaires/partenaire/demande",
     "/api/transporteurs/transporteur/demande",
     "/api/users/user/loginparcarte",
