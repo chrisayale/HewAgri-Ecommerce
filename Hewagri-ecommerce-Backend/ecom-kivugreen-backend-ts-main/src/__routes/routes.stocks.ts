@@ -14,6 +14,7 @@ __routesStocks.get('/stock/:idcooperative', cooperativeIsolation.ownCooperativeP
 __routesStocks.get('/stock/byid/:idstock', cooperativeIsolation.resource('Stocks'), __controllerStocks.getonebyid)
 // Regroupement par produit (FIFO/FEFO) - écran de gestion des stocks POS.
 __routesStocks.get('/stock/parproduit/:idcooperative', cooperativeIsolation.ownCooperativeParam('idcooperative'), __controllerStocks.parProduit)
+__routesStocks.get('/stock/ecoulement/:idcooperative', cooperativeIsolation.ownCooperativeParam('idcooperative'), __controllerStocks.ecoulement)
 // id_cooperative dans le body de ces routes est désormais forcé depuis
 // le token (cooperativeIsolation.enforceCooperativeId), pas accepté tel quel
 // depuis le body - voir controller.stocks.ts (in / editpriceonmarketplaec /

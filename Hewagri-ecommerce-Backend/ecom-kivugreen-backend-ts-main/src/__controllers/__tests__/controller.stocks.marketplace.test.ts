@@ -192,5 +192,27 @@ describe('controller.stocks - mise en ligne marketplace', () => {
       expect(body.rows[0].lots.length).toBe(2);
       expect(body.rows[0].id_hasproduct).toBe(99);
     });
+
+    it('reconstitue les lots sans qte_restante à partir du stock agrégé et liste les ruptures', async () => {
+      Historiquesmembersstocks.belongsTo = jest.fn();
+      (Hasproducts.findAll as jest.Mock).mockResolvedValue([
+        row({ id: 10, TblEcomProduitId: 7, qte: 30, qte_critique: 40, cout_approvisionnement: 100 }),
+        row({ id: 11, TblEcomProduitId: 8, qte: 0, __tbl_ecom_produit: { produit: 'Haricot' }, __tbl_ecom_unitesmesure: { unity: 'kg', equival_kgs: 1 } }),
+      ]);
+      const lot = (id: number, date: string) => row({
+        id, TblEcomProduitId: 7, qte: 20, qte_restante: null, date_production: date,
+        __tbl_ecom_produit: { produit: 'Maïs', methode_gestion_stock: 'FIFO' }, __tbl_ecom_unitesmesure: { unity: 'kg', equival_kgs: 1 },
+      });
+      (Historiquesmembersstocks.findAll as jest.Mock).mockResolvedValue([lot(1, '01-01-2026'), lot(2, '01-03-2026')]);
+      const res = mockRes();
+
+      await __controllerStocks.parProduit({ params: { idcooperative: '5' } } as unknown as Request, res);
+
+      const rows = (res.json as jest.Mock).mock.calls[0][0].data.rows;
+      const mais = rows.find((r: any) => r.id_produit === 7);
+      expect(mais).toMatchObject({ qte_totale_disponible: 30, lots_reconstitues: true, statut: 'critique', valeur_stock: 3000, ecart_stock_agrege: 0 });
+      expect(mais.lots.map((l: any) => [l.id, l.qte])).toEqual([[1, 10], [2, 20]]);
+      expect(rows.find((r: any) => r.id_produit === 8)).toMatchObject({ produit: 'Haricot', statut: 'rupture', lots: [] });
+    });
   });
 });

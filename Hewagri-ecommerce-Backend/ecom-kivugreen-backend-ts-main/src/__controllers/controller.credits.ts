@@ -94,6 +94,7 @@ export const __controllersCredits = {
                     },
                     {
                         model: Users,
+                        attributes: { exclude: ['password', 'pin_hash'] },
                         required: false
                     }
                 ]
@@ -135,6 +136,7 @@ export const __controllersCredits = {
                     },
                     {
                         model: Users,
+                        attributes: { exclude: ['password', 'pin_hash'] },
                         required: false
                     }
                 ]
@@ -179,6 +181,7 @@ export const __controllersCredits = {
                     },
                     {
                         model: Users,
+                        attributes: { exclude: ['password', 'pin_hash'] },
                         required: true,
                         include: [
                             {
@@ -230,6 +233,7 @@ export const __controllersCredits = {
                     },
                     {
                         model: Users,
+                        attributes: { exclude: ['password', 'pin_hash'] },
                         required: false
                     }
                 ]
@@ -272,6 +276,7 @@ export const __controllersCredits = {
                     },
                     {
                         model: Users,
+                        attributes: { exclude: ['password', 'pin_hash'] },
                         required: false
                     }
                 ]
@@ -314,6 +319,7 @@ export const __controllersCredits = {
                     },
                     {
                         model: Users,
+                        attributes: { exclude: ['password', 'pin_hash'] },
                         required: false
                     }
                 ]

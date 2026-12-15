@@ -96,27 +96,28 @@ export const __controllerCommandes = {
                 order: [
                     ['id', 'DESC']
                 ],
-                attributes: ['id', 'id_produit', 'type_livraison', 'id_unity', 'createdby', 'id_cooperative', 'transaction', 'qte', 'prix_total', 'currency', 'payament_phone', 'createdAt', 'state', 'state'],
+                attributes: ['id', 'id_produit', 'type_livraison', 'id_unity', 'createdby', 'id_cooperative', 'transaction', 'qte', 'prix_total', 'prix_unit', 'currency', 'payament_phone', 'shipped_to', 'description', 'createdAt', 'state',
+                    'montant_commission_cooperative', 'montant_commission_kivugreen', 'montant_net_producteur', 'montant_net_cooperative', 'frais_transfert_total'],
                 include: [
                     {
                         model: Produits,
-                        required: true,
-                        attributes: ['tva', 'produit', 'image']
+                        required: false,
+                        attributes: ['id', 'tva', 'produit', 'image']
                     },
                     {
                         model: Typelivraisons,
-                        required: true,
-                        attributes: ['type']
+                        required: false,
+                        attributes: ['id', 'type']
                     },
                     {
                         model: Unites,
-                        required: true,
-                        attributes: ['unity']
+                        required: false,
+                        attributes: ['id', 'unity']
                     },
                     {
                         model: Users,
-                        required: true,
-                        attributes: ['nom', 'postnom', 'phone']
+                        required: false,
+                        attributes: ['id', 'nom', 'postnom', 'phone']
                     }
                 ],
                 where: {

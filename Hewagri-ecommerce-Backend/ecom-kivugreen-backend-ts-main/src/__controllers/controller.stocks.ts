@@ -20,7 +20,8 @@ import { Services } from '../__services/serives.all';
 import { cooperativeIsolation } from '../__middlewares/middleware.cooperativeIsolation';
 import { calculerDeductionsApprovisionnement } from '../__helpers/helper.deductionsapprovisionnement';
 import { calculerPrixProposeAutomatique, calculerVentilationPrixVente, validerMiseEnLigne } from '../__helpers/helper.marketplacepricing';
-import { regrouperLotsParProduit } from '../__helpers/helper.stockparproduit';
+import { regrouperLotsParProduit, reconstituerQteRestante, indicateursProduitStock } from '../__helpers/helper.stockparproduit';
+import { analyserEcoulement } from '../__helpers/helper.ecoulementstock';
 import { Op } from 'sequelize';
 
 export const __controllerStocks = {
@@ -892,20 +893,37 @@ export const __controllerStocks = {
             Historiquesmembersstocks.belongsTo(Stocks)
             Historiquesmembersstocks.belongsTo(Produits)
             Historiquesmembersstocks.belongsTo(Unites)
+            Historiquesmembersstocks.belongsTo(Users)
+            Historiquesmembersstocks.belongsTo(Categories)
+            Hasproducts.belongsTo(Produits)
+            Hasproducts.belongsTo(Unites)
+            Hasproducts.belongsTo(Categories)
 
             const [lignes, hasproducts] = await Promise.all([
+                // qte_restante NULL = ligne antérieure au suivi par lot
+                // (reconstituée plus bas à partir du stock agrégé).
                 Historiquesmembersstocks.findAll({
-                    where: { TblEcomCooperativeId: idcooperative, qte_restante: { [Op.gt]: 0 } },
+                    where: { TblEcomCooperativeId: idcooperative, [Op.or]: [{ qte_restante: { [Op.gt]: 0 } }, { qte_restante: null }] } as any,
                     include: [
-                        { model: Stocks, required: false, attributes: ['id', 'date_expiration', 'campagne', 'annee'] },
-                        { model: Produits, required: true, attributes: ['id', 'produit', 'methode_gestion_stock'] },
+                        { model: Stocks, required: false, attributes: ['id', 'date_expiration', 'campagne', 'annee', 'transaction'] },
+                        { model: Produits, required: true, attributes: ['id', 'produit', 'methode_gestion_stock', 'image'] },
                         { model: Unites, required: false, attributes: ['id', 'unity', 'equival_kgs'] },
+                        { model: Users, required: false, attributes: ['id', 'nom', 'postnom', 'prenom'] },
+                        { model: Categories, required: false, attributes: ['id', 'category'] },
                     ],
                     order: [['id', 'DESC']],
                 }),
                 // Pour exposer id_hasproduct/qte_en_ligne/est_en_ligne au POS
-                // (nécessaire pour "Mettre en ligne" - voir mettreEnLigne()).
-                Hasproducts.findAll({ where: { TblEcomCooperativeId: idcooperative } }),
+                // (nécessaire pour "Mettre en ligne" - voir mettreEnLigne()),
+                // le seuil critique, le coût de référence et les produits en rupture.
+                Hasproducts.findAll({
+                    where: { TblEcomCooperativeId: idcooperative },
+                    include: [
+                        { model: Produits, required: false, attributes: ['id', 'produit', 'methode_gestion_stock', 'image'] },
+                        { model: Unites, required: false, attributes: ['id', 'unity', 'equival_kgs'] },
+                        { model: Categories, required: false, attributes: ['id', 'category'] },
+                    ],
+                }),
             ])
             const hasproductParProduit = new Map<number, any>()
             for (const h of hasproducts) {
@@ -913,35 +931,66 @@ export const __controllerStocks = {
                 hasproductParProduit.set(hj.TblEcomProduitId, hj)
             }
 
-            const parProduitMap = new Map<number, { produit: string, methode: 'FIFO' | 'FEFO', unity: string, equival_kgs: number, lots: any[] }>()
+            const parProduitMap = new Map<number, { produit: string, image: any, categorie: any, methode: 'FIFO' | 'FEFO', unity: string, equival_kgs: number, lignes: any[] }>()
             for (const ligne of lignes) {
                 const l = ligne.toJSON() as any
                 const idProduit = l.TblEcomProduitId
                 if (!parProduitMap.has(idProduit)) {
                     parProduitMap.set(idProduit, {
                         produit: l.__tbl_ecom_produit?.produit,
+                        image: l.__tbl_ecom_produit?.image ?? null,
+                        categorie: l.__tbl_ecom_category?.category ?? null,
                         methode: l.__tbl_ecom_produit?.methode_gestion_stock === 'FEFO' ? 'FEFO' : 'FIFO',
                         unity: l.__tbl_ecom_unitesmesure?.unity,
                         equival_kgs: l.__tbl_ecom_unitesmesure?.equival_kgs,
-                        lots: [],
+                        lignes: [],
                     })
                 }
-                parProduitMap.get(idProduit)!.lots.push({
-                    id: l.id,
-                    qte: l.qte_restante,
-                    date_entree: l.date_production,
-                    date_expiration: l.__tbl_ecom_stock?.date_expiration,
-                    campagne: l.__tbl_ecom_stock?.campagne,
-                    annee: l.__tbl_ecom_stock?.annee,
-                })
+                parProduitMap.get(idProduit)!.lignes.push(l)
             }
 
-            const resultat = Array.from(parProduitMap.entries()).map(([id_produit, info]) => {
+            const versLot = (l: any, qte: number, reconstitue: boolean) => ({
+                id: l.id,
+                qte,
+                qte_entree: Number(l.qte) || 0,
+                date_entree: l.date_production || l.createdAt,
+                date_enregistrement: l.createdAt,
+                date_expiration: l.__tbl_ecom_stock?.date_expiration,
+                campagne: l.__tbl_ecom_stock?.campagne,
+                annee: l.__tbl_ecom_stock?.annee,
+                transaction: l.__tbl_ecom_stock?.transaction ?? null,
+                prix_unitaire: l.prix_unitaire ?? null,
+                currency: l.currency ?? null,
+                producteur: l.__tbl_ecom_user ? { id: l.__tbl_ecom_user.id, nom: [l.__tbl_ecom_user.nom, l.__tbl_ecom_user.postnom, l.__tbl_ecom_user.prenom].filter(Boolean).join(' ') } : (l.TblEcomUserId ? { id: l.TblEcomUserId, nom: null } : null),
+                reconstitue,
+            })
+
+            const resultat: any[] = Array.from(parProduitMap.entries()).map(([id_produit, info]) => {
                 const hp = hasproductParProduit.get(id_produit)
+                const suivis = info.lignes.filter(l => l.qte_restante !== null && l.qte_restante !== undefined)
+                const anciens = info.lignes.filter(l => l.qte_restante === null || l.qte_restante === undefined)
+                const restantSuivi = suivis.reduce((s, l) => s + (Number(l.qte_restante) || 0), 0)
+                const repartition = anciens.length
+                    ? reconstituerQteRestante(anciens.map(l => ({ id: l.id, qte: Number(l.qte) || 0, date_entree: l.date_production || l.createdAt })), hp ? Math.max(0, (Number(hp.qte) || 0) - restantSuivi) : null)
+                    : {}
+                const lots = [
+                    ...suivis.map(l => versLot(l, Number(l.qte_restante) || 0, false)),
+                    ...anciens.map(l => versLot(l, repartition[l.id] || 0, true)),
+                ]
+                const regroupe = regrouperLotsParProduit({ id_produit, lots, methode: info.methode, equival_kgs: info.equival_kgs })
+                const cout = hp ? Number(hp.cout_approvisionnement ?? hp.prix_unitaire) || null : null
                 return {
                     produit: info.produit,
+                    image: info.image,
+                    categorie: info.categorie,
                     unity: info.unity,
-                    ...regrouperLotsParProduit({ id_produit, lots: info.lots, methode: info.methode, equival_kgs: info.equival_kgs }),
+                    ...regroupe,
+                    nb_producteurs: new Set(regroupe.lots.map((l: any) => l.producteur?.id).filter(Boolean)).size,
+                    lots_reconstitues: anciens.length > 0,
+                    stock_agrege: hp ? Number(hp.qte) || 0 : null,
+                    cout_unitaire: cout,
+                    currency_cout: hp?.currency ?? null,
+                    ...indicateursProduitStock({ lots: regroupe.lots, qte_disponible: regroupe.qte_totale_disponible, qte_critique: hp?.qte_critique, cout_unitaire: cout, stock_agrege: hp ? Number(hp.qte) || 0 : null }),
                     id_hasproduct: hp?.id ?? null,
                     est_en_ligne: !!hp?.est_en_ligne,
                     qte_en_ligne: hp?.qte_en_ligne ?? 0,
@@ -950,7 +999,93 @@ export const __controllerStocks = {
                 }
             })
 
+            // Produits connus du stock agrégé mais sans aucun lot disponible :
+            // ruptures (à réapprovisionner) ou stock sans lot traçable.
+            for (const [id_produit, hp] of hasproductParProduit.entries()) {
+                if (parProduitMap.has(id_produit)) continue
+                const qte = Number(hp.qte) || 0
+                const cout = Number(hp.cout_approvisionnement ?? hp.prix_unitaire) || null
+                resultat.push({
+                    produit: hp.__tbl_ecom_produit?.produit || `Produit #${id_produit}`,
+                    image: hp.__tbl_ecom_produit?.image ?? null,
+                    categorie: hp.__tbl_ecom_category?.category ?? null,
+                    unity: hp.__tbl_ecom_unitesmesure?.unity,
+                    id_produit,
+                    qte_totale_disponible: Math.max(0, qte),
+                    qte_totale_disponible_kg: parseFloat((Math.max(0, qte) * (Number(hp.__tbl_ecom_unitesmesure?.equival_kgs) || 0)).toFixed(3)),
+                    methode: hp.__tbl_ecom_produit?.methode_gestion_stock === 'FEFO' ? 'FEFO' : 'FIFO',
+                    lot_prioritaire: null,
+                    lots: [],
+                    nb_producteurs: 0,
+                    lots_reconstitues: false,
+                    sans_lot: qte > 0,
+                    stock_agrege: qte,
+                    cout_unitaire: cout,
+                    currency_cout: hp.currency ?? null,
+                    ...indicateursProduitStock({ lots: [], qte_disponible: Math.max(0, qte), qte_critique: hp.qte_critique, cout_unitaire: cout, stock_agrege: qte }),
+                    id_hasproduct: hp.id ?? null,
+                    est_en_ligne: !!hp.est_en_ligne,
+                    qte_en_ligne: hp.qte_en_ligne ?? 0,
+                    prix_en_ligne: hp.prix_plus_commission ?? null,
+                    currency_en_ligne: hp.currency ?? null,
+                })
+            }
+
             return Responder(res, HttpStatusCode.Ok, { count: resultat.length, rows: resultat })
+        } catch (error) {
+            log(error)
+            return Responder(res, HttpStatusCode.InternalServerError, error)
+        }
+    },
+
+    /**
+     * Écoulement du stock par produit (écran POS "Stock écoulé") : ruptures,
+     * produits sous le seuil, couverture en jours, vitesse de vente et
+     * quantité à réapprovisionner - voir helper.ecoulementstock.ts.
+     * Ventes = commandes payées (state 2, 3, 4 ; 0 = non payée, 1 = annulée).
+     */
+    ecoulement: async (req: Request, res: Response) => {
+        const { idcooperative } = req.params as any
+        if (!idcooperative) return Responder(res, HttpStatusCode.NotAcceptable, "Ce paramètre est requis : idcooperative.")
+        try {
+            Hasproducts.belongsTo(Produits)
+            Hasproducts.belongsTo(Unites)
+            Hasproducts.belongsTo(Categories)
+            const [hasproducts, historiques, commandes] = await Promise.all([
+                Hasproducts.findAll({
+                    where: { TblEcomCooperativeId: idcooperative },
+                    include: [
+                        { model: Produits, required: false, attributes: ['id', 'produit', 'image'] },
+                        { model: Unites, required: false, attributes: ['id', 'unity'] },
+                        { model: Categories, required: false, attributes: ['id', 'category'] },
+                    ],
+                }),
+                Historiquesmembersstocks.findAll({
+                    where: { TblEcomCooperativeId: idcooperative },
+                    attributes: ['TblEcomProduitId', 'TblEcomUserId', 'qte', 'date_production', 'createdAt'],
+                    raw: true,
+                }),
+                Commandes.findAll({
+                    where: { id_cooperative: idcooperative, state: { [Op.in]: [2, 3, 4] } },
+                    attributes: ['id_produit', 'qte', 'prix_total', 'currency', 'createdAt'],
+                    raw: true,
+                }),
+            ])
+            const produits = hasproducts.map((h) => {
+                const hp = h.toJSON() as any
+                return {
+                    id_produit: hp.TblEcomProduitId, id_hasproduct: hp.id,
+                    produit: hp.__tbl_ecom_produit?.produit || `Produit #${hp.TblEcomProduitId}`,
+                    image: hp.__tbl_ecom_produit?.image ?? null, categorie: hp.__tbl_ecom_category?.category ?? null,
+                    unity: hp.__tbl_ecom_unitesmesure?.unity || 'kg',
+                    qte: Number(hp.qte) || 0, qte_critique: Number(hp.qte_critique) || 0,
+                    cout_unitaire: Number(hp.cout_approvisionnement ?? hp.prix_unitaire) || null, currency_cout: hp.currency ?? null,
+                    dernier_mouvement: hp.updatedAt,
+                }
+            })
+            const entrees = (historiques as any[]).map((h) => ({ id_produit: h.TblEcomProduitId, qte: Number(h.qte) || 0, date: h.date_production || h.createdAt, id_membre: h.TblEcomUserId }))
+            const ventes = (commandes as any[]).map((c) => ({ id_produit: c.id_produit, qte: Number(c.qte) || 0, prix_total: c.prix_total, currency: c.currency, date: c.createdAt }))
+            return Responder(res, HttpStatusCode.Ok, analyserEcoulement({ produits, entrees, ventes }))
         } catch (error) {
             log(error)
             return Responder(res, HttpStatusCode.InternalServerError, error)

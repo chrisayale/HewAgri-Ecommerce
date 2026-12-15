@@ -8,6 +8,12 @@ import { HttpStatusCode } from "../__enums/enum.httpsstatuscode";
 import { Responder } from "../__helpers/helper.responseserver";
 import { Services } from "../__services/serives.all";
 import { log } from "console";
+import { Op } from "sequelize";
+import { Produits } from "../__models/model.produits";
+import { Typelivraisons } from "../__models/model.typelivraison";
+import { Unites } from "../__models/model.unitemesures";
+import { Users } from "../__models/model.users";
+import { assemblerCommandesATraiter } from "../__helpers/helper.commandesatraiter";
 import {
     peutAccepterOuRefuser,
     peutProposerPreparation,
@@ -34,11 +40,6 @@ function resoudreIdCooperativeAppelant(req: Request): number | undefined {
     return currentuser?.id_cooperative;
 }
 
-async function chargerAvecLignes(preparation: InstanceType<typeof PreparationsCommande>) {
-    const { transaction, id_cooperative } = preparation.toJSON() as any
-    const lignes = await Commandes.findAll({ where: { transaction, id_cooperative } })
-    return { ...preparation.toJSON() as any, lignes: lignes.map(l => l.toJSON()) }
-}
 
 export const __controllerPreparationsCommande = {
     /** Liste POS (coopérative ACTIVE de l'appelant) - "notification" nouvelle commande = etape 'nouvelle'. */
@@ -48,15 +49,36 @@ export const __controllerPreparationsCommande = {
             const id_cooperative = resoudreIdCooperativeAppelant(req)
             if (!id_cooperative) return Responder(res, HttpStatusCode.Forbidden, "Aucune coopérative associée à votre compte.")
 
-            const rows = await PreparationsCommande.findAll({
+            const preparations = (await PreparationsCommande.findAll({
                 where: { id_cooperative, ...(etape ? { etape } : {}) },
                 order: [['id', 'DESC']],
-            })
-            const avecLignesEtRisque = await Promise.all(rows.map(async (r) => {
-                const data = await chargerAvecLignes(r)
-                return { ...data, risque_penalite: calculerRisquePenalite({ date_fin_preparation_proposee: data.date_fin_preparation_proposee, etape: data.etape }) }
-            }))
-            return Responder(res, HttpStatusCode.Ok, { count: avecLignesEtRisque.length, rows: avecLignesEtRisque })
+            })).map((p: any) => p.toJSON())
+            const transactions = preparations.map((p: any) => p.transaction)
+            Commandes.belongsTo(Produits, { foreignKey: "id_produit" })
+            Commandes.belongsTo(Typelivraisons, { foreignKey: "type_livraison" })
+            Commandes.belongsTo(Unites, { foreignKey: "id_unity" })
+            Commandes.belongsTo(Users, { foreignKey: "createdby" })
+            // Lignes réelles : celles des expéditions + toute commande payée ou en
+            // livraison de la coopérative (même sans expédition créée).
+            const lignes = (await Commandes.findAll({
+                where: {
+                    id_cooperative,
+                    ...(etape
+                        ? { transaction: { [Op.in]: transactions.length ? transactions : [''] } }
+                        : { [Op.or]: [{ state: { [Op.in]: [2, 3] } }, ...(transactions.length ? [{ transaction: { [Op.in]: transactions } }] : [])] }),
+                },
+                attributes: ['id', 'id_produit', 'type_livraison', 'id_unity', 'createdby', 'id_cooperative', 'transaction', 'qte', 'prix_total', 'prix_unit', 'currency', 'payament_phone', 'shipped_to', 'createdAt', 'state',
+                    'montant_commission_cooperative', 'montant_commission_kivugreen', 'montant_net_producteur', 'montant_net_cooperative', 'frais_transfert_total'],
+                include: [
+                    { model: Produits, required: false, attributes: ['id', 'tva', 'produit', 'image'] },
+                    { model: Typelivraisons, required: false, attributes: ['id', 'type'] },
+                    { model: Unites, required: false, attributes: ['id', 'unity'] },
+                    { model: Users, required: false, attributes: ['id', 'nom', 'postnom', 'phone'] },
+                ],
+                order: [['id', 'ASC']],
+            }) as any[]).map((l: any) => (typeof l?.toJSON === 'function' ? l.toJSON() : l))
+            const { rows, synthese } = assemblerCommandesATraiter({ preparations, lignes })
+            return Responder(res, HttpStatusCode.Ok, { count: rows.length, rows, synthese })
         } catch (error) {
             log(error)
             return Responder(res, HttpStatusCode.InternalServerError, error)

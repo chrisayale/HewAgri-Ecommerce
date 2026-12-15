@@ -11,7 +11,7 @@ __routesCommandes.get("/list/bystateandlivreur/:status", __controllerCommandes.l
 __routesCommandes.get("/list/byowner", __controllerCommandes.listbyowner)
 __routesCommandes.get("/list/transactions/byowner", __controllerCommandes.listtransaction)
 __routesCommandes.get("/list/bytransaction/:idtransaction", __controllerCommandes.listcommandebytransaction)
-__routesCommandes.get("/list/bycooperative/:idcooperative", __controllerCommandes.listcommandebycooperative)
+__routesCommandes.get("/list/bycooperative/:idcooperative", cooperativeIsolation.ownCooperativeParam('idcooperative'), __controllerCommandes.listcommandebycooperative)
 // Isolée par coopérative : la réponse inclut les montants financiers (commissions, net producteur).
 __routesCommandes.get("/list/bycooperativeandstate/:idcooperative/:state", cooperativeIsolation.ownCooperativeParam('idcooperative'), __controllerCommandes.listcommandebycooperativeandstate)
 __routesCommandes.get("/ventes/bymember/:id_membre", cooperativeIsolation.financialMemberAccess('id_membre'), __controllerCommandes.ventesbymember)

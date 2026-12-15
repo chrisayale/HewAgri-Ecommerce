@@ -72,6 +72,7 @@ import { PaiementsAdhesion } from '../../__models/model.paiementsadhesion';
 import { Retributions } from '../../__models/model.retributions';
 import { ControleQualites } from '../../__models/model.controlequalite';
 import { Hasmembers } from '../../__models/model.hasmembers';
+import { Users } from '../../__models/model.users';
 import { Historiquesmembersstocks } from '../../__models/model.histories';
 import { Services } from '../../__services/serives.all';
 import { checkFileType } from '../../__helpers/helper.all';
@@ -876,8 +877,19 @@ describe('controller.cooperatives.payerAdhesion (responsable de gestion, require
 });
 
 describe('controller.cooperatives.getonebyid (taux_digitalisation_membres)', () => {
+  // Les membres viennent de Hasmembers + Users (pas de l'include, résolu sur
+  // l'association « responsable »).
+  const membres = (rows: any[]) => {
+    (Hasmembers.findAll as jest.Mock).mockReset().mockResolvedValue(rows.map((r) => ({ toJSON: () => ({ TblEcomUserId: r.id }) })));
+    (Users as any).findAll.mockReset().mockResolvedValue(rows.map((r) => ({ toJSON: () => r })));
+  };
+  afterEach(() => {
+    (Hasmembers.findAll as jest.Mock).mockReset().mockResolvedValue([]);
+    (Users as any).findAll.mockReset().mockResolvedValue([]);
+  });
   it('null si nombre_membres_declares non renseigné', async () => {
-    (Cooperatives as any).findOne.mockResolvedValue(fakeCoop({ nombre_membres_declares: null, __tbl_ecom_users: [{ id: 1 }, { id: 2 }] }));
+    membres([{ id: 1 }, { id: 2 }]);
+    (Cooperatives as any).findOne.mockResolvedValue(fakeCoop({ nombre_membres_declares: null }));
     const req = { params: { idcooperative: '1' } } as unknown as Request;
     const res = mockRes();
 
@@ -897,10 +909,8 @@ describe('controller.cooperatives.getonebyid (taux_digitalisation_membres)', () 
   });
 
   it('expose statistiques_telephone (membres avec/sans téléphone personnel)', async () => {
-    (Cooperatives as any).findOne.mockResolvedValue(fakeCoop({
-      nombre_membres_declares: 2,
-      __tbl_ecom_users: [{ id: 1, a_telephone: true }, { id: 2, a_telephone: false }],
-    }));
+    membres([{ id: 1, a_telephone: true }, { id: 2, a_telephone: false }]);
+    (Cooperatives as any).findOne.mockResolvedValue(fakeCoop({ nombre_membres_declares: 2 }));
     const req = { params: { idcooperative: '1' } } as unknown as Request;
     const res = mockRes();
 
@@ -915,7 +925,8 @@ describe('controller.cooperatives.getonebyid (taux_digitalisation_membres)', () 
   });
 
   it('calcule le ratio membres digitalisés / effectif déclaré (pondéré à 60 pts)', async () => {
-    (Cooperatives as any).findOne.mockResolvedValue(fakeCoop({ nombre_membres_declares: 10, __tbl_ecom_users: [{ id: 1 }, { id: 2 }, { id: 3 }] }));
+    membres([{ id: 1 }, { id: 2 }, { id: 3 }]);
+    (Cooperatives as any).findOne.mockResolvedValue(fakeCoop({ nombre_membres_declares: 10 }));
     const req = { params: { idcooperative: '1' } } as unknown as Request;
     const res = mockRes();
 
@@ -1261,7 +1272,9 @@ describe('controller.cooperatives.syntheseFinanciere (POS - adhésions + commiss
     (PaiementsAdhesion as any).findAll.mockReset().mockResolvedValue([]);
     (Historiquesmembersstocks as any).findAll.mockReset().mockResolvedValue([]);
     (Commandes as any).findAll.mockReset().mockResolvedValue([]);
+    (Users as any).findAll.mockReset().mockResolvedValue([]);
   });
+  afterAll(() => { (Users as any).findAll.mockReset().mockResolvedValue([]); });
 
   it('404 si la coopérative est introuvable', async () => {
     (Cooperatives as any).findOne.mockResolvedValue(null);
@@ -1291,6 +1304,36 @@ describe('controller.cooperatives.syntheseFinanciere (POS - adhésions + commiss
     expect(body.adhesions).toEqual(expect.objectContaining({
       tarif: 5000, total_membres: 2, membres_a_jour: 1, membres_en_attente: 1, total_encaisse: 5000,
     }));
+  });
+
+  it('détaille la situation de chaque membre (à jour, partiel, en attente) et le reste à encaisser', async () => {
+    (Cooperatives as any).findOne.mockResolvedValue(fakeCoop({ frais_adhesion_periode_actuelle: '2026', frais_adhesion_montant: 5000 }));
+    (Hasmembers as any).findAll.mockResolvedValue([10, 20, 30].map((id) => ({ toJSON: () => ({ TblEcomUserId: id }) })));
+    (Users as any).findAll.mockResolvedValue([10, 20, 30].map((id) => ({ toJSON: () => ({ id, nom: `M${id}` }) })));
+    (PaiementsAdhesion as any).findAll.mockResolvedValue([
+      { toJSON: () => ({ id: 1, TblEcomUserId: 10, montant: 5000, periode: '2026' }) },
+      { toJSON: () => ({ id: 2, TblEcomUserId: 20, montant: 2000, periode: '2026' }) },
+    ]);
+    const res = mockRes();
+
+    await __controllerCooperatives.syntheseFinanciere({ params: { idcooperative: '1' }, query: {} } as unknown as Request, res);
+
+    const a = (res.json as jest.Mock).mock.calls[0][0].data.adhesions;
+    expect(a).toEqual(expect.objectContaining({ configure: true, membres_partiels: 1, total_attendu: 15000, reste_a_encaisser: 8000 }));
+    expect(a.membres.map((m: any) => [m.id, m.statut, m.reste])).toEqual([[30, 'en_attente', 5000], [20, 'partiel', 3000], [10, 'a_jour', 0]]);
+  });
+
+  it('sans barème ni période, les membres sont « non configuré » et rien n’est attendu', async () => {
+    (Cooperatives as any).findOne.mockResolvedValue(fakeCoop({ frais_adhesion_periode_actuelle: null, frais_adhesion_montant: 0 }));
+    (Hasmembers as any).findAll.mockResolvedValue([{ toJSON: () => ({ TblEcomUserId: 10 }) }]);
+    (Users as any).findAll.mockResolvedValue([{ toJSON: () => ({ id: 10, nom: 'M10' }) }]);
+    const res = mockRes();
+
+    await __controllerCooperatives.syntheseFinanciere({ params: { idcooperative: '1' }, query: {} } as unknown as Request, res);
+
+    const a = (res.json as jest.Mock).mock.calls[0][0].data.adhesions;
+    expect(a).toEqual(expect.objectContaining({ configure: false, total_attendu: 0, reste_a_encaisser: 0 }));
+    expect(a.membres[0].statut).toBe('non_configure');
   });
 
   it('agrège les commissions coopérative/KivuGreen des approvisionnements filtrés par saison', async () => {

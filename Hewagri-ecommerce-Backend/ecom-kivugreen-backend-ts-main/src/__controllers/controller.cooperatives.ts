@@ -11,6 +11,11 @@ import { fillphone } from "../__helpers/helper.fillphone"
 import { now } from "../__helpers/helper.moment"
 import { Provinces } from "../__models/model.provinces"
 import { Territoires } from "../__models/model.territoires"
+import { Parcelles } from "../__models/model.parcelles"
+import { Chefferies } from "../__models/model.chefferies"
+import { Groupements } from "../__models/model.groupements"
+import { Villages } from "../__models/model.villages"
+import { agregerExploitationCooperative } from "../__helpers/helper.exploitationcooperative"
 import { ServiceImage } from "../__services/services.images"
 import { checkFileType, calcPriceAsSomme } from "../__helpers/helper.all"
 import { hashPWD, comparePWD, isValidPin4 } from "../__helpers/helper.passwords"
@@ -141,6 +146,36 @@ function validerConfigFinanciere(body: any): string | null {
     return null
 }
 
+/**
+ * Surface, zone, cultures, types d'agriculture et ménages agrégés sur les
+ * membres (et leurs parcelles) - voir helper.exploitationcooperative.ts.
+ * Jamais bloquant : en cas d'erreur, le profil reste servi sans ce bloc.
+ */
+async function chargerExploitation(membres: any[], id_cooperative: number) {
+    try {
+        const ids = membres.map((m) => m.id)
+        const parcelles = ids.length ? (await Parcelles.findAll({
+            where: { id_user: ids, [Op.or]: [{ id_cooperative }, { id_cooperative: null }] } as any,
+            attributes: ['id_user', 'superficie_ha', 'culture', 'culture_libre', 'type_agriculture', 'idprovince', 'idterritoire', 'idchefferie', 'idgroupement', 'idvillage'],
+        })).map((p: any) => p.toJSON()) : []
+        const ids_de = (champ: string) => [...new Set([...membres, ...parcelles].map((x: any) => Number(x[champ])).filter(Boolean))]
+        const noms = async (Modele: any, champ: string, colonne: string) => {
+            const l = ids_de(champ)
+            if (!l.length) return {}
+            const rows = await Modele.findAll({ where: { id: l }, attributes: ['id', colonne] })
+            return Object.fromEntries(rows.map((r: any) => { const j = r.toJSON(); return [j.id, j[colonne]] }))
+        }
+        const [province, territoire, chefferie, groupement, village] = await Promise.all([
+            noms(Provinces, 'idprovince', 'province'), noms(Territoires, 'idterritoire', 'territoire'),
+            noms(Chefferies, 'idchefferie', 'chefferie_secteur'), noms(Groupements, 'idgroupement', 'groupement'), noms(Villages, 'idvillage', 'village'),
+        ])
+        return agregerExploitationCooperative({ membres, parcelles, noms: { province, territoire, chefferie, groupement, village } })
+    } catch (error) {
+        log("Exploitation coopérative non calculée ==> ", error)
+        return null
+    }
+}
+
 export const __controllerCooperatives = {
 
     // `?statut=en_attente` permet à l'admin de lister uniquement les
@@ -214,7 +249,17 @@ export const __controllerCooperatives = {
 
             if (row instanceof Cooperatives) {
                 const coop = row.toJSON() as any
-                const membresRows = Array.isArray(coop.__tbl_ecom_users) ? coop.__tbl_ecom_users : []
+                // Membres lus via Hasmembers : l'include Users ci-dessus est résolu
+                // sur l'association globale Cooperatives.belongsTo(Users)
+                // (responsable, voir associations.ts) et ne ramenait donc
+                // jamais les membres - composition, téléphones et digitalisation
+                // restaient à 0.
+                const liens = await Hasmembers.findAll({ where: { TblEcomCooperativeId: idcooperative } })
+                const idsMembres = [...new Set(liens.map(h => (h.toJSON() as any).TblEcomUserId).filter(Boolean))]
+                const membresRows = idsMembres.length
+                    ? (await Users.findAll({ where: { id: idsMembres }, attributes: ['id', 'sexe', 'a_telephone', 'hectare_cultive', 'culturesPhares', 'typeAgriculture', 'taille_menage', 'idprovince', 'idterritoire', 'idchefferie', 'idgroupement', 'idvillage'] })).map(u => u.toJSON() as any)
+                    : []
+                const exploitation = await chargerExploitation(membresRows, Number(idcooperative))
                 const composition = calculerCompositionCooperative(membresRows)
                 const statistiques_telephone = calculerStatistiquesTelephone(membresRows)
                 const digitalisation = calculerIndiceDigitalisation({
@@ -232,6 +277,7 @@ export const __controllerCooperatives = {
                     compte_mobile_money_business: coop.compte_mobile_money_business,
                 })
                 const indicateurs = {
+                    exploitation,
                     membres_digitalises: composition.membres_actifs,
                     composition_genre: composition,
                     statistiques_telephone,
@@ -250,6 +296,7 @@ export const __controllerCooperatives = {
 
                 return Responder(res, HttpStatusCode.Ok, {
                     ...coop,
+                    exploitation,
                     membres_digitalises: composition.membres_actifs,
                     composition_genre: composition,
                     statistiques_telephone,
@@ -1083,6 +1130,25 @@ export const __controllerCooperatives = {
                 : 0
             const totalEncaisse = paiementsJson.reduce((s, p) => s + (Number(p.montant) || 0), 0)
 
+            // Situation de chaque membre pour la période (liste détaillée POS) :
+            // a_jour / partiel / en_attente, ou non_configure sans barème.
+            const idsMembresAdh = hasmembersRows.map(h => (h.toJSON() as any).TblEcomUserId).filter(Boolean)
+            const usersAdh = idsMembresAdh.length
+                ? (await Users.findAll({ where: { id: idsMembresAdh }, attributes: ['id', 'nom', 'postnom', 'prenom', 'phone', 'sexe'] })).map(u => u.toJSON() as any)
+                : []
+            const dernierPaiement: Record<number, any> = {}
+            for (const p of paiementsJson) {
+                const d = dernierPaiement[p.TblEcomUserId]
+                if (!d || new Date(p.createdAt) > new Date(d)) dernierPaiement[p.TblEcomUserId] = p.date_paiement || p.createdAt
+            }
+            const adhesionConfiguree = tarif > 0 && !!periodeFiltre
+            const membresAdhesion = usersAdh.map(u => {
+                const paye = cumulParMembre[u.id] || 0
+                const statut = !adhesionConfiguree ? 'non_configure' : paye >= tarif ? 'a_jour' : paye > 0 ? 'partiel' : 'en_attente'
+                return { id: u.id, nom: u.nom, postnom: u.postnom, prenom: u.prenom, phone: u.phone, sexe: u.sexe, paye, reste: adhesionConfiguree ? Math.max(0, tarif - paye) : 0, statut, dernier_paiement: dernierPaiement[u.id] || null }
+            }).sort((a, b) => b.reste - a.reste || String(a.nom || '').localeCompare(String(b.nom || '')))
+            const membresPartiels = membresAdhesion.filter(m => m.statut === 'partiel').length
+
             // --- Commissions coopérative/KivuGreen : approvisionnements (saison) ---
             const approJson = approRows.map(r => r.toJSON() as any)
             const cumulCommissionCoopAppro = approJson.reduce((s, d) => s + (Number(d.montant_commission_cooperative) || 0), 0)
@@ -1123,6 +1189,11 @@ export const __controllerCooperatives = {
                     total_membres: totalMembres,
                     membres_a_jour: membresAJour,
                     membres_en_attente: totalMembres - membresAJour,
+                    membres_partiels: membresPartiels,
+                    configure: adhesionConfiguree,
+                    total_attendu: adhesionConfiguree ? tarif * totalMembres : 0,
+                    reste_a_encaisser: membresAdhesion.reduce((s, m) => s + m.reste, 0),
+                    membres: membresAdhesion,
                     total_encaisse: totalEncaisse,
                     historique: paiementsJson,
                 },
@@ -1137,8 +1208,11 @@ export const __controllerCooperatives = {
                         produit: d.__tbl_ecom_produit?.produit,
                         membre: d.__tbl_ecom_user,
                         qte: d.qte,
+                        prix_unitaire: d.prix_unitaire ?? null,
+                        currency: d.currency || null,
                         montant_brut: (d.qte || 0) * (d.prix_unitaire || 0),
                         montant_commission_cooperative: d.montant_commission_cooperative,
+                        statut_validation_kivugreen: d.statut_validation_kivugreen || 'en_attente',
                         campagne: d.__tbl_ecom_stock?.campagne,
                         annee: d.__tbl_ecom_stock?.annee,
                         date: d.createdAt,
@@ -1161,6 +1235,10 @@ export const __controllerCooperatives = {
                             id: d.id,
                             produit: d.__tbl_ecom_produit?.produit,
                             montant_commission_kivugreen: d.montant_commission_kivugreen,
+                            membre: d.__tbl_ecom_user,
+                            qte: d.qte,
+                            prix_unitaire: d.prix_unitaire ?? null,
+                            currency: d.currency || null,
                             statut_validation_kivugreen: d.statut_validation_kivugreen || 'en_attente',
                             date_validation_qualite: d.date_validation_qualite || null,
                             date_paiement_kivugreen: d.date_paiement_kivugreen || null,

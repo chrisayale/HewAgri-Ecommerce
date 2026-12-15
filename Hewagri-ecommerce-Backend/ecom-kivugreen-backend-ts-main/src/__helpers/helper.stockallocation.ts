@@ -16,9 +16,13 @@ export interface LotStock {
     date_expiration?: string | Date | null           // FEFO - absente/null = pas de péremption connue
 }
 
-const toTime = (d: string | Date | null | undefined): number | null => {
+// Les dates de production sont stockées au format JJ-MM-AAAA (formatDate du
+// POS) : new Date('02-12-2026') les lirait comme le 12 février (format US),
+// ou pas du tout, et fausserait l'ordre FIFO.
+export const toTime = (d: string | Date | null | undefined): number | null => {
     if (!d) return null
-    const t = new Date(d).getTime()
+    const fr = typeof d === 'string' ? /^(\d{1,2})[-/](\d{1,2})[-/](\d{4})$/.exec(d.trim()) : null
+    const t = fr ? new Date(Number(fr[3]), Number(fr[2]) - 1, Number(fr[1])).getTime() : new Date(d).getTime()
     return isNaN(t) ? null : t
 }
 
