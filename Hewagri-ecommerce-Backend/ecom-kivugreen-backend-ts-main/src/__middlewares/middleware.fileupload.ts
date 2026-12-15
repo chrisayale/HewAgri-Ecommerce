@@ -159,6 +159,15 @@ export const fileUploadMiddlewares = {
     expectedFields: [],
   }),
 
+  // Enrôlement d'un membre (POS) : photo KYC et photo de la carte
+  // d'identité, facultatives côté API - le contrôleur valide leur format.
+  enrolementMembre: createFileUploadMiddleware({
+    maxFileSize: 8 * 1024 * 1024,
+    allowedMimeTypes: ['image/jpeg', 'image/png', 'image/webp'],
+    allowedExtensions: ['.jpg', '.jpeg', '.png', '.webp'],
+    expectedFields: [],
+  }),
+
   // Pour user avatar (image)
   avatar: createFileUploadMiddleware({
     maxFileSize: 2 * 1024 * 1024, // 2MB

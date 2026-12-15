@@ -59,3 +59,41 @@ describe('helper.enrolementmembre', () => {
         });
     });
 });
+
+import { estVrai, estSansTelephone, decoderChampsJSON, validerPhotoKyc } from '../helper.enrolementmembre';
+
+describe('helper.enrolementmembre - enrôlement multipart (POS)', () => {
+    it('estVrai normalise les booléens reçus en chaîne', () => {
+        expect(estVrai('true')).toBe(true);
+        expect(estVrai('1')).toBe(true);
+        expect(estVrai(true)).toBe(true);
+        expect(estVrai('false')).toBe(false);
+        expect(estVrai(undefined)).toBe(false);
+    });
+
+    it("estSansTelephone : seul un 'false' explicite signifie sans téléphone", () => {
+        expect(estSansTelephone({ a_telephone: 'false' })).toBe(true);
+        expect(estSansTelephone({ a_telephone: false })).toBe(true);
+        expect(estSansTelephone({})).toBe(false);
+        expect(estSansTelephone({ a_telephone: 'true' })).toBe(false);
+    });
+
+    it('decoderChampsJSON décode les tableaux/objets JSON-stringifiés, laisse le reste', () => {
+        const body: any = { idroles: '[4,5]', parcelles: '[{"superficie_ha":2}]', nom: 'Kasi', culturesPhares: 'pas du json' };
+        decoderChampsJSON(body);
+        expect(body.idroles).toEqual([4, 5]);
+        expect(body.parcelles[0].superficie_ha).toBe(2);
+        expect(body.nom).toBe('Kasi');
+        expect(body.culturesPhares).toBe('pas du json');
+        const dejaJson: any = { idroles: [4] };
+        decoderChampsJSON(dejaJson);
+        expect(dejaJson.idroles).toEqual([4]);
+    });
+
+    it('validerPhotoKyc : facultative, mais image JPG/PNG/WEBP uniquement', () => {
+        expect(validerPhotoKyc(undefined, 'Photo KYC')).toBeNull();
+        expect(validerPhotoKyc({ mimetype: 'image/jpeg' }, 'Photo KYC')).toBeNull();
+        expect(validerPhotoKyc([{ mimetype: 'image/webp' }], 'Photo KYC')).toBeNull();
+        expect(validerPhotoKyc({ mimetype: 'application/pdf' }, 'Photo KYC')).toMatch(/JPG, PNG ou WEBP/);
+    });
+});

@@ -43,6 +43,7 @@ jest.mock('../../__middlewares/middleware.fileupload', () => ({
   fileUploadMiddlewares: {
     cooperative: [(req: any, res: any, next: any) => next()],
     cooperativeLogoOptionnel: [(req: any, res: any, next: any) => next()],
+    demandeCooperative: [(req: any, res: any, next: any) => next()],
     generic: [(req: any, res: any, next: any) => next()],
   },
 }));
@@ -109,7 +110,10 @@ describe('routes.cooperatives.ts - câblage super_admin (création/validation)',
   });
 
   describe('POST /cooperatives/cooperative/demande', () => {
-    it('accessible à un client (rôle 5) - crée toujours en_attente côté contrôleur', async () => {
+    // Le statut en_attente et le document légal obligatoire sont couverts
+    // par controller.cooperatives.test.ts ; ici : le câblage seul (pas de
+    // 403 pour un client) et le refus d'une demande sans document légal.
+    it('accessible à un client (rôle 5) - refusée sans document légal, sans rien créer', async () => {
       (Cooperatives as any).create.mockResolvedValue({ toJSON: () => ({ id: 1, statut: 'en_attente' }) });
       const res = await request(buildApp())
         .post('/cooperatives/cooperative/demande')
@@ -117,7 +121,8 @@ describe('routes.cooperatives.ts - câblage super_admin (création/validation)',
         .send({ cooperative: 'Coop A', phone: '+243800000000', adresse: 'Goma', mobile_money: [{ operateur: 'Orange Money', numero: '+243800000000', nom_compte: 'Coop A' }] });
 
       expect(res.status).not.toBe(403);
-      expect((Cooperatives as any).create.mock.calls[0][0].statut).toBe('en_attente');
+      expect(res.status).toBe(406);
+      expect((Cooperatives as any).create).not.toHaveBeenCalled();
     });
   });
 

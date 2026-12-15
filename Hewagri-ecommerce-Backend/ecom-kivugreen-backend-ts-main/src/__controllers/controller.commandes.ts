@@ -12,6 +12,8 @@ import { groupedDataByColumn } from "../__helpers/helper.all";
 import { Codelivraisons } from "../__models/model.codelivraison";
 import { randomLongNumber } from "../__helpers/helper.random";
 import { Services } from "../__services/serives.all";
+import { CommandesLots } from "../__models/model.commandeslots";
+import { attribuerVentesMembre } from "../__helpers/helper.ventesmembre";
 import dotenv from 'dotenv';
 
 dotenv.config()
@@ -132,6 +134,64 @@ export const __controllerCommandes = {
             return Responder(res, HttpStatusCode.InternalServerError, error)
         }
     },
+    /**
+     * Ventes attribuées à un producteur : lignes de commande servies depuis
+     * SES lots de livraison (traçabilité __tbl_ecom_commandeslots, écrite à la
+     * sortie de stock FIFO/FEFO). Montants au prorata - helper.ventesmembre.ts.
+     * Accès : cooperativeIsolation.financialMemberAccess('id_membre').
+     */
+    ventesbymember: async (req: Request, res: Response) => {
+        const { currentuser } = req as any;
+        const id_membre = parseInt((req.params as any).id_membre)
+        if (!id_membre) return Responder(res, HttpStatusCode.NotAcceptable, "Ce paramètre est requis : id_membre.")
+        try {
+            const where: any = { id_membre }
+            // Multi-appartenance : uniquement les ventes de la coopérative active (sauf super_admin).
+            if (!(currentuser?.roles || []).includes(1) && currentuser?.id_cooperative) where.id_cooperative = currentuser.id_cooperative
+
+            const lots = await CommandesLots.findAll({ where, order: [['id', 'DESC']] })
+            const idsCommandes = [...new Set(lots.map(l => (l.toJSON() as any).id_commande))]
+
+            Commandes.belongsTo(Produits, { foreignKey: "id_produit" })
+            Commandes.belongsTo(Typelivraisons, { foreignKey: "type_livraison" })
+            Commandes.belongsTo(Unites, { foreignKey: "id_unity" })
+            Commandes.belongsTo(Users, { foreignKey: "createdby" })
+            const commandes = idsCommandes.length ? await Commandes.findAll({
+                where: { id: idsCommandes },
+                attributes: ['id', 'id_produit', 'type_livraison', 'id_unity', 'id_cooperative', 'transaction', 'qte', 'prix_total', 'prix_unit', 'currency', 'createdAt', 'state',
+                    'montant_commission_cooperative', 'montant_commission_kivugreen', 'montant_net_producteur'],
+                include: [
+                    { model: Produits, required: false, attributes: ['id', 'produit', 'image'] },
+                    { model: Typelivraisons, required: false, attributes: ['id', 'type', 'lieux'] },
+                    { model: Unites, required: false, attributes: ['id', 'unity'] },
+                    { model: Users, required: false, attributes: ['id', 'nom', 'postnom', 'phone'] },
+                ],
+            }) : []
+            const parId = new Map(commandes.map(c => [(c.toJSON() as any).id, c.toJSON() as any]))
+
+            const { ventes, synthese } = attribuerVentesMembre(lots.map(l => {
+                const d = l.toJSON() as any
+                return { id_commande: d.id_commande, qte: d.qte, commande: parId.get(d.id_commande) }
+            }).filter(l => l.commande))
+
+            // Date à partir de laquelle la traçabilité existe pour cette coopérative :
+            // les ventes antérieures ne sont pas attribuables (jamais estimées).
+            const premiere = await CommandesLots.findOne({
+                where: where.id_cooperative ? { id_cooperative: where.id_cooperative } : {},
+                order: [['id', 'ASC']], attributes: ['createdAt'],
+            })
+            return Responder(res, HttpStatusCode.Ok, {
+                count: ventes.length,
+                rows: ventes,
+                synthese,
+                tracabilite_depuis: premiere ? (premiere.toJSON() as any).createdAt : null,
+            })
+        } catch (error) {
+            log(error)
+            return Responder(res, HttpStatusCode.InternalServerError, error)
+        }
+    },
+
     listcommandebycooperativeandstate: async (req: Request, res: Response) => {
         const { currentuser } = req as any;
         const { idcooperative: idtransaction, state } = req.params
@@ -146,7 +206,10 @@ export const __controllerCommandes = {
                 order: [
                     ['id', 'DESC']
                 ],
-                attributes: ['id', 'id_produit', 'type_livraison', 'id_unity', 'createdby', 'id_cooperative', 'transaction', 'qte', 'prix_total', 'prix_unit', 'currency', 'payament_phone', 'createdAt', 'state'],
+                // Montants financiers (commissions, net) : route réservée à SA coopérative
+                // (cooperativeIsolation.ownCooperativeParam dans routes.commandes.ts).
+                attributes: ['id', 'id_produit', 'type_livraison', 'id_unity', 'createdby', 'id_cooperative', 'transaction', 'qte', 'prix_total', 'prix_unit', 'currency', 'payament_phone', 'createdAt', 'state',
+                    'montant_commission_cooperative', 'montant_commission_kivugreen', 'montant_net_producteur', 'montant_net_cooperative', 'frais_transfert_total'],
                 include: [
                     {
                         model: Produits,

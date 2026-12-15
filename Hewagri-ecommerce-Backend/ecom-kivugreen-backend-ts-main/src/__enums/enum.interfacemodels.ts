@@ -43,6 +43,8 @@ export interface IUsers extends globalInterface {
     idpays?: number;
     idchefferie?: number;
     idgroupement?: number;
+    // Adresse précise / lieu-dit saisie à l'enrôlement (POS)
+    adresse_lieu_dit?: string;
     pin_hash?: string | null;
     hectare_cultive?: string | number;
     culturesPhares?: string[] | any;
@@ -303,6 +305,11 @@ export interface ICredits extends globalInterface {
     // JSON.stringify(CashFlowResultat), jamais recalculé après coup.
     cashflow_snapshot?: string | null,
     dscr_snapshot?: number | null,
+    // Motifs et garanties (voir helper.creditmotifs.ts)
+    motifs?: string[] | null,
+    motif_autre?: string | null,
+    a_garantie?: boolean | null,
+    garanties?: { code: string, libelle: string, valeur_cdf: number | null }[] | null,
 }
 
 export interface ITerritoires extends globalInterface {

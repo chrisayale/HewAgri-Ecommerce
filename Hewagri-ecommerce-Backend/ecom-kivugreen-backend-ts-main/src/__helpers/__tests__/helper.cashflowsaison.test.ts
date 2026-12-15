@@ -1,4 +1,4 @@
-import { calculerCashFlowSaison, posteDepenseValide, POSTES_DEPENSE } from '../helper.cashflowsaison';
+import { calculerCashFlowSaison, posteDepenseValide, POSTES_DEPENSE, repartirCreditsSaison, resumerLivraisonsSaison, saisonDeLivraison, livraisonDansSaison } from '../helper.cashflowsaison';
 
 describe('helper.cashflowsaison', () => {
     describe('posteDepenseValide', () => {
@@ -40,4 +40,66 @@ describe('helper.cashflowsaison', () => {
             expect(r.cash_flow_net).toBe(-1000);
         });
     });
+
+    describe('repartirCreditsSaison', () => {
+        it("n'engage que les crédits validés (status 1)", () => {
+            const r = repartirCreditsSaison([
+                { montant: 100, status: 1 }, { montant: 50, status: 0 },
+                { montant: 30, status: 2 }, { montant: 999, status: 3 },
+            ])
+            expect(r.total_engages).toBe(100)
+            expect(r.nb_engages).toBe(1)
+            expect(r.total_en_cours).toBe(80)
+            expect(r.nb_en_cours).toBe(2)
+            expect(r.nb_rejetes).toBe(1)
+        })
+
+        it('traite un statut absent comme en attente', () => {
+            const r = repartirCreditsSaison([{ montant: 40 }])
+            expect(r.total_engages).toBe(0)
+            expect(r.total_en_cours).toBe(40)
+        })
+    })
+
+    describe('resumerLivraisonsSaison', () => {
+        it('sépare les livraisons valorisées de celles en contrôle qualité, en kg', () => {
+            const r = resumerLivraisonsSaison([
+                { qte: 10, equival_kgs: 100, montant_cdf: 5000 },
+                { qte: 2, equival_kgs: 1000, montant_cdf: null },
+                { qte: 300, montant_cdf: 0 },
+            ])
+            expect(r.nb_livraisons).toBe(3)
+            expect(r.nb_valorisees).toBe(1)
+            expect(r.nb_en_attente).toBe(2)
+            expect(r.kg_livres).toBe(1000 + 2000 + 300)
+            expect(r.kg_en_attente).toBe(2300)
+        })
+
+        it('renvoie des zéros sans livraison', () => {
+            expect(resumerLivraisonsSaison([])).toEqual({ nb_livraisons: 0, nb_valorisees: 0, nb_en_attente: 0, kg_livres: 0, kg_en_attente: 0 })
+        })
+    })
+
+    describe('saisonDeLivraison', () => {
+        it('privilégie la saison du lot de stock', () => {
+            expect(saisonDeLivraison({ stock_campagne: 'B', stock_annee: 2025, date_production: '02-12-2026' })).toEqual({ campagne: 'B', annee: 2025 })
+        })
+        it('déduit la saison de la date de livraison si le lot n\'en a pas', () => {
+            expect(saisonDeLivraison({ date_production: '02-12-2026' })).toEqual({ campagne: 'A', annee: 2026 })
+            expect(saisonDeLivraison({ date_production: '15-01-2027' })).toEqual({ campagne: 'A', annee: 2026 })
+            expect(saisonDeLivraison({ date_production: '10-04-2026' })).toEqual({ campagne: 'B', annee: 2026 })
+            expect(saisonDeLivraison({ date_production: '10-07-2026' })).toEqual({ campagne: 'C', annee: 2026 })
+        })
+        it('se replie sur createdAt, et renvoie null sans aucune date', () => {
+            expect(saisonDeLivraison({ createdAt: new Date(2026, 2, 3) })).toEqual({ campagne: 'B', annee: 2026 })
+            expect(saisonDeLivraison({})).toBeNull()
+        })
+        it('livraisonDansSaison filtre par campagne et année', () => {
+            const l = { date_production: '02-12-2026' }
+            expect(livraisonDansSaison(l, 'A', 2026)).toBe(true)
+            expect(livraisonDansSaison(l, 'B', 2026)).toBe(false)
+            expect(livraisonDansSaison(l, undefined, 2026)).toBe(true)
+            expect(livraisonDansSaison(l, 'A', 2025)).toBe(false)
+        })
+    })
 });

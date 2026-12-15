@@ -6,7 +6,8 @@ import { Hasmembers } from "../__models/model.hasmembers";
 import { Stocks } from "../__models/model.stocks";
 import { HttpStatusCode } from "../__enums/enum.httpsstatuscode";
 import { Responder } from "../__helpers/helper.responseserver";
-import { posteDepenseValide, calculerCashFlowSaison } from "../__helpers/helper.cashflowsaison";
+import { Unites } from "../__models/model.unitemesures";
+import { posteDepenseValide, calculerCashFlowSaison, repartirCreditsSaison, resumerLivraisonsSaison, livraisonDansSaison } from "../__helpers/helper.cashflowsaison";
 import { log } from "console";
 
 /**
@@ -57,6 +58,29 @@ export const __controllerDepensesProduction = {
         }
     },
 
+    // Suppression d'une dépense saisie par erreur : mêmes règles d'accès que
+    // la saisie, et uniquement dans la coopérative de l'appelant.
+    remove: async (req: Request, res: Response) => {
+        const { id } = req.params as any
+        if (!id) return Responder(res, HttpStatusCode.NotAcceptable, "Ce paramètre est requis : id.")
+        try {
+            const depense = await DepensesProduction.findOne({ where: { id: parseInt(id) } })
+            if (!depense) return Responder(res, HttpStatusCode.NotFound, "Dépense introuvable.")
+            const d = depense.toJSON() as any
+            const acces = resoudreAccesMembre(req, Number(d.TblEcomUserId))
+            if (!acces.autorise) return Responder(res, HttpStatusCode.Forbidden, acces.motif_rejet)
+            const estSuperAdmin = ((req as any).currentuser?.roles || []).includes(1)
+            if (!estSuperAdmin && acces.id_cooperative && Number(d.TblEcomCooperativeId) !== Number(acces.id_cooperative)) {
+                return Responder(res, HttpStatusCode.Forbidden, "Cette dépense appartient à une autre coopérative.")
+            }
+            await depense.destroy()
+            return Responder(res, HttpStatusCode.Ok, { id: d.id, supprime: true })
+        } catch (error) {
+            log(error)
+            return Responder(res, HttpStatusCode.InternalServerError, error)
+        }
+    },
+
     listbymember: async (req: Request, res: Response) => {
         const { id_user } = req.params as any
         const { campagne, annee, id_cooperative: idCoopQuery } = req.query as any
@@ -89,6 +113,7 @@ export const __controllerDepensesProduction = {
 
         try {
             Historiquesmembersstocks.belongsTo(Stocks)
+            Historiquesmembersstocks.belongsTo(Unites)
             const whereCommun: any = { TblEcomUserId: parseInt(id_user), TblEcomCooperativeId: id_cooperative, annee: parseInt(annee) }
             const whereDepenses: any = { TblEcomUserId: parseInt(id_user), TblEcomCooperativeId: id_cooperative, annee: parseInt(annee) }
             const whereCredits: any = { id_user: parseInt(id_user), id_cooperative, type_credit: 'member', annee: parseInt(annee) }
@@ -97,18 +122,39 @@ export const __controllerDepensesProduction = {
             const [revenusRows, depensesRows, creditsRows] = await Promise.all([
                 Historiquesmembersstocks.findAll({
                     where: { TblEcomUserId: parseInt(id_user), TblEcomCooperativeId: id_cooperative },
-                    include: [{ model: Stocks, required: true, where: { annee: parseInt(annee), ...(campagne ? { campagne } : {}) }, attributes: ['id'] }],
+                    include: [
+                        // Pas de filtre SQL sur la saison du lot : un lot sans saison renseignée
+                        // est rattaché par la date de livraison (livraisonDansSaison).
+                        { model: Stocks, required: true, attributes: ['id', 'annee', 'campagne'] },
+                        { model: Unites, required: false, attributes: ['id', 'unity', 'equival_kgs'] },
+                    ],
                 }),
                 DepensesProduction.findAll({ where: whereDepenses }),
                 Credits.findAll({ where: whereCredits }),
             ])
 
+            const livraisons = revenusRows
+                .map(r => r.toJSON() as any)
+                .filter((l: any) => livraisonDansSaison({
+                    date_production: l.date_production, createdAt: l.createdAt,
+                    stock_campagne: l.__tbl_ecom_stock?.campagne, stock_annee: l.__tbl_ecom_stock?.annee,
+                }, campagne || undefined, parseInt(annee)))
+            // Seuls les crédits VALIDÉS pèsent sur le cash flow (voir repartirCreditsSaison).
+            const credits = repartirCreditsSaison(creditsRows.map(c => c.toJSON() as any))
             const resultat = calculerCashFlowSaison({
-                revenus: revenusRows.map(r => r.toJSON() as any),
+                revenus: livraisons,
                 depenses: depensesRows.map(d => d.toJSON() as any),
-                credits: creditsRows.map(c => c.toJSON() as any),
+                credits: credits.engages,
             })
-            return Responder(res, HttpStatusCode.Ok, { campagne: campagne || null, annee: parseInt(annee), ...resultat })
+            const { engages, ...creditsResume } = credits
+            return Responder(res, HttpStatusCode.Ok, {
+                campagne: campagne || null,
+                annee: parseInt(annee),
+                ...resultat,
+                nb_depenses: depensesRows.length,
+                livraisons: resumerLivraisonsSaison(livraisons.map((l: any) => ({ ...l, equival_kgs: l.__tbl_ecom_unitesmesure?.equival_kgs }))),
+                credits: creditsResume,
+            })
         } catch (error) {
             log(error)
             return Responder(res, HttpStatusCode.InternalServerError, error)

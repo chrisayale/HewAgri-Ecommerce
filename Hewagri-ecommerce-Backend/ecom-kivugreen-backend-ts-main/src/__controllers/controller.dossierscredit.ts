@@ -29,6 +29,7 @@ import {
     calculerCompositionCooperative, calculerTauxRemboursementInterne,
     appliquerCompletion, verifierCompletudeGeneration,
 } from "../__helpers/helper.dossierscredit";
+import { projeterDemandeDossier } from "../__helpers/helper.creditmotifs";
 import { genererDossier, GenerationDossierError, FormatDossier } from "../__helpers/helper.kivugreenRapport";
 
 const FORMATS_VALIDES: FormatDossier[] = ['pdf', 'html', 'json'];
@@ -39,6 +40,19 @@ const CODE_VERS_STATUT: Record<string, HttpStatusCode> = {
     pdf_indisponible: HttpStatusCode.ServiceUnavailable,
     timeout: HttpStatusCode.RequestTimeout,
     erreur: HttpStatusCode.InternalServerError,
+}
+
+/** Demande de crédit en cours (en attente / en examen) la plus récente :
+ * alimente `demande` (objet, montant, durée) et `garanties` du brouillon. */
+function demandeEnCours(rows: any[], taux_usd_cdf?: number) {
+    const enCours = rows.map(r => (r.toJSON ? r.toJSON() : r)).filter((c: any) => c.status === 0 || c.status === 2)
+    const derniere = enCours.sort((a: any, b: any) => b.id - a.id)[0]
+    if (!derniere) return { demande: {}, garanties: undefined as any[] | undefined, a_completer: (l: string[]) => l }
+    const { demande, garanties } = projeterDemandeDossier(derniere, taux_usd_cdf)
+    const a_completer = (l: string[]) => l.filter(c =>
+        !(c === 'demande.montant_cdf' && demande.montant_cdf !== undefined) &&
+        !(c === 'garanties' && garanties !== undefined))
+    return { demande, garanties, a_completer }
 }
 
 /** Construction pure du brouillon membre (sans toucher à `res`), réutilisée
@@ -74,11 +88,12 @@ async function construireDossierMembre(id_membre: string | number): Promise<Reco
     // Champs que la plateforme ne connaît pas et qui sont propres à
     // la demande en cours - un agent doit les compléter avant la
     // génération finale (voir genererDossierMembre / verifierCompletudeGeneration).
-    const _a_completer: string[] = [
+    const enCours = demandeEnCours(creditsRows, taux_usd_cdf)
+    const _a_completer: string[] = enCours.a_completer([
         'demande.montant_cdf', 'demande.echeances', 'demande.taux_cout_total',
         'garanties', 'engagements', 'risques', 'pieces_jointes',
         'consentement', 'signataires', 'institution', 'lieu_emission',
-    ]
+    ])
     if (saisons.length === 0) {
         _a_completer.push('saisons (aucune livraison enregistrée pour ce membre)')
     } else if (saisonsAgregees.some(s => s.lignes_sans_prix > 0)) {
@@ -112,8 +127,8 @@ async function construireDossierMembre(id_membre: string | number): Promise<Reco
             identite_verifiee: membre.statut_verification === 'verifie',
             consentement: !!membre.consent_accepted,
         },
-        demande: {},
-        garanties: [],
+        demande: enCours.demande,
+        garanties: enCours.garanties || [],
         engagements: [],
         risques: [],
         pieces_jointes: [],
@@ -151,13 +166,14 @@ async function construireDossierCooperative(id_cooperative: string | number): Pr
     // complétée à la validation par le super_admin - voir
     // controller.cooperatives.ts demande()/valider()) - seulement listée
     // dans _a_completer si vraiment absente, au lieu de systématiquement.
-    const _a_completer: string[] = [
+    const enCours = demandeEnCours(creditsCoopRows, taux_usd_cdf)
+    const _a_completer: string[] = enCours.a_completer([
         'cooperative.derniere_assemblee', 'cooperative.comite_membres',
         'cooperative.comptabilite_tenue', 'pieces_disponibles.etats_financiers_audites', 'pieces_disponibles.assurance_recolte',
         'pieces_disponibles.agrement_verifie (isformel est une déclaration, pas une vérification documentaire)',
         'demande.montant_cdf', 'demande.echeances', 'demande.taux_cout_total',
         'garanties', 'engagements', 'risques', 'pieces_jointes', 'consentement', 'signataires', 'institution', 'lieu_emission',
-    ]
+    ])
     if (!cooperative.date_creation) {
         _a_completer.unshift('cooperative.date_creation')
     }
@@ -205,8 +221,8 @@ async function construireDossierCooperative(id_cooperative: string | number): Pr
             // preuve d'agrément vérifié.
             agrement_verifie: false,
         },
-        demande: {},
-        garanties: [],
+        demande: enCours.demande,
+        garanties: enCours.garanties || [],
         engagements: [],
         risques: [],
         pieces_jointes: [],

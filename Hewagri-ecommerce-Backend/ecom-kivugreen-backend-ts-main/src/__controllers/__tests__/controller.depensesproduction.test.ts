@@ -98,10 +98,18 @@ describe('controller.depensesproduction', () => {
     it('agrège revenus nets, dépenses et crédits de la saison en un cash flow', async () => {
       (Historiquesmembersstocks as any).belongsTo = jest.fn();
       (Historiquesmembersstocks.findAll as jest.Mock).mockResolvedValue([
-        row({ montant_cdf: 100000, montant_commission_kivugreen: 5000, montant_commission_cooperative: 10000 }),
+        row({ montant_cdf: 100000, montant_commission_kivugreen: 5000, montant_commission_cooperative: 10000, __tbl_ecom_stock: { annee: 2026, campagne: 'A' } }),
+        // Lot sans saison : rattaché par la date de livraison (déc. 2026 = Saison A 2026), en contrôle qualité.
+        row({ qte: 2, montant_cdf: null, date_production: '02-12-2026', __tbl_ecom_stock: { annee: null, campagne: null }, __tbl_ecom_unitesmesure: { equival_kgs: 1000 } }),
+        // Autre saison : ignorée.
+        row({ montant_cdf: 999999, __tbl_ecom_stock: { annee: 2026, campagne: 'B' } }),
       ]);
       (DepensesProduction.findAll as jest.Mock).mockResolvedValue([row({ poste: 'semences_plants', montant: 20000 })]);
-      (Credits.findAll as jest.Mock).mockResolvedValue([row({ montant: 10000 })]);
+      (Credits.findAll as jest.Mock).mockResolvedValue([
+        row({ montant: 10000, status: 1 }),
+        row({ montant: 7000, status: 0 }),
+        row({ montant: 50000, status: 3 }),
+      ]);
 
       const req = {
         params: { id_user: '42' },
@@ -117,6 +125,10 @@ describe('controller.depensesproduction', () => {
       expect(body.total_depenses).toBe(20000);
       expect(body.total_credits_saison).toBe(10000);
       expect(body.cash_flow_net).toBe(55000);
+      // Seul le crédit validé pèse ; la demande en attente est signalée à part, le rejet ignoré.
+      expect(body.credits).toEqual({ nb_engages: 1, total_engages: 10000, nb_en_cours: 1, total_en_cours: 7000, nb_rejetes: 1 });
+      expect(body.livraisons).toEqual({ nb_livraisons: 2, nb_valorisees: 1, nb_en_attente: 1, kg_livres: 2000, kg_en_attente: 2000 });
+      expect(body.nb_depenses).toBe(1);
     });
 
     it("403 un manager d'une AUTRE coopérative ne peut pas consulter le cash flow d'un membre qui n'est pas le sien", async () => {
@@ -130,6 +142,35 @@ describe('controller.depensesproduction', () => {
       await __controllerDepensesProduction.cashflow(req, res);
 
       expect(res.status).toHaveBeenCalledWith(403);
+    });
+  });
+
+  describe('remove', () => {
+    const depense = (data: Record<string, any>) => ({ toJSON: () => data, destroy: jest.fn().mockResolvedValue(undefined) });
+
+    it('un manager supprime une dépense de SA coopérative', async () => {
+      const d = depense({ id: 9, TblEcomUserId: 42, TblEcomCooperativeId: 5 });
+      (DepensesProduction.findOne as jest.Mock).mockResolvedValue(d);
+      const res = mockRes();
+      await __controllerDepensesProduction.remove({ params: { id: '9' }, currentuser: { __id: 1, roles: [3], id_cooperative: 5 } } as unknown as Request, res);
+      expect(res.status).toHaveBeenCalledWith(200);
+      expect(d.destroy).toHaveBeenCalled();
+    });
+
+    it("403 : une dépense d'une AUTRE coopérative n'est pas supprimable", async () => {
+      const d = depense({ id: 9, TblEcomUserId: 42, TblEcomCooperativeId: 8 });
+      (DepensesProduction.findOne as jest.Mock).mockResolvedValue(d);
+      const res = mockRes();
+      await __controllerDepensesProduction.remove({ params: { id: '9' }, currentuser: { __id: 1, roles: [3], id_cooperative: 5 } } as unknown as Request, res);
+      expect(res.status).toHaveBeenCalledWith(403);
+      expect(d.destroy).not.toHaveBeenCalled();
+    });
+
+    it('404 : dépense introuvable', async () => {
+      (DepensesProduction.findOne as jest.Mock).mockResolvedValue(null);
+      const res = mockRes();
+      await __controllerDepensesProduction.remove({ params: { id: '9' }, currentuser: { __id: 1, roles: [3], id_cooperative: 5 } } as unknown as Request, res);
+      expect(res.status).toHaveBeenCalledWith(404);
     });
   });
 });

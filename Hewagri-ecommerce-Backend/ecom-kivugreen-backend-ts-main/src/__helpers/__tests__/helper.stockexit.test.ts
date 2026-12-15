@@ -9,10 +9,12 @@ function mockModel(methods: Record<string, any> = {}) {
 jest.mock('../../__models/model.produits', () => ({ Produits: mockModel() }));
 jest.mock('../../__models/model.histories', () => ({ Historiquesmembersstocks: mockModel() }));
 jest.mock('../../__models/model.stocks', () => ({ Stocks: mockModel() }));
+jest.mock('../../__models/model.commandeslots', () => ({ CommandesLots: { bulkCreate: jest.fn() } }));
 
 import { consommerStockLots } from '../helper.stockexit';
 import { Produits } from '../../__models/model.produits';
 import { Historiquesmembersstocks } from '../../__models/model.histories';
+import { CommandesLots } from '../../__models/model.commandeslots';
 
 function row(data: Record<string, any>) {
   return { toJSON: () => data };
@@ -95,5 +97,43 @@ describe('consommerStockLots', () => {
     expect(call.where.TblEcomProduitId).toBe(7);
     expect(call.where.TblEcomCooperativeId).toBe(3);
     expect(call.where.qte_restante).toBeDefined();
+  });
+
+  describe('traçabilité vente -> producteur', () => {
+    it('enregistre chaque lot consommé avec son producteur, pour la commande', async () => {
+      (Produits.findOne as jest.Mock).mockResolvedValue(row({ methode_gestion_stock: 'FIFO' }));
+      (Historiquesmembersstocks.findAll as jest.Mock).mockResolvedValue([
+        row({ id: 1, qte_restante: 10, date_production: '2025-01-01', TblEcomUserId: 34, __tbl_ecom_stock: {} }),
+        row({ id: 2, qte_restante: 50, date_production: '2025-02-01', TblEcomUserId: 35, __tbl_ecom_stock: {} }),
+      ]);
+      (CommandesLots.bulkCreate as jest.Mock).mockResolvedValue([]);
+
+      await consommerStockLots({ id_produit: 7, id_cooperative: 1, quantite: 25, transaction: { t: 1 }, commande: { id: 99, transaction: 'VNT-1' } });
+
+      expect(CommandesLots.bulkCreate).toHaveBeenCalledWith([
+        { id_commande: 99, transaction: 'VNT-1', id_historique: 1, id_membre: 34, id_cooperative: 1, id_produit: 7, qte: 10 },
+        { id_commande: 99, transaction: 'VNT-1', id_historique: 2, id_membre: 35, id_cooperative: 1, id_produit: 7, qte: 15 },
+      ], { transaction: { t: 1 } });
+    });
+
+    it("n'écrit rien sans commande (appel historique)", async () => {
+      (Produits.findOne as jest.Mock).mockResolvedValue(row({ methode_gestion_stock: 'FIFO' }));
+      (Historiquesmembersstocks.findAll as jest.Mock).mockResolvedValue([row({ id: 1, qte_restante: 10, date_production: '2025-01-01', TblEcomUserId: 34, __tbl_ecom_stock: {} })]);
+      await consommerStockLots({ id_produit: 7, id_cooperative: 1, quantite: 5, transaction: {} });
+      expect(CommandesLots.bulkCreate).not.toHaveBeenCalled();
+    });
+
+    it("ne bloque jamais la sortie de stock si l'écriture de traçabilité échoue", async () => {
+      (Produits.findOne as jest.Mock).mockResolvedValue(row({ methode_gestion_stock: 'FIFO' }));
+      (Historiquesmembersstocks.findAll as jest.Mock).mockResolvedValue([row({ id: 1, qte_restante: 10, date_production: '2025-01-01', TblEcomUserId: 34, __tbl_ecom_stock: {} })]);
+      (CommandesLots.bulkCreate as jest.Mock).mockRejectedValue(new Error("Table doesn't exist"));
+      const erreur = jest.spyOn(console, 'error').mockImplementation(() => {});
+
+      const { reste } = await consommerStockLots({ id_produit: 7, id_cooperative: 1, quantite: 5, transaction: {}, commande: { id: 1 } });
+
+      expect(reste).toBe(0);
+      expect(Historiquesmembersstocks.decrement).toHaveBeenCalled();
+      erreur.mockRestore();
+    });
   });
 });

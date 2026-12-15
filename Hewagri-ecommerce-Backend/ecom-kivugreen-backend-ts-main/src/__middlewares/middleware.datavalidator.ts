@@ -5,6 +5,7 @@ import { HttpStatusCode } from '../__enums/enum.httpsstatuscode';
 import { Responder } from '../__helpers/helper.responseserver';
 import { log } from 'console';
 import { categoriescooperatives } from '../__enums/enum.categoriescooperatives';
+import { estSansTelephone, decoderChampsJSON } from '../__helpers/helper.enrolementmembre';
 
 export const validateGender = (v: string) => {
     return ["M", "F"].indexOf(v) !== -1 ? true : false
@@ -122,7 +123,10 @@ export const creditModelValidator = [
     }).withMessage("`id_user` the value for id_user is not invalid ! this must be integer ! and must have corres => in users table"),
     body('montant').notEmpty().isNumeric().withMessage("`montant` is required and it can not be empty ! must be numeric"),
     body('currency').notEmpty().isString().isLength({ max: 3, min: 3 }).custom(validateCurrency).isString().withMessage("`currency` is required and it can not be empty ! must be string USD || CDF"),
-    body('motif').notEmpty().isString().trim().withMessage("`motif` the value entered for the motif it seems to be not a valide string !"),
+    // `motif` texte libre (anciens clients) OU `motifs` structurés - la
+    // cohérence est vérifiée par normaliserMotifsGaranties() dans add().
+    body('motif').if(body('motifs').not().exists()).notEmpty().isString().trim().withMessage("`motif` the value entered for the motif it seems to be not a valide string !"),
+    body('motifs').optional().isArray({ min: 1 }).withMessage("`motifs` must be a non-empty array of codes"),
     body('periode_remboursement').notEmpty().isNumeric().withMessage("`periode_remboursement` the value entered for periode_remboursement it seems to be not a valide number !"),
 ];
 
@@ -142,8 +146,11 @@ export const produitValidator = [
 export const userModelValidator = [
     body('nom').notEmpty().isString().withMessage("`nom` is required and it can not be empty !"),
     body('postnom').notEmpty().isString().withMessage("`postnom` is required and it can not be empty !"),
-    body('email').optional().isEmail().trim().withMessage("`email` the value entered for email it seems to be not a valide email adresse !"),
-    body('phone').notEmpty().isMobilePhone('fr-CD').trim().withMessage("`phone` the value entered for the phone it seems to be not a valide phone number !"),
+    body('email').optional({ values: 'falsy' }).isEmail().trim().withMessage("`email` the value entered for email it seems to be not a valide email adresse !"),
+    // Agriculteur sans téléphone personnel (a_telephone=false) : c'est le
+    // téléphone du proche qui est contrôlé (helper.enrolementmembre.ts,
+    // validerDeclarationTelephone, dans register()).
+    body('phone').if((v: any, { req }: any) => !estSansTelephone(req.body)).notEmpty().isMobilePhone('fr-CD').trim().withMessage("`phone` the value entered for the phone it seems to be not a valide phone number !"),
     body('hectare_cultive').optional().isNumeric().withMessage("`hectare_cultive` the value for hectare_cultive is not invalid ! this must be a type of number !"),
     body('date_naiss').isDate({ format: 'DD/MM/YYYY' }).withMessage("`date_naiss` the value for date_naiss is not invalid ! this must be a type of valide date !"),
     body('genre').notEmpty().isString().isLength({ max: 1, min: 1 }).custom(validateGender).withMessage("`genre` the value for genre is not invalid ! this can only be M or F"),
@@ -163,7 +170,9 @@ export const userModelValidator = [
         });
     }).withMessage("`idterritoire` the value for idterritoire is not invalid ! this must be integer !"),
     body('idvillage').optional().isNumeric().withMessage("`idvillage` the value for idterritoire is not invalid ! this must be integer !"),
-    body('password').notEmpty().isString().withMessage("the password must have at least 8 characters; 1 Special character; 1 number, 1 lowercase letter, 1 uppercase letter. Ex: D@v12345678"),
+    // Enrôlement d'un membre (id_cooperative fourni) : aucun mot de passe
+    // attendu, le backend génère un code PIN et l'envoie par SMS.
+    body('password').if((v: any, { req }: any) => !req.body?.id_cooperative).notEmpty().isString().withMessage("the password must have at least 8 characters; 1 Special character; 1 number, 1 lowercase letter, 1 uppercase letter. Ex: D@v12345678"),
     body('idroles').isArray({ min: 1 }).custom(async (v, { req }) => {
         const validator = await roleValidator(v);
         return new Promise((resolve, reject) => {
@@ -197,3 +206,12 @@ export const dataValidator = (req: Request, res: Response, next: NextFunction) =
 export const onValidate = (model: any) => [
     model, dataValidator
 ];
+
+/**
+ * Enrôlement multipart (photos KYC) : décode les champs JSON-stringifiés
+ * (idroles, parcelles, ...) AVANT la validation du corps.
+ */
+export const decoderCorpsEnrolement = (req: Request, res: Response, next: NextFunction) => {
+    decoderChampsJSON(req.body)
+    next()
+}

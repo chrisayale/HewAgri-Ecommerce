@@ -31,6 +31,10 @@ import { __routesMembers } from "./routes.memebers";
 import { __routesPayements } from "./routes.payements";
 import { __routesStatistiques } from "./routes.statistiques";
 import { __routesParcelles } from "./routes.parcelles";
+import __routesLocalities from "./routes.localities";
+import { __routesPays } from "./routes.pays";
+import { __routesChefferies } from "./routes.chefferies";
+import { __routesGroupements } from "./routes.groupements";
 import { __routesCartesMembres } from "./routes.cartesmembres";
 import { __routesCarteCooperative } from "./routes.cartecooperative";
 import { __routesDepensesProduction } from "./routes.depensesproduction";
@@ -69,6 +73,10 @@ routes.use('/members', __routesMembers)
 routes.use('/payements', __routesPayements)
 routes.use('/statistiques', __routesStatistiques)
 routes.use('/parcelles', __routesParcelles)
+routes.use('/localities', __routesLocalities)
+routes.use('/pays', __routesPays)
+routes.use('/chefferies', __routesChefferies)
+routes.use('/groupements', __routesGroupements)
 routes.use('/cartesmembres', __routesCartesMembres)
 routes.use('/cartecooperative', __routesCarteCooperative)
 routes.use('/depensesproduction', __routesDepensesProduction)

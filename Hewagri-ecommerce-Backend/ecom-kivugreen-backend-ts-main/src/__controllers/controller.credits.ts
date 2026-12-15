@@ -1,3 +1,4 @@
+import { normaliserMotifsGaranties, MOTIFS_CREDIT, GARANTIES_CREDIT } from "../__helpers/helper.creditmotifs";
 import { log } from "console";
 import { HttpStatusCode } from "../__enums/enum.httpsstatuscode";
 import { Responder } from "../__helpers/helper.responseserver";
@@ -327,9 +328,20 @@ export const __controllersCredits = {
             return Responder(res, HttpStatusCode.InternalServerError, error)
         }
     },
+    /** Référentiel des motifs et garanties (formulaires POS / admin). */
+    referentielMotifsGaranties: async (req: Request, res: Response) => {
+        return Responder(res, HttpStatusCode.Ok, { motifs: MOTIFS_CREDIT, garanties: GARANTIES_CREDIT })
+    },
+
     add: async (req: Request, res: Response,) => {
         const { id_member, montant, currency, motif, periode_remboursement, type_credit, campagne, annee, banques_cibles } = req.body;
-        if (!montant || !currency || !motif || !periode_remboursement) return Responder(res, HttpStatusCode.NotAcceptable, "This request must have at least !montant || !currency || !motif || !periode_remboursement")
+        if (!montant || !currency || !periode_remboursement) return Responder(res, HttpStatusCode.NotAcceptable, "This request must have at least !montant || !currency || !motif || !periode_remboursement")
+
+        // Motifs (multi-sélection + « autre ») et garanties proposées - voir
+        // helper.creditmotifs.ts. `motif` (texte) reste rempli : c'est l'objet
+        // du dossier de crédit et ce que lisent les écrans existants.
+        const decisionMotifs = normaliserMotifsGaranties(req.body)
+        if (!decisionMotifs.valide) return Responder(res, HttpStatusCode.NotAcceptable, decisionMotifs.motif_rejet)
 
         // Ciblage bancaire de l'alerte (voir helper.creditrequest.ts) :
         // null = toutes les banques partenaires (défaut), sinon uniquement
@@ -398,7 +410,11 @@ export const __controllersCredits = {
                 id_cooperative,
                 montant: montantDemande,
                 currency: String(currency).toUpperCase(),
-                motif: capitalizeWords({ text: motif }),
+                motif: decisionMotifs.motifs.length ? decisionMotifs.motif_texte : capitalizeWords({ text: decisionMotifs.motif_texte }),
+                motifs: decisionMotifs.motifs.length ? decisionMotifs.motifs : null,
+                motif_autre: decisionMotifs.motif_autre,
+                a_garantie: decisionMotifs.a_garantie,
+                garanties: decisionMotifs.a_garantie ? decisionMotifs.garanties : null,
                 id_user: finalIdMember ?? undefined,
                 type_credit: creditType,
                 periode_remboursement: parseInt(periode_remboursement),

@@ -78,3 +78,43 @@ export function construireMessageCreationCompte({
 }: { nom?: string | null, identifiant: string, pin: string }): string {
     return `Bonjour ${nom || ''}, votre compte KivuGreen-HewAgri a été créé. Identifiant de connexion: ${identifiant} - Code PIN: ${pin}. Gardez-le confidentiel.`
 }
+
+
+/**
+ * Enrôlement en multipart (POS, photos KYC jointes) : les booléens arrivent
+ * en chaîne ("true"/"false"/"1"/"0") - à normaliser avant enregistrement.
+ */
+export function estVrai(v: any): boolean {
+    return v === true || v === 1 || v === 'true' || v === '1'
+}
+
+/** L'agriculteur déclare-t-il NE PAS avoir de téléphone personnel ? */
+export function estSansTelephone(body: any): boolean {
+    const v = body?.a_telephone
+    return v === false || v === 0 || v === 'false' || v === '0'
+}
+
+// Champs envoyés en JSON-stringifié dans un formulaire multipart.
+export const CHAMPS_JSON_ENROLEMENT = ['idroles', 'parcelles', 'culturesPhares', 'typeAgriculture']
+
+/** Décode en place les champs JSON d'un corps multipart (no-op en JSON). */
+export function decoderChampsJSON(body: any, champs: string[] = CHAMPS_JSON_ENROLEMENT): void {
+    if (!body) return
+    for (const c of champs) {
+        const v = body[c]
+        if (typeof v === 'string' && v.trim() && /^[\[{]/.test(v.trim())) {
+            try { body[c] = JSON.parse(v) } catch (e) { /* laissé tel quel : le validateur le rejettera */ }
+        }
+    }
+}
+
+// Photos KYC acceptées à l'enrôlement.
+export const MIMES_PHOTO_KYC = ['image/jpeg', 'image/png', 'image/webp']
+
+/** Validation d'une photo KYC jointe (facultative côté API). */
+export function validerPhotoKyc(fichier: any, libelle: string): string | null {
+    if (!fichier) return null
+    const f = Array.isArray(fichier) ? fichier[0] : fichier
+    if (f?.mimetype && !MIMES_PHOTO_KYC.includes(f.mimetype)) return `${libelle} : format accepté JPG, PNG ou WEBP.`
+    return null
+}

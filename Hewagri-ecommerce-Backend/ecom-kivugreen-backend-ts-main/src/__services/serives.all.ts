@@ -259,7 +259,7 @@ export const Services = {
                                     // jamais consommés. Les deux sont désormais appliqués ici, dans
                                     // la même transaction que la commande.
                                     await Hasproducts.decrement(['qte', 'qte_en_ligne'], { by: qte, where: { id }, transaction: tr_ })
-                                    await consommerStockLots({ id_produit: TblEcomProduitId, id_cooperative, quantite: qte, transaction: tr_ })
+                                    await consommerStockLots({ id_produit: TblEcomProduitId, id_cooperative, quantite: qte, transaction: tr_, commande: { id: (cmmd as any).get?.("id") ?? (cmmd as any).id, transaction } })
                                     c_treated.push({ currency: converted_currency, amount: converted_price, qte, unity, produit })
                                     // Une ligne de préparation/transfert PAR (transaction, coopérative) -
                                     // jamais par ligne Commandes : c'est l'EXPÉDITION de cette coopérative

@@ -52,6 +52,11 @@ export const Users = connect.define<User>('__tbl_ecom_users', {
         type: DataTypes.INTEGER,
         allowNull: true,
     },
+    // Adresse précise / lieu-dit saisie à l'enrôlement (POS).
+    adresse_lieu_dit: {
+        type: DataTypes.STRING,
+        allowNull: true,
+    },
     idgroupement: {
         type: DataTypes.INTEGER,
         allowNull: true,

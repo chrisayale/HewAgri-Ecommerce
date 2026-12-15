@@ -1,4 +1,4 @@
-import { onValidate, userModelOnSignin, userModelValidator } from '../__middlewares/middleware.datavalidator'
+import { onValidate, userModelOnSignin, userModelValidator, decoderCorpsEnrolement } from '../__middlewares/middleware.datavalidator'
 import { __controllerUsers } from '../__controllers/controller.users'
 import { fileUploadMiddlewares } from '../__middlewares/middleware.fileupload'
 import { limiterResend, limiterSignin, limiterSignup, limiterVerify } from '../__middlewares/middleware.ratelimit'
@@ -23,8 +23,10 @@ __routesUsers.post("/user/signin", limiterSignin as any, onValidate(userModelOnS
 __routesUsers.post("/user/loginparcarte", limiterSignin as any, __controllerUsers.loginparcarte)
 __routesUsers.put("/user/definirpin", __controllerUsers.definirpin)
 __routesUsers.post("/user/signup", limiterSignup as any, __controllerUsers.signup) //
-__routesUsers.post("/user/register", onValidate(userModelValidator), __controllerUsers.register)
-__routesUsers.post("/user/add", onValidate(userModelValidator), __controllerUsers.register)
+// Multipart accepté (photos KYC de l'enrôlement POS) ; un corps JSON
+// (admin, identification) passe inchangé.
+__routesUsers.post("/user/register", ...fileUploadMiddlewares.enrolementMembre, decoderCorpsEnrolement, onValidate(userModelValidator), __controllerUsers.register)
+__routesUsers.post("/user/add", ...fileUploadMiddlewares.enrolementMembre, decoderCorpsEnrolement, onValidate(userModelValidator), __controllerUsers.register)
 __routesUsers.put("/user/validate/:iduser", __controllerUsers.validate)
 __routesUsers.put("/user/verify", limiterVerify as any, __controllerUsers.verify)
 __routesUsers.put("/user/resendcode", limiterResend as any, __controllerUsers.resendcode)

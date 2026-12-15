@@ -7,6 +7,8 @@
  * cette même saison (obligation de remboursement).
  */
 
+import { determinerSaison } from './helper.dossierscredit'
+
 export const POSTES_DEPENSE = [
     'semences_plants',
     'preparation_sol',
@@ -56,6 +58,98 @@ export interface CashFlowSaison {
     depenses_par_poste: Record<string, number>
     total_credits_saison: number
     cash_flow_net: number
+}
+
+/**
+ * Seuls les crédits VALIDÉS (status 1) sont une obligation de remboursement
+ * imputable au cash flow. En attente (0) / en examen (2) sont signalés à
+ * part (pas encore obtenus) ; un crédit rejeté (3) n'engage rien.
+ */
+export interface LigneCreditStatut { montant: number, status?: number | null }
+
+export interface RepartitionCreditsSaison {
+    engages: LigneCreditStatut[]
+    nb_engages: number
+    total_engages: number
+    nb_en_cours: number
+    total_en_cours: number
+    nb_rejetes: number
+}
+
+export function repartirCreditsSaison(credits: LigneCreditStatut[]): RepartitionCreditsSaison {
+    const engages = credits.filter(c => Number(c.status) === 1)
+    const enCours = credits.filter(c => [0, 2].includes(Number(c.status ?? 0)))
+    const somme = (l: LigneCreditStatut[]) => l.reduce((s, c) => s + (Number(c.montant) || 0), 0)
+    return {
+        engages,
+        nb_engages: engages.length,
+        total_engages: somme(engages),
+        nb_en_cours: enCours.length,
+        total_en_cours: somme(enCours),
+        nb_rejetes: credits.filter(c => Number(c.status) === 3).length,
+    }
+}
+
+/**
+ * État des livraisons de la saison : une livraison n'a de valeur (revenu)
+ * qu'une fois valorisée après contrôle qualité (montant_cdf renseigné).
+ * Les livraisons encore en contrôle sont comptées à part pour expliquer un
+ * revenu à 0 au lieu de le laisser passer pour une absence d'activité.
+ */
+export interface LigneLivraisonSaison extends LigneRevenuApprovisionnement {
+    qte?: number | null
+    equival_kgs?: number | null
+    statut_validation_kivugreen?: string | null
+}
+
+export interface ResumeLivraisonsSaison {
+    nb_livraisons: number
+    nb_valorisees: number
+    nb_en_attente: number
+    kg_livres: number
+    kg_en_attente: number
+}
+
+export function resumerLivraisonsSaison(livraisons: LigneLivraisonSaison[]): ResumeLivraisonsSaison {
+    const kg = (l: LigneLivraisonSaison) => (Number(l.qte) || 0) * (Number(l.equival_kgs) || 1)
+    const valorisee = (l: LigneLivraisonSaison) => Number(l.montant_cdf) > 0
+    const enAttente = livraisons.filter(l => !valorisee(l))
+    return {
+        nb_livraisons: livraisons.length,
+        nb_valorisees: livraisons.length - enAttente.length,
+        nb_en_attente: enAttente.length,
+        kg_livres: livraisons.reduce((s, l) => s + kg(l), 0),
+        kg_en_attente: enAttente.reduce((s, l) => s + kg(l), 0),
+    }
+}
+
+/**
+ * Saison d'une livraison : celle de son lot de stock si elle est renseignée,
+ * sinon déduite de la date de livraison (date_production 'JJ-MM-AAAA', repli
+ * createdAt) avec la convention A/B/C de determinerSaison. Sans ce repli,
+ * une livraison sur un lot sans saison n'apparaît dans AUCUNE saison.
+ */
+export interface LivraisonSaisonSource {
+    date_production?: string | null
+    createdAt?: string | Date | null
+    stock_campagne?: string | null
+    stock_annee?: number | null
+}
+
+export function saisonDeLivraison(l: LivraisonSaisonSource): { campagne: string, annee: number } | null {
+    if (l.stock_campagne && l.stock_annee) return { campagne: l.stock_campagne, annee: Number(l.stock_annee) }
+    const m = String(l.date_production || '').match(/^(\d{1,2})-(\d{1,2})-(\d{4})$/)
+    const date = m ? new Date(+m[3], +m[2] - 1, +m[1]) : (l.createdAt ? new Date(l.createdAt) : null)
+    if (!date || isNaN(date.getTime())) return null
+    const { code, annee } = determinerSaison(date)
+    // Lot avec année mais sans campagne (ou l'inverse) : on garde la partie connue.
+    return { campagne: l.stock_campagne || code, annee: l.stock_annee ? Number(l.stock_annee) : annee }
+}
+
+export function livraisonDansSaison(l: LivraisonSaisonSource, campagne: string | undefined, annee: number): boolean {
+    const s = saisonDeLivraison(l)
+    if (!s) return false
+    return s.annee === annee && (!campagne || s.campagne === campagne)
 }
 
 export function calculerCashFlowSaison({

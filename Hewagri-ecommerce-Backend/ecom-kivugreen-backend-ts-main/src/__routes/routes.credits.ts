@@ -13,6 +13,7 @@ export const __routesCredits = express.Router()
 // utilisateur authentifié voyait les crédits de TOUTES les coopératives) -
 // listFilter injecte req.cooperativeFilter, voir controller.credits.ts.
 __routesCredits.get("/list", cooperativeIsolation.listFilter, __controllersCredits.list)
+__routesCredits.get("/referentiel/motifs-garanties", __controllersCredits.referentielMotifsGaranties)
 __routesCredits.post("/credit/add", onValidate(creditModelValidator),__controllersCredits.add)
 __routesCredits.put("/credit/validate/:id_credit",__controllersCredits.validate)
 __routesCredits.put("/credit/changestatus/:id_credit",__controllersCredits.changestatus)

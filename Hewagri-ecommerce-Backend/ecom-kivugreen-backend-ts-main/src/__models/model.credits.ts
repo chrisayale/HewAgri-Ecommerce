@@ -27,6 +27,13 @@ export const Credits = connect.define<Credit>('__tbl_ecom_credits', {
     montant: DataTypes.FLOAT,
     currency: DataTypes.STRING,
     motif: DataTypes.STRING,
+    // Motifs structurés (codes de helper.creditmotifs.ts, + 'autre') ; `motif`
+    // reste la version lisible (objet du dossier de crédit).
+    motifs: { type: DataTypes.JSON, allowNull: true, defaultValue: null },
+    motif_autre: { type: DataTypes.STRING(200), allowNull: true },
+    // Garantie proposée : null = question non posée (anciennes demandes).
+    a_garantie: { type: DataTypes.BOOLEAN, allowNull: true, defaultValue: null },
+    garanties: { type: DataTypes.JSON, allowNull: true, defaultValue: null },
     validated_by_bank: {
         defaultValue: 0,
         type: DataTypes.INTEGER,

@@ -25,7 +25,7 @@ import { now } from '../__helpers/helper.moment';
 import { Banks } from '../__models/model.banks';
 import { Transporteurs } from '../__models/model.transporteurs';
 import { Parcelles } from '../__models/model.parcelles';
-import { validerDeclarationTelephone, construireEmailKivugreenCandidat, construireMessageCreationCompte } from '../__helpers/helper.enrolementmembre';
+import { validerDeclarationTelephone, construireEmailKivugreenCandidat, construireMessageCreationCompte, estVrai, decoderChampsJSON, validerPhotoKyc } from '../__helpers/helper.enrolementmembre';
 
 dotenv.config()
 
@@ -429,8 +429,12 @@ export const __controllerUsers = {
 
             const responsable = coop.id_responsable ? await Users.findOne({ where: { id: coop.id_responsable } }) : null
             const r = responsable ? (responsable.toJSON() as any) : {}
+            // Session du terminal POS de la coopérative : une journée de
+            // travail (12 h par défaut, APP_EXPIRES_IN_POS). Les 45 min
+            // d'APP_EXIPRES_IN_ADMIN déconnectaient le caissier en pleine
+            // opération (401 -> le POS vide la session et recharge l'app).
             Middleware.onSignin({
-                expiresIn: APP_EXIPRES_IN_ADMIN || '45m',
+                expiresIn: process.env.APP_EXPIRES_IN_POS || '12h',
                 data: {
                     phone: r.phone || coop.phone,
                     uuid: r.uuid || `coop-pin-${coop.id}`,
@@ -1070,8 +1074,13 @@ export const __controllerUsers = {
         }
     },
     register: async (req: Request, res: Response, next: NextFunction) => {
+        // Corps multipart (photos KYC) : champs JSON-stringifiés décodés ici
+        // aussi (idempotent), pour les appels directs hors route.
+        decoderChampsJSON(req.body)
         const {
           nom, postnom, prenom, email, phone, adresse, idprovince, idterritoire, idvillage,
+          // Localisation administrative complète (AdminLocationPicker - POS)
+          idpays, idchefferie, idgroupement, adresse_lieu_dit,
           date_naiss, genre, password, avatar, idroles, id_cooperative,
           // KYC Extended fields
           etat_civil, taille_menage, type_piece_identite, numero_piece_identite, zone_delivrance_piece,
@@ -1084,8 +1093,6 @@ export const __controllerUsers = {
           parcelles,
           // Computed agricultural profile
           hectare_cultive, culturesPhares, typeAgriculture,
-          // KYC Photos
-          photo_kyc, photo_carte_identite,
           // Client UUID for offline idempotence
           client_uuid,
           // Agriculteur sans téléphone personnel (voir helper.enrolementmembre.ts)
@@ -1117,6 +1124,27 @@ export const __controllerUsers = {
         if (requestedRoles.length > 0 && !callerRoles.some(r => [1, 2, 3].includes(r))) {
             return Responder(res, HttpStatusCode.Forbidden, "Vous n'avez pas le droit de créer un compte avec ce rôle.");
         }
+
+        // Photos KYC (multipart) : format contrôlé AVANT toute écriture.
+        const fichiers: any = (req as any).files || {}
+        const erreurPhoto = validerPhotoKyc(fichiers.photo_kyc, 'Photo KYC') || validerPhotoKyc(fichiers.photo_carte_identite, "Photo de la carte d'identité")
+        if (erreurPhoto) return Responder(res, HttpStatusCode.NotAcceptable, erreurPhoto)
+        const televerser = async (champ: string): Promise<string | undefined> => {
+            if (!fichiers[champ]) return undefined
+            if (Array.isArray(fichiers[champ])) fichiers[champ] = fichiers[champ][0]
+            const { code, data } = await Services.uploadfile({ inputs: { file: req, saveas: 'as_kyc', type: champ } })
+            if (code !== 200) throw new Error(`Échec du téléversement : ${champ}`)
+            return data.fullpath
+        }
+        let cheminPhotoKyc: string | undefined
+        let cheminPhotoCarte: string | undefined
+        try {
+            cheminPhotoKyc = await televerser('photo_kyc')
+            cheminPhotoCarte = await televerser('photo_carte_identite')
+        } catch (e) {
+            return Responder(res, HttpStatusCode.InternalServerError, "Impossible d'enregistrer les photos KYC, réessayez.")
+        }
+        const entierOuUndefined = (v: any) => (v === undefined || v === null || v === '' ? undefined : parseInt(v))
 
         const transaction = await connect.transaction();
 
@@ -1160,9 +1188,13 @@ export const __controllerUsers = {
                 lien_proche_autre: !aTelephone ? (lien_proche_autre || undefined) : undefined,
                 nom_proche: !aTelephone ? nom_proche : undefined,
                 telephone_proche: !aTelephone ? fillphone({ phone: telephone_proche }) : undefined,
-                idprovince,
-                idterritoire,
-                idvillage,
+                idprovince: entierOuUndefined(idprovince),
+                idterritoire: entierOuUndefined(idterritoire),
+                idvillage: entierOuUndefined(idvillage),
+                idpays: entierOuUndefined(idpays),
+                idchefferie: entierOuUndefined(idchefferie),
+                idgroupement: entierOuUndefined(idgroupement),
+                adresse_lieu_dit: (typeof adresse_lieu_dit === 'string' && adresse_lieu_dit.trim()) || adresse || undefined,
                 date_naiss,
                 sexe: genre,
                 password: pwd,
@@ -1184,18 +1216,15 @@ export const __controllerUsers = {
                 annee_adhesion,
                 anciennete_cooperative: anciennete_cooperative || 0,
                 // Consent fields
-                consent_kyc: consent_kyc || false,
-                consent_accepted: consent_accepted || false,
+                consent_kyc: estVrai(consent_kyc),
+                consent_accepted: estVrai(consent_accepted),
                 consent_at: consent_at ? new Date(consent_at) : undefined,
                 consent_timestamp: consent_timestamp ? new Date(consent_timestamp) : undefined,
-                collecteur_agent_id,
+                collecteur_agent_id: entierOuUndefined(collecteur_agent_id),
                 // Agricultural profile (computed)
                 hectare_cultive: hectare_cultive || 0,
                 culturesPhares: culturesPhares || [],
                 typeAgriculture: typeAgriculture || [],
-                // KYC fields
-                photo_kyc,
-                photo_carte_identite,
                 // Client UUID for offline idempotence
                 client_uuid,
             }, { transaction })
@@ -1224,6 +1253,16 @@ export const __controllerUsers = {
                                 })
                                     .then(() => { })
                                     .catch(() => { })
+                            }
+                        }
+
+                        // Photos KYC : stockées dans Extras (dossier KYC du membre).
+                        if (cheminPhotoKyc || cheminPhotoCarte) {
+                            try {
+                                await Extras.create({ id_user: id, photo_kyc: cheminPhotoKyc, photo_carte_identite: cheminPhotoCarte } as any, { transaction })
+                            } catch (e) {
+                                await transaction.rollback()
+                                return Responder(res, HttpStatusCode.InternalServerError, "Impossible d'enregistrer le dossier KYC du membre.")
                             }
                         }
 
@@ -1257,7 +1296,10 @@ export const __controllerUsers = {
                                 }));
                                 await Parcelles.bulkCreate(parcelleData, { transaction });
                             } catch (parcelleError) {
+                                // Jamais de membre créé sans ses parcelles : on annule tout.
                                 console.error('Error creating parcelles:', parcelleError);
+                                await transaction.rollback()
+                                return Responder(res, HttpStatusCode.NotAcceptable, "Les parcelles n'ont pas pu être enregistrées : vérifiez superficie, culture et coordonnées, puis réessayez.")
                             }
                         }
 
@@ -1316,7 +1358,7 @@ export const __controllerUsers = {
                                                                         const { code, message, data } = done;
                                                                         if (code === 200) {
                                                                             Services.onSendSMS({
-                                                                                to: fillphone({ phone }),
+                                                                                to: fillphone({ phone: aTelephone ? phone : telephone_proche }),
                                                                                 is_flash: false,
                                                                                 content: `Bonjour ${nom}, votre enregistrement dans la coopérative ${cooperative} en date du ${now({ options: {} })} a réussi, votre carte de membre sera expiré le ${expiresInString.toString()}`
                                                                             })
@@ -1554,6 +1596,13 @@ export const __controllerUsers = {
                         model: Villages,
                         required: false,
                         attributes: ['id', 'village']
+                    },
+                    {
+                        // Photo KYC du profil agriculteur (dossier Extras)
+                        model: Extras,
+                        as: 'extra',
+                        required: false,
+                        attributes: ['photo_kyc', 'photo_carte_identite']
                     }
                 ]
             })

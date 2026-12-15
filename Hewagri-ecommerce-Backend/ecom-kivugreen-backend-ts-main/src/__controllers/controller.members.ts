@@ -189,7 +189,10 @@ export const __controllerMembers = {
                     {
                         model: Users,
                         required: true,
-                        attributes: ['id', 'nom', 'postnom', 'prenom', 'prenom', 'phone', 'email']
+                        // Liste POS : profil résumé (sexe, hectares, KYC,
+                        // coopérative principale) + photo KYC (Extras).
+                        attributes: ['id', 'nom', 'postnom', 'prenom', 'phone', 'email', 'sexe', 'date_naiss', 'a_telephone', 'telephone_proche', 'hectare_cultive', 'statut_verification', 'kyc_completion', 'cooperative_principale_id', 'createdAt'],
+                        include: [{ model: Extras, as: 'extra', attributes: ['photo_kyc'], required: false }],
                     },
                     {
                         model: Cooperatives,

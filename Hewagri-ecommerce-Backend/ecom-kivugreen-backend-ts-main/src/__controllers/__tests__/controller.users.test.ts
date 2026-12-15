@@ -609,6 +609,9 @@ describe('controller.users.authcooperative (POST /user/auth/cooperative - connex
   it('bon PIN : jeton scopé sur la coopérative, rôle manager uniquement, sans pin_hash dans la réponse', async () => {
     const r = await call({ identifiant: 'RG-1', pin: '4826' });
     expect(r.status).toBe(200);
+    // Session du terminal POS : une journée de travail, pas 45 min (sinon
+    // le caissier est renvoyé à la connexion en pleine opération).
+    expect((Middleware.onSignin as jest.Mock).mock.calls[0][0].expiresIn).toBe(process.env.APP_EXPIRES_IN_POS || '12h');
     const signed = (Middleware.onSignin as jest.Mock).mock.calls[0][0].data;
     expect(signed).toMatchObject({ roles: [3], id_cooperative: 7 });
     expect(JSON.stringify(r.body)).not.toMatch(/pin_hash|HASH:/);
@@ -632,5 +635,90 @@ describe('controller.users.authcooperative (POST /user/auth/cooperative - connex
     const r = await call({ identifiant: 'RG-1', pin: '4826' });
     expect(r.status).toBe(406);
     expect(Middleware.onSignin).not.toHaveBeenCalled();
+  });
+});
+
+// ---------------------------------------------------------------------
+// Enrôlement d'un membre depuis le POS (multipart : photos KYC jointes)
+// ---------------------------------------------------------------------
+import { connect } from '../../__databases/connecte';
+import { Parcelles } from '../../__models/model.parcelles';
+
+const attendreReponse = async (res: any) => {
+  for (let i = 0; i < 50 && res.status.mock.calls.length === 0; i++) await new Promise(r => setTimeout(r, 0));
+};
+
+describe('controller.users.register - enrôlement membre POS', () => {
+  let tx: any;
+  beforeEach(() => {
+    jest.clearAllMocks();
+    tx = { commit: jest.fn(), rollback: jest.fn() };
+    (connect.transaction as jest.Mock).mockResolvedValue(tx);
+    (Users as any).findOne.mockResolvedValue(null);
+    (Users as any).create.mockImplementation(async () => Object.assign(new (Users as any)(), { toJSON: () => ({ id: 77, phone: '+243810000301' }) }));
+    (Cooperatives as any).findOne.mockResolvedValue(Object.assign(new (Cooperatives as any)(), { id: 1, cooperative: 'Coop Test' }));
+    (Services as any).addRoleToUser = jest.fn(({ cb }: any) => cb(undefined, { code: 200 }));
+    (Services as any).onGenerateCardMember = jest.fn().mockResolvedValue({ code: 200, data: { card: 'CARD', expiresInString: '2027', expiresInUnix: 1 } });
+    (Services as any).addMemberToCoopec = jest.fn(({ cb }: any) => cb(undefined, { code: 200 }));
+    (Services as any).onSendSMS = jest.fn().mockResolvedValue(undefined);
+    (Services as any).uploadfile = jest.fn(async ({ inputs: { type } }: any) => ({ code: 200, data: { fullpath: `/uploads/${type}.jpg` } }));
+    (Parcelles as any).bulkCreate = jest.fn().mockResolvedValue([]);
+  });
+
+  const corpsMultipart = () => ({
+    nom: 'kasi', postnom: 'mwamba', genre: 'F', date_naiss: '01/02/1990', phone: '0810000301',
+    id_cooperative: '1', idroles: '[4,5]', a_telephone: 'true', consent_kyc: 'true', consent_accepted: 'true',
+    idpays: '1', idprovince: '2', idterritoire: '3', idchefferie: '4', idgroupement: '5', idvillage: '6',
+    adresse_lieu_dit: 'Derrière l\'école', collecteur_agent_id: '9',
+    parcelles: JSON.stringify([{ superficie_ha: '1.5', culture: 'Café' }]),
+  });
+
+  it('enregistre localisation complète et photos KYC (dossier Extras), jamais les URI dans Users', async () => {
+    const req = {
+      body: corpsMultipart(),
+      files: { photo_kyc: { mimetype: 'image/jpeg' }, photo_carte_identite: { mimetype: 'image/png' } },
+      currentuser: { __id: 1, roles: [3] },
+    } as unknown as Request;
+    const res = mockRes();
+
+    await __controllerUsers.register(req, res, jest.fn());
+    await attendreReponse(res);
+
+    expect(res.status).toHaveBeenCalledWith(200);
+    const cree = (Users as any).create.mock.calls[0][0];
+    expect(cree).toMatchObject({ idpays: 1, idprovince: 2, idterritoire: 3, idchefferie: 4, idgroupement: 5, idvillage: 6, adresse_lieu_dit: 'Derrière l\'école', consent_kyc: true, collecteur_agent_id: 9 });
+    expect(cree).not.toHaveProperty('photo_kyc');
+    expect((Services as any).uploadfile).toHaveBeenCalledTimes(2);
+    expect((Extras as any).create).toHaveBeenCalledWith(
+      { id_user: 77, photo_kyc: '/uploads/photo_kyc.jpg', photo_carte_identite: '/uploads/photo_carte_identite.jpg' },
+      { transaction: tx },
+    );
+    expect((Parcelles as any).bulkCreate.mock.calls[0][0][0]).toMatchObject({ superficie_ha: 1.5, culture: 'Café', id_user: 77 });
+    expect(tx.commit).toHaveBeenCalled();
+  });
+
+  it("annule tout (aucun membre sans ses parcelles) si l'enregistrement des parcelles échoue", async () => {
+    (Parcelles as any).bulkCreate.mockRejectedValue(new Error('boom'));
+    const req = { body: corpsMultipart(), files: {}, currentuser: { __id: 1, roles: [3] } } as unknown as Request;
+    const res = mockRes();
+
+    await __controllerUsers.register(req, res, jest.fn());
+    await attendreReponse(res);
+
+    expect(res.status).toHaveBeenCalledWith(406);
+    expect(tx.rollback).toHaveBeenCalled();
+    expect(tx.commit).not.toHaveBeenCalled();
+    expect((Services as any).addRoleToUser).not.toHaveBeenCalled();
+  });
+
+  it("refuse une photo KYC qui n'est pas une image, avant toute écriture", async () => {
+    const req = { body: corpsMultipart(), files: { photo_kyc: { mimetype: 'application/pdf' } }, currentuser: { __id: 1, roles: [3] } } as unknown as Request;
+    const res = mockRes();
+
+    await __controllerUsers.register(req, res, jest.fn());
+
+    expect(res.status).toHaveBeenCalledWith(406);
+    expect((Users as any).create).not.toHaveBeenCalled();
+    expect((Services as any).uploadfile).not.toHaveBeenCalled();
   });
 });
