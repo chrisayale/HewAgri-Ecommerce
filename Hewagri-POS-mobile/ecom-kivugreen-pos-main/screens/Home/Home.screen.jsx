@@ -490,7 +490,7 @@ export const HomeScreen = ({ navigation }) => {
     activite?.commandes?.a_traiter > 0 && { n: activite.commandes.a_traiter, titre: 'Commandes à préparer ou livrer', icon: 'truck-fast-outline', couleur: '#1D6FB8', route: routes['preparationscommande'] },
     dashboard?.cartes?.a_commander > 0 && { n: dashboard.cartes.a_commander, titre: 'Cartes de membre à commander', icon: 'card-account-details-outline', couleur: '#C4520E', route: routes['members'] },
     cartesExpirees > 0 && { n: cartesExpirees, titre: 'Cartes expirées ou expirant sous 30 jours', icon: 'card-remove-outline', couleur: '#DC4C3E', route: routes['members'] },
-    enRetard > 0 && dashboard?.adhesions?.tarif > 0 && { n: enRetard, titre: 'Membres en retard de cotisation', icon: 'account-clock-outline', couleur: '#D97706', route: routes['caisseretribution'] },
+    enRetard > 0 && dashboard?.adhesions?.tarif > 0 && { n: enRetard, titre: 'Membres en retard de cotisation', icon: 'account-clock-outline', couleur: '#D97706', route: routes['financecooperative'] },
     activite?.credits?.en_attente > 0 && { n: activite.credits.en_attente, titre: 'Dossiers de crédit en attente', icon: 'file-clock-outline', couleur: '#6B3FA0', route: routes['listecredits'], params: { filtre: 'en_cours' } },
     activite?.stock?.alertes > 0 && { n: activite.stock.alertes, titre: 'Produits sous le seuil critique', icon: 'alert-outline', couleur: '#DC4C3E', route: routes['storagestate'] },
   ].filter(Boolean);

@@ -1,92 +1,19 @@
 import * as React from "react";
 import { Title } from "../../components/Title/Title";
-import {
-  ScrollView,
-  Text,
-  TextInput,
-  TouchableOpacity,
-  View,
-  StyleSheet,
-  Platform,
-  Alert,
-  KeyboardAvoidingView,
-  Keyboard,
-  Dimensions,
-  FlatList,
-  ActivityIndicator,
-} from "react-native";
-import { Dims } from "../../assets/dimensions/Dimemensions";
+import { ScrollView, Text, TextInput, TouchableOpacity, View, StyleSheet, Platform, ActivityIndicator, Pressable, RefreshControl, useWindowDimensions } from "react-native";
 import Snackbar from "react-native-snackbar";
-import { CustomDropdown } from "../../components/CustomDropdown/CustomDropdown";
-import {
-  btnPrimary,
-  btnPrimaryLg,
-  btnGhost,
-  btnGhostLg,
-  btnOutline,
-  btnOutlineLg,
-  input,
-  inputLabel,
-  inputErrorText,
-  inputHelperText,
-  card,
-  cardElevated,
-  cardOutlined,
-  fieldGroup,
-  fieldRow,
-  fieldRowItem,
-  divider,
-  dividerVertical,
-  text,
-  flexRow,
-  flexRowBetween,
-  flexRowCenter,
-  flexCol,
-  flexColCenter,
-  gridContainer,
-  gridItem,
-  gridItemFull,
-  gridItemThird,
-  gridItemQuarter,
-  screenContainer,
-  screenContainerCentered,
-  section,
-  sectionTitle,
-  sectionSubtitle,
-  touchableOpacity,
-  Spacing,
-  BorderRadius,
-  Shadows,
-  Colors,
-  ComponentTokens,
-  Typography,
-  Layout,
-} from "../../assets/styles/Styles";
-import { Formik, Form, Field } from "formik";
+import { btnPrimaryLg, inputLabel, Spacing, BorderRadius, Shadows, Colors, ComponentTokens } from "../../assets/styles/Styles";
+import { Formik } from "formik";
 import * as Yup from "yup";
-import { Entypo, Ionicons, MaterialIcons, Feather } from "@expo/vector-icons";
-import SegmentedControl from "@react-native-segmented-control/segmented-control";
-import { EmptyList } from "../../components/Emptylist/com.emptylist";
+import { Ionicons as IoniconsExpo } from "@expo/vector-icons";
 import { onRunExternalRQST } from "../../services/communications";
-import { Shadows as DesignTokenShadows } from "../../assets/tokens/DesignTokens";
-import {
-  belongsToThisCooperative,
-  checkIfExpired,
-  decodeBase64,
-  differenceBetweenDates,
-  differenceInMonths,
-  formatDate,
-  genders,
-  randomLongNumber,
-  randomString,
-  unixToDate,
-  normalizeString,
-} from "../../assets/helper/helper.all";
+import { belongsToThisCooperative, checkIfExpired, decodeBase64, differenceInMonths, unixToDate } from "../../assets/helper/helper.all";
 import { BarcodereaderComponenent } from "../../components/Scanner/ScannerComponent";
 import { routes } from "../../assets/helper/helper.routes";
-import DialogBox from "react-native-dialogbox";
 import DatePicker from "react-native-date-picker";
-import { useWindowDimensions } from "react-native";
+import { SafeIcon, Ionicons } from "../../components/Icon/Icon";
+import { UI, F, ombre, Pastille, ETATS_CREDIT, nombre, montant, dateCourte, nomComplet, normaliser } from "./creditUI";
+import { Carte, EnTete, Kpi, Alerte, Avatar } from "../Approvisionnement/approUI";
 import {
   BlocSection,
   Compteur,
@@ -97,6 +24,7 @@ import {
   CODE_AUTRE,
   formatMontant,
 } from "../../components/CreditDemande/CreditDemandeBlocs";
+
 
 const DUREES_MOIS = [3, 6, 9, 12, 18, 24];
 
@@ -160,45 +88,20 @@ const SAISON_OPTIONS = [
 const ANNEE_COURANTE = new Date().getFullYear();
 const ANNEES_OPTIONS = [0, 1, 2, 3, 4].map((offset) => ANNEE_COURANTE - offset);
 
+
+// Demande de crédit (coopérative ou membre).
+// 1) choix du demandeur - coopérative, ou membre identifié par recherche, carte QR ou code ;
+// 2) formulaire (montant, durée, campagne, motifs, garanties, banques) -> POST /credits/credit/add.
 export const CreditsScreen = ({ route, navigation }) => {
-  const { width, height } = useWindowDimensions();
   const isWeb = Platform.OS === "web";
-  const isDesktop = isWeb && width > 768;
-  const isTablet = isWeb && width >= 768 && width < 1024;
-
-  const formMaxWidth = isDesktop ? 680 : isTablet ? 600 : "100%";
-  const formPadding = isDesktop ? 32 : isTablet ? 24 : 16;
   const inputHeight = ComponentTokens.input.height.md;
-  const labelFontSize = 14;
-  const inputFontSize = 14;
+  const { idcooperative } = global;
+  const { sigle, cooperative } = global.coopec || {};
 
-  const { width: screenWidth } = Dimensions.get("window");
-  const isDesktopLayout = screenWidth >= Layout.breakpoints.lg;
-  const isTabletLayout =
-    screenWidth >= Layout.breakpoints.md && screenWidth < Layout.breakpoints.lg;
-
-  const responsiveStyle = {
-    container: {
-      flex: 1,
-      width: isDesktopLayout ? "50%" : "100%",
-      maxWidth: isDesktopLayout ? 600 : "100%",
-      alignSelf: "center",
-    },
-  };
-
-  const { idcooperative, user, token } = global;
-  const {
-    num_enregistrement,
-    phone,
-    sigle,
-    cooperative,
-    adresse,
-    __tbl_ecom_users,
-  } = global.coopec || {};
   const [isloading, setisloading] = React.useState();
   const [output, setoutput] = React.useState("");
-  const [step, setstep] = React.useState(0);
-  const [rescann, setrescann] = React.useState(false);
+  const [, setstep] = React.useState(0);
+  const [, setrescann] = React.useState(false);
   const [customer, setcustomer] = React.useState({});
   const [open, setOpen] = React.useState(false);
   const [date, setDate] = React.useState(new Date());
@@ -219,7 +122,6 @@ export const CreditsScreen = ({ route, navigation }) => {
       if (done && done.status === 200) setBanquesActives(done.data?.rows || []);
     });
   }, []);
-  const ref = React.useRef();
 
   // Objet du financement (multi-sélection + « autre ») et garanties
   // proposées - voir components/CreditDemande et helper.creditmotifs.ts.
@@ -271,165 +173,6 @@ export const CreditsScreen = ({ route, navigation }) => {
     });
   }, []);
 
-  // Scanner state
-  const [showScanner, setShowScanner] = React.useState(false);
-  const [scannerError, setScannerError] = React.useState(null);
-  const [scannerKey, setScannerKey] = React.useState(0);
-
-  // State for code search (mode: 'code')
-  const [searchCode, setSearchCode] = React.useState("");
-  const [searchCodeValid, setSearchCodeValid] = React.useState(null);
-  const [searchCodeMember, setSearchCodeMember] = React.useState({});
-  const [codeSearchResults, setCodeSearchResults] = React.useState([]);
-  const [isSearchingCode, setIsSearchingCode] = React.useState(false);
-  const [codeSearchDebounceTimer, setCodeSearchDebounceTimer] =
-    React.useState(null);
-
-  // State for name search (mode: 'name')
-  const [searchName, setSearchName] = React.useState("");
-  const [nameSearchResults, setNameSearchResults] = React.useState([]);
-  const [isSearchingNames, setIsSearchingNames] = React.useState(false);
-  const [selectedMember, setSelectedMember] = React.useState(null);
-  const [nameSearchDebounceTimer, setNameSearchDebounceTimer] =
-    React.useState(null);
-
-  // State for scan mode selection
-  const [scanMode, setScanMode] = React.useState("qr"); // 'qr', 'code', 'name'
-
-  // Member cache state (loaded from API, used for instant search)
-  const [memberCache, setMemberCache] = React.useState([]);
-  const [isLoadingMembers, setIsLoadingMembers] = React.useState(false);
-
-  // Mode configuration
-  const MODES = [
-    {
-      id: "qr",
-      label: "Scanner QR",
-      icon: Ionicons,
-      iconName: "qr-code",
-      desc: "Caméra / Webcam",
-    },
-    {
-      id: "code",
-      label: "Recherche par code",
-      icon: Entypo,
-      iconName: "keyboard",
-      desc: "QR / ID / Carte",
-    },
-    {
-      id: "name",
-      label: "Recherche par nom",
-      icon: Feather,
-      iconName: "user-check",
-      desc: "Nom / Prénom",
-    },
-  ];
-
-  // Load cooperative members from API into local cache
-  const loadMemberCache = async () => {
-    if (memberCache.length > 0) return; // Already loaded
-
-    setIsLoadingMembers(true);
-    try {
-      onRunExternalRQST(
-        {
-          method: "GET",
-          url: `/members/list/bycooperative/${idcooperative}`,
-        },
-        (err, done) => {
-          setIsLoadingMembers(false);
-          if (done && done.status === 200 && done.data?.rows?.length > 0) {
-            const { rows: members } = done.data;
-
-            // Transform to flat member objects with all needed fields
-            // Filter out admin accounts (typeaccount === 2)
-            const transformed = members
-              .filter((m) => {
-                const user = m.__tbl_ecom_user || m;
-                return user.typeaccount !== 2; // Exclude Coop Admin
-              })
-              .map((m) => {
-                const user = m.__tbl_ecom_user || m;
-                const memberInfo = m.__tbl_ecom_hasmembers || m;
-                return {
-                  id: user.id,
-                  nom: user.nom || "",
-                  postnom: user.postnom || "",
-                  prenom: user.prenom || "",
-                  phone: user.phone || "",
-                  email: user.email || "",
-                  code: memberInfo.carte || "", // member card number
-                  qrcode: memberInfo.qrcode || "",
-                  idcooperative: idcooperative,
-                  typeaccount: user.typeaccount || 0,
-                };
-              });
-
-            setMemberCache(transformed);
-            console.log(
-              "[Credits] Member cache loaded:",
-              transformed.length,
-              "members",
-            );
-          } else {
-            console.warn(
-              "[Credits] Failed to load member cache:",
-              done?.message,
-            );
-          }
-        },
-      );
-    } catch (error) {
-      console.error("[Credits] Error loading member cache:", error);
-      setIsLoadingMembers(false);
-    }
-  };
-
-  // Sort and filter members based on query
-  const filterAndSortMembers = (members, query, searchFields) => {
-    if (!query || !query.trim()) return [];
-
-    const normalizedQuery = normalizeString(query.trim().toLowerCase());
-    if (!normalizedQuery) return [];
-
-    // Score each member for relevance
-    const scored = members.map((member) => {
-      let score = 0;
-      let matchType = "none";
-
-      searchFields.forEach((field) => {
-        const value = normalizeString((member[field] || "").toLowerCase());
-        if (!value) return;
-
-        if (value.startsWith(normalizedQuery)) {
-          score += 1000; // Highest priority: starts with
-          matchType = "startsWith";
-        } else if (value.includes(normalizedQuery)) {
-          score += 100; // Medium priority: contains
-          if (matchType !== "startsWith") matchType = "includes";
-        }
-      });
-
-      return { member, score, matchType };
-    });
-
-    // Filter scored > 0 and sort
-    return scored
-      .filter((item) => item.score > 0)
-      .sort((a, b) => {
-        // Primary: startsWith before includes
-        if (a.matchType !== b.matchType) {
-          return a.matchType === "startsWith" ? -1 : 1;
-        }
-        // Secondary: alphabetical by nom, postnom
-        const nameA =
-          `${a.member.nom} ${a.member.postnom} ${a.member.prenom}`.toLowerCase();
-        const nameB =
-          `${b.member.nom} ${b.member.postnom} ${b.member.prenom}`.toLowerCase();
-        return nameA.localeCompare(nameB);
-      })
-      .map((item) => item.member);
-  };
 
   const creditSchema = Yup.object().shape({
     montant: Yup.number()
@@ -494,6 +237,7 @@ export const CreditsScreen = ({ route, navigation }) => {
       return;
     }
 
+    const demande = data;
     setisloading(true);
     onRunExternalRQST(
       {
@@ -514,6 +258,8 @@ export const CreditsScreen = ({ route, navigation }) => {
               duration: Snackbar.LENGTH_LONG,
               backgroundColor: Colors.successColor,
             });
+            setSucces(`Demande de ${formatMontant(demande.montant)} ${demande.currency} sur ${demande.periode_remboursement} mois enregistrée pour ${isCooperativeCredit ? `la coopérative ${sigle || cooperative || ""}` : nomComplet(customer)} et transmise ${demande.banques_cibles ? "aux banques choisies" : "à toutes les banques partenaires"}.`);
+            chargerDonnees();
             helpers?.resetForm();
             reinitialiserMotifsGaranties();
             setDate(new Date());
@@ -541,1286 +287,347 @@ export const CreditsScreen = ({ route, navigation }) => {
     );
   };
 
-  const tabs = [
-    {
-      name: "Pour la coopérative",
-      key: 0,
-      content: (
-        <>
-          <EmptyList />
-        </>
-      ),
-    },
-    {
-      name: "Pour un membre",
-      key: 1,
-      content: (
-        <>
-          <EmptyList />
-        </>
-      ),
-    },
+  // ---------- Demandeur : coopérative ou membre ----------
+  // Données : GET /members/list/bycooperative/:id et GET /credits/bycooperative/:id
+  // (historique des demandes, pour situer chaque membre avant une nouvelle demande).
+  const { width: largeur } = useWindowDimensions();
+  const large = largeur >= 900;
+  const [pourMembre, setPourMembre] = React.useState(!!route?.params?.preselectedMember?.id);
+  const [membres, setMembres] = React.useState([]);
+  const [credits, setCredits] = React.useState([]);
+  const [chargement, setChargement] = React.useState(false);
+  const [modeId, setModeId] = React.useState("liste");
+  const [recherche, setRecherche] = React.useState("");
+  const [code, setCode] = React.useState("");
+  const [messageId, setMessageId] = React.useState(null);
+  const [scannerKey, setScannerKey] = React.useState(0);
+  const [voirTout, setVoirTout] = React.useState(false);
+  const [succes, setSucces] = React.useState(null);
+
+  const chargerDonnees = React.useCallback(() => {
+    setChargement(true);
+    let restant = 2;
+    const fin = () => { restant -= 1; if (!restant) setChargement(false); };
+    onRunExternalRQST({ method: "GET", url: `/members/list/bycooperative/${idcooperative}` }, (err, done) => {
+      fin();
+      if (done && done.status === 200) {
+        setMembres((done.data?.rows || [])
+          .filter((m) => Number((m.__tbl_ecom_user || {}).typeaccount) !== 2)
+          .map((m) => {
+            const u = m.__tbl_ecom_user || {};
+            return { ...u, id: u.id ?? m.TblEcomUserId, carte: m.carte || "", statut_membre: m.statut, __tbl_ecom_hasmember: { id: m.carte || m.id } };
+          }));
+      }
+    });
+    onRunExternalRQST({ method: "GET", url: `/credits/bycooperative/${idcooperative}` }, (err, done) => {
+      fin();
+      if (done && done.status === 200) setCredits(done.data?.rows || done.data || []);
+    });
+  }, [idcooperative]);
+  React.useEffect(() => { chargerDonnees(); }, [chargerDonnees]);
+
+  const creditsParMembre = React.useMemo(() => {
+    const m = {};
+    credits.filter((c) => c.type_credit !== "cooperative" && c.id_user).forEach((c) => {
+      const k = c.id_user;
+      if (!m[k]) m[k] = { nb: 0, enCours: 0, valides: 0, dernier: null, defaut: false };
+      m[k].nb += 1;
+      if (c.status === 0 || c.status === 2) m[k].enCours += 1;
+      if (c.status === 1) m[k].valides += 1;
+      if (c.statut_remboursement === "defaut") m[k].defaut = true;
+      if (!m[k].dernier || new Date(c.createdat) > new Date(m[k].dernier.createdat)) m[k].dernier = c;
+    });
+    return m;
+  }, [credits]);
+
+  const statsCredits = React.useMemo(() => {
+    const coop = credits.filter((c) => c.type_credit === "cooperative");
+    const enCours = credits.filter((c) => c.status === 0 || c.status === 2);
+    const valides = credits.filter((c) => c.status === 1);
+    const somme = (l) => l.reduce((acc, c) => { const d = c.currency || "CDF"; acc[d] = (acc[d] || 0) + (Number(c.montant) || 0); return acc; }, {});
+    const texte = (o) => Object.entries(o).map(([d, v]) => montant(v, d)).join(" + ") || "—";
+    return {
+      total: credits.length, coop: coop.length, coopEnCours: coop.filter((c) => c.status === 0 || c.status === 2).length,
+      enCours: enCours.length, montantEnCours: texte(somme(enCours)),
+      valides: valides.length, montantValide: texte(somme(valides)),
+      rejetes: credits.filter((c) => c.status === 3).length,
+      membresAvecCredit: new Set(credits.filter((c) => c.type_credit !== "cooperative").map((c) => c.id_user)).size,
+      derniere: credits.reduce((d, c) => (!d || new Date(c.createdat) > new Date(d) ? c.createdat : d), null),
+    };
+  }, [credits]);
+
+  const listeMembres = React.useMemo(() => {
+    const q = normaliser(recherche.trim());
+    const tri = [...membres].sort((a, b) => nomComplet(a).localeCompare(nomComplet(b)));
+    return q ? tri.filter((m) => normaliser(`${nomComplet(m)} ${m.phone || ""} ${m.carte || ""} ${m.id}`).includes(q)) : tri;
+  }, [membres, recherche]);
+
+  const choisirMembre = (m) => {
+    setMessageId(null);
+    setSucces(null);
+    setcustomer(m);
+    setstep(1);
+  };
+  const refusId = (titre, texte) => setMessageId({ titre, texte });
+  // QR de la carte membre : base64("expiration.idMembre.idCoop").
+  const traiterQr = (valeur) => {
+    const str = decodeBase64({ string: String(valeur || "").trim() });
+    const [expire, idM, idCoop] = str === false ? [] : String(str).split(".");
+    if (!expire || !idM || !idCoop) return false;
+    if (!belongsToThisCooperative({ id_cooperative: idCoop })) { refusId("Carte d’une autre coopérative", `Cette carte n’appartient pas à ${cooperative || "votre coopérative"}.`); return true; }
+    if (checkIfExpired({ unix: expire })) { refusId("Carte expirée", `Cette carte a expiré le ${unixToDate({ unix: expire })}. Recherchez le membre par son nom.`); return true; }
+    const m = membres.find((x) => Number(x.id) === Number(idM));
+    if (!m) { refusId("Membre introuvable", "Ce membre ne figure pas dans la liste de la coopérative."); return true; }
+    choisirMembre(m);
+    return true;
+  };
+  const validerCode = () => {
+    const v = code.trim();
+    setMessageId(null);
+    if (!v || traiterQr(v)) return;
+    const m = membres.find((x) => String(x.carte) === v || String(x.id) === v || String(x.phone || "") === v);
+    if (m) choisirMembre(m);
+    else refusId("Aucun membre trouvé", `Aucun membre ne correspond à « ${v} » (n° de carte, identifiant ou téléphone).`);
+  };
+  const surScan = (d) => {
+    setMessageId(null);
+    if (d?.type === "manual") { setCode(String(d.data || "")); setModeId("code"); return; }
+    if (!traiterQr(d?.data)) refusId("QR code non reconnu", "Ce QR code n’est pas une carte membre KivuGreen.");
+  };
+  const changerModeId = (id) => {
+    setModeId(id);
+    setMessageId(null);
+    if (id === "qr") setScannerKey((k) => k + 1);
+  };
+  const changerDemandeur = (membre) => {
+    setPourMembre(membre);
+    setSucces(null);
+    setoutput("");
+    if (!membre) { setcustomer({}); setstep(0); } else setstep(customer && customer.id ? 1 : 1);
+  };
+
+  const MODES_ID = [
+    { id: "liste", label: "Rechercher", icone: "search-outline" },
+    { id: "qr", label: largeur < 600 ? "Scanner" : "Scanner la carte", icone: "qr-code-outline" },
+    { id: "code", label: largeur < 600 ? "Code" : "Saisir un code", icone: "keypad-outline" },
   ];
 
-  React.useEffect(() => {
-    if (step === 1 && memberCache.length === 0 && !isLoadingMembers) {
-      loadMemberCache();
-    }
-  }, [step]);
-
-  // Cleanup scanner when mode changes away from QR
-  React.useEffect(() => {
-    if (scanMode !== "qr") {
-      setShowScanner(false);
-      setScannerError(null);
-    }
-  }, [scanMode]);
-
-  // Cleanup debounce timers on unmount
-  React.useEffect(() => {
-    return () => {
-      if (codeSearchDebounceTimer) clearTimeout(codeSearchDebounceTimer);
-      if (nameSearchDebounceTimer) clearTimeout(nameSearchDebounceTimer);
+  const resumeCredit = (info) => {
+    if (!info) return { texte: "Aucune demande de crédit", ton: null };
+    const e = ETATS_CREDIT[info.dernier?.status] || ETATS_CREDIT[0];
+    return {
+      texte: `${info.nb} demande(s) · dernière : ${montant(info.dernier?.montant, info.dernier?.currency || "CDF")} le ${dateCourte(info.dernier?.createdat)}`,
+      etat: e,
     };
-  }, []);
-
-  // Handle mode change
-  const handleModeChange = (modeId) => {
-    setScanMode(modeId);
-    // Reset all states
-    setSearchCode("");
-    setSearchCodeValid(null);
-    setSearchCodeMember({});
-    setCodeSearchResults([]);
-    setSearchName("");
-    setNameSearchResults([]);
-    setSelectedMember(null);
-    setScannerError(null);
-    if (codeSearchDebounceTimer) clearTimeout(codeSearchDebounceTimer);
-    if (nameSearchDebounceTimer) clearTimeout(nameSearchDebounceTimer);
-
-    if (modeId === "qr") {
-      setShowScanner(true);
-      setScannerKey((prev) => prev + 1); // Remount scanner
-    } else {
-      setShowScanner(false);
-    }
   };
 
-  // Debounced search for code (partial matching)
-  const debouncedCodeSearch = (query) => {
-    if (codeSearchDebounceTimer) clearTimeout(codeSearchDebounceTimer);
-    const timer = setTimeout(() => {
-      performCodeSearch(query);
-    }, 300);
-    setCodeSearchDebounceTimer(timer);
-  };
-
-  // Debounced search for name (partial matching)
-  const debouncedNameSearch = (query) => {
-    if (nameSearchDebounceTimer) clearTimeout(nameSearchDebounceTimer);
-    const timer = setTimeout(() => {
-      performNameSearch(query);
-    }, 300);
-    setNameSearchDebounceTimer(timer);
-  };
-
-  // Perform code search (partial matching on ID, card, QR)
-  const performCodeSearch = async (query) => {
-    const trimmedQuery = query.trim();
-    if (!trimmedQuery || trimmedQuery.length < 1) {
-      setCodeSearchResults([]);
-      return;
-    }
-
-    setIsSearchingCode(true);
-
-    // Ensure member cache is loaded
-    if (memberCache.length === 0 && !isLoadingMembers) {
-      await loadMemberCache();
-    }
-
-    // Search in member cache
-    const results = filterAndSortMembers(memberCache, trimmedQuery, [
-      "code",
-      "id",
-    ]);
-    setCodeSearchResults(results);
-    setIsSearchingCode(false);
-
-    // If no results in cache and not loading, try API as fallback
-    if (results.length === 0 && !isLoadingMembers) {
-      try {
-        onRunExternalRQST(
-          {
-            method: "GET",
-            url: `/members/list/bycooperative/${idcooperative}`,
-          },
-          (err, done) => {
-            if (done && done.status === 200 && done.data?.rows?.length > 0) {
-              const { rows: members } = done.data;
-              const transformed = members
-                .filter((m) => {
-                  const user = m.__tbl_ecom_user || m;
-                  return user.typeaccount !== 2;
-                })
-                .map((m) => {
-                  const user = m.__tbl_ecom_user || m;
-                  const memberInfo = m.__tbl_ecom_hasmembers || m;
-                  return {
-                    id: user.id,
-                    nom: user.nom || "",
-                    postnom: user.postnom || "",
-                    prenom: user.prenom || "",
-                    phone: user.phone || "",
-                    email: user.email || "",
-                    code: memberInfo.carte || "",
-                    qrcode: memberInfo.qrcode || "",
-                    idcooperative: idcooperative,
-                    typeaccount: user.typeaccount || 0,
-                  };
-                });
-
-              const apiResults = filterAndSortMembers(
-                transformed,
-                trimmedQuery,
-                ["code", "id"],
-              );
-              if (apiResults.length > 0) {
-                setCodeSearchResults(apiResults);
-              }
-            }
-          },
-        );
-      } catch (error) {
-        console.error("[performCodeSearch] API fallback error:", error);
-      }
-    }
-  };
-
-  // Perform name search (partial matching on nom, postnom, prenom, phone)
-  const performNameSearch = async (query) => {
-    const trimmedQuery = query.trim();
-    if (!trimmedQuery || trimmedQuery.length < 1) {
-      setNameSearchResults([]);
-      return;
-    }
-
-    setIsSearchingNames(true);
-
-    // Ensure member cache is loaded
-    if (memberCache.length === 0 && !isLoadingMembers) {
-      await loadMemberCache();
-    }
-
-    // Search in member cache
-    const results = filterAndSortMembers(memberCache, trimmedQuery, [
-      "nom",
-      "postnom",
-      "prenom",
-      "phone",
-    ]);
-    setNameSearchResults(results);
-    setIsSearchingNames(false);
-
-    // If no results in cache and not loading, try API as fallback
-    if (results.length === 0 && !isLoadingMembers) {
-      try {
-        onRunExternalRQST(
-          {
-            method: "GET",
-            url: `/members/list/bycooperative/${idcooperative}`,
-          },
-          (err, done) => {
-            if (done && done.status === 200 && done.data?.rows?.length > 0) {
-              const { rows: members } = done.data;
-              const transformed = members
-                .filter((m) => {
-                  const user = m.__tbl_ecom_user || m;
-                  return user.typeaccount !== 2;
-                })
-                .map((m) => {
-                  const user = m.__tbl_ecom_user || m;
-                  const memberInfo = m.__tbl_ecom_hasmembers || m;
-                  return {
-                    id: user.id,
-                    nom: user.nom || "",
-                    postnom: user.postnom || "",
-                    prenom: user.prenom || "",
-                    phone: user.phone || "",
-                    email: user.email || "",
-                    code: memberInfo.carte || "",
-                    qrcode: memberInfo.qrcode || "",
-                    idcooperative: idcooperative,
-                    typeaccount: user.typeaccount || 0,
-                  };
-                });
-
-              const apiResults = filterAndSortMembers(
-                transformed,
-                trimmedQuery,
-                ["nom", "postnom", "prenom", "phone"],
-              );
-              if (apiResults.length > 0) {
-                setNameSearchResults(apiResults);
-              }
-            }
-          },
-        );
-      } catch (error) {
-        console.error("[performNameSearch] API fallback error:", error);
-      }
-    }
-  };
-
-  // Validate manual QR code input (for 'code' mode)
-  const validateSearchCode = async (code) => {
-    if (!code || code.trim().length === 0) {
-      setSearchCodeValid(false);
-      return;
-    }
-
-    setisloading(true);
-    const trimmedCode = code.trim();
-
-    try {
-      // Try to decode as base64 first (QR code format)
-      const decoded = decodeBase64({ string: trimmedCode });
-
-      if (decoded !== false) {
-        const [expiresin, id_customer, id_coopec] = String(decoded).split(".");
-        if (expiresin && id_customer && id_coopec) {
-          await verifyMemberByCode({
-            id_customer,
-            id_coopec,
-            expiresin,
-            source: "qr",
-          });
-          return;
-        }
-      }
-
-      // Try as member ID directly
-      if (/^\d+$/.test(trimmedCode)) {
-        await verifyMemberByCode({
-          id_customer: trimmedCode,
-          source: "member_id",
-        });
-        return;
-      }
-
-      // Try as member card number
-      await verifyMemberByCard({ card: trimmedCode });
-    } catch (error) {
-      console.error("Code validation error:", error);
-      setSearchCodeValid(false);
-      Snackbar.show({
-        text: "Code invalide ou non reconnu",
-        duration: Snackbar.LENGTH_LONG,
-        backgroundColor: Colors.dangerColor,
-      });
-    } finally {
-      setisloading(false);
-    }
-  };
-
-  // Verify member by ID (used by code search)
-  const verifyMemberByCode = async ({
-    id_customer,
-    id_coopec,
-    expiresin,
-    source,
-  }) => {
-    onRunExternalRQST(
-      {
-        method: "GET",
-        url: `/users/user/${id_customer}`,
-      },
-      (err, done) => {
-        if (done) {
-          const { status, message, data } = done;
-          if (status === 200) {
-            const memberData = data;
-
-            // Check cooperative match if provided
-            if (
-              id_coopec &&
-              !belongsToThisCooperative({ id_cooperative: id_coopec })
-            ) {
-              setSearchCodeValid(false);
-              ref.current.confirm({
-                title: "Carte non autorisée",
-                content: `Cette opération ne peut être effectuée car la carte scannée appartient à une coopérative autre que ${cooperative}, essayer avec une autre carte`,
-                ok: {
-                  text: "Réessayer",
-                  style: { fontFamily: "mons", color: Colors.primary[500] },
-                  callback: () => {
-                    setSearchCodeValid(null);
-                  },
-                },
-                cancel: {
-                  text: "Annuler",
-                  style: { fontFamily: "mons-e", color: Colors.primary[500] },
-                  callback: () => navigation.navigate(routes["home"]),
-                },
-              });
-              return;
-            }
-
-            // Check expiration if provided
-            if (expiresin && checkIfExpired({ unix: expiresin })) {
-              setSearchCodeValid(false);
-              ref.current.confirm({
-                title: "Carte expirée",
-                content: `Cette opération ne peut être effectuée car la carte a déjà expiré; sa date d'expiration est ${unixToDate({ unix: expiresin })}, essayer avec une autre carte`,
-                ok: {
-                  text: "Réessayer",
-                  style: { fontFamily: "mons", color: Colors.primary[500] },
-                  callback: () => {
-                    setSearchCodeValid(null);
-                  },
-                },
-                cancel: {
-                  text: "Annuler",
-                  style: { fontFamily: "mons-e", color: Colors.primary[500] },
-                  callback: () => navigation.navigate(routes["home"]),
-                },
-              });
-              return;
-            }
-
-            setSearchCodeValid(true);
-            setSearchCodeMember(memberData);
-            Snackbar.show({
-              text: "Code validé avec succès ! Membre trouvé.",
-              duration: Snackbar.LENGTH_LONG,
-              backgroundColor: Colors.primary[500],
-            });
-
-            setTimeout(() => {
-              setcustomer(memberData);
-              setstep(1);
-            }, 1500);
-          } else {
-            setSearchCodeValid(false);
-            Snackbar.show({
-              text: "Membre non trouvé pour ce code",
-              duration: Snackbar.LENGTH_LONG,
-              backgroundColor: Colors.dangerColor,
-            });
-          }
-        } else {
-          setSearchCodeValid(false);
-          Snackbar.show({
-            text: "Erreur de connexion lors de la vérification",
-            duration: Snackbar.LENGTH_LONG,
-            backgroundColor: Colors.dangerColor,
-          });
-        }
-      },
-    );
-  };
-
-  // Verify member by card number
-  const verifyMemberByCard = async ({ card }) => {
-    onRunExternalRQST(
-      {
-        method: "GET",
-        url: `/members/list/bycooperative/${idcooperative}`,
-      },
-      (err, done) => {
-        if (done) {
-          const { status, message, data } = done;
-          if (status === 200) {
-            const { rows } = data || {};
-            const member = rows.find(
-              (m) =>
-                m.carte === card || m.__tbl_ecom_hasmembers?.carte === card,
-            );
-
-            if (member) {
-              const memberData = member.__tbl_ecom_user || member;
-              setSearchCodeValid(true);
-              setSearchCodeMember(memberData);
-              Snackbar.show({
-                text: "Carte membre validée avec succès !",
-                duration: Snackbar.LENGTH_LONG,
-                backgroundColor: Colors.primary[500],
-              });
-
-              setTimeout(() => {
-                setcustomer(memberData);
-                setstep(1);
-              }, 1500);
-            } else {
-              setSearchCodeValid(false);
-              Snackbar.show({
-                text: "Aucun membre trouvé avec ce numéro de carte",
-                duration: Snackbar.LENGTH_LONG,
-                backgroundColor: Colors.dangerColor,
-              });
-            }
-          } else {
-            setSearchCodeValid(false);
-            Snackbar.show({
-              text: "Erreur lors de la recherche du membre",
-              duration: Snackbar.LENGTH_LONG,
-              backgroundColor: Colors.dangerColor,
-            });
-          }
-        } else {
-          setSearchCodeValid(false);
-          Snackbar.show({
-            text: "Erreur de connexion",
-            duration: Snackbar.LENGTH_LONG,
-            backgroundColor: Colors.dangerColor,
-          });
-        }
-      },
-    );
-  };
-
-  // Handle QR scan callback
-  const handleQRScan = async (d) => {
-    const { data, target, type } = d;
-    setrescann(false);
-
-    if (type === "manual") {
-      await validateSearchCode(data);
-      return;
-    }
-
-    const str = decodeBase64({ string: data });
-
-    if (str !== false) {
-      const [expiresin, id_customer, id_coopec] = String(str).split(".");
-      if (expiresin && id_customer && id_coopec) {
-        if (!checkIfExpired({ unix: expiresin })) {
-          if (belongsToThisCooperative({ id_cooperative: id_coopec })) {
-            Snackbar.show({
-              text: "Scan réussi; Chargement en cours ...",
-              duration: Snackbar.LENGTH_LONG,
-              backgroundColor: Colors.primary[500],
-            });
-            // Charge le VRAI profil du membre (avant : {id, ...global.coopec}
-            // - l'id de la coopérative écrasait celui du membre).
-            verifyMemberByCode({ id_customer, id_coopec, expiresin, source: "qr" });
-          } else {
-            ref.current.confirm({
-              title: "Carte non autorisée",
-              content: `Cette opération ne peut être effectuée car la carte scannée appartient à une coopérative autre que ${cooperative}, essayer avec une autre carte`,
-              ok: {
-                text: "Réessayer",
-                style: { fontFamily: "mons", color: Colors.primary[500] },
-                callback: () => {
-                  setrescann(true);
-                },
-              },
-              cancel: {
-                text: "Annuler",
-                style: { fontFamily: "mons-e", color: Colors.primary[500] },
-                callback: () => navigation.navigate(routes["home"]),
-              },
-            });
-          }
-        } else {
-          ref.current.confirm({
-            title: "Carte expirée",
-            content: `Cette opération ne peut être effectuée car la carte a déjà expiré; sa date d'expiration est ${unixToDate({ unix: expiresin })}, essayer avec une autre carte`,
-            ok: {
-              text: "Réessayer",
-              style: { fontFamily: "mons", color: Colors.primary[500] },
-              callback: () => {
-                setrescann(true);
-              },
-            },
-            cancel: {
-              text: "Annuler",
-              style: { fontFamily: "mons-e", color: Colors.primary[500] },
-              callback: () => navigation.navigate(routes["home"]),
-            },
-          });
-        }
-      } else {
-        ref.current.confirm({
-          title: "Lecteur QR Code",
-          content:
-            "Le QRCode scanné est incorrect, veuillez scanner un QRCode qui est correcte",
-          ok: {
-            text: "Réessayer",
-            style: { fontFamily: "mons", color: Colors.primary[500] },
-            callback: () => {
-              setrescann(true);
-            },
-          },
-          cancel: {
-            text: "Annuler",
-            style: { fontFamily: "mons-e", color: Colors.primary[500] },
-            callback: () => navigation.navigate("tabs"),
-          },
-        });
-      }
-    } else {
-      ref.current.confirm({
-        title: "Lecteur QR Code",
-        content:
-          "Le QRCode scanné est incorrect, veuillez scanner un QRCode qui est correcte",
-        ok: {
-          text: "Réessayer",
-          style: { fontFamily: "mons", color: Colors.primary[500] },
-          callback: () => {
-            setrescann(true);
-          },
-        },
-        cancel: {
-          text: "Annuler",
-          style: { fontFamily: "mons-e", color: Colors.primary[500] },
-          callback: () => navigation.navigate("tabs"),
-        },
-      });
-    }
-  };
-
-  // Handle scanner permission/error
-  const handleScannerError = (error) => {
-    setScannerError(error);
-    setShowScanner(false);
-  };
-
-  const retryScanner = () => {
-    setScannerError(null);
-    setScannerKey((prev) => prev + 1);
-    setShowScanner(true);
-  };
-
-  const renderModeButton = (mode) => {
-    const isActive = scanMode === mode.id;
-    const IconComponent = mode.icon;
+  const ligneMembre = (m, i, n) => {
+    const info = creditsParMembre[m.id];
+    const r = resumeCredit(info);
     return (
-      <TouchableOpacity
-        key={mode.id}
-        onPress={() => handleModeChange(mode.id)}
-        activeOpacity={0.85}
-        style={[styles.modeButton, isActive && styles.modeButtonActive]}
-      >
-        <View style={styles.modeButtonWrapper}>
-          <View style={styles.modeButtonContent}>
-            <IconComponent
-              name={mode.iconName}
-              size={28}
-              color={isActive ? Colors.whiteColor : Colors.primary[500]}
-            />
-            <Text
-              style={[
-                styles.modeButtonLabel,
-                isActive && styles.modeButtonLabelActive,
-              ]}
-            >
-              {mode.label}
-            </Text>
-          </View>
-          <Text
-            style={[
-              styles.modeButtonDesc,
-              isActive && styles.modeButtonDescActive,
-            ]}
-          >
-            {mode.desc}
+      <Pressable key={m.id} onPress={() => choisirMembre(m)} style={({ hovered }) => ({ flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 12, paddingHorizontal: 6, borderRadius: 10, backgroundColor: hovered ? UI.piste : "transparent", borderBottomWidth: i === n - 1 ? 0 : 1, borderBottomColor: UI.line })}>
+        <Avatar nom={nomComplet(m)} />
+        <View style={{ flex: 1, minWidth: 0 }}>
+          <Text style={{ fontFamily: F.m, fontSize: 14, color: UI.ink }} numberOfLines={1}>{nomComplet(m) || `Membre #${m.id}`}</Text>
+          <Text style={{ fontFamily: F.r, fontSize: 12, color: UI.muted }} numberOfLines={1}>
+            {m.phone || "Sans téléphone"}{m.carte ? ` · carte ${m.carte}` : ""}{Number(m.hectare_cultive) > 0 ? ` · ${nombre(m.hectare_cultive, 1)} ha` : ""}
           </Text>
+          <Text style={{ fontFamily: F.r, fontSize: 11.5, color: info ? UI.muted : UI.soft, marginTop: 2 }} numberOfLines={1}>{r.texte}</Text>
         </View>
-      </TouchableOpacity>
+        {info?.defaut ? <Pastille label="Impayé" ton="critique" icone="alert-circle-outline" />
+          : info?.enCours ? <Pastille label={`${info.enCours} en cours`} ton="attention" icone="hourglass-outline" />
+            : r.etat ? <Pastille label={r.etat.label} ton={r.etat.ton} /> : null}
+        <SafeIcon IconComponent={Ionicons} name="chevron-forward" size={17} color={UI.soft} />
+      </Pressable>
     );
   };
 
-  const renderQRScannerView = () => {
-    if (scannerError) {
-      return (
-        <View style={styles.scannerErrorContainer}>
-          <MaterialIcons
-            name="camera-off"
-            size={48}
-            color={Colors.dangerColor}
-            style={{ marginBottom: 16 }}
-          />
-          <Text style={styles.scannerErrorTitle}>Caméra indisponible</Text>
-          <Text style={styles.scannerErrorMessage}>
-            {scannerError.message ||
-              "Impossible d'accéder à la caméra. Vérifiez les permissions du navigateur/application."}
-          </Text>
-          <View style={styles.scannerErrorActions}>
-            <TouchableOpacity
-              onPress={retryScanner}
-              activeOpacity={0.85}
-              style={styles.actionButton}
-            >
-              <Text style={styles.actionButtonText}>Réessayer le scan</Text>
-            </TouchableOpacity>
-            <TouchableOpacity
-              onPress={() => handleModeChange("code")}
-              activeOpacity={0.85}
-              style={[styles.actionButton, styles.actionButtonSecondary]}
-            >
-              <Text style={styles.actionButtonText}>
-                Saisir un code à la place
-              </Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-      );
-    }
-
-    if (!showScanner) {
-      return (
-        <View style={styles.scannerPlaceholder}>
-          <MaterialIcons
-            name="camera"
-            size={48}
-            color={Colors.greyColor}
-            style={{ marginBottom: 16 }}
-          />
-          <Text style={styles.scannerPlaceholderTitle}>Scanner QR</Text>
-          <Text style={styles.scannerPlaceholderMessage}>
-            Appuyez sur le bouton « Scanner QR » pour ouvrir la caméra
-          </Text>
-        </View>
-      );
-    }
-
-    return (
-      <View style={[styles.scannerSection, { flex: 1 }]}>
-        <BarcodereaderComponenent
-          navigation={navigation}
-          key={scannerKey}
-          rescann={rescann}
-          instructionTitle="Demande de crédit — Membre"
-          instructionMessage="Scannez le QR code de la carte du membre pour initier sa demande de crédit."
-          cb={handleQRScan}
-        />
+  const blocIdentification = (
+    <Carte>
+      <EnTete icone="person-circle-outline" titre="Choisir le membre" sousTitre="Le crédit est demandé au nom de ce producteur" />
+      <View style={{ flexDirection: "row", gap: 6, padding: 4, borderRadius: 12, backgroundColor: UI.piste, marginBottom: 14 }}>
+        {MODES_ID.map((x) => {
+          const actif = modeId === x.id;
+          return (
+            <Pressable key={x.id} onPress={() => changerModeId(x.id)} style={[{ flex: 1, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6, paddingVertical: 9, borderRadius: 9, backgroundColor: actif ? UI.blanc : "transparent" }, actif ? ombre : null]}>
+              <SafeIcon IconComponent={Ionicons} name={x.icone} size={16} color={actif ? UI.vert : UI.muted} />
+              <Text style={{ fontFamily: actif ? F.b : F.m, fontSize: 12.5, color: actif ? UI.ink : UI.muted }} numberOfLines={1}>{x.label}</Text>
+            </Pressable>
+          );
+        })}
       </View>
-    );
-  };
+      {messageId ? <View style={{ marginBottom: 12 }}><Alerte ton="critique" icone="alert-circle-outline" titre={messageId.titre} texte={messageId.texte} /></View> : null}
+      {modeId === "liste" ? (
+        <>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 8, borderWidth: 1, borderColor: UI.champ, borderRadius: 12, paddingHorizontal: 12 }}>
+            <SafeIcon IconComponent={Ionicons} name="search-outline" size={17} color={UI.soft} />
+            <TextInput value={recherche} onChangeText={setRecherche} placeholder="Nom, téléphone, n° de carte ou identifiant" placeholderTextColor={UI.soft}
+              style={{ flex: 1, paddingVertical: 11, fontFamily: F.r, fontSize: 13.5, color: UI.ink, ...(isWeb ? { outlineStyle: "none" } : {}) }} />
+            {recherche ? <Pressable onPress={() => setRecherche("")} hitSlop={8}><SafeIcon IconComponent={Ionicons} name="close-circle" size={17} color={UI.soft} /></Pressable> : null}
+          </View>
+          <Text style={{ fontFamily: F.r, fontSize: 12, color: UI.muted, marginTop: 10, marginBottom: 4 }}>
+            {recherche ? `${listeMembres.length} membre(s) trouvé(s)` : `${membres.length} membre(s) · ${statsCredits.membresAvecCredit} ont déjà demandé un crédit`}
+          </Text>
+          {chargement && !membres.length ? <ActivityIndicator color={UI.vert} style={{ marginVertical: 20 }} />
+            : !listeMembres.length ? (
+              <View style={{ alignItems: "center", paddingVertical: 20, gap: 6 }}>
+                <SafeIcon IconComponent={Ionicons} name="people-outline" size={26} color={UI.soft} />
+                <Text style={{ fontFamily: F.m, fontSize: 13, color: UI.ink }}>{membres.length ? "Aucun membre ne correspond" : "Aucun membre dans la coopérative"}</Text>
+                <Text style={{ fontFamily: F.r, fontSize: 12, color: UI.muted, textAlign: "center" }}>{membres.length ? "Vérifiez l’orthographe, ou scannez la carte du membre." : "Enrôlez d’abord les producteurs."}</Text>
+              </View>
+            ) : (
+              <>
+                {(voirTout || recherche ? listeMembres : listeMembres.slice(0, 8)).map((m, i, arr) => ligneMembre(m, i, arr.length))}
+                {!recherche && listeMembres.length > 8 ? (
+                  <Pressable onPress={() => setVoirTout(!voirTout)} style={{ alignItems: "center", paddingTop: 12 }}>
+                    <Text style={{ fontFamily: F.b, fontSize: 12.5, color: UI.vert }}>{voirTout ? "Réduire la liste" : `Voir les ${listeMembres.length} membres`}</Text>
+                  </Pressable>
+                ) : null}
+              </>
+            )}
+        </>
+      ) : modeId === "qr" ? (
+        <View>
+          <View style={{ height: large ? 360 : 300, borderRadius: 14, overflow: "hidden", backgroundColor: UI.ink }}>
+            <BarcodereaderComponenent navigation={navigation} key={scannerKey} rescann={true}
+              instructionTitle="Carte du membre" instructionMessage="Présentez le QR code de la carte membre devant la caméra." cb={surScan} />
+          </View>
+          <Text style={{ fontFamily: F.r, fontSize: 12, color: UI.muted, marginTop: 10 }}>La carte doit appartenir à votre coopérative et ne pas être expirée. Caméra indisponible ? Utilisez « Rechercher ».</Text>
+        </View>
+      ) : (
+        <View>
+          <Text style={{ fontFamily: F.m, fontSize: 12.5, color: UI.ink, marginBottom: 6 }}>N° de carte, identifiant membre, téléphone ou contenu du QR code</Text>
+          <TextInput value={code} onChangeText={(t) => { setCode(t); setMessageId(null); }} onSubmitEditing={validerCode} placeholder="Ex. 518045404513" placeholderTextColor={UI.soft} autoCapitalize="none"
+            style={{ borderWidth: 1, borderColor: UI.champ, borderRadius: 12, paddingVertical: 11, paddingHorizontal: 12, fontFamily: F.m, fontSize: 15, color: UI.ink, letterSpacing: 0.5 }} />
+          <Pressable onPress={validerCode} disabled={!code.trim()} style={{ marginTop: 12, flexDirection: "row", gap: 8, alignItems: "center", justifyContent: "center", paddingVertical: 12, borderRadius: 12, backgroundColor: code.trim() ? UI.vert : UI.piste }}>
+            <SafeIcon IconComponent={Ionicons} name="checkmark-circle-outline" size={17} color={code.trim() ? UI.blanc : UI.soft} />
+            <Text style={{ fontFamily: F.b, fontSize: 13.5, color: code.trim() ? UI.blanc : UI.soft }}>Vérifier et continuer</Text>
+          </Pressable>
+        </View>
+      )}
+    </Carte>
+  );
 
-  const renderCodeSearchView = () => {
-    return (
-      <View style={[styles.inputSection, responsiveStyle.inputContainer]}>
-        <Text style={styles.sectionTitle}>Recherche par code</Text>
-        <Text style={styles.sectionDesc}>
-          Saisissez un ID membre, un numéro de carte ou un code QR (base64) pour
-          rechercher
-        </Text>
-
-        <TextInput
-          style={[
-            styles.textInput,
-            searchCodeValid === true && styles.textInputValid,
-            searchCodeValid === false && styles.textInputError,
-          ]}
-          value={searchCode}
-          onChangeText={(text) => {
-            setSearchCode(text);
-            if (searchCodeValid !== null) setSearchCodeValid(null);
-            // Trigger debounced partial search
-            debouncedCodeSearch(text);
-          }}
-          placeholder="ID Membre / N° Carte / Code QR"
-          placeholderTextColor={Colors.greyColor}
-          maxLength={200}
-          autoCapitalize="none"
-          autoCompleteType="off"
-          onSubmitEditing={() => validateSearchCode(searchCode)}
-        />
-
-        <View style={styles.inputActions}>
-          <TouchableOpacity
-            onPress={() => validateSearchCode(searchCode)}
-            disabled={isloading || !searchCode.trim()}
-            activeOpacity={0.85}
-            style={[
-              styles.actionButton,
-              !searchCode.trim() && styles.buttonDisabled,
-            ]}
-          >
-            <Text style={styles.actionButtonText}>
-              {isloading ? "Validation..." : "Valider le code exact"}
-            </Text>
-          </TouchableOpacity>
-
-          {searchCodeValid !== null && (
-            <View
-              style={[
-                styles.validationResult,
-                searchCodeValid
-                  ? styles.validationSuccess
-                  : styles.validationError,
-              ]}
-            >
-              <MaterialIcons
-                name={searchCodeValid ? "check-circle" : "cancel"}
-                size={20}
-                color={
-                  searchCodeValid ? Colors.successColor : Colors.dangerColor
-                }
-              />
-              <Text
-                style={[
-                  styles.validationText,
-                  searchCodeValid
-                    ? styles.validationSuccessText
-                    : styles.validationErrorText,
-                ]}
-              >
-                {searchCodeValid
-                  ? `Membre trouvé: ${searchCodeMember?.nom} ${searchCodeMember?.postnom}`
-                  : "Code invalide ou membre non trouvé"}
-              </Text>
+  const demandesRecentes = [...credits].sort((a, b) => new Date(b.createdat) - new Date(a.createdat)).slice(0, large ? 6 : 4);
+  const blocRecentes = (
+    <Carte>
+      <EnTete icone="time-outline" titre="Dernières demandes" sousTitre={credits.length ? `${credits.length} demande(s) au total` : "Historique de la coopérative"}
+        droite={<Pressable onPress={() => navigation.navigate(routes["listecredits"])}><Text style={{ fontFamily: F.b, fontSize: 12, color: UI.vert }}>Tout voir</Text></Pressable>} />
+      {!demandesRecentes.length ? (
+        <View style={{ alignItems: "center", paddingVertical: 18, gap: 6 }}>
+          <SafeIcon IconComponent={Ionicons} name="document-text-outline" size={26} color={UI.soft} />
+          <Text style={{ fontFamily: F.m, fontSize: 13, color: UI.ink }}>Aucune demande</Text>
+          <Text style={{ fontFamily: F.r, fontSize: 12, color: UI.muted, textAlign: "center" }}>La première demande apparaîtra ici.</Text>
+        </View>
+      ) : demandesRecentes.map((c, i) => {
+        const e = ETATS_CREDIT[c.status] || ETATS_CREDIT[0];
+        const qui = c.type_credit === "cooperative" ? `Coopérative ${sigle || cooperative || ""}` : nomComplet(c.__tbl_ecom_user || membres.find((x) => Number(x.id) === Number(c.id_user)) || {}) || `Membre #${c.id_user}`;
+        return (
+          <View key={c.id} style={{ paddingVertical: 10, borderBottomWidth: i === demandesRecentes.length - 1 ? 0 : 1, borderBottomColor: UI.line }}>
+            <View style={{ flexDirection: "row", justifyContent: "space-between", gap: 8 }}>
+              <Text style={{ flex: 1, fontFamily: F.m, fontSize: 13, color: UI.ink }} numberOfLines={1}>{qui}</Text>
+              <Text style={{ fontFamily: F.b, fontSize: 13, color: UI.ink }}>{montant(c.montant, c.currency || "CDF")}</Text>
             </View>
-          )}
-        </View>
-
-        {/* Partial search results - Suggestions list */}
-        {(codeSearchResults.length > 0 ||
-          (isSearchingCode && searchCode.trim().length >= 1)) && (
-          <View style={styles.resultsSection}>
-            {isSearchingCode ? (
-              <View style={styles.resultsLoading}>
-                <ActivityIndicator size="small" color={Colors.primary[500]} />
-                <Text style={styles.resultsLoadingText}>
-                  Recherche en cours...
-                </Text>
-              </View>
-            ) : codeSearchResults.length > 0 ? (
-              <>
-                <Text style={styles.resultsTitle}>
-                  {`${codeSearchResults.length} correspondance${codeSearchResults.length > 1 ? "s" : ""} trouvée`}
-                </Text>
-                <View style={styles.resultsListContainer}>
-                  {codeSearchResults.map((item, index) => (
-                    <TouchableOpacity
-                      key={String(item.id)}
-                      onPress={() => {
-                        // Verify member belongs to cooperative before proceeding
-                        onRunExternalRQST(
-                          {
-                            method: "GET",
-                            url: `/members/list/bycooperative/${idcooperative}`,
-                          },
-                          (err2, done2) => {
-                            if (done2) {
-                              const { status: status2, data: data2 } = done2;
-                              if (status2 === 200) {
-                                const { rows: members } = data2 || {};
-                                const memberExists = members.some(
-                                  (m) =>
-                                    m.__tbl_ecom_user?.id === item.id ||
-                                    m.TblEcomUserId === item.id,
-                                );
-                                if (memberExists) {
-                                  setcustomer(item);
-                                  setstep(1);
-                                } else {
-                                  Snackbar.show({
-                                    text: "Ce membre n'appartient pas à votre coopérative",
-                                    duration: Snackbar.LENGTH_LONG,
-                                    backgroundColor: Colors.dangerColor,
-                                  });
-                                }
-                              }
-                            }
-                          },
-                        );
-                      }}
-                      activeOpacity={0.85}
-                      style={[
-                        styles.resultItem,
-                        index < codeSearchResults.length - 1 &&
-                          styles.resultSeparator,
-                      ]}
-                    >
-                      <View style={styles.resultItemContent}>
-                        <View style={styles.resultItemAvatar}>
-                          <MaterialIcons
-                            name="person"
-                            size={24}
-                            color={Colors.primary[500]}
-                          />
-                        </View>
-                        <View style={styles.resultItemInfo}>
-                          <Text style={styles.resultItemName}>
-                            {item.nom || ""} {item.postnom || ""}{" "}
-                            {item.prenom || ""}
-                          </Text>
-                          <Text style={styles.resultItemPhone}>
-                            {item.phone || "—"}
-                          </Text>
-                          <Text style={styles.resultItemMeta}>
-                            ID: {item.id} {item.code && `• Carte: ${item.code}`}
-                          </Text>
-                        </View>
-                        <MaterialIcons
-                          name="chevron-right"
-                          size={20}
-                          color={Colors.greyColor}
-                        />
-                      </View>
-                    </TouchableOpacity>
-                  ))}
-                </View>
-                <View style={styles.resultsFooter}>
-                  <Text style={styles.resultsFooterText}>
-                    Appuyez sur un membre pour sélectionner
-                  </Text>
-                </View>
-              </>
-            ) : (
-              <View style={styles.resultsEmpty}>
-                <MaterialIcons
-                  name="search-off"
-                  size={32}
-                  color={Colors.greyColor}
-                  style={{ marginBottom: 8 }}
-                />
-                <Text style={styles.resultsEmptyText}>
-                  Aucune correspondance trouvée pour « {searchCode} »
-                </Text>
-              </View>
-            )}
+            <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8, marginTop: 4 }}>
+              <Text style={{ fontFamily: F.r, fontSize: 11.5, color: UI.muted }} numberOfLines={1}>{dateCourte(c.createdat)} · {c.periode_remboursement || "?"} mois</Text>
+              <Pastille label={e.label} ton={e.ton} />
+            </View>
           </View>
-        )}
-      </View>
-    );
-  };
+        );
+      })}
+    </Carte>
+  );
 
-  const renderNameSearchView = () => {
+  const carteChoix = (membre) => {
+    const actif = pourMembre === membre;
+    const titre = membre ? "Pour un membre" : "Pour la coopérative";
+    const sous = membre ? `${membres.length} membre(s) · ${statsCredits.membresAvecCredit} déjà financé(s) ou en demande` : `${sigle || cooperative || "Coopérative"} · ${statsCredits.coop} demande(s) coopérative${statsCredits.coopEnCours ? ` dont ${statsCredits.coopEnCours} en cours` : ""}`;
     return (
-      <View style={[styles.inputSection, responsiveStyle.inputContainer]}>
-        <Text style={styles.sectionTitle}>Recherche par nom</Text>
-        <Text style={styles.sectionDesc}>
-          Saisissez le nom, postnom, prénom ou téléphone du membre pour le
-          retrouver
-        </Text>
-
-        <TextInput
-          style={styles.textInput}
-          value={searchName}
-          onChangeText={(text) => {
-            setSearchName(text);
-            setSelectedMember(null);
-            // Trigger debounced partial search
-            debouncedNameSearch(text);
-          }}
-          placeholder="Nom, postnom, prénom ou téléphone"
-          placeholderTextColor={Colors.greyColor}
-          maxLength={50}
-          autoCapitalize="words"
-          autoCompleteType="off"
-          onSubmitEditing={() => performNameSearch(searchName)}
-        />
-
-        <View style={styles.inputActions}>
-          <TouchableOpacity
-            onPress={() => performNameSearch(searchName)}
-            disabled={isSearchingNames || !searchName.trim()}
-            activeOpacity={0.85}
-            style={[
-              styles.actionButton,
-              !searchName.trim() && styles.buttonDisabled,
-            ]}
-          >
-            <Text style={styles.actionButtonText}>
-              {isSearchingNames ? (
-                <>
-                  <ActivityIndicator
-                    size="small"
-                    color={Colors.whiteColor}
-                    style={{ marginRight: 8 }}
-                  />
-                  <Text>Recherche...</Text>
-                </>
-              ) : (
-                "Rechercher"
-              )}
-            </Text>
-          </TouchableOpacity>
+      <Pressable key={titre} onPress={() => changerDemandeur(membre)} style={[{ flex: 1, flexDirection: "row", alignItems: "center", gap: 12, padding: 14, borderRadius: 14, borderWidth: 1.5, borderColor: actif ? UI.vert : UI.line, backgroundColor: actif ? UI.vertPale : UI.blanc }, actif ? ombre : null]}>
+        <View style={{ width: 42, height: 42, borderRadius: 12, alignItems: "center", justifyContent: "center", backgroundColor: actif ? UI.vert : UI.piste }}>
+          <SafeIcon IconComponent={Ionicons} name={membre ? "person-outline" : "business-outline"} size={20} color={actif ? UI.blanc : UI.muted} />
         </View>
-
-        {/* Partial search results - Suggestions list */}
-        {(nameSearchResults.length > 0 ||
-          (isSearchingNames && searchName.trim().length >= 1)) && (
-          <View style={styles.resultsSection}>
-            {isSearchingNames ? (
-              <View style={styles.resultsLoading}>
-                <ActivityIndicator size="small" color={Colors.primary[500]} />
-                <Text style={styles.resultsLoadingText}>
-                  Recherche en cours...
-                </Text>
-              </View>
-            ) : nameSearchResults.length > 0 ? (
-              <>
-                <Text style={styles.resultsTitle}>
-                  {`${nameSearchResults.length} membre${nameSearchResults.length > 1 ? "s" : ""} trouvé`}
-                </Text>
-                <View style={styles.resultsListContainer}>
-                  {nameSearchResults.map((item, index) => (
-                    <TouchableOpacity
-                      key={String(item.id)}
-                      onPress={() => {
-                        setSelectedMember(item);
-                        // Verify member belongs to cooperative before proceeding
-                        onRunExternalRQST(
-                          {
-                            method: "GET",
-                            url: `/members/list/bycooperative/${idcooperative}`,
-                          },
-                          (err2, done2) => {
-                            if (done2) {
-                              const { status: status2, data: data2 } = done2;
-                              if (status2 === 200) {
-                                const { rows: members } = data2 || {};
-                                const memberExists = members.some(
-                                  (m) =>
-                                    m.__tbl_ecom_user?.id === item.id ||
-                                    m.TblEcomUserId === item.id,
-                                );
-                                if (memberExists) {
-                                  setcustomer(item);
-                                  setstep(1);
-                                } else {
-                                  Snackbar.show({
-                                    text: "Ce membre n'appartient pas à votre coopérative",
-                                    duration: Snackbar.LENGTH_LONG,
-                                    backgroundColor: Colors.dangerColor,
-                                  });
-                                }
-                              }
-                            }
-                          },
-                        );
-                      }}
-                      activeOpacity={0.85}
-                      style={[
-                        styles.resultItem,
-                        index < nameSearchResults.length - 1 &&
-                          styles.resultSeparator,
-                      ]}
-                    >
-                      <View style={styles.resultItemContent}>
-                        <View style={styles.resultItemAvatar}>
-                          <MaterialIcons
-                            name="person"
-                            size={24}
-                            color={Colors.primary[500]}
-                          />
-                        </View>
-                        <View style={styles.resultItemInfo}>
-                          <Text style={styles.resultItemName}>
-                            {item.nom || ""} {item.postnom || ""}{" "}
-                            {item.prenom || ""}
-                          </Text>
-                          <Text style={styles.resultItemPhone}>
-                            {item.phone || "—"}
-                          </Text>
-                          <Text style={styles.resultItemMeta}>
-                            ID: {item.id} {item.code && `• Carte: ${item.code}`}
-                          </Text>
-                        </View>
-                        <MaterialIcons
-                          name="chevron-right"
-                          size={20}
-                          color={Colors.greyColor}
-                        />
-                      </View>
-                    </TouchableOpacity>
-                  ))}
-                </View>
-                <View style={styles.resultsFooter}>
-                  <Text style={styles.resultsFooterText}>
-                    Appuyez sur un membre pour sélectionner
-                  </Text>
-                </View>
-              </>
-            ) : (
-              <View style={styles.resultsEmpty}>
-                <MaterialIcons
-                  name="search-off"
-                  size={32}
-                  color={Colors.greyColor}
-                  style={{ marginBottom: 8 }}
-                />
-                <Text style={styles.resultsEmptyText}>
-                  Aucun membre trouvé pour « {searchName} »
-                </Text>
-              </View>
-            )}
-          </View>
-        )}
-
-        {selectedMember && (
-          <View style={[styles.validationResult, styles.validationSuccess]}>
-            <MaterialIcons
-              name="check-circle"
-              size={20}
-              color={Colors.successColor}
-            />
-            <Text style={styles.validationSuccessText}>
-              Membre sélectionné: {selectedMember.nom} {selectedMember.postnom}{" "}
-              {selectedMember.prenom || ""}
-            </Text>
-          </View>
-        )}
-      </View>
+        <View style={{ flex: 1, minWidth: 0 }}>
+          <Text style={{ fontFamily: F.b, fontSize: 14, color: UI.ink }}>{titre}</Text>
+          <Text style={{ fontFamily: F.r, fontSize: 12, color: UI.muted }} numberOfLines={2}>{sous}</Text>
+        </View>
+        <SafeIcon IconComponent={Ionicons} name={actif ? "radio-button-on" : "radio-button-off"} size={20} color={actif ? UI.vert : UI.soft} />
+      </Pressable>
     );
   };
 
-  const renderHelpSection = () => {
-    const items = [];
-    MODES.forEach((mode, index) => {
-      const IconComponent = mode.icon;
-      items.push(
-        <View key={mode.id} style={styles.infoItem}>
-          <View style={styles.infoItemIcon}>
-            <IconComponent
-              name={mode.iconName}
-              size={20}
-              color={Colors.primary[500]}
-            />
-          </View>
-          <View style={styles.infoItemContent}>
-            <Text style={styles.infoItemLabel}>{mode.label}</Text>
-            <Text style={styles.infoItemDesc}>{mode.desc}</Text>
-          </View>
-        </View>,
-      );
-    });
-    return (
-      <View style={styles.infoSection}>
-        <View style={styles.infoTitleRow}>
-          <Entypo
-            name="help-with-circle"
-            size={20}
-            color={Colors.primary[500]}
-          />
-          <Text style={styles.infoTitle}>Comment ça marche</Text>
+  const infoMembre = customer && customer.id ? creditsParMembre[customer.id] : null;
+  const blocMembreChoisi = membreChoisi ? (
+    <Carte>
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
+        <Avatar nom={nomComplet(customer)} taille={46} />
+        <View style={{ flex: 1, minWidth: 0 }}>
+          <Text style={{ fontFamily: F.r, fontSize: 11.5, color: UI.muted }}>Demandeur</Text>
+          <Text style={{ fontFamily: F.b, fontSize: 16, color: UI.ink }} numberOfLines={1}>{nomComplet(customer) || `Membre #${customer.id}`}</Text>
+          <Text style={{ fontFamily: F.r, fontSize: 12, color: UI.muted }} numberOfLines={1}>
+            {customer.phone || "Sans téléphone"}{customer.carte ? ` · carte ${customer.carte}` : ""}{Number(customer.hectare_cultive) > 0 ? ` · ${nombre(customer.hectare_cultive, 1)} ha` : ""}
+          </Text>
         </View>
-        <View style={styles.infoList}>{items}</View>
+        <Pressable onPress={() => { setcustomer({}); setstep(1); }} style={{ paddingVertical: 8, paddingHorizontal: 12, borderRadius: 10, borderWidth: 1, borderColor: UI.champ }}>
+          <Text style={{ fontFamily: F.b, fontSize: 12, color: UI.ink }}>Changer</Text>
+        </Pressable>
       </View>
-    );
-  };
+      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 10, marginTop: 12, paddingTop: 12, borderTopWidth: 1, borderTopColor: UI.line }}>
+        {[
+          ["Demandes", infoMembre ? nombre(infoMembre.nb) : "0"],
+          ["En cours d’étude", infoMembre ? nombre(infoMembre.enCours) : "0"],
+          ["Validées", infoMembre ? nombre(infoMembre.valides) : "0"],
+          ["Dernière demande", infoMembre?.dernier ? `${montant(infoMembre.dernier.montant, infoMembre.dernier.currency || "CDF")} · ${dateCourte(infoMembre.dernier.createdat)}` : "—"],
+        ].map(([k, v]) => (
+          <View key={k} style={{ flexGrow: 1, flexBasis: "22%", minWidth: 110 }}>
+            <Text style={{ fontFamily: F.r, fontSize: 11.5, color: UI.muted }}>{k}</Text>
+            <Text style={{ fontFamily: F.b, fontSize: 13, color: UI.ink }} numberOfLines={1}>{v}</Text>
+          </View>
+        ))}
+      </View>
+      {infoMembre?.defaut ? <View style={{ marginTop: 12 }}><Alerte ton="critique" icone="alert-circle-outline" titre="Crédit en défaut" texte="Ce membre a un crédit en défaut de remboursement : la banque en tiendra compte dans l’étude du dossier." /></View>
+        : infoMembre?.enCours ? <View style={{ marginTop: 12 }}><Alerte icone="hourglass-outline" titre="Demande déjà en cours" texte={`Ce membre a ${infoMembre.enCours} demande(s) en attente ou en examen. Vérifiez qu’il ne s’agit pas d’un doublon avant d’envoyer.`} /></View> : null}
+    </Carte>
+  ) : null;
+
 
   return (
-    <View style={{ flex: 1, backgroundColor: Colors.background.primary }}>
-      <Title
-        navigation={navigation}
-        title={"Demande de crédit"}
-        subtitle={"Formulaire de demande de crédit"}
-      />
-      <View style={{ width: "100%", paddingTop: isWeb ? 16 : 40 }}>
-        <View
-          style={{
-            width: formMaxWidth,
-            alignSelf: "center",
-            paddingHorizontal: formPadding,
-          }}
-        >
-          <SegmentedControl
-            tintColor={Colors.whiteColor}
-            style={{
-              height: isWeb ? 48 : 56,
-              ...DesignTokenShadows.shadow.md,
-              borderRadius: isWeb ? 8 : BorderRadius.md,
-              backgroundColor: Colors.primary[500],
-            }}
-            backgroundColor={Colors.primary[500]}
-            fontStyle={{
-              fontFamily: "mons-e",
-              color: Colors.whiteColor,
-              fontSize: isWeb ? 13 : 14,
-            }}
-            onValueChange={(v) => {}}
-            tabStyle={{
-              height: isWeb ? 48 : 56,
-              borderRadius: isWeb ? 6 : BorderRadius.sm,
-            }}
-            appearance="light"
-            activeFontStyle={{
-              fontFamily: "mons-e",
-              color: Colors.primary[500],
-              fontSize: isWeb ? 13 : 14,
-            }}
-            values={[...Array.from(tabs).map((t) => t["name"])]}
-            selectedIndex={membreChoisi ? 1 : step}
-            onChange={(event) => {
-              const { nativeEvent } = event;
-              const { selectedSegmentIndex } = nativeEvent;
-              if (selectedSegmentIndex === 0) setcustomer({});
-              setstep(selectedSegmentIndex);
-            }}
-            activeStyle={{
-              borderRadius: isWeb ? 6 : 12,
-              backgroundColor: Colors.whiteColor,
-            }}
-          />
-        </View>
-      </View>
-      <ScrollView
-        style={{ flex: 1, width: "100%" }}
-        contentContainerStyle={{
-          flexGrow: 1,
-          paddingBottom: 40,
-          width: "100%",
-          backgroundColor: Colors.background.primary,
-        }}
-        showsHorizontalScrollIndicator={false}
-        showsVerticalScrollIndicator={false}
-        keyboardDismissMode="interactive"
-        keyboardShouldPersistTaps="handled"
-      >
-        <>
-          {(step === 0 || membreChoisi) && (
-            <>
-              <View
-                style={{
-                  width: isWeb ? "100%" : formMaxWidth,
-                  alignSelf: isWeb ? "stretch" : "center",
-                  paddingHorizontal: formPadding,
-                  paddingTop: isWeb ? Spacing.lg : Spacing.md,
-                  backgroundColor: isWeb
-                    ? Colors.background.primary
-                    : "transparent",
-                }}
-              >
-                {membreChoisi && (
-                  <View
-                    style={[
-                      cardElevated,
-                      { marginTop: 16, marginBottom: 20, padding: Spacing.lg },
-                    ]}
-                  >
-                    <View style={flexRowBetween}>
-                      <View style={flexRow}>
-                        <View
-                          style={{
-                            width: 44,
-                            height: 44,
-                            borderRadius: BorderRadius.full,
-                            backgroundColor: `${Colors.primary[500]}15`,
-                            ...flexRowCenter,
-                            marginRight: Spacing.md,
-                          }}
-                        >
-                          <Ionicons
-                            name="person-outline"
-                            size={22}
-                            color={Colors.primary[500]}
-                          />
-                        </View>
-                        <View>
-                          <Text
-                            style={{
-                              fontFamily: "mons-e",
-                              fontSize: 12,
-                              color: Colors.text.tertiary,
-                            }}
-                          >
-                            Membre sélectionné
-                          </Text>
-                          <Text
-                            style={{
-                              fontFamily: "mons-b",
-                              fontSize: 16,
-                              color: Colors.text.primary,
-                            }}
-                          >
-                            {customer && customer["nom"]
-                              ? String(customer["nom"])
-                                  .concat(" ")
-                                  .concat(customer["postnom"])
-                              : ""}
-                          </Text>
-                        </View>
-                      </View>
-                      <View style={flexRowCenter}>
-                        <Ionicons
-                          name="card-outline"
-                          size={20}
-                          color={Colors.primary[500]}
-                          style={{ marginRight: 8 }}
-                        />
-                        <Text
-                          style={{
-                            fontFamily: "mons-e",
-                            fontSize: 12,
-                            color: Colors.text.tertiary,
-                          }}
-                        >
-                          Carte N°
-                        </Text>
-                        <Text
-                          style={{
-                            fontFamily: "mons-b",
-                            fontSize: 14,
-                            color: Colors.primary[500],
-                          }}
-                        >
-                          {customer && customer["__tbl_ecom_hasmember"]
-                            ? customer["__tbl_ecom_hasmember"]["id"]
-                            : ""}
-                        </Text>
-                      </View>
-                    </View>
-                    <View style={[divider, { marginVertical: Spacing.md }]} />
-                    <View style={flexRowBetween}>
-                      <View>
-                        <Text
-                          style={{
-                            fontFamily: "mons-e",
-                            fontSize: 12,
-                            color: Colors.text.tertiary,
-                          }}
-                        >
-                          Contact
-                        </Text>
-                        <Text
-                          style={{
-                            fontFamily: "mons-b",
-                            fontSize: 14,
-                            color: Colors.text.primary,
-                          }}
-                        >
-                          {customer && customer["phone"]
-                            ? String(customer["phone"])
-                            : ""}
-                        </Text>
-                      </View>
-                      <TouchableOpacity
-                        underlayColor={Colors.neutral[200]}
-                        onPress={() => {
-                          setcustomer({});
-                          setrescann(true);
-                        }}
-                        style={{
-                          paddingHorizontal: Spacing.md,
-                          paddingVertical: Spacing.xs,
-                          backgroundColor: Colors.danger.main + "15",
-                          borderRadius: BorderRadius.sm,
-                          borderWidth: 1,
-                          borderColor: Colors.danger.main + "40",
-                        }}
-                        activeOpacity={0.8}
-                      >
-                        <Text
-                          style={{
-                            fontFamily: "mons-b",
-                            fontSize: 12,
-                            color: Colors.danger.main,
-                          }}
-                        >
-                          Changer
-                        </Text>
-                      </TouchableOpacity>
-                    </View>
-                  </View>
-                )}
+    <View style={{ flex: 1, backgroundColor: UI.bg }}>
+      <Title navigation={navigation} title="Demande de crédit" subtitle="Financement agricole de la coopérative ou d’un membre" />
+      <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 60 }} keyboardShouldPersistTaps="handled" keyboardDismissMode="interactive"
+        refreshControl={<RefreshControl refreshing={chargement} onRefresh={chargerDonnees} colors={[UI.vert]} />}>
+        <View style={{ width: "100%", maxWidth: 1120, alignSelf: "center", gap: 14 }}>
+          <View>
+            <Text style={{ fontFamily: F.b, fontSize: 18, color: UI.ink }}>Nouvelle demande de crédit</Text>
+            <Text style={{ fontFamily: F.r, fontSize: 12.5, color: UI.muted, marginTop: 2 }}>{cooperative || "Coopérative"}{statsCredits.derniere ? ` · dernière demande le ${dateCourte(statsCredits.derniere)}` : ""}</Text>
+          </View>
+          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 10 }}>
+            <Kpi icone="documents-outline" label="Demandes" valeur={nombre(statsCredits.total)} detail={`${statsCredits.coop} coopérative · ${statsCredits.total - statsCredits.coop} membres`} />
+            <Kpi icone="hourglass-outline" label="En attente ou en examen" valeur={nombre(statsCredits.enCours)} detail={statsCredits.enCours ? statsCredits.montantEnCours : "Aucune demande en cours"} />
+            <Kpi icone="checkmark-circle-outline" label="Validées" valeur={nombre(statsCredits.valides)} detail={statsCredits.valides ? statsCredits.montantValide : "Aucun crédit validé"} />
+            <Kpi icone="close-circle-outline" label="Rejetées" valeur={nombre(statsCredits.rejetes)} detail={statsCredits.total ? `${Math.round((statsCredits.rejetes / statsCredits.total) * 100)} % des demandes` : "—"} />
+          </View>
+          {succes ? <Alerte ton="bon" icone="checkmark-circle-outline" titre="Demande envoyée" texte={succes} /> : null}
 
+          <Carte>
+            <EnTete icone="help-circle-outline" titre="Qui demande le crédit ?" sousTitre="Le dossier transmis à la banque est établi au nom du demandeur" />
+            <View style={{ flexDirection: large ? "row" : "column", gap: 10 }}>
+              {carteChoix(false)}
+              {carteChoix(true)}
+            </View>
+          </Carte>
+
+          {pourMembre && !membreChoisi ? (
+            large ? (
+              <View style={{ flexDirection: "row", gap: 14, alignItems: "flex-start" }}>
+                <View style={{ flex: 1.5 }}>{blocIdentification}</View>
+                <View style={{ flex: 1 }}>{blocRecentes}</View>
+              </View>
+            ) : <>{blocIdentification}{blocRecentes}</>
+          ) : (
+            <View style={{ width: "100%", maxWidth: 820, alignSelf: "center", gap: 14 }}>
+              {blocMembreChoisi}
+              <View>
                 <Formik
                   key={2002}
                   initialValues={{
@@ -1971,7 +778,7 @@ export const CreditsScreen = ({ route, navigation }) => {
                                 borderColor: mois > 0 && !DUREES_MOIS.includes(mois) ? Colors.primary[500] : "#B9C4BE",
                               }}
                             >
-                              <Ionicons name="calendar-outline" size={14} color={Colors.primary[500]} />
+                              <IoniconsExpo name="calendar-outline" size={14} color={Colors.primary[500]} />
                               <Text style={{ fontFamily: "mons-m", fontSize: 12, color: Colors.primary[500] }}>
                                 {mois > 0 && !DUREES_MOIS.includes(mois) ? `${mois} mois` : "Date de fin"}
                               </Text>
@@ -2137,7 +944,7 @@ export const CreditsScreen = ({ route, navigation }) => {
                                     backgroundColor: actif ? "#F1F8F3" : Colors.whiteColor,
                                   }}
                                 >
-                                  <Ionicons name={actif ? "radio-button-on" : "radio-button-off"} size={18} color={actif ? Colors.primary[500] : "#B9C4BE"} />
+                                  <IoniconsExpo name={actif ? "radio-button-on" : "radio-button-off"} size={18} color={actif ? Colors.primary[500] : "#B9C4BE"} />
                                   <Text style={{ fontFamily: "mons-m", fontSize: 13, color: Colors.text.primary }}>{o.t}</Text>
                                 </TouchableOpacity>
                               );
@@ -2165,7 +972,7 @@ export const CreditsScreen = ({ route, navigation }) => {
                                       backgroundColor: sel ? Colors.primary[500] : Colors.whiteColor,
                                     }}
                                   >
-                                    <Ionicons name="business-outline" size={14} color={sel ? Colors.whiteColor : Colors.text.secondary} />
+                                    <IoniconsExpo name="business-outline" size={14} color={sel ? Colors.whiteColor : Colors.text.secondary} />
                                     <Text style={{ fontFamily: "mons-m", fontSize: 12, color: sel ? Colors.whiteColor : Colors.text.primary }}>{b.bank}</Text>
                                   </TouchableOpacity>
                                 );
@@ -2212,7 +1019,7 @@ export const CreditsScreen = ({ route, navigation }) => {
                                 marginBottom: Spacing.md,
                               }}
                             >
-                              <Ionicons name="alert-circle" size={16} color={Colors.danger.main} />
+                              <IoniconsExpo name="alert-circle" size={16} color={Colors.danger.main} />
                               <Text style={{ fontFamily: "mons-m", fontSize: 13, color: Colors.danger.main, flex: 1 }}>{output}</Text>
                             </View>
                           )}
@@ -2238,7 +1045,7 @@ export const CreditsScreen = ({ route, navigation }) => {
                             {isloading ? (
                               <ActivityIndicator color={Colors.whiteColor} />
                             ) : (
-                              <Ionicons name="paper-plane-outline" size={18} color={Colors.whiteColor} />
+                              <IoniconsExpo name="paper-plane-outline" size={18} color={Colors.whiteColor} />
                             )}
                             <Text style={{ color: Colors.whiteColor, fontFamily: "mons", fontSize: 15 }}>
                               {isloading ? "Envoi en cours…" : "Envoyer la demande de crédit"}
@@ -2253,415 +1060,16 @@ export const CreditsScreen = ({ route, navigation }) => {
                   }}
                 </Formik>
               </View>
-            </>
+            </View>
           )}
-
-          {step === 1 && !membreChoisi && (
-            <KeyboardAvoidingView
-              style={styles.mainContainer}
-              behavior={Platform.OS === "web" ? "padding" : "height"}
-              keyboardVerticalOffset={Platform.OS === "web" ? 0 : 90}
-            >
-              <ScrollView
-                contentContainerStyle={styles.scrollContent}
-                showsHorizontalScrollIndicator={false}
-                showsVerticalScrollIndicator={false}
-                keyboardDismissMode="interactive"
-                keyboardShouldPersistTaps="handled"
-              >
-                <View
-                  style={[styles.contentContainer, responsiveStyle.container]}
-                >
-                  {/* Mode Selection Tabs */}
-                  <View style={styles.modeSelector}>
-                    {MODES.map(renderModeButton)}
-                  </View>
-
-                  {/* Active Mode Content */}
-                  <View style={styles.activeContent}>
-                    {scanMode === "qr" && renderQRScannerView()}
-                    {scanMode === "code" && renderCodeSearchView()}
-                    {scanMode === "name" && renderNameSearchView()}
-                  </View>
-
-                  {/* Help/Info Section */}
-                  {renderHelpSection()}
-                </View>
-              </ScrollView>
-            </KeyboardAvoidingView>
-          )}
-        </>
-        <DialogBox ref={ref} isOverlayClickClose={false} />
+        </View>
       </ScrollView>
     </View>
   );
 };
 
 const styles = StyleSheet.create({
-  mainContainer: {
-    flex: 1,
-    backgroundColor: Colors.whiteColor,
-  },
-  scrollContent: {
-    flexGrow: 1,
-    paddingBottom: 40,
-  },
-  contentContainer: {
-    flex: 1,
-    paddingHorizontal: 16,
-    paddingTop: 16,
-    paddingBottom: 24,
-  },
-  modeSelector: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    justifyContent: "center",
-    marginBottom: 24,
-    gap: 10,
-  },
-  modeButton: {
-    flex: 1,
-    minWidth: 150,
-    maxWidth: 180,
-    backgroundColor: Colors.whiteColor,
-    borderWidth: 2,
-    borderColor: Colors.primary[500],
-    borderRadius: 14,
-    padding: 18,
-    alignItems: "center",
-    ...DesignTokenShadows.shadow.sm,
-  },
-  modeButtonActive: {
-    backgroundColor: Colors.primary[500],
-    borderColor: Colors.primary[500],
-    ...DesignTokenShadows.shadow.md,
-  },
-  modeButtonContent: {
-    flexDirection: "column",
-    alignItems: "center",
-    gap: 8,
-  },
-  modeButtonLabel: {
-    fontFamily: "mons-b",
-    fontSize: 15,
-    color: Colors.primary[500],
-    textAlign: "center",
-  },
-  modeButtonLabelActive: {
-    color: Colors.whiteColor,
-  },
-  modeButtonDesc: {
-    fontFamily: "mons-e",
-    fontSize: 11,
-    color: Colors.greyColor,
-    textAlign: "center",
-  },
-  modeButtonDescActive: {
-    color: "rgba(255,255,255,0.85)",
-  },
-  activeContent: {
-    minHeight: 320,
-  },
-  scannerSection: {
-    flex: 1,
-    minHeight: 400,
-  },
-  scannerPlaceholder: {
-    flex: 1,
-    alignItems: "center",
-    justifyContent: "center",
-    padding: 32,
-    backgroundColor: Colors.pillColor,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: Colors.borderColor,
-  },
-  scannerPlaceholderTitle: {
-    fontFamily: "mons-b",
-    fontSize: 18,
-    color: Colors.textColor,
-    marginBottom: 8,
-  },
-  scannerPlaceholderMessage: {
-    fontFamily: "mons-e",
-    fontSize: 13,
-    color: Colors.greyColor,
-    textAlign: "center",
-  },
-  scannerErrorContainer: {
-    flex: 1,
-    alignItems: "center",
-    justifyContent: "center",
-    padding: 32,
-    backgroundColor: "#FDEDEC",
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: Colors.dangerColor,
-  },
-  scannerErrorTitle: {
-    fontFamily: "mons-b",
-    fontSize: 18,
-    color: Colors.dangerColor,
-    marginBottom: 8,
-  },
-  scannerErrorMessage: {
-    fontFamily: "mons-e",
-    fontSize: 13,
-    color: Colors.textColor,
-    textAlign: "center",
-    marginBottom: 20,
-  },
-  scannerErrorActions: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    justifyContent: "center",
-    gap: 12,
-  },
-  inputSection: {
-    backgroundColor: Colors.pillColor,
-    borderRadius: 14,
-    padding: 24,
-    borderWidth: 1,
-    borderColor: Colors.borderColor,
-  },
-  sectionTitle: {
-    fontFamily: "mons-b",
-    fontSize: 20,
-    color: Colors.primary[500],
-    marginBottom: 6,
-  },
-  sectionDesc: {
-    fontFamily: "mons-e",
-    fontSize: 14,
-    color: Colors.greyColor,
-    marginBottom: 20,
-    lineHeight: 20,
-  },
-  textInput: {
-    backgroundColor: Colors.whiteColor,
-    borderWidth: 1,
-    borderColor: Colors.borderColor,
-    borderRadius: 10,
-    paddingHorizontal: 16,
-    paddingVertical: 16,
-    fontFamily: "mons",
-    fontSize: 16,
-    color: Colors.textColor,
-    marginBottom: 16,
-  },
-  textInputValid: {
-    borderColor: Colors.successColor,
-    borderWidth: 2,
-  },
-  textInputError: {
-    borderColor: Colors.dangerColor,
-    borderWidth: 2,
-  },
-  inputActions: {
-    gap: 14,
-  },
-  actionButton: {
-    backgroundColor: Colors.primary[500],
-    borderRadius: 10,
-    paddingVertical: 16,
-    paddingHorizontal: 24,
-    alignItems: "center",
-    justifyContent: "center",
-    flexDirection: "row",
-    gap: 8,
-    ...DesignTokenShadows.shadow.sm,
-  },
-  actionButtonSecondary: {
-    backgroundColor: Colors.secondaryColor,
-  },
-  buttonDisabled: {
-    opacity: 0.5,
-    backgroundColor: Colors.neutreColor,
-  },
-  actionButtonText: {
-    fontFamily: "mons-b",
-    fontSize: 16,
-    color: Colors.whiteColor,
-  },
-  validationResult: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 10,
-    padding: 14,
-    borderRadius: 10,
-  },
-  validationSuccess: {
-    backgroundColor: "#E8F5E9",
-    borderWidth: 1,
-    borderColor: Colors.successColor,
-  },
-  validationError: {
-    backgroundColor: "#FDEDEC",
-    borderWidth: 1,
-    borderColor: Colors.dangerColor,
-  },
-  validationText: {
-    fontFamily: "mons-e",
-    fontSize: 13,
-    flex: 1,
-  },
-  validationSuccessText: {
-    color: Colors.successColor,
-  },
-  validationErrorText: {
-    color: Colors.dangerColor,
-  },
-  resultsSection: {
-    marginTop: 20,
-    borderRadius: 10,
-    borderWidth: 2,
-    borderColor: Colors.primary[500],
-    backgroundColor: Colors.whiteColor,
-    // Removed overflow: 'hidden' to allow resultsListContainer to scroll
-    ...DesignTokenShadows.shadow.md,
-  },
-  resultsListContainer: {
-    maxHeight: 280,
-    overflow: "auto",
-    backgroundColor: Colors.whiteColor,
-  },
-  resultsTitle: {
-    fontFamily: "mons-b",
-    fontSize: 14,
-    color: Colors.textColor,
-    padding: 14,
-    borderBottomWidth: 1,
-    borderBottomColor: Colors.borderColor,
-    backgroundColor: Colors.pillColor,
-  },
-  resultsLoading: {
-    padding: 20,
-    alignItems: "center",
-    gap: 8,
-  },
-  resultsLoadingText: {
-    fontFamily: "mons-e",
-    fontSize: 13,
-    color: Colors.greyColor,
-  },
-  resultsEmpty: {
-    padding: 24,
-    alignItems: "center",
-  },
-  resultsEmptyText: {
-    fontFamily: "mons-e",
-    fontSize: 13,
-    color: Colors.greyColor,
-    textAlign: "center",
-  },
-  resultItem: {
-    padding: 14,
-    flexDirection: "row",
-    alignItems: "center",
-  },
-  resultItemContent: {
-    flex: 1,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 12,
-  },
-  resultItemAvatar: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    backgroundColor: Colors.pInRGBA,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  resultItemInfo: {
-    flex: 1,
-    gap: 2,
-  },
-  resultItemName: {
-    fontFamily: "mons-b",
-    fontSize: 15,
-    color: Colors.textColor,
-  },
-  resultItemPhone: {
-    fontFamily: "mons-e",
-    fontSize: 12,
-    color: Colors.greyColor,
-  },
-  resultItemMeta: {
-    fontFamily: "mons-e",
-    fontSize: 11,
-    color: Colors.greyColor,
-  },
-  resultSeparator: {
-    height: 1,
-    backgroundColor: Colors.borderColor,
-    marginHorizontal: 14,
-  },
-  resultsFooter: {
-    padding: 12,
-    backgroundColor: Colors.pillColor,
-  },
-  resultsFooterText: {
-    fontFamily: "mons-e",
-    fontSize: 12,
-    color: Colors.greyColor,
-    textAlign: "center",
-  },
-  infoSection: {
-    marginTop: 28,
-    padding: 20,
-    backgroundColor: Colors.pillColor,
-    borderRadius: 14,
-    borderWidth: 1,
-    borderColor: Colors.borderColor,
-  },
-  infoTitleRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 10,
-    marginBottom: 16,
-  },
-  infoTitle: {
-    fontFamily: "mons-b",
-    fontSize: 17,
-    color: Colors.primary[500],
-  },
-  infoList: {
-    gap: 14,
-  },
-  infoItem: {
-    flexDirection: "row",
-    alignItems: "flex-start",
-    gap: 12,
-  },
-  infoItemIcon: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    backgroundColor: Colors.pInRGBA,
-    alignItems: "center",
-    justifyContent: "center",
-    flexShrink: 0,
-    marginTop: 2,
-  },
-  infoItemContent: {
-    flex: 1,
-    gap: 2,
-  },
-  infoItemLabel: {
-    fontFamily: "mons-b",
-    fontSize: 14,
-    color: Colors.textColor,
-  },
-  infoItemDesc: {
-    fontFamily: "mons-e",
-    fontSize: 12,
-    color: Colors.greyColor,
-  },
-  modeButtonWrapper: {
-    flexDirection: "column",
-    alignItems: "center",
-  },
+
   webDatePickerContainer: {
     width: "100%",
     marginTop: Spacing.md,

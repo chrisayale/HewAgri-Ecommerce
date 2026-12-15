@@ -6,6 +6,8 @@ import { endpoint } from '../../assets/configs/configs';
 import { onRunExternalRQST } from '../../services/communications';
 import { SafeIcon, Ionicons } from '../../components/Icon/Icon';
 import { ETATS_COMMANDE } from './Commandebystate';
+import { useIsFocused } from '@react-navigation/native';
+import { useNouvellesCommandes, marquerCommandesVues, autoriserNotifications, etatAutorisationNotifications } from '../../services/nouvellesCommandes';
 
 /**
  * Toutes les commandes de la coopérative (POS) : une carte par transaction,
@@ -121,16 +123,19 @@ const Montant = ({ label, valeur, fort }) => (
 
 const ACTION = { 3: 'À remettre au livreur', 2: 'Livraison à confirmer par le livreur', 0: 'En attente du paiement du client' };
 
-const CarteCommande = ({ c, onPress }) => {
+const CarteCommande = ({ c, onPress, nouvelle }) => {
   const etat = ETATS_COMMANDE[c.etat] || ETATS_COMMANDE[0];
   return (
-    <Pressable onPress={onPress} style={({ pressed }) => ({ flex: 1, backgroundColor: UI.blanc, borderRadius: 16, borderWidth: 1, borderColor: UI.line, padding: 16, opacity: pressed ? 0.92 : 1, ...ombre })}>
+    <Pressable onPress={onPress} style={({ pressed }) => ({ flex: 1, backgroundColor: nouvelle ? '#FBFEFC' : UI.blanc, borderRadius: 16, borderWidth: nouvelle ? 1.5 : 1, borderColor: nouvelle ? UI.vert : UI.line, padding: 16, opacity: pressed ? 0.92 : 1, ...ombre })}>
       <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 10 }}>
         <View style={{ flex: 1, minWidth: 0 }}>
           <Text style={{ fontFamily: F.b, fontSize: 13.5, color: UI.ink }} numberOfLines={1}>{c.transaction}</Text>
           <Text style={{ fontFamily: F.r, fontSize: 12, color: UI.muted, marginTop: 2 }}>{dateHeure(c.date)}</Text>
         </View>
-        <Pastille label={etat.label} ton={etat.ton} icone={etat.icone} />
+        <View style={{ alignItems: 'flex-end', gap: 4 }}>
+          {nouvelle ? <Pastille label="Nouvelle" ton="bon" icone="sparkles-outline" /> : null}
+          <Pastille label={etat.label} ton={etat.ton} icone={etat.icone} />
+        </View>
       </View>
 
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', columnGap: 14, rowGap: 4, marginTop: 10 }}>
@@ -212,6 +217,20 @@ export const CommandeslisteScreen = ({ route, navigation }) => {
 
   const commandes = React.useMemo(() => grouper(rows), [rows]);
 
+  // Nouvelles commandes (services/nouvellesCommandes.js) : mises en évidence
+  // tant que l'écran reste ouvert, marquées vues dès qu'il est affiché.
+  const focus = useIsFocused();
+  const { nouvelles } = useNouvellesCommandes();
+  const [mises, setMises] = React.useState(() => new Set());
+  const [permission, setPermission] = React.useState(etatAutorisationNotifications());
+  React.useEffect(() => {
+    if (!focus || !nouvelles.length) return;
+    setMises((prev) => new Set([...prev, ...nouvelles.map((t) => t.transaction)]));
+    charger();
+    marquerCommandesVues();
+  }, [focus, nouvelles, charger]);
+  const nbMises = commandes.filter((c) => mises.has(c.transaction)).length;
+
   // Période + recherche d'abord, puis comptage par état.
   const base = React.useMemo(() => {
     const jours = PERIODES.find((p) => p.id === periode)?.jours;
@@ -287,6 +306,22 @@ export const CommandeslisteScreen = ({ route, navigation }) => {
         </ScrollView>
       </View>
 
+      {nbMises ? (
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, padding: 12, borderRadius: 12, backgroundColor: STATUT.bon.bg }}>
+          <SafeIcon IconComponent={Ionicons} name="notifications-outline" size={17} color={STATUT.bon.fg} />
+          <Text style={{ flex: 1, fontFamily: F.m, fontSize: 12.5, color: STATUT.bon.fg }}>
+            {nbMises} nouvelle{nbMises > 1 ? 's' : ''} commande{nbMises > 1 ? 's' : ''} payée{nbMises > 1 ? 's' : ''} depuis votre dernière visite, signalée{nbMises > 1 ? 's' : ''} par le badge « Nouvelle ».
+          </Text>
+          <Pressable onPress={() => setMises(new Set())}><Text style={{ fontFamily: F.b, fontSize: 12.5, color: STATUT.bon.fg }}>Masquer</Text></Pressable>
+        </View>
+      ) : null}
+      {permission === 'default' ? (
+        <Pressable onPress={async () => setPermission(await autoriserNotifications())} style={{ flexDirection: 'row', alignItems: 'center', gap: 10, padding: 12, borderRadius: 12, backgroundColor: STATUT.info.bg }}>
+          <SafeIcon IconComponent={Ionicons} name="notifications-circle-outline" size={18} color={STATUT.info.fg} />
+          <Text style={{ flex: 1, fontFamily: F.m, fontSize: 12.5, color: STATUT.info.fg }}>Recevoir une notification du navigateur à chaque nouvelle commande, même quand l’onglet est en arrière-plan.</Text>
+          <Text style={{ fontFamily: F.b, fontSize: 12.5, color: STATUT.info.fg }}>Activer</Text>
+        </Pressable>
+      ) : null}
       {erreur ? (
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, padding: 12, borderRadius: 12, backgroundColor: STATUT.critique.bg }}>
           <SafeIcon IconComponent={Ionicons} name="cloud-offline-outline" size={16} color={STATUT.critique.fg} />
@@ -317,7 +352,7 @@ export const CommandeslisteScreen = ({ route, navigation }) => {
       <SectionList
         sections={sections}
         keyExtractor={(ligne) => ligne.map((c) => c.transaction).join('|')}
-        contentContainerStyle={{ padding: 16, paddingBottom: 40, width: '100%', maxWidth: 1200, alignSelf: 'center' }}
+        contentContainerStyle={{ padding: 16, paddingBottom: 110, width: '100%', maxWidth: 1200, alignSelf: 'center' }}
         ListHeaderComponent={entete}
         ListEmptyComponent={vide}
         stickySectionHeadersEnabled={false}
@@ -332,7 +367,7 @@ export const CommandeslisteScreen = ({ route, navigation }) => {
         )}
         renderItem={({ item: ligne }) => (
           <View style={{ flexDirection: 'row', gap: 12, marginBottom: 12 }}>
-            {ligne.map((c) => <CarteCommande key={c.transaction} c={c} onPress={() => ouvrir(c)} />)}
+            {ligne.map((c) => <CarteCommande key={c.transaction} c={c} nouvelle={mises.has(c.transaction)} onPress={() => ouvrir(c)} />)}
             {Array.from({ length: colonnes - ligne.length }).map((_, i) => <View key={`v${i}`} style={{ flex: 1 }} />)}
           </View>
         )}

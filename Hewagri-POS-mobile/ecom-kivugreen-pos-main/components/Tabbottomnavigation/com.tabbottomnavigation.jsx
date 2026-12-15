@@ -7,6 +7,9 @@ import { View, Pressable, Animated, Platform, StyleSheet, Text, ActivityIndicato
 import { Dims } from '../../assets/dimensions/Dimemensions';
 import { routes } from '../../assets/helper/helper.routes';
 import { CommandeslistalleScreen } from '../../screens/Commandes/Commandesall';
+import { CommandeslisteScreen } from '../../screens/Commandes/Commandesin';
+import { BanniereNouvelleCommande, PastilleCompteur } from '../Commandes/BanniereNouvelleCommande';
+import { demarrerSurveillanceCommandes, arreterSurveillanceCommandes, useNouvellesCommandes } from '../../services/nouvellesCommandes';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { useNavigation } from '@react-navigation/native';
 import { Shadows } from '../../assets/tokens/DesignTokens';
@@ -21,6 +24,17 @@ const getCurvedBottomBar = () => {
 
 // Custom screen config component that renders nothing - avoids MenuItemView text node issues on web
 const TabScreenConfig = ({ name, component, position, options }) => null;
+
+// Icône d'onglet + compteur de nouvelles commandes (coopérative).
+const IconeOnglet = ({ routeName, selected, size }) => {
+  const { nouvelles } = useNouvellesCommandes();
+  return (
+    <View>
+      {renderTabIcon(routeName, selected, size)}
+      {routeName === 'Commandes' ? <PastilleCompteur n={nouvelles.length} /> : null}
+    </View>
+  );
+};
 
 // Tab bar icon renderer
 const renderTabIcon = (routeName, selected, size) => {
@@ -98,7 +112,7 @@ const WebTabBar = ({ state, descriptors, navigation }) => {
               { flex: 1, alignItems: 'center', justifyContent: 'center', paddingVertical: 8 },
               pressed && { opacity: 0.7 }
             ]}>
-            {renderTabIcon(tab.name, focused, Dims.iconsize + 3)}
+            <IconeOnglet routeName={tab.name} selected={focused} size={Dims.iconsize + 3} />
             <Text style={{
               fontSize: 10,
               fontFamily: 'mons-e',
@@ -138,7 +152,7 @@ const MobileTabBar = ({ state, descriptors, navigation, renderCircle }) => {
                 { flex: 1, alignItems: 'center', justifyContent: 'center' },
                 pressed && { opacity: 0.7 }
               ]}>
-              {renderTabIcon(routeName, focused, Dims.iconsize + 3)}
+              <IconeOnglet routeName={routeName} selected={focused} size={Dims.iconsize + 3} />
             </Pressable>
           );
         })}
@@ -155,11 +169,15 @@ export const TabBottom = ({ navigation }) => {
   const isLivreur = String(typeaccount) === '1'; // 1 = Livreur, 2 = Coop Admin
   const nav = useNavigation();
 
+  // Coopérative : surveillance des nouvelles commandes payées (bannière + compteur).
+  const idCoopSurveillee = !isLivreur ? (global.coopec?.id || global.idcooperative) : null;
   React.useEffect(() => {
-    console.log('====================================');
-    console.log("Type account ==> ", typeaccount);
-    console.log('====================================');
-  }, [typeaccount]);
+    if (!idCoopSurveillee) return undefined;
+    demarrerSurveillanceCommandes(idCoopSurveillee);
+    return () => arreterSurveillanceCommandes();
+  }, [idCoopSurveillee]);
+  const banniere = !isLivreur ? <BanniereNouvelleCommande onVoir={() => nav.navigate('tabs', { screen: 'Commandes' })} /> : null;
+  const EcranCommandes = isLivreur ? CommandeslistalleScreen : CommandeslisteScreen;
 
   const handleFABPress = () => {
     // Route based on user type:
@@ -196,6 +214,7 @@ export const TabBottom = ({ navigation }) => {
     const Tab = createBottomTabNavigator();
 
     return (
+      <View style={{ flex: 1 }}>
       <Tab.Navigator
         initialRouteName="Acceuil"
         screenOptions={{
@@ -211,10 +230,12 @@ export const TabBottom = ({ navigation }) => {
         />
         <Tab.Screen
           name="Commandes"
-          component={CommandeslistalleScreen}
+          component={EcranCommandes}
           options={{ tabBarVisible: true }}
         />
       </Tab.Navigator>
+      {banniere}
+      </View>
     );
   }
 
@@ -222,6 +243,7 @@ export const TabBottom = ({ navigation }) => {
   const { CurvedBottomBar } = getCurvedBottomBar();
 
   return (
+    <View style={{ flex: 1 }}>
     <CurvedBottomBar.Navigator
       style={[styles.bottomBar, { display: isLivreur ? "none" : "flex" }]}
       strokeWidth={0.5}
@@ -252,9 +274,11 @@ export const TabBottom = ({ navigation }) => {
       <TabScreenConfig
         name="Commandes"
         position="RIGHT"
-        component={CommandeslistalleScreen}
+        component={EcranCommandes}
       />
     </CurvedBottomBar.Navigator>
+    {banniere}
+    </View>
   );
 };
 
