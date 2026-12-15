@@ -232,7 +232,7 @@ export const MemberMiniDashboard = ({ route, navigation }) => {
           subtitle: r.__tbl_ecom_produit?.produit || 'Produit',
           amount: `${r.qte} ${r.__tbl_ecom_unite?.unity || ''}`,
           date: r.createdAt,
-          icon: 'leaf',
+          icon: 'eco',
           color: Colors.success.main,
         });
       });
@@ -264,7 +264,7 @@ export const MemberMiniDashboard = ({ route, navigation }) => {
           subtitle: r.motif || 'Sans motif',
           amount: `${r.montant}${r.currency}`,
           date: r.createdAt,
-          icon: r.status === 1 ? 'check-circle' : r.status === 2 ? 'close-circle' : 'time',
+          icon: r.status === 1 ? 'check-circle' : r.status === 2 ? 'cancel' : 'schedule',
           color: r.status === 1 ? Colors.success.main : r.status === 2 ? Colors.danger.main : Colors.warning.main,
         });
       });
@@ -443,7 +443,7 @@ export const MemberMiniDashboard = ({ route, navigation }) => {
     } else if (action === 'credit_request') {
       navigation.navigate(routes['credit'], { preselectedMember: member });
     } else if (action === 'view_productions') {
-      navigation.navigate(routes['detailshistoriques'], { memberId: member.id });
+      navigation.navigate(routes['historiques'], { memberId: member.id });
     } else if (action === 'view_ventes') {
       navigation.navigate(routes['commandesdone'], { memberId: member.id });
     } else if (action === 'view_stats') {

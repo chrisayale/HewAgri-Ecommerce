@@ -316,7 +316,6 @@ export const CustomDropdown = ({
             backgroundColor: Colors.whiteColor,
           }}
           autoFocus
-          onBlur={handleBlurWrapper}
         />
       )}
       <ScrollView

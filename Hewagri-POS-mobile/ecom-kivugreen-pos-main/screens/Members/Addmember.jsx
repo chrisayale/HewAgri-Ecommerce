@@ -919,7 +919,7 @@ export const AddmemberScreen = ({ route, navigation }) => {
   );
 
   // Step 1: Informations personnelles
-  const renderStep1 = ({ handleChange, handleBlur, handleSubmit, values, errors, setFieldValue }) => (
+  const renderStep1 = ({ handleChange, handleBlur, handleSubmit, values, errors, setFieldValue, setFieldTouched }) => (
     <>
       {/* Photo KYC */}
       <View style={styles.card}>
@@ -1885,7 +1885,7 @@ export const AddmemberScreen = ({ route, navigation }) => {
   );
 
   // Step 2: Localisation agriculteur
-  const renderStep2 = ({ handleChange, handleBlur, handleSubmit, values, errors, setFieldValue }) => (
+  const renderStep2 = ({ handleChange, handleBlur, handleSubmit, values, errors, setFieldValue, setFieldTouched }) => (
     <>
       {/* Localisation administrative structurée */}
       <View style={styles.card}>
@@ -2161,7 +2161,7 @@ export const AddmemberScreen = ({ route, navigation }) => {
             validationSchema={step1Schema}
             onSubmit={__handleSubmit}
           >
-            {({ handleChange, handleBlur, handleSubmit, values, errors, setFieldValue, setErrors }) => {
+            {({ handleChange, handleBlur, handleSubmit, values, errors, setFieldValue, setFieldTouched, setErrors }) => {
               return (
                 <>
                   <KeyboardAvoidingView
@@ -2187,10 +2187,10 @@ export const AddmemberScreen = ({ route, navigation }) => {
                         <StepIndicator />
 
                         {/* Step 1 Content */}
-                        {step === 0 && renderStep1({ handleChange, handleBlur: handleBlurWithTracking, handleSubmit, values, errors, setFieldValue })}
+                        {step === 0 && renderStep1({ handleChange, handleBlur: handleBlurWithTracking, handleSubmit, values, errors, setFieldValue, setFieldTouched })}
 
                         {/* Step 2 Content */}
-                        {step === 1 && renderStep2({ handleChange, handleBlur: handleBlurWithTracking, handleSubmit, values, errors, setFieldValue })}
+                        {step === 1 && renderStep2({ handleChange, handleBlur: handleBlurWithTracking, handleSubmit, values, errors, setFieldValue, setFieldTouched })}
 
                         {/* Step 3 Content */}
                         {step === 2 && renderStep3({ handleChange, handleBlur: handleBlurWithTracking, handleSubmit, values, errors, setFieldValue })}

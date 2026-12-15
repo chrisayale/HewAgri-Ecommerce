@@ -65,6 +65,12 @@ import { ApprovionnementScreen } from './screens/Approvisionnement/Approvisionnn
 import { StoreStateScreen } from './screens/Stock/Storestate';
 import { MemberMiniDashboard } from './screens/MemberDashboard/MemberMiniDashboard';
 import { MemberDetailedStats } from './screens/MemberDashboard/MemberDetailedStats';
+import { DepensesProductionScreen } from './screens/Depenses/DepensesProduction';
+import { FinanceCooperativeScreen } from './screens/Finance/FinanceCooperative';
+import { CaisseRetributionScreen } from './screens/Finance/CaisseRetribution';
+import { LivraisonScanScreen } from './screens/Livraison/LivraisonScan';
+import { PreparationsCommandeScreen } from './screens/PreparationsCommande/PreparationsCommandeScreen';
+import { DetailsPreparationCommandeScreen } from './screens/PreparationsCommande/DetailsPreparationCommandeScreen';
 
 const Stack = createNativeStackNavigator();
 
@@ -120,6 +126,12 @@ export default function App() {
           <Stack.Screen name={routes['storagestate']} component={StoreStateScreen} />
           <Stack.Screen name={routes['memberdashboard']} component={MemberMiniDashboard} />
           <Stack.Screen name={routes['memberdetailedstats']} component={MemberDetailedStats} />
+          <Stack.Screen name={routes['preparationscommande']} component={PreparationsCommandeScreen} />
+          <Stack.Screen name={routes['detailspreparationcommande']} component={DetailsPreparationCommandeScreen} />
+          <Stack.Screen name={routes['depensesproduction']} component={DepensesProductionScreen} />
+          <Stack.Screen name={routes['financecooperative']} component={FinanceCooperativeScreen} />
+          <Stack.Screen name={routes['caisseretribution']} component={CaisseRetributionScreen} />
+          <Stack.Screen name={routes['livraisonscan']} component={LivraisonScanScreen} />
         </Stack.Navigator>
       </NavigationContainer>
       <Toast config={{ position: 'top', visibilityTime: 3000 }} />

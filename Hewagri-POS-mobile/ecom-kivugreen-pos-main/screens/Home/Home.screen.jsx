@@ -7,7 +7,7 @@ import DialogBox from 'react-native-dialogbox';
 import { routes } from '../../assets/helper/helper.routes';
 import Snackbar from 'react-native-snackbar';
 import { onRunExternalRQST, isNetworkError } from '../../services/communications';
-import { btnHeader, btnHome, Colors } from '../../assets/styles/Styles';
+import { btnHeader, Colors } from '../../assets/styles/Styles';
 import { Layout, Responsive } from '../../assets/tokens/DesignTokens';
 import { isLocalDevMode, endpoint } from '../../assets/configs/configs';
 import { useWindowDimensions } from 'react-native';
@@ -21,6 +21,38 @@ const resolveLogoUrl = (chemin) => {
   if (/^https?:\/\//i.test(c) || c.startsWith('data:')) return c
   return `${endpoint}/${c}`
 }
+
+// Fond légèrement teinté : les cartes blanches s'en détachent nettement.
+const DASH_BG = '#F3F6F4';
+
+// Nombre lisible ("12 500") ; "0" plutôt qu'un vide si la donnée manque.
+const formatNombre = (valeur) => {
+  const n = Number(valeur);
+  return Number.isFinite(n) ? n.toLocaleString('fr-FR') : '0';
+};
+
+const cardShadow = Platform.OS === 'web'
+  ? { boxShadow: '0 1px 3px rgba(16, 40, 28, 0.08)' }
+  : { elevation: 2, shadowColor: '#10281C', shadowOpacity: 0.08, shadowRadius: 4, shadowOffset: { width: 0, height: 1 } };
+
+const dashStyles = {
+  sectionTitle: { fontFamily: 'mons-b', fontSize: 15, color: '#1B2A22', marginBottom: 10 },
+  sectionSubtitle: { fontFamily: 'mons-e', fontSize: 12, color: '#5F6B66', marginBottom: 8, marginLeft: 16 },
+  sectionDot: { width: 8, height: 8, borderRadius: 4, marginRight: 8 },
+  kpiCard: {
+    backgroundColor: '#FFFFFF', borderRadius: 12, paddingVertical: 14, paddingHorizontal: 14,
+    borderWidth: 1, borderColor: '#E3EAE6', borderTopWidth: 3, minHeight: 84, justifyContent: 'center', ...cardShadow,
+  },
+  kpiValue: { fontFamily: 'mons-b', fontSize: 18, lineHeight: 24 },
+  kpiLabel: { fontFamily: 'mons-e', fontSize: 12, lineHeight: 16, color: '#5F6B66', marginTop: 4 },
+  tile: {
+    backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: '#E3EAE6', minHeight: 136,
+    alignItems: 'center', justifyContent: 'center', ...cardShadow,
+  },
+  tileIcon: { width: 56, height: 56, borderRadius: 16, alignItems: 'center', justifyContent: 'center', marginBottom: 10 },
+  tileLabel: { fontFamily: 'mons-b', color: '#1B2A22', textAlign: 'center' },
+  tileHint: { fontFamily: 'mons-e', fontSize: 11, lineHeight: 15, color: '#5F6B66', textAlign: 'center', marginTop: 3 },
+};
 
 export const HomeScreen = ({ navigation }) => {
 
@@ -51,7 +83,7 @@ export const HomeScreen = ({ navigation }) => {
   const headerHeight = isDesktop ? 140 : isTablet ? 130 : 120;
   const cardBorderRadius = isDesktop ? 16 : isTablet ? 14 : 12;
   const cardPadding = isDesktop ? 16 : isTablet ? 14 : 12;
-  const iconSize = isDesktop ? Dims.iconsize * 1.8 : isTablet ? Dims.iconsize * 1.6 : Dims.iconsize * 1.5;
+  const iconSize = isDesktop ? 30 : 26; // tient dans la pastille de 56px des tuiles
   const titleFontSize = isDesktop ? 14 : isTablet ? 13 : 12;
   const headerButtonSize = isDesktop ? 64 : isTablet ? 60 : 56;
   const headerIconSize = isDesktop ? 32 : isTablet ? 30 : 28;
@@ -296,7 +328,7 @@ export const HomeScreen = ({ navigation }) => {
     }, [])
   );
 
-  const renderIcon = (item) => {
+  const renderIcon = (item, color = Colors.primaryColor) => {
     const IconComponent = {
       MaterialCommunityIcons,
       Entypo,
@@ -306,28 +338,52 @@ export const HomeScreen = ({ navigation }) => {
       MaterialIcons,
       FontAwesome6,
     }[item.iconLib] || MaterialCommunityIcons;
-    return <SafeIcon IconComponent={IconComponent} name={item.icon} size={iconSize} color={Colors.primaryColor} />;
+    return <SafeIcon IconComponent={IconComponent} name={item.icon} size={iconSize} color={color} />;
   };
 
-  // Menu items matching original design
-  const menuItems = [
-    { id: 'bonentree', label: 'Approvisionnement', icon: 'store-plus', iconLib: 'MaterialCommunityIcons', route: routes['bonentree'] },
-    { id: 'credit', label: 'Demande de crédit', icon: 'credit', iconLib: 'Entypo', route: routes['credit'] },
-    { id: 'addmember', label: 'Ajouter un membre', icon: 'user-plus', iconLib: 'Feather', route: routes['addmember'] },
-    { id: 'members', label: 'Liste des membres', icon: 'users', iconLib: 'Feather', route: routes['members'] },
-    { id: 'storage', label: 'Stock disponible', icon: 'store', iconLib: 'MaterialCommunityIcons', route: routes['storage'] },
-    { id: 'commandes', label: 'Toutes les commandes', icon: 'cart-arrow-down', iconLib: 'MaterialCommunityIcons', route: routes['commandes'] },
-    { id: 'preparationscommande', label: 'Commandes à traiter', icon: 'truck-fast', iconLib: 'MaterialCommunityIcons', route: routes['preparationscommande'] },
-    { id: 'storagefinished', label: 'Stock écoulé', icon: 'store-check', iconLib: 'MaterialCommunityIcons', route: routes['storagefinished'] },
-    { id: 'commandesdone', label: 'Commandes effectuées', icon: 'cart-arrow-up', iconLib: 'MaterialCommunityIcons', route: routes['commandesdone'] },
-    { id: 'listecredits', label: 'Liste demandes de crédits', icon: 'credit', iconLib: 'Entypo', route: routes['listecredits'] },
-    { id: 'historiques', label: 'Historiques', icon: 'store-check', iconLib: 'MaterialCommunityIcons', route: routes['historiques'] },
-    { id: 'storagestate', label: 'État de stock', icon: 'store-check', iconLib: 'MaterialCommunityIcons', route: routes['storagestate'] },
-    { id: 'aboutcoop', label: 'À propos', icon: 'information', iconLib: 'MaterialCommunityIcons', route: routes['aboutcoop'] },
+  // Tuiles regroupées par domaine (couleur + sous-titre) pour éviter la
+  // confusion sur le terrain entre les différents écrans de stock.
+  const menuSections = [
+    {
+      id: 'stock', title: 'Stock', subtitle: 'Entrées, disponibilités et mouvements des produits', color: '#048343',
+      items: [
+        { id: 'bonentree', label: 'Approvisionnement', hint: 'Enregistrer une entrée', icon: 'store-plus', iconLib: 'MaterialCommunityIcons', route: routes['bonentree'] },
+        { id: 'storage', label: 'Stock disponible', hint: 'Produits en magasin', icon: 'store', iconLib: 'MaterialCommunityIcons', route: routes['storage'] },
+        { id: 'storagefinished', label: 'Stock écoulé', hint: 'Produits épuisés', icon: 'store-remove', iconLib: 'MaterialCommunityIcons', route: routes['storagefinished'] },
+        { id: 'storagestate', label: 'État de stock', hint: 'Synthèse par produit', icon: 'clipboard-list-outline', iconLib: 'MaterialCommunityIcons', route: routes['storagestate'] },
+        { id: 'historiques', label: 'Historiques', hint: 'Mouvements de stock', icon: 'history', iconLib: 'MaterialCommunityIcons', route: routes['historiques'] },
+      ],
+    },
+    {
+      id: 'commandes', title: 'Commandes', subtitle: 'Suivi des ventes et des livraisons', color: '#1565C0',
+      items: [
+        { id: 'commandes', label: 'Toutes les commandes', hint: 'Liste complète', icon: 'cart-arrow-down', iconLib: 'MaterialCommunityIcons', route: routes['commandes'] },
+        { id: 'preparationscommande', label: 'Commandes à traiter', hint: 'À préparer / livrer', icon: 'truck-fast', iconLib: 'MaterialCommunityIcons', route: routes['preparationscommande'] },
+        { id: 'commandesdone', label: 'Commandes effectuées', hint: 'Livrées et clôturées', icon: 'cart-check', iconLib: 'MaterialCommunityIcons', route: routes['commandesdone'] },
+      ],
+    },
+    {
+      id: 'finances', title: 'Crédits & finances', subtitle: 'Crédits, caisse et rétributions', color: '#E65100',
+      items: [
+        { id: 'credit', label: 'Demande de crédit', hint: 'Nouvelle demande', icon: 'hand-coin', iconLib: 'MaterialCommunityIcons', route: routes['credit'] },
+        { id: 'listecredits', label: 'Demandes de crédit', hint: 'Suivi des dossiers', icon: 'credit-card-clock-outline', iconLib: 'MaterialCommunityIcons', route: routes['listecredits'] },
+        { id: 'caisseretribution', label: 'Caisse / rétribution', hint: 'Paiements aux membres', icon: 'cash-register', iconLib: 'MaterialCommunityIcons', route: routes['caisseretribution'] },
+        { id: 'financecooperative', label: 'Finance coopérative', hint: 'Synthèse financière', icon: 'cash-multiple', iconLib: 'MaterialCommunityIcons', route: routes['financecooperative'] },
+      ],
+    },
+    {
+      id: 'membres', title: 'Membres & coopérative', subtitle: 'Adhérents et informations de la coopérative', color: '#6A1B9A',
+      items: [
+        { id: 'addmember', label: 'Ajouter un membre', hint: 'Nouvelle adhésion', icon: 'account-plus', iconLib: 'MaterialCommunityIcons', route: routes['addmember'] },
+        { id: 'members', label: 'Liste des membres', hint: 'Consulter / rechercher', icon: 'account-group', iconLib: 'MaterialCommunityIcons', route: routes['members'] },
+        { id: 'aboutcoop', label: 'À propos', hint: 'Profil de la coopérative', icon: 'information-outline', iconLib: 'MaterialCommunityIcons', route: routes['aboutcoop'] },
+      ],
+    },
   ];
 
   // Responsive grid columns
   const columns = isDesktop ? 4 : isTablet ? 3 : 2;
+  const kpiColumns = isDesktop ? 4 : isTablet ? 4 : 2;
   const cardWidth = `${100 / columns}%`;
   const cardHorizontalPadding = isDesktop ? 12 : isTablet ? 10 : 8;
   const cardMarginBottom = isDesktop ? 20 : isTablet ? 18 : 15;
@@ -337,8 +393,8 @@ export const HomeScreen = ({ navigation }) => {
       <StatusBar barStyle="light-content" backgroundColor={Colors.primaryColor} />
       <View style={{ paddingBottom: 0, backgroundColor: Colors.primaryColor, width: "100%" }}>
         <View style={{ minHeight: headerHeight, paddingBottom: isDesktop ? 24 : 20 }}>
-          <View style={{ flexDirection: "row", flexWrap: 'wrap' }}>
-            <View style={{ width: "60%", padding: isDesktop ? 16 : 12, height: "auto", minWidth: 280 }}>
+          <View style={{ flexDirection: "row", alignItems: "center", width: "100%", maxWidth: 1200, alignSelf: "center" }}>
+            <View style={{ flex: 1, minWidth: 0, padding: isDesktop ? 16 : 12 }}>
               <Pressable
                 onPress={() => navigation.navigate(routes['aboutcoop'])}
                 style={({ pressed }) => [
@@ -373,7 +429,7 @@ export const HomeScreen = ({ navigation }) => {
                 </View>
               </View>
             </View>
-            <View style={{ width: "40%", padding: isDesktop ? 12 : 8, flexDirection: "row", justifyContent: "flex-end", alignItems: "center", gap: isDesktop ? 12 : 8, minWidth: 200 }}>
+            <View style={{ flexShrink: 0, padding: isDesktop ? 12 : 8, flexDirection: "row", justifyContent: "flex-end", alignItems: "center", gap: isDesktop ? 12 : 8 }}>
               <Pressable
                 style={({ pressed }) => [
                   [btnHeader, { minWidth: headerButtonSize, height: headerButtonSize, justifyContent: "center", alignItems: "center", borderRadius: isDesktop ? 12 : 10 }],
@@ -395,7 +451,7 @@ export const HomeScreen = ({ navigation }) => {
             </View>
           </View>
           <View>
-            <View style={{ width: "95%", alignSelf: "center", borderTopColor: Colors.pillColor, borderTopWidth: sectionBorderWidth, flexDirection: "row", flexWrap: 'wrap' }}>
+            <View style={{ width: "95%", maxWidth: 1160, alignSelf: "center", borderTopColor: Colors.pillColor, borderTopWidth: sectionBorderWidth, flexDirection: "row", flexWrap: 'wrap' }}>
               <Pressable
                 onPress={() => navigation.navigate(routes['members'])}
                 style={({ pressed }) => [
@@ -438,7 +494,7 @@ export const HomeScreen = ({ navigation }) => {
           </View>
         </View>
       </View>
-      <View style={{ backgroundColor: Colors.neutreColor, flex: 1 }}>
+      <View style={{ backgroundColor: DASH_BG, flex: 1, overflow: "hidden" }}>
         <ScrollView
           contentContainerStyle={{
             paddingBottom: scrollBottomPadding,
@@ -456,76 +512,57 @@ export const HomeScreen = ({ navigation }) => {
             keyboardShouldPersistTaps: 'handled',
           })}
         >
+          <View style={{ width: "100%", maxWidth: 1200, alignSelf: "center", minWidth: 0 }}>
           {dashboard && (
-            <View style={{ marginTop: 16, width: "100%", paddingHorizontal: cardHorizontalPadding / 2 }}>
-              <Text style={{ fontFamily: "mons-b", fontSize: 14, color: Colors.primaryColor, marginBottom: 8 }}>Tableau de bord</Text>
-              <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+            <View style={{ marginTop: 18, paddingHorizontal: 6 }}>
+              <Text style={dashStyles.sectionTitle}>Tableau de bord</Text>
+              <View style={{ flexDirection: "row", flexWrap: "wrap", marginHorizontal: -6 }}>
                 {[
-                  { label: "Membres", value: inf?.nombre_membres ?? '—', color: Colors.primaryColor },
-                  { label: "Cartes actives", value: dashboard?.cartes?.actives ?? 0, color: Colors.successColor || '#2E7D32' },
-                  { label: "Cartes expirées", value: dashboard?.cartes?.expirees ?? 0, color: Colors.dangerColor },
-                  { label: "Cartes à commander", value: dashboard?.cartes?.a_commander ?? 0, color: Colors.warningColor || '#F57F17' },
-                  { label: "Adhésions à jour", value: `${dashboard?.adhesions?.membres_a_jour ?? 0}/${dashboard?.adhesions?.total_membres ?? 0}`, color: Colors.primaryColor },
-                  { label: "Commission coop", value: `${dashboard?.commissions_cooperative?.cumul?.total ?? 0} CDF`, color: Colors.primaryColor },
-                  { label: "Commission KivuGreen (en attente)", value: `${dashboard?.commissions_kivugreen?.cumul?.en_attente ?? 0} CDF`, color: Colors.warningColor || '#F57F17' },
-                  { label: "Taux (1$)", value: `${dashboard?.taux_change ?? '—'} CDF`, color: Colors.primaryColor },
+                  { label: "Membres", value: formatNombre(inf?.nombre_membres), color: Colors.primaryColor },
+                  { label: "Cartes actives", value: formatNombre(dashboard?.cartes?.actives), color: '#2E7D32' },
+                  { label: "Cartes expirées", value: formatNombre(dashboard?.cartes?.expirees), color: '#C62828' },
+                  { label: "Cartes à commander", value: formatNombre(dashboard?.cartes?.a_commander), color: '#E65100' },
+                  { label: "Adhésions à jour", value: `${formatNombre(dashboard?.adhesions?.membres_a_jour)} / ${formatNombre(dashboard?.adhesions?.total_membres)}`, color: Colors.primaryColor },
+                  { label: "Commission coopérative", value: `${formatNombre(dashboard?.commissions_cooperative?.cumul?.total)} CDF`, color: '#1565C0' },
+                  { label: "Commission KivuGreen (en attente)", value: `${formatNombre(dashboard?.commissions_kivugreen?.cumul?.en_attente)} CDF`, color: '#E65100' },
+                  { label: "Taux de change (1 $)", value: dashboard?.taux_change ? `${formatNombre(dashboard.taux_change)} CDF` : '—', color: '#455A64' },
                 ].map((kpi, idx) => (
-                  <View key={idx} style={{ minWidth: isDesktop ? 180 : isTablet ? 160 : '47%', padding: 10, borderRadius: 10, backgroundColor: Colors.whiteColor, borderWidth: 0.6, borderColor: kpi.color }}>
-                    <Text style={{ fontFamily: "mons-b", fontSize: 15, color: kpi.color }}>{kpi.value}</Text>
-                    <Text style={{ fontFamily: "mons-e", fontSize: 10, color: Colors.greyColor, marginTop: 2 }}>{kpi.label}</Text>
+                  <View key={idx} style={{ width: `${100 / kpiColumns}%`, padding: 6, minWidth: 0 }}>
+                    <View style={[dashStyles.kpiCard, { borderTopColor: kpi.color }]}>
+                      <Text style={[dashStyles.kpiValue, { color: kpi.color }]}>{kpi.value}</Text>
+                      <Text style={dashStyles.kpiLabel}>{kpi.label}</Text>
+                    </View>
                   </View>
                 ))}
               </View>
             </View>
           )}
 
-          <View style={{ marginTop: 16, width: "100%" }}>
-            {menuItems.map((item, index) => {
-              const colIndex = index % columns;
-              const rowIndex = Math.floor(index / columns);
-              const isFirstInRow = colIndex === 0;
-              const isLastInRow = colIndex === columns - 1;
-              const isLastItem = index === menuItems.length - 1;
-
-              if (isFirstInRow) {
-                const rowItems = menuItems.slice(index, index + columns);
-                return (
-                  <View key={`row-${rowIndex}`} style={{
-                    flexDirection: "row",
-                    justifyContent: "space-between",
-                    alignItems: "stretch",
-                    paddingHorizontal: cardHorizontalPadding / 2,
-                    marginBottom: cardMarginBottom,
-                    flexWrap: 'wrap',
-                  }}>
-                    {rowItems.map((rowItem, rowItemIndex) => (
-                      <View key={`col-${rowIndex}-${rowItemIndex}`} style={{
-                        width: cardWidth,
-                        paddingHorizontal: cardHorizontalPadding / 2,
-                        minWidth: isDesktop ? 180 : isTablet ? 160 : 140,
-                        flex: 1,
-                      }}>
-                        <Pressable
-                          style={({ pressed }) => [
-                            [btnHome, { minHeight: isDesktop ? 160 : isTablet ? 150 : 140, borderRadius: cardBorderRadius, padding: cardPadding }],
-                            pressed && { opacity: 0.7 }
-                          ]}
-                          onPress={() => navigation.navigate(rowItem.route)}
-                        >
-                          <View style={{ flexDirection: "column", alignContent: "center", alignItems: "center", paddingTop: 10, flex: 1, justifyContent: 'center' }}>
-                            <View style={{ borderColor: Colors.primaryColor, borderWidth: 0, borderRadius: 12, padding: 12, marginBottom: 8 }}>
-                              {renderIcon(rowItem)}
-                            </View>
-                            <Text style={{ textAlign: "center", fontFamily: "mons-b", fontSize: titleFontSize, color: Colors.primaryColor, maxWidth: '100%', lineHeight: titleFontSize * 1.4 }}>{rowItem.label}</Text>
-                          </View>
-                        </Pressable>
+          {menuSections.map((section) => (
+            <View key={section.id} style={{ marginTop: 22, paddingHorizontal: 6 }}>
+              <View style={{ flexDirection: "row", alignItems: "center", marginBottom: 4 }}>
+                <View style={[dashStyles.sectionDot, { backgroundColor: section.color }]} />
+                <Text style={[dashStyles.sectionTitle, { marginBottom: 0, color: section.color }]}>{section.title}</Text>
+              </View>
+              <Text style={dashStyles.sectionSubtitle}>{section.subtitle}</Text>
+              <View style={{ flexDirection: "row", flexWrap: "wrap", marginHorizontal: -6 }}>
+                {section.items.map((item) => (
+                  <View key={item.id} style={{ width: `${100 / columns}%`, padding: 6, minWidth: 0 }}>
+                    <Pressable
+                      onPress={() => navigation.navigate(item.route)}
+                      style={({ pressed }) => [dashStyles.tile, { borderRadius: cardBorderRadius, padding: cardPadding }, pressed && { opacity: 0.75, transform: [{ scale: 0.98 }] }]}
+                    >
+                      <View style={[dashStyles.tileIcon, { backgroundColor: `${section.color}14` }]}>
+                        {renderIcon(item, section.color)}
                       </View>
-                    ))}
+                      <Text style={[dashStyles.tileLabel, { fontSize: titleFontSize + 1 }]}>{item.label}</Text>
+                      {!!item.hint && <Text style={dashStyles.tileHint}>{item.hint}</Text>}
+                    </Pressable>
                   </View>
-                );
-              }
-              return null;
-            })}
+                ))}
+              </View>
+            </View>
+          ))}
           </View>
           {isloading && (
             <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center', paddingTop: 50 }}>

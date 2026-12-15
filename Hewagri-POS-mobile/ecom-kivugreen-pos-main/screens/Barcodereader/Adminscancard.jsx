@@ -5,7 +5,7 @@ import DialogBox from 'react-native-dialogbox';
 import { Text } from 'react-native';
 import { Colors } from '../../assets/colors/Colors';
 import io from 'socket.io-client';
-import { endpoint } from '../../assets/configs/configs';
+import { appnamecompangyname, endpoint } from '../../assets/configs/configs';
 import Netinfo from '@react-native-community/netinfo';
 import { onRunExternalRQST } from '../../services/communications';
 import Snackbar from 'react-native-snackbar';

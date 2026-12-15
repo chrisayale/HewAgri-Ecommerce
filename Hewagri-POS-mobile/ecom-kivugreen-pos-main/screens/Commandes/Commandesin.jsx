@@ -9,7 +9,7 @@ import { Divider } from 'react-native-elements';
 import { formatDate, groupedDataByColumn, renderState, unixToDate } from '../../assets/helper/helper.all';
 import { Entypo, Ionicons } from '@expo/vector-icons';
 import { TextInput } from 'react-native';
-import { handleSearch } from 'dm-handlesearch';
+import { filtrerCommandes, formatDateHeure, libelleLieuLivraison, valeurOuDefaut } from '../../assets/helper/helper.commandes';
 import { EmptyList } from '../../components/Emptylist/com.emptylist';
 import { TouchableHighlight } from 'react-native';
 import { routes } from '../../assets/helper/helper.routes';
@@ -29,10 +29,10 @@ export const CommandeslisteScreen = ({ route, navigation }) => {
     const RenderItem = React.memo(({ item }) => {
 
         const { transaction, prix_unit, prix_total, qte, currency, payament_phone, state, __tbl_ecom_produit, __tbl_ecom_typelivraison, __tbl_ecom_user, __tbl_ecom_unitesmesure, createdAt } = item;
-        const { produit, image, description } = __tbl_ecom_produit;
-        const { type, lieux, frais_livraison } = __tbl_ecom_typelivraison;
-        const { unity } = __tbl_ecom_unitesmesure;
-        const { nom, postnom, prenom, phone, email } = __tbl_ecom_user;
+        const { produit, image, description } = __tbl_ecom_produit || {};
+        const { type, lieux, frais_livraison } = __tbl_ecom_typelivraison || {};
+        const { unity } = __tbl_ecom_unitesmesure || {};
+        const { nom, postnom, prenom, phone, email } = __tbl_ecom_user || {};
         const { name, color } = renderState({ state })
 
         return (
@@ -55,21 +55,21 @@ export const CommandeslisteScreen = ({ route, navigation }) => {
                                 <Text style={{ fontFamily: "mons-e", fontSize: 14 }}>ID: <Text style={{ fontFamily: "mons-b", color: Colors.primaryColor }}>{transaction}</Text></Text>
                                 <View>
                                     <Text style={{ fontFamily: "mons-e", fontSize: 14 }}>Date de commande</Text>
-                                    <Text style={{ fontFamily: "mons-b", fontSize: 14 }}>{createdAt}</Text>
+                                    <Text style={{ fontFamily: "mons-b", fontSize: 14 }}>{formatDateHeure(createdAt)}</Text>
 
                                 </View>
                             </View>
                             <Divider />
                             <View style={{ flexDirection: "row", justifyContent: "space-between" }}>
                                 <View style={{ marginTop: 10, width: "50%" }}>
-                                    <Text style={{ fontFamily: "mons-e", fontSize: 12 }}>Produit: <Text style={{ fontFamily: "mons-b" }}>{produit || "---"}</Text></Text>
-                                    <Text style={{ fontFamily: "mons-e", fontSize: 12 }}>Prix unitaire: <Text style={{ fontFamily: "mons-b" }}>{prix_unit}{currency}</Text></Text>
-                                    <Text style={{ fontFamily: "mons-e", fontSize: 12 }}>Quantité comm.: <Text style={{ fontFamily: "mons-b" }}>{qte}{unity || "---"}</Text></Text>
-                                    <Text style={{ fontFamily: "mons-e", fontSize: 12 }}>Prix total: <Text style={{ fontFamily: "mons-b", color: Colors.dangerColor }}>{prix_total}{currency || "---"}</Text></Text>
+                                    <Text style={{ fontFamily: "mons-e", fontSize: 12 }}>Produit: <Text style={{ fontFamily: "mons-b" }}>{valeurOuDefaut(produit)}</Text></Text>
+                                    <Text style={{ fontFamily: "mons-e", fontSize: 12 }}>Prix unitaire: <Text style={{ fontFamily: "mons-b" }}>{prix_unit}{currency ? ` ${currency}` : ''}</Text></Text>
+                                    <Text style={{ fontFamily: "mons-e", fontSize: 12 }}>Quantité comm.: <Text style={{ fontFamily: "mons-b" }}>{qte}{unity ? ` ${unity}` : ''}</Text></Text>
+                                    <Text style={{ fontFamily: "mons-e", fontSize: 12 }}>Prix total: <Text style={{ fontFamily: "mons-b", color: Colors.dangerColor }}>{prix_total}{currency ? ` ${currency}` : ''}</Text></Text>
                                 </View>
                                 <View style={{ marginTop: 10, width: "50%" }}>
-                                    <Text style={{ fontFamily: "mons-e", fontSize: 10 }}>Type livr.: <Text style={{ fontFamily: "mons-b" }}>{type}</Text></Text>
-                                    <Text style={{ fontFamily: "mons-e", fontSize: 12 }}>Lieu livr.: <Text style={{ fontFamily: "mons-b" }}>{lieux || "---"}</Text></Text>
+                                    <Text style={{ fontFamily: "mons-e", fontSize: 10 }}>Type livr.: <Text style={{ fontFamily: "mons-b" }}>{valeurOuDefaut(type)}</Text></Text>
+                                    <Text style={{ fontFamily: "mons-e", fontSize: 12 }}>Lieu livr.: <Text style={{ fontFamily: "mons-b" }}>{libelleLieuLivraison(lieux, type)}</Text></Text>
                                     <Text style={{ fontFamily: "mons-e", fontSize: 12 }}>Client: <Text style={{ fontFamily: "mons-b", color: Colors.primaryColor }}>{nom} {postnom}</Text></Text>
                                     <Text style={{ fontFamily: "mons-e", fontSize: 12 }}>Contact: <Text style={{ fontFamily: "mons-b", color: Colors.primaryColor }}>{phone}</Text></Text>
                                 </View>
@@ -85,14 +85,7 @@ export const CommandeslisteScreen = ({ route, navigation }) => {
     })
 
     const __onSearch = async ({ k }) => {
-        handleSearch({
-            rows: temps,
-            columns: ['payament_phone', 'transaction'],
-            keyword: k,
-            cb: ({ rows, length }) => {
-                setlist(rows)
-            }
-        })
+        setlist(filtrerCommandes(temps, k))
     }
 
     const __onLoad = async () => {

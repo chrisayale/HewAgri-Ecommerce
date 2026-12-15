@@ -1,6 +1,6 @@
 import * as React from 'react';
 import { View, Text, TouchableHighlight, ScrollView, RefreshControl, Platform, Keyboard } from 'react-native';
-import { Colors } from '../../assets/colors/Colors';
+import { Colors } from '../../assets/styles/Styles';
 import { Dims } from '../../assets/dimensions/Dimemensions';
 import { Footer } from '../../components/Footer/comp.footer';
 import { Header } from '../../components/Header/comp.header';
@@ -213,7 +213,7 @@ export const VerifyaccountScreen = ({ navigation, route }) => {
             paddingHorizontal: screenPaddingHorizontal,
           }}>
             <View style={{ width: formMaxWidth, alignSelf: 'center', marginTop: isDesktop ? 48 : 32, marginBottom: isDesktop ? 60 : 32 }}>
-              <Text style={{ fontFamily: "mons-e", textAlign: 'center', marginBottom: 16, fontSize: 15 * fontScale, color: Colors.text.main, lineHeight: 22 }}>
+              <Text style={{ fontFamily: "mons-e", textAlign: 'center', marginBottom: 16, fontSize: 15 * fontScale, color: Colors.text.primary, lineHeight: 22 }}>
                 Nous venons de détecter que votre compte n'est pas encore activé ; nous venons d'envoyer un code de vérification au numéro de téléphone
                 <Text style={{ fontFamily: "mons-b", color: Colors.primaryColor }}>{u && u['phone']}</Text>
               </Text>

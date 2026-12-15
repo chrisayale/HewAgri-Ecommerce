@@ -1,6 +1,7 @@
 import * as React from 'react';
 import { View, Text, TextInput, TouchableHighlight, ScrollView, Keyboard, KeyboardAvoidingView, Platform } from 'react-native';
 import { Colors } from '../../assets/styles/Styles';
+import Snackbar from 'react-native-snackbar';
 import { Dims } from '../../assets/dimensions/Dimemensions';
 import { Footer } from '../../components/Footer/comp.footer';
 import { AntDesign, Entypo, FontAwesome, Ionicons, FontAwesome5 } from '@expo/vector-icons';
@@ -211,7 +212,7 @@ export const SignupScreen = ({ navigation, route }) => {
 
               {/* Nom Field */}
               <View style={inputGroup}>
-                <Text style={{ fontFamily: "mons-b", color: Colors.text.main, marginBottom: 8, fontSize: 14 * fontScale }}>Nom <Text style={{ color: Colors.danger.main }}>*</Text></Text>
+                <Text style={{ fontFamily: "mons-b", color: Colors.text.primary, marginBottom: 8, fontSize: 14 * fontScale }}>Nom <Text style={{ color: Colors.danger.main }}>*</Text></Text>
                 <View style={{
                   flexDirection: 'row',
                   alignItems: 'center',
@@ -249,7 +250,7 @@ export const SignupScreen = ({ navigation, route }) => {
                       fontSize: 16 * fontScale,
                       height: inputHeight,
                       fontFamily: "mons",
-                      color: Colors.text.main,
+                      color: Colors.text.primary,
                     }}
                   />
                 </View>
@@ -257,7 +258,7 @@ export const SignupScreen = ({ navigation, route }) => {
 
               {/* Postnom Field */}
               <View style={{ ...inputGroup, marginTop: 16 }}>
-                <Text style={{ fontFamily: "mons-b", color: Colors.text.main, marginBottom: 8, fontSize: 14 * fontScale }}>Postnom <Text style={{ color: Colors.danger.main }}>*</Text></Text>
+                <Text style={{ fontFamily: "mons-b", color: Colors.text.primary, marginBottom: 8, fontSize: 14 * fontScale }}>Postnom <Text style={{ color: Colors.danger.main }}>*</Text></Text>
                 <View style={{
                   flexDirection: 'row',
                   alignItems: 'center',
@@ -295,7 +296,7 @@ export const SignupScreen = ({ navigation, route }) => {
                       fontSize: 16 * fontScale,
                       height: inputHeight,
                       fontFamily: "mons",
-                      color: Colors.text.main,
+                      color: Colors.text.primary,
                     }}
                   />
                 </View>
@@ -303,7 +304,7 @@ export const SignupScreen = ({ navigation, route }) => {
 
               {/* Prénom Field (optional) */}
               <View style={{ ...inputGroup, marginTop: 16 }}>
-                <Text style={{ fontFamily: "mons-b", color: Colors.text.main, marginBottom: 8, fontSize: 14 * fontScale }}>Prénom</Text>
+                <Text style={{ fontFamily: "mons-b", color: Colors.text.primary, marginBottom: 8, fontSize: 14 * fontScale }}>Prénom</Text>
                 <View style={{
                   flexDirection: 'row',
                   alignItems: 'center',
@@ -341,7 +342,7 @@ export const SignupScreen = ({ navigation, route }) => {
                       fontSize: 16 * fontScale,
                       height: inputHeight,
                       fontFamily: "mons",
-                      color: Colors.text.main,
+                      color: Colors.text.primary,
                     }}
                   />
                 </View>
@@ -349,7 +350,7 @@ export const SignupScreen = ({ navigation, route }) => {
 
               {/* Email Field (optional) */}
               <View style={{ ...inputGroup, marginTop: 16 }}>
-                <Text style={{ fontFamily: "mons-b", color: Colors.text.main, marginBottom: 8, fontSize: 14 * fontScale }}>Email (optionnel)</Text>
+                <Text style={{ fontFamily: "mons-b", color: Colors.text.primary, marginBottom: 8, fontSize: 14 * fontScale }}>Email (optionnel)</Text>
                 <View style={{
                   flexDirection: 'row',
                   alignItems: 'center',
@@ -388,7 +389,7 @@ export const SignupScreen = ({ navigation, route }) => {
                       fontSize: 16 * fontScale,
                       height: inputHeight,
                       fontFamily: "mons",
-                      color: Colors.text.main,
+                      color: Colors.text.primary,
                     }}
                   />
                 </View>
@@ -396,7 +397,7 @@ export const SignupScreen = ({ navigation, route }) => {
 
               {/* Phone Field */}
               <View style={{ ...inputGroup, marginTop: 16 }}>
-                <Text style={{ fontFamily: "mons-b", color: Colors.text.main, marginBottom: 8, fontSize: 14 * fontScale }}>Numéro de téléphone <Text style={{ color: Colors.danger.main }}>*</Text></Text>
+                <Text style={{ fontFamily: "mons-b", color: Colors.text.primary, marginBottom: 8, fontSize: 14 * fontScale }}>Numéro de téléphone <Text style={{ color: Colors.danger.main }}>*</Text></Text>
                 <View style={{
                   flexDirection: 'row',
                   alignItems: 'center',
@@ -434,7 +435,7 @@ export const SignupScreen = ({ navigation, route }) => {
                       fontSize: 16 * fontScale,
                       height: inputHeight,
                       fontFamily: "mons",
-                      color: Colors.text.main,
+                      color: Colors.text.primary,
                     }}
                   />
                 </View>
@@ -442,7 +443,7 @@ export const SignupScreen = ({ navigation, route }) => {
 
               {/* Password Field */}
               <View style={{ ...inputGroup, marginTop: 16 }}>
-                <Text style={{ fontFamily: "mons-b", color: Colors.text.main, marginBottom: 8, fontSize: 14 * fontScale }}>Mot de passe <Text style={{ color: Colors.danger.main }}>*</Text></Text>
+                <Text style={{ fontFamily: "mons-b", color: Colors.text.primary, marginBottom: 8, fontSize: 14 * fontScale }}>Mot de passe <Text style={{ color: Colors.danger.main }}>*</Text></Text>
                 <View style={{
                   flexDirection: 'row',
                   alignItems: 'center',
@@ -479,7 +480,7 @@ export const SignupScreen = ({ navigation, route }) => {
                       fontSize: 16 * fontScale,
                       height: inputHeight,
                       fontFamily: "mons",
-                      color: Colors.text.main,
+                      color: Colors.text.primary,
                     }}
                   />
                   <TouchableHighlight
@@ -494,7 +495,7 @@ export const SignupScreen = ({ navigation, route }) => {
 
               {/* Confirm Password Field */}
               <View style={{ ...inputGroup, marginTop: 16 }}>
-                <Text style={{ fontFamily: "mons-b", color: Colors.text.main, marginBottom: 8, fontSize: 14 * fontScale }}>Confirmer le mot de passe <Text style={{ color: Colors.danger.main }}>*</Text></Text>
+                <Text style={{ fontFamily: "mons-b", color: Colors.text.primary, marginBottom: 8, fontSize: 14 * fontScale }}>Confirmer le mot de passe <Text style={{ color: Colors.danger.main }}>*</Text></Text>
                 <View style={{
                   flexDirection: 'row',
                   alignItems: 'center',
@@ -531,7 +532,7 @@ export const SignupScreen = ({ navigation, route }) => {
                       fontSize: 16 * fontScale,
                       height: inputHeight,
                       fontFamily: "mons",
-                      color: Colors.text.main,
+                      color: Colors.text.primary,
                     }}
                   />
                   <TouchableHighlight
@@ -587,7 +588,7 @@ export const SignupScreen = ({ navigation, route }) => {
 
               <TouchableHighlight
                 underlayColor={Colors.neutral[200]}
-                onPress={() => navigation.navigate("forgotpassword")}
+                onPress={() => Snackbar.show({ text: "Pour réinitialiser votre mot de passe, contactez l'administrateur de votre coopérative.", duration: Snackbar.LENGTH_LONG, backgroundColor: Colors.primary[600] })}
                 style={{ backgroundColor: 'rgba(255,255,255,0.1)', borderWidth: 1.5, borderColor: 'rgba(255,255,255,0.4)', minHeight: buttonHeight, borderRadius: isDesktop ? 10 : 8 }}
                 activeOpacity={0.9}
               >

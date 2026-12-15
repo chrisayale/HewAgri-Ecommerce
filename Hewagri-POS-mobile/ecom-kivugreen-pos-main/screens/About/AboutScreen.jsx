@@ -26,7 +26,7 @@ const features = [
   },
   {
     id: 'fresh-local',
-    icon: 'leaf',
+    icon: 'eco',
     iconLib: MaterialIcons,
     title: 'Produits frais, locaux et de qualité',
     description: 'Nous mettons l\'accent sur la qualité et la fraîcheur des produits. Nos vendeurs sont soigneusement sélectionnés pour vous offrir des produits agricoles de première qualité, souvent locaux et cultivés de manière responsable.',

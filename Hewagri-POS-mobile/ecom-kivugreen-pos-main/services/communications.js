@@ -3,6 +3,7 @@ import { endpoint, isNgrokEndpoint } from '../assets/configs/configs';
 import { db } from './dbconnect/dbconnect';
 
 import { OnInitialize, tbl_users } from './tables/tables';
+import { handleLogout } from '../assets/helper/helper.restart';
 
 OnInitialize(); // initialize tables and create them if not exist
 
@@ -22,10 +23,22 @@ axios.interceptors.request.use(
     error => Promise.reject(error)
 );
 
+let sessionExpiredHandled = false;
+
 axios.interceptors.response.use(
     response => response,
     error => {
         const er = error.response ? error.response : undefined;
+        // Jeton expiré/invalide pendant l'utilisation (le contrôle de
+        // LoadingScreen ne se fait qu'au démarrage) : on vide la session locale
+        // et on recharge l'app, qui retombe sur l'écran de connexion. Exclut
+        // les routes de connexion (mauvais mot de passe/PIN = 401 légitime).
+        const reqUrl = error?.config?.url || '';
+        if (er && er.status === 401 && global.token && !/\/users\/user\//.test(reqUrl) && !sessionExpiredHandled) {
+            sessionExpiredHandled = true;
+            console.warn('[communications] 401 - session expirée, retour à la connexion');
+            handleLogout(null, onDeconnextion);
+        }
         return er ? er : Promise.reject(error);
     }
 );

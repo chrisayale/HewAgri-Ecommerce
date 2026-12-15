@@ -22,6 +22,9 @@ export const StockhistoriquesScreen = ({ navigation, route }) => {
     const [isloading, setisloading] = React.useState(false)
     const { idcooperative, user, token } = global;
     const { nom, postnom, phone } = user;
+    // Ouvert depuis le tableau de bord d'un membre ("voir productions") :
+    // seulement l'historique de ce membre, sinon celui de toute la coopérative.
+    const memberId = route?.params?.memberId;
 
     const __onSearch = async ({ k }) => {
         handleSearch({
@@ -38,7 +41,7 @@ export const StockhistoriquesScreen = ({ navigation, route }) => {
         setisloading(true)
         onRunExternalRQST({
             method: "GET",
-            url: `/stocks/historiques/${idcooperative}`
+            url: memberId ? `/stocks/byuser/historiques/${memberId}` : `/stocks/historiques/${idcooperative}`
         }, (errr, done) => {
             setisloading(false)
             if (done) {

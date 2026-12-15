@@ -305,7 +305,7 @@ export const MemberDetailedStats = ({ route, navigation }) => {
                 <View key={item.id || index} style={[styles.detailItem, index === productionsData.rows.length - 1 && styles.detailItemLast]}>
                   <View style={styles.detailLeft}>
                     <View style={[styles.detailIconContainer, { backgroundColor: Colors.success.main + '15' }]}>
-                      <MaterialIcons name="leaf" size={20} color={Colors.success.main} />
+                      <MaterialIcons name="eco" size={20} color={Colors.success.main} />
                     </View>
                     <View style={styles.detailText}>
                       <Text style={styles.detailTitle}>{item.__tbl_ecom_produit?.produit || 'Produit'}</Text>
