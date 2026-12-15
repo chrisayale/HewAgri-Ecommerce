@@ -115,7 +115,16 @@ const CarteCommande = ({ c, onPress }) => {
         ))}
       </View>
       <View style={{ marginTop: 12, paddingTop: 10, borderTopWidth: 1, borderTopColor: UI.line }}>
-        <Montant label="Total commande" valeur={montant(c.total, c.devise)} fort />
+        {(() => {
+          // prix_total inclut les frais de livraison : produits = qte × prix unitaire.
+          const produits = c.lignes.reduce((t, l) => t + (Number(l.prix_unit) > 0 ? Number(l.qte) * Number(l.prix_unit) : Number(l.prix_total) || 0), 0);
+          const frais = c.total - produits;
+          return frais > 0.5 ? (<>
+            <Montant label="Produits" valeur={montant(produits, c.devise)} />
+            <Montant label="Livraison et frais" valeur={montant(frais, c.devise)} />
+          </>) : null;
+        })()}
+        <Montant label="Total payé par le client" valeur={montant(c.total, c.devise)} fort />
         {c.commissionCoop > 0 ? <Montant label="Commission coopérative" valeur={montant(c.commissionCoop, c.devise)} /> : null}
         {c.netProducteur !== null ? <Montant label="Net producteurs" valeur={montant(c.netProducteur, c.devise)} /> : null}
       </View>

@@ -134,12 +134,15 @@ export const HomeScreen = ({ navigation }) => {
     const get = (url) => new Promise((resolve) => {
       onRunExternalRQST({ method: 'GET', url }, (err, done) => resolve(done && done.status === 200 ? done.data : null));
     });
-    const [commandes, stocks, credits, coop, membres] = await Promise.all([
+    const [commandes, stocks, credits, coop, membres, aTraiter] = await Promise.all([
       get(`/commandes/list/bycooperative/${idcooperative}`),
       get(`/stocks/stock/${idcooperative}`),
       get(`/credits/bycooperative/${idcooperative}`),
       get(`/cooperatives/cooperative/${idcooperative}`),
       get(`/members/list/bycooperative/${idcooperative}`),
+      // Même source que l'écran « Commandes à traiter » : le compteur et la
+      // liste affichent toujours le même nombre (une commande = une transaction).
+      get(`/preparationscommande/list`),
     ]);
     const cmdRows = Array.isArray(commandes?.rows) ? commandes.rows : [];
     const creditRows = Array.isArray(credits?.rows) ? credits.rows : [];
@@ -162,9 +165,10 @@ export const HomeScreen = ({ navigation }) => {
     setActivite({
       commandes: {
         total: commandes?.count ?? cmdRows.length,
-        a_traiter: cmdRows.filter(c => c.state === 3 || c.state === 2).length,
+        a_traiter: aTraiter?.synthese ? aTraiter.synthese.a_traiter : new Set(cmdRows.filter(c => c.state === 3 || c.state === 2).map(c => c.transaction)).size,
         livrees: cmdRows.filter(c => c.state === 4).length,
         recentes: [...cmdRows].sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt)).slice(0, 4),
+        lignes: cmdRows,
       },
       stock: { produits: enStock.length, alertes: enStock.filter(p => p.critique > 0 && p.qte <= p.critique).length, lots: stocks?.count ?? 0 },
       credits: {
@@ -487,7 +491,7 @@ export const HomeScreen = ({ navigation }) => {
     dashboard?.cartes?.a_commander > 0 && { n: dashboard.cartes.a_commander, titre: 'Cartes de membre à commander', icon: 'card-account-details-outline', couleur: '#C4520E', route: routes['members'] },
     cartesExpirees > 0 && { n: cartesExpirees, titre: 'Cartes expirées ou expirant sous 30 jours', icon: 'card-remove-outline', couleur: '#DC4C3E', route: routes['members'] },
     enRetard > 0 && dashboard?.adhesions?.tarif > 0 && { n: enRetard, titre: 'Membres en retard de cotisation', icon: 'account-clock-outline', couleur: '#D97706', route: routes['caisseretribution'] },
-    activite?.credits?.en_attente > 0 && { n: activite.credits.en_attente, titre: 'Dossiers de crédit en attente', icon: 'file-clock-outline', couleur: '#6B3FA0', route: routes['listecredits'] },
+    activite?.credits?.en_attente > 0 && { n: activite.credits.en_attente, titre: 'Dossiers de crédit en attente', icon: 'file-clock-outline', couleur: '#6B3FA0', route: routes['listecredits'], params: { filtre: 'en_cours' } },
     activite?.stock?.alertes > 0 && { n: activite.stock.alertes, titre: 'Produits sous le seuil critique', icon: 'alert-outline', couleur: '#DC4C3E', route: routes['storagestate'] },
   ].filter(Boolean);
 
@@ -548,7 +552,7 @@ export const HomeScreen = ({ navigation }) => {
           </View>
         </View>
       ) : taches.map((t, i) => (
-        <Pressable key={t.titre} onPress={() => aller(t.route)} style={ligneListe(i)}>
+        <Pressable key={t.titre} onPress={() => aller(t.route, t.params)} style={ligneListe(i)}>
           <View style={{ width: 36, height: 36, borderRadius: 10, backgroundColor: `${t.couleur}14`, alignItems: 'center', justifyContent: 'center' }}>
             <Ico name={t.icon} size={19} color={t.couleur} />
           </View>
@@ -570,10 +574,10 @@ export const HomeScreen = ({ navigation }) => {
       ) : activite.commandes.recentes.map((c, i) => {
         const etat = ETATS_COMMANDE[c.state] || ETATS_COMMANDE[0];
         const img = c.__tbl_ecom_produit?.image;
-        const client = [c.__tbl_ecom_user?.prenom, c.__tbl_ecom_user?.nom].filter(Boolean).join(' ') || c.payament_phone || 'Client';
+        const client = [c.__tbl_ecom_user?.nom, c.__tbl_ecom_user?.postnom].filter(Boolean).join(' ') || c.payament_phone || 'Client invité';
         const date = c.createdAt ? new Date(c.createdAt).toLocaleDateString('fr-FR', { day: '2-digit', month: 'short' }) : '';
         return (
-          <Pressable key={c.id} onPress={() => aller(routes['commandes'])} style={ligneListe(i)}>
+          <Pressable key={c.id} onPress={() => aller(routes['detailscommande'], { item: c, group: (activite.commandes.lignes || []).filter((x) => x.transaction === c.transaction), id_transaction: c.transaction })} style={ligneListe(i)}>
             <VignetteProduit uri={img ? resolveLogoUrl(img) : null} />
             <View style={{ flex: 1, minWidth: 0 }}>
               <Text numberOfLines={1} style={{ fontFamily: F.m, fontSize: 13, lineHeight: 18, color: C.ink }}>{c.__tbl_ecom_produit?.produit || 'Produit'} · {formatNombre(c.qte)} {c.__tbl_ecom_unitesmesure?.unity || ''}</Text>

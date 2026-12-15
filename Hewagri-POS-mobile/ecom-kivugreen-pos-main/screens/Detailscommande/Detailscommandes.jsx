@@ -439,6 +439,10 @@ export const DetailscommandeScreen = ({ navigation, route }) => {
     const etatAff = ETATS_COMMANDE[asstate] || ETATS_COMMANDE[4];
     const devise = group[0]?.currency || item?.currency || 'CDF';
     const total = group.reduce((t, l) => t + (Number(l.prix_total) || 0), 0);
+    // prix_total inclut les frais de livraison : on isole la valeur des produits (qte × prix unitaire).
+    const valeurLigne = (l) => (Number(l.prix_unit) > 0 ? Number(l.qte) * Number(l.prix_unit) : Number(l.prix_total) || 0);
+    const sousTotal = group.reduce((t, l) => t + valeurLigne(l), 0);
+    const fraisLivraison = Math.max(0, total - sousTotal);
     const comCoop = group.reduce((t, l) => t + (Number(l.montant_commission_cooperative) || 0), 0);
     const comKg = group.reduce((t, l) => t + (Number(l.montant_commission_kivugreen) || 0), 0);
     const netConnu = group.some(l => l.montant_net_producteur !== null && l.montant_net_producteur !== undefined);
@@ -547,10 +551,12 @@ export const DetailscommandeScreen = ({ navigation, route }) => {
                                     <Text style={{ fontFamily: 'mons', fontSize: 13.5, color: D.ink }} numberOfLines={2}>{l.__tbl_ecom_produit?.produit || 'Produit'}</Text>
                                     <Text style={{ fontFamily: 'mons-a', fontSize: 12, color: D.muted, marginTop: 1 }}>{nb(l.qte, 2)} {l.__tbl_ecom_unitesmesure?.unity || ''} × {nb(l.prix_unit)} {l.currency || devise}</Text>
                                 </View>
-                                <Text style={{ fontFamily: 'mons', fontSize: 13.5, color: D.ink }}>{nb(l.prix_total)} {l.currency || devise}</Text>
+                                <Text style={{ fontFamily: 'mons', fontSize: 13.5, color: D.ink }}>{nb(valeurLigne(l))} {l.currency || devise}</Text>
                             </View>
                         ))}
-                        <LigneMontant label="Total" valeur={total} fort />
+                        {fraisLivraison > 0.5 ? <LigneMontant label="Sous-total produits" valeur={sousTotal} /> : null}
+                        {fraisLivraison > 0.5 ? <LigneMontant label="Livraison et frais" valeur={fraisLivraison} /> : null}
+                        <LigneMontant label="Total payé par le client" valeur={total} fort />
                     </Bloc>
 
                     {/* Répartition financière (si disponible) */}

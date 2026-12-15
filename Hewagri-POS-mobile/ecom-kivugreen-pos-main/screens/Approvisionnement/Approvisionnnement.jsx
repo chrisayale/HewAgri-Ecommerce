@@ -1,505 +1,223 @@
 import * as React from 'react'
-import { Title } from '../../components/Title/Title';
-import { TouchableOpacity, View, TextInput, Text, ScrollView, Platform, KeyboardAvoidingView, Dimensions, StyleSheet } from 'react-native';
-import { Colors } from '../../assets/colors/Colors';
-import { Dims } from '../../assets/dimensions/Dimemensions';
-import Snackbar from 'react-native-snackbar';
-import { btn, dropdown, inputGroup } from '../../assets/styles/Styles';
-import { onRunExternalRQST } from '../../services/communications';
-import Spinner from 'react-native-loading-spinner-overlay';
-import { Formik, Form, Field } from 'formik';
-import * as Yup from 'yup';
-import { CustomDropdown } from '../../components/CustomDropdown/CustomDropdown';
-import { Entypo } from '@expo/vector-icons';
-import { addDays, belongsToThisCooperative, checkIfExpired, decodeBase64, formatDate, randomLongNumber, randomString, unixToDate } from '../../assets/helper/helper.all';
-import { Loader } from '../../components/Loader/comp.loader';
-import DialogBox from 'react-native-dialogbox';
-import { routes } from '../../assets/helper/helper.routes';
-import { BarcodereaderComponenent } from '../../components/Scanner/ScannerComponent';
-import DatePicker from 'react-native-date-picker';
-import PosPrinter from 'react-native-pos-printer';
-import { RefreshControl } from 'react-native';
-import { Shadows } from '../../assets/tokens/DesignTokens';
+import { View, Text, TextInput, ScrollView, Pressable, Platform, KeyboardAvoidingView, ActivityIndicator, Image, useWindowDimensions } from 'react-native'
+import { Title } from '../../components/Title/Title'
+import { onRunExternalRQST } from '../../services/communications'
+import { addDays, formatDate } from '../../assets/helper/helper.all'
+import DialogBox from 'react-native-dialogbox'
+import DatePicker from 'react-native-date-picker'
+import PosPrinter from 'react-native-pos-printer'
+import { SafeIcon, Ionicons } from '../../components/Icon/Icon'
+import { UI, F, STATUT, nombre, montant, dateCourte, nomComplet, normaliser } from '../Credits/creditUI'
+import { Carte, EnTete, Alerte, Avatar, Etapes, unite } from './approUI'
 
-const { width: screenWidth } = Dimensions.get('window');
-const isWeb = Platform.OS === 'web';
-const isTablet = screenWidth >= 768;
-const isDesktop = screenWidth >= 1024;
+// Approvisionnement - étape 2 : saisie des produits livrés par un membre,
+// puis validation (POST /stocks/stock/in) et impression du reçu.
+
+const isWeb = Platform.OS === 'web'
 
 // Même convention de saison agricole que ParcellesManager.jsx (campagne A/B/C + année).
-// Mois indicatifs (agriculture Kivu/Est RDC, saisons bimodales + saison sèche) -
-// affichés à titre d'explication, pas une règle stricte.
 const SAISON_OPTIONS = [
-  { id: 'A', label: 'Saison A', mois: 'Septembre à Janvier' },
-  { id: 'B', label: 'Saison B', mois: 'Février à Juin' },
-  { id: 'C', label: 'Saison C', mois: 'Juillet à Août' },
-];
+  { id: 'A', label: 'Saison A', mois: 'septembre à janvier' },
+  { id: 'B', label: 'Saison B', mois: 'février à juin' },
+  { id: 'C', label: 'Saison C', mois: 'juillet à août' },
+]
+const ANNEE_COURANTE = new Date().getFullYear()
+const ANNEES_OPTIONS = [0, 1, 2, 3, 4].map((o) => ANNEE_COURANTE - o)
+const saisonDuMois = (m) => (m >= 8 ? 'A' : m === 0 ? 'A' : m <= 5 ? 'B' : 'C')
+const QTE_MAX = 49999
+const aujourdhuiISO = () => new Date().toISOString().split('T')[0]
+const isoVersFr = (iso) => { const [y, m, d] = String(iso || '').split('-'); return y && m && d ? `${d}-${m}-${y}` : '' }
+const nombreSaisi = (v) => { const n = parseFloat(String(v ?? '').replace(/\s/g, '').replace(',', '.')); return Number.isFinite(n) ? n : NaN }
+const prixU = (v, d = 'CDF') => `${nombre(v, 2)} ${d}`
+const FORM_VIDE = () => ({ produit: null, qte: '', prix: '', currency: 'CDF', date: aujourdhuiISO() })
 
-// Année courante par défaut + 4 années écoulées (rattrapage d'une production passée).
-const ANNEE_COURANTE = new Date().getFullYear();
-const ANNEES_OPTIONS = [0, 1, 2, 3, 4].map((offset) => ANNEE_COURANTE - offset);
-
-// QR code du reçu : généré en pur JS (paquet `qrcode`, entrée navigateur
-// explicitement ciblée - lib/browser.js - pour ne jamais embarquer le
-// moteur serveur basé sur `fs`/canvas, incompatible avec Metro/Hermes).
-// Retourne un <svg>...</svg> directement embarquable dans le HTML du reçu.
-const genererQrCodeSvg = (donnees, taille = 110) => {
-  return new Promise((resolve) => {
-    try {
-      // eslint-disable-next-line global-require
-      const QRCode = require('qrcode/lib/browser.js');
-      QRCode.toString(donnees, { type: 'svg', width: taille, margin: 1 }, (err, svg) => {
-        resolve(err ? '' : svg);
-      });
-    } catch (e) {
-      resolve('');
-    }
-  });
-};
-
-// Responsive container styles
-const containerStyle = {
-  flex: 1,
-  backgroundColor: Colors.backgroundColor || '#F5F7FA',
-  paddingHorizontal: isDesktop ? 24 : isTablet ? 20 : 16,
-  paddingTop: 16,
-  paddingBottom: isWeb ? 120 : 40,
-};
-
-const cardStyle = {
-  backgroundColor: Colors.whiteColor,
-  borderRadius: 16,
-  padding: isDesktop ? 24 : 20,
-  marginBottom: 16,
-  ...Platform.select({
-    web: {
-      boxShadow: Shadows.boxShadow.md,
-      borderWidth: 1,
-      borderColor: '#E8EDF2',
-    },
-    default: {
-      ...Shadows.shadow.md,
-    },
-  }),
-};
-
-const formRowStyle = {
-  flexDirection: isDesktop ? 'row' : 'column',
-  flexWrap: 'wrap',
-  gap: 16,
-  marginBottom: 8,
-};
-
-const formFieldStyle = (fullWidth = false) => ({
-  flex: fullWidth || !isDesktop ? 1 : 0,
-  minWidth: isDesktop && !fullWidth ? '48%' : '100%',
-  marginBottom: isDesktop ? 0 : 16,
-});
-
-const primaryButtonStyle = {
-  backgroundColor: Colors.primaryColor,
-  paddingVertical: 14,
-  paddingHorizontal: 24,
-  borderRadius: 10,
-  alignItems: 'center',
-  justifyContent: 'center',
-  flexDirection: 'row',
-  gap: 8,
-  minWidth: 200,
-  ...Platform.select({
-    web: {
-      boxShadow: Shadows.colored.primary.boxShadow,
-      cursor: 'pointer',
-      transition: 'all 0.15s ease',
-    },
-    default: {
-      ...Shadows.colored.primary,
-    },
-  }),
-};
-
-const secondaryButtonStyle = {
-  backgroundColor: Colors.whiteColor,
-  borderWidth: 2,
-  borderColor: Colors.primaryColor,
-  paddingVertical: 14,
-  paddingHorizontal: 24,
-  borderRadius: 10,
-  alignItems: 'center',
-  justifyContent: 'center',
-  flexDirection: 'row',
-  gap: 8,
-  minWidth: 160,
-  ...Platform.select({
-    web: {
-      cursor: 'pointer',
-      transition: 'all 0.15s ease',
-    },
-  }),
-};
-
-const disabledButtonStyle = {
-  opacity: 0.5,
-  backgroundColor: Colors.greyColor || '#BDBDBD',
-  borderColor: Colors.greyColor || '#BDBDBD',
-};
-
-const inputStyle = {
-  ...inputGroup.input,
-  fontFamily: 'mons',
-  backgroundColor: Colors.whiteColor,
-  borderWidth: 1,
-  borderColor: Colors.borderColor || '#E0E4E8',
-  borderRadius: 10,
-  paddingHorizontal: 16,
-  paddingVertical: 14,
-  fontSize: 16,
-  color: Colors.textColor,
-  ...Platform.select({
-    web: {
-      outline: 'none',
-      transition: 'border-color 0.2s, box-shadow 0.2s',
-    },
-  }),
-};
-
-const inputFocusStyle = {
-  borderColor: Colors.primaryColor,
-  ...Platform.select({
-    web: {
-      boxShadow: '0 0 0 3px rgba(46, 125, 50, 0.15)',
-    },
-  }),
-};
-
-const labelStyle = {
-  fontFamily: 'mons-b',
-  color: Colors.primaryColor,
-  marginBottom: 8,
-  fontSize: 14,
-};
-
-const requiredMark = {
-  color: Colors.dangerColor,
-  marginLeft: 2,
-};
-
-const errorTextStyle = {
-  fontFamily: 'mons-e',
-  color: Colors.dangerColor,
-  marginTop: 6,
-  fontSize: 12,
-};
-
-const subtitleStyle = {
-  fontFamily: 'mons-e',
-  color: Colors.greyColor,
-  fontSize: 13,
-};
 
 export const ApprovionnementScreen = ({ route, navigation }) => {
-  const { params } = route;
-  const { item, products: as_product_list } = params;
+  const { item, products: produitsRoute, customer: membreRoute } = route.params || {}
+  const ref = React.useRef()
+  const { width } = useWindowDimensions()
+  const large = width >= 900
+  const { idcooperative, user = {}, token } = global
+  const { nom, postnom, phone, realid } = user
+  const [, id_customer] = String(item || '').split('.')
 
-  const [isloading, setisloading] = React.useState(false);
-  const [, updateState] = React.useState();
-  const forceUpdate = React.useCallback(() => updateState({}), []);
-  const [output, setoutput] = React.useState('');
-  const [products, setproducts] = React.useState(as_product_list || []);
-  const [unity, setunity] = React.useState('');
-  const [items, setitems] = React.useState({});
-  const ref = React.useRef();
-  const { idcooperative, user, token } = global;
-  const { num_enregistrement, sigle, cooperative, adresse, __tbl_ecom_users } = global.coopec || {};
-  const { nom, postnom, phone, realid } = user;
-  const [open, setOpen] = React.useState(false);
-  const [date, setDate] = React.useState(new Date());
-  const [rescann, setrescann] = React.useState(false);
-  const [customer, setcustomer] = React.useState({});
-  const [memberAssociated, setMemberAssociated] = React.useState(false);
-  const [webDate, setWebDate] = React.useState(new Date().toISOString().split('T')[0]);
-  const [expiredon, id_customer, id_cooperative] = String(item).split('.');
-  // Saison agricole de CET approvisionnement (un seul lot/transaction, voir handleApprovisionnement).
-  const [saison, setSaison] = React.useState('A');
-  const [anneeSaison, setAnneeSaison] = React.useState(String(new Date().getFullYear()));
+  const [products, setProducts] = React.useState(produitsRoute || [])
+  const [customer, setCustomer] = React.useState(membreRoute && membreRoute.nom ? membreRoute : {})
+  const [chargementMembre, setChargementMembre] = React.useState(false)
+  const [historiqueMembre, setHistoriqueMembre] = React.useState([])
+  const [saison, setSaison] = React.useState(saisonDuMois(new Date().getMonth()))
+  const [anneeSaison, setAnneeSaison] = React.useState(String(ANNEE_COURANTE))
+  const [form, setForm] = React.useState(FORM_VIDE())
+  const [tente, setTente] = React.useState(false)
+  const [rechercheProduit, setRechercheProduit] = React.useState('')
+  const [items, setItems] = React.useState([])
+  const [envoi, setEnvoi] = React.useState(false)
+  const [message, setMessage] = React.useState(null)
+  const [resultat, setResultat] = React.useState(null)
+  const [dateOuverte, setDateOuverte] = React.useState(false)
 
-  // Validation schema with proper type handling - coerce strings to numbers
-  const itemSchema = Yup.object().shape({
-    qte: Yup.number()
-      .transform((value, originalValue) => {
-        if (originalValue === '' || originalValue === null || originalValue === undefined) return undefined;
-        const parsed = Number(originalValue);
-        return isNaN(parsed) ? undefined : parsed;
+  const idMembre = customer?.id || id_customer
+
+  React.useEffect(() => {
+    if (!customer?.nom && id_customer) {
+      setChargementMembre(true)
+      onRunExternalRQST({ method: 'GET', url: `/users/user/${id_customer}` }, (err, done) => {
+        setChargementMembre(false)
+        if (done && done.status === 200) setCustomer(done.data)
+        else setMessage({ ton: 'critique', titre: 'Membre introuvable', texte: 'Impossible de charger le producteur. Revenez à l’étape précédente et sélectionnez-le à nouveau.' })
       })
-      .min(1, 'La quantité doit être supérieure à 0')
-      .max(49999, 'La quantité doit être inférieure à 50000')
-      .required('La quantité est obligatoire'),
-    produit: Yup.number()
-      .transform((value, originalValue) => {
-        if (originalValue === '' || originalValue === null || originalValue === undefined) return undefined;
-        const parsed = Number(originalValue);
-        return isNaN(parsed) ? undefined : parsed;
-      })
-      .min(1, 'Veuillez sélectionner un produit')
-      .required('Le produit est obligatoire'),
-    prix_unitaire: Yup.number()
-      .transform((value, originalValue) => {
-        if (originalValue === '' || originalValue === null || originalValue === undefined) return undefined;
-        const parsed = Number(originalValue);
-        return isNaN(parsed) ? undefined : parsed;
-      })
-      .min(1, 'Le prix doit être supérieur à 0')
-      .required('Le prix est obligatoire'),
-    currency: Yup.string()
-      .required('La devise est obligatoire'),
-    date_production: Yup.string()
-      .required('La date de production est obligatoire'),
-  });
-
-  // Calculate subtotal for live display
-  const calculateSubtotal = (qte, prix) => {
-    const qty = Number(qte) || 0;
-    const price = Number(prix) || 0;
-    return qty * price;
-  };
-
-  // Calculate totals for summary
-  const calculateTotals = () => {
-    const itemList = Object.values(items);
-    const totalItems = itemList.length;
-    const totalQuantity = itemList.reduce((sum, item) => sum + Number(item.qte || 0), 0);
-    const totalAmount = itemList.reduce((sum, item) => {
-      const itemTotal = Number(item.qte || 0) * Number(item.prix_unitaire || 0);
-      return sum + itemTotal;
-    }, 0);
-    return { totalItems, totalQuantity, totalAmount };
-  };
-
-  const handleApprovisionnement = () => {
-    const _items = Object.values(items);
-    const memberId = customer?.id || id_customer;
-
-    if (!memberId) {
-      Snackbar.show({
-        text: 'Aucun membre associé à cet approvisionnement',
-        duration: Snackbar.LENGTH_LONG,
-        backgroundColor: Colors.dangerColor,
-      });
-      return;
     }
-
-    if (_items.length === 0) {
-      Snackbar.show({
-        text: 'Veuillez ajouter au moins un produit',
-        duration: Snackbar.LENGTH_SHORT,
-        backgroundColor: Colors.dangerColor,
-      });
-      return;
+    if (!products.length) {
+      onRunExternalRQST({ method: 'GET', url: '/produits/list?scope=production' }, (err, done) => {
+        if (done && done.status === 200) setProducts(done.data?.rows || [])
+      })
     }
+    if (id_customer) {
+      onRunExternalRQST({ method: 'GET', url: `/stocks/byuser/historiques/${id_customer}` }, (err, done) => {
+        if (done && done.status === 200) setHistoriqueMembre(done.data?.rows || [])
+      })
+    }
+    if (!isWeb) PosPrinter.init(false).catch(() => {})
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
 
-    // Debug logging
+  // ---------- Données dérivées ----------
+  const produitChoisi = products.find((p) => Number(p.id) === Number(form.produit)) || null
+  const uniteChoisie = produitChoisi?.__tbl_ecom_unitesmesure?.unity || produitChoisi?.unite_mesure || 'unité'
+  const dernierDuProduit = React.useMemo(() => {
+    if (!produitChoisi) return null
+    return historiqueMembre.filter((h) => Number(h.TblEcomProduitId) === Number(produitChoisi.id)).sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt))[0] || null
+  }, [produitChoisi, historiqueMembre])
+  const produitsHabituels = React.useMemo(() => {
+    const c = {}
+    historiqueMembre.forEach((h) => { c[h.TblEcomProduitId] = (c[h.TblEcomProduitId] || 0) + 1 })
+    return Object.keys(c).map(Number).sort((a, b) => c[b] - c[a])
+  }, [historiqueMembre])
+  const produitsFiltres = React.useMemo(() => {
+    const q = normaliser(rechercheProduit.trim())
+    const l = products.filter((p) => !q || normaliser(`${p.produit} ${p.__tbl_ecom_category?.category || ''}`).includes(q))
+    return l.sort((a, b) => {
+      const ia = produitsHabituels.indexOf(Number(a.id)), ib = produitsHabituels.indexOf(Number(b.id))
+      if (ia !== -1 || ib !== -1) return (ia === -1 ? 999 : ia) - (ib === -1 ? 999 : ib)
+      return String(a.produit).localeCompare(String(b.produit))
+    })
+  }, [products, rechercheProduit, produitsHabituels])
+
+  const qte = nombreSaisi(form.qte)
+  const prix = nombreSaisi(form.prix)
+  const erreurs = {
+    produit: !form.produit ? 'Choisissez le produit livré.' : null,
+    qte: !form.qte ? 'Indiquez la quantité.' : !(qte > 0) ? 'La quantité doit être supérieure à 0.' : qte > QTE_MAX ? `Maximum ${nombre(QTE_MAX)} par ligne.` : null,
+    prix: !form.prix ? 'Indiquez le prix unitaire.' : !(prix > 0) ? 'Le prix doit être supérieur à 0.' : null,
+    date: !form.date ? 'Indiquez la date de production.' : form.date > aujourdhuiISO() ? 'La date ne peut pas être dans le futur.' : null,
+  }
+  const formValide = !Object.values(erreurs).some(Boolean)
+  const sousTotal = qte > 0 && prix > 0 ? qte * prix : 0
+
+  const totaux = React.useMemo(() => {
+    const parDevise = {}, parUnite = {}
+    items.forEach((i) => {
+      parDevise[i.currency] = (parDevise[i.currency] || 0) + i.qte * i.prix_unitaire
+      parUnite[i.unity] = (parUnite[i.unity] || 0) + i.qte
+    })
+    return { parDevise, parUnite }
+  }, [items])
+  const texteTotaux = Object.entries(totaux.parDevise).map(([d, v]) => montant(v, d)).join(' + ') || montant(0)
+  const texteQuantites = Object.entries(totaux.parUnite).map(([u, v]) => `${nombre(v, 2)} ${u}`).join(' · ')
+
+  // Une seule devise par approvisionnement : le reçu, la valorisation serveur
+  // et les déductions additionnent les montants sans conversion.
+  const deviseVerrouillee = items[0]?.currency || null
+  React.useEffect(() => { if (deviseVerrouillee && form.currency !== deviseVerrouillee) setForm((f) => ({ ...f, currency: deviseVerrouillee })) }, [deviseVerrouillee, form.currency])
+  const majForm = (champ, valeur) => setForm((f) => ({ ...f, [champ]: valeur }))
+  const choisirProduit = (p) => {
+    const dernier = historiqueMembre.filter((h) => Number(h.TblEcomProduitId) === Number(p.id) && h.prix_unitaire).sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt))[0]
+    const reprendre = dernier && (!deviseVerrouillee || (dernier.currency || 'CDF') === deviseVerrouillee)
+    setForm((f) => ({ ...f, produit: p.id, prix: f.prix || (reprendre ? String(dernier.prix_unitaire) : ''), currency: deviseVerrouillee || (reprendre ? dernier.currency || 'CDF' : f.currency) }))
+    setRechercheProduit('')
+  }
+
+  const ajouter = () => {
+    setTente(true)
+    if (!formValide) return
+    const ligne = {
+      id: `${Date.now()}-${Math.random()}`,
+      id_produit: Number(form.produit),
+      produit_name: produitChoisi?.produit || `Produit #${form.produit}`,
+      image: produitChoisi?.image,
+      qte,
+      prix_unitaire: prix,
+      currency: form.currency,
+      date_production: isoVersFr(form.date),
+      unity: uniteChoisie,
+      id_member: parseInt(idMembre),
+    }
+    setItems((l) => {
+      const idem = l.find((x) => x.id_produit === ligne.id_produit && x.prix_unitaire === ligne.prix_unitaire && x.currency === ligne.currency && x.date_production === ligne.date_production)
+      if (idem) return l.map((x) => (x === idem ? { ...x, qte: x.qte + ligne.qte } : x))
+      return [...l, ligne]
+    })
+    setMessage({ ton: 'bon', texte: `${ligne.produit_name} ajouté : ${nombre(qte, 2)} ${uniteChoisie} × ${prixU(prix, form.currency)}.` })
+    setForm((f) => ({ ...FORM_VIDE(), currency: f.currency, date: f.date }))
+    setTente(false)
+  }
+  const retirer = (id) => setItems((l) => l.filter((x) => x.id !== id))
+  const modifier = (ligne) => {
+    retirer(ligne.id)
+    const [d, m, y] = ligne.date_production.split('-')
+    setForm({ produit: ligne.id_produit, qte: String(ligne.qte), prix: String(ligne.prix_unitaire), currency: ligne.currency, date: `${y}-${m}-${d}` })
+  }
+
+  const valider = () => {
+    if (!idMembre || !items.length) return
+    ref.current.confirm({
+      title: 'Valider l’approvisionnement',
+      content: `${items.length} ligne(s) · ${texteQuantites} · ${texteTotaux}\nProducteur : ${nomComplet(customer) || `membre #${idMembre}`}\nSaison ${saison} ${anneeSaison}`,
+      ok: { text: 'Valider', style: { color: UI.vert, fontFamily: F.b }, callback: envoyer },
+      cancel: { text: 'Annuler', style: { color: UI.muted, fontFamily: F.m } },
+    })
+  }
+
+  const envoyer = () => {
     const payload = {
       id_ccoperative: idcooperative,
       id_cooperative: idcooperative,
       date_production: formatDate({ date: new Date() }),
       date_expiration: formatDate({ date: addDays({ plusDays: 5 }) }),
       campagne: saison,
-      annee: anneeSaison ? parseInt(anneeSaison) : undefined,
+      annee: parseInt(anneeSaison),
       approv_by: realid,
-      description: `Approvisonnement par ${nom}-${postnom}-${phone} de ${_items.length} produits pour le membre ${customer?.nom || ''} ${customer?.postnom || ''} en date du ${formatDate({ date: new Date() })}`,
-      items: Array.from(_items).map(item => ({ ...item, id_member: parseInt(memberId) })),
+      description: `Approvisonnement par ${nom}-${postnom}-${phone} de ${items.length} produits pour le membre ${customer?.nom || ''} ${customer?.postnom || ''} en date du ${formatDate({ date: new Date() })}`,
+      items: items.map(({ id_produit, qte: q, prix_unitaire, currency, date_production, unity }) => ({ id_produit, qte: q, prix_unitaire, currency, date_production, unity, id_member: parseInt(idMembre) })),
       token,
-    };
-    console.log('[handleApprovisionnement] Payload:', JSON.stringify(payload, null, 2));
-
-    setisloading(true);
-    onRunExternalRQST({
-      data: payload,
-      method: 'POST',
-      url: `/stocks/stock/in`,
-    }, (err, done) => {
-      setisloading(false);
-      if (done) {
-        const { data, status, message } = done;
-        if (status === 200) {
-          const { createdAt, transaction, valorisation, produits } = data;
-          const item_ = { ...data, __tbl_ecom_cooperative: global.coopec, 'derictly-printed': true, membre: customer };
-
-          // Attempt to print receipt (non-blocking, errors won't break the success flow)
-          confirmAndPrint({ item: item_ })
-            .then((msg) => console.log('[confirmAndPrint] Success:', msg))
-            .catch((err) => console.warn('[confirmAndPrint] Failed (non-blocking):', err?.message || err));
-
-          Snackbar.show({
-            text: 'Opération d\'approvisionnement réussie avec succès !',
-            duration: Snackbar.LENGTH_LONG,
-            backgroundColor: Colors.primaryColor,
-          });
-          // Clear items after successful submission
-          setitems({});
-          forceUpdate();
-        } else {
-          // Show detailed error from backend
-          const errorMessage = data?.message || data?.error || message || 'Une erreur est survenue lors du traitement !';
-          console.error('Approvisionnement error:', done);
-          Snackbar.show({
-            text: errorMessage,
-            duration: Snackbar.LENGTH_LONG,
-            backgroundColor: Colors.dangerColor,
-          });
-        }
+    }
+    setEnvoi(true)
+    setMessage(null)
+    onRunExternalRQST({ data: payload, method: 'POST', url: '/stocks/stock/in' }, (err, done) => {
+      setEnvoi(false)
+      if (done && done.status === 200) {
+        const recu = { ...done.data, campagne: saison, annee: anneeSaison, __tbl_ecom_cooperative: global.coopec, 'derictly-printed': true, membre: customer }
+        setResultat({ recu, lignes: items, rejetees: Math.max(0, items.length - (done.data?.produits || []).length) })
+        setItems([])
+        confirmAndPrint({ item: recu }).catch(() => {})
       } else {
-        Snackbar.show({
-          text: 'Erreur de connexion au serveur',
-          duration: Snackbar.LENGTH_LONG,
-          backgroundColor: Colors.dangerColor,
-        });
+        setMessage({ ton: 'critique', titre: 'Approvisionnement refusé', texte: done?.data?.message || done?.message || 'Le serveur n’a pas pu enregistrer l’approvisionnement. Vérifiez la connexion et réessayez.' })
       }
-    });
-  };
+    })
+  }
 
-  const handleSubmit = (values, { setFieldValue, setErrors, resetForm }) => {
-    // Ensure values is always an object with defaults
-    const safeValues = values || { currency: 'CDF', date_production: '', prix_unitaire: '', produit: '', qte: '' };
-    const { currency, date_production, prix_unitaire, produit, qte } = safeValues;
-
-    // Debug logging
-    console.log('[handleSubmit] values:', safeValues);
-    console.log('[handleSubmit] currency:', currency, 'date_production:', date_production, 'prix_unitaire:', prix_unitaire, 'produit:', produit, 'qte:', qte);
-
-    // Helper to get today's date in both formats
-    const today = new Date();
-    const todayDDMMYYYY = formatDate({ date: today }); // DD-MM-YYYY for form
-    const todayYYYYMMDD = today.toISOString().split('T')[0]; // YYYY-MM-DD for web input
-
-    const resetFormValues = {
-      qte: '',
-      produit: '',
-      prix_unitaire: '',
-      currency: 'CDF',
-      date_production: todayDDMMYYYY,
-    };
-
-    // Convert string values to numbers (Formik/Yup transform handles this but double-check)
-    const qty = Number(qte);
-    const price = Number(prix_unitaire);
-    const prodId = Number(produit);
-
-    // Safety check - should not happen if Yup validation passes
-    if (!prodId || isNaN(prodId) || !qty || isNaN(qty) || qty < 1 || !price || isNaN(price) || price < 1 || !date_production) {
-      console.log('[handleSubmit] Validation failed:', { prodId, qty, price, date_production });
-      Snackbar.show({
-        text: 'Veuillez remplir tous les champs obligatoires',
-        duration: Snackbar.LENGTH_SHORT,
-        backgroundColor: Colors.dangerColor,
-      });
-      return;
+  // QR code du reçu : généré en pur JS (paquet `qrcode`, entrée navigateur
+  // explicitement ciblée - lib/browser.js - pour ne jamais embarquer le
+  // moteur serveur basé sur `fs`/canvas, incompatible avec Metro/Hermes).
+  const genererQrCodeSvg = (donnees, taille = 110) => new Promise((resolve) => {
+    try {
+      // eslint-disable-next-line global-require
+      const QRCode = require('qrcode/lib/browser.js')
+      QRCode.toString(donnees, { type: 'svg', width: taille, margin: 1 }, (e, svg) => resolve(e ? '' : svg))
+    } catch {
+      resolve('')
     }
-
-    if (qty > 49999) {
-      setErrors({ qte: 'Quantité maximale : 49999' });
-      return;
-    }
-
-    // Find product details for display
-    const selectedProduct = products.find(p => p.id === prodId);
-    const productName = selectedProduct ? selectedProduct.produit : `Produit #${prodId}`;
-    const productUnity = selectedProduct?.__tbl_ecom_unitesmesure?.unity || unity;
-
-    const newItem = {
-      id: Date.now() + Math.random(),
-      key: Object.keys(items).length,
-      id_produit: prodId,
-      produit_name: productName,
-      qte: qty,
-      id_member: parseInt(customer['id'] || id_customer),
-      prix_unitaire: price,
-      currency: String(currency).toUpperCase().trim(),
-      date_production: date_production,
-      unity: productUnity,
-      subtotal: qty * price,
-    };
-
-    setitems(prev => ({ ...prev, [newItem.id]: newItem }));
-    forceUpdate();
-
-    // Success feedback
-    Snackbar.show({
-      text: `✓ "${productName}" ajouté à la liste (${qty} ${productUnity} × ${price} ${currency})`,
-      duration: Snackbar.LENGTH_SHORT,
-      backgroundColor: Colors.successColor || '#2E7D32',
-      action: {
-        text: 'Annuler',
-        textColor: 'white',
-        onPress: () => removeItem(newItem.id),
-      },
-    });
-
-    // Reset form for next product entry - keep currency as CDF, set date to today
-    // today, todayDDMMYYYY, todayYYYYMMDD already declared at function start
-    // Use resetForm to properly reset all Formik state including validation
-    resetForm({
-      values: resetFormValues,
-    });
-    setWebDate(todayYYYYMMDD); // Update web date input
-    // Also reset native date picker state
-    setDate(new Date());
-    setOpen(false);
-  };
-
-  const loadCustomer = async ({ id_customer, memberData }) => {
-    setisloading(true);
-
-    if (memberData) {
-      setcustomer(memberData);
-      setMemberAssociated(true);
-      setisloading(false);
-      return;
-    }
-
-    await onRunExternalRQST({
-      method: 'GET',
-      url: `/users/user/${id_customer}`,
-    }, (err, done) => {
-      setisloading(false);
-      if (done) {
-        const { status, message, data } = done;
-        if (status === 200) {
-          setcustomer(data);
-        } else {
-          ref.current.confirm({
-            title: 'Carte non autorisée',
-            content: `Cette carte appartient à une autre coopérative (${cooperative}).`,
-            ok: {
-              text: 'Réessayer',
-              style: { fontFamily: 'mons', color: Colors.primaryColor },
-              callback: () => setrescann(true),
-            },
-            cancel: {
-              text: 'Annuler',
-              style: { fontFamily: 'mons-e', color: Colors.primaryColor },
-              callback: () => navigation.navigate(routes['home']),
-            },
-          });
-        }
-      } else {
-        ref.current.confirm({
-          title: 'Erreur',
-          content: 'Impossible de vérifier la carte. Vérifiez votre connexion.',
-          ok: {
-            text: 'Réessayer',
-            style: { fontFamily: 'mons', color: Colors.primaryColor },
-            callback: () => setrescann(true),
-          },
-          cancel: {
-            text: 'Annuler',
-            style: { fontFamily: 'mons-e', color: Colors.primaryColor },
-            callback: () => navigation.navigate(routes['home']),
-          },
-        });
-      }
-    });
-  };
+  })
 
   // Generate HTML receipt for Web printing
   // Construit le contenu d'UNE copie du reçu (appelé 2 fois - Agriculteur
@@ -612,8 +330,8 @@ export const ApprovionnementScreen = ({ route, navigation }) => {
           <td style="padding: 4px 8px; border-bottom: 1px solid #eee; text-align: center;">${idx + 1}</td>
           <td style="padding: 4px 8px; border-bottom: 1px solid #eee;">${name}</td>
           <td style="padding: 4px 8px; border-bottom: 1px solid #eee; text-align: center;">${qte} ${unity}</td>
-          <td style="padding: 4px 8px; border-bottom: 1px solid #eee; text-align: right;">${unitPrice.toLocaleString()} CDF</td>
-          <td style="padding: 4px 8px; border-bottom: 1px solid #eee; text-align: right; font-weight: bold;">${total.toLocaleString()} CDF</td>
+          <td style="padding: 4px 8px; border-bottom: 1px solid #eee; text-align: right;">${unitPrice.toLocaleString()} ${p.currency || 'CDF'}</td>
+          <td style="padding: 4px 8px; border-bottom: 1px solid #eee; text-align: right; font-weight: bold;">${total.toLocaleString()} ${p.currency || 'CDF'}</td>
         </tr>
       `;
     }).join('');
@@ -822,601 +540,279 @@ export const ApprovionnementScreen = ({ route, navigation }) => {
     });
   };
 
-  const removeItem = (itemId) => {
-    setitems(prev => {
-      const newItems = { ...prev };
-      delete newItems[itemId];
-      return newItems;
-    });
-    forceUpdate();
-    Snackbar.show({
-      text: 'Produit retiré de la liste',
-      duration: Snackbar.LENGTH_SHORT,
-      backgroundColor: Colors.warningColor || '#F57F17',
-    });
-  };
 
-  const clearForm = ({ setFieldValue, resetForm }) => {
-    const today = new Date();
-    const todayDDMMYYYY = formatDate({ date: today });
-    const todayYYYYMMDD = today.toISOString().split('T')[0];
+  // ---------- Rendu ----------
+  const champ = (erreur) => ({ borderWidth: 1, borderColor: tente && erreur ? STATUT.critique.fg : UI.champ, borderRadius: 12, paddingVertical: 11, paddingHorizontal: 12, fontFamily: F.m, fontSize: 15, color: UI.ink, backgroundColor: UI.blanc, ...(isWeb ? { outlineStyle: 'none' } : {}) })
+  const Label = ({ children, aide }) => (
+    <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline', marginBottom: 6, gap: 8 }}>
+      <Text style={{ fontFamily: F.m, fontSize: 12.5, color: UI.ink }}>{children} <Text style={{ color: STATUT.critique.fg }}>*</Text></Text>
+      {aide ? <Text style={{ fontFamily: F.r, fontSize: 11.5, color: UI.soft }}>{aide}</Text> : null}
+    </View>
+  )
+  const Erreur = ({ e }) => (tente && e ? <Text style={{ fontFamily: F.r, fontSize: 12, color: STATUT.critique.fg, marginTop: 5 }}>{e}</Text> : null)
+  const Choix = ({ label, actif, onPress, detail }) => (
+    <Pressable onPress={onPress} style={{ flexGrow: 1, paddingVertical: 9, paddingHorizontal: 12, borderRadius: 10, borderWidth: 1, borderColor: actif ? UI.vert : UI.champ, backgroundColor: actif ? UI.vertPale : UI.blanc, alignItems: 'center' }}>
+      <Text style={{ fontFamily: actif ? F.b : F.m, fontSize: 13, color: actif ? UI.vert : UI.ink }}>{label}</Text>
+      {detail ? <Text style={{ fontFamily: F.r, fontSize: 11, color: UI.muted, marginTop: 1 }}>{detail}</Text> : null}
+    </Pressable>
+  )
 
-    const resetFormValues = {
-      qte: '',
-      produit: '',
-      prix_unitaire: '',
-      currency: 'CDF',
-      date_production: todayDDMMYYYY,
-    };
+  const dernierApport = historiqueMembre.slice().sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt))[0]
+  const blocMembre = (
+    <Carte>
+      {chargementMembre ? <ActivityIndicator color={UI.vert} /> : (
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+          <Avatar nom={nomComplet(customer) || '?'} taille={46} />
+          <View style={{ flex: 1, minWidth: 0 }}>
+            <Text style={{ fontFamily: F.r, fontSize: 11.5, color: UI.muted }}>Producteur</Text>
+            <Text style={{ fontFamily: F.b, fontSize: 16, color: UI.ink }} numberOfLines={1}>{nomComplet(customer) || `Membre #${idMembre || '—'}`}</Text>
+            <Text style={{ fontFamily: F.r, fontSize: 12, color: UI.muted }} numberOfLines={2}>
+              {customer?.phone || 'Sans téléphone'}{Number(customer?.hectare_cultive) > 0 ? ` · ${nombre(customer.hectare_cultive, 1)} ha cultivés` : ''}
+              {` · ${historiqueMembre.length} apport(s)`}{dernierApport ? `, dernier le ${dateCourte(dernierApport.createdAt)}` : ''}
+            </Text>
+          </View>
+          <Pressable onPress={() => navigation.goBack()} style={{ paddingVertical: 8, paddingHorizontal: 12, borderRadius: 10, borderWidth: 1, borderColor: UI.champ }}>
+            <Text style={{ fontFamily: F.m, fontSize: 12.5, color: UI.ink }}>Changer</Text>
+          </Pressable>
+        </View>
+      )}
+    </Carte>
+  )
 
-    // Use resetForm to properly reset all Formik state including validation
-    resetForm({
-      values: resetFormValues,
-    });
-    setWebDate(todayYYYYMMDD); // Update web date input
-    // Also reset native date picker state
-    setDate(new Date());
-    setOpen(false);
-  };
+  const blocSaison = (
+    <Carte>
+      <EnTete icone="calendar-outline" titre="Saison agricole" sousTitre={`Saison ${saison} ${anneeSaison} · ${SAISON_OPTIONS.find((o) => o.id === saison)?.mois}`} />
+      <View style={{ flexDirection: 'row', gap: 8 }}>
+        {SAISON_OPTIONS.map((o) => <Choix key={o.id} label={o.label} detail={o.mois} actif={saison === o.id} onPress={() => setSaison(o.id)} />)}
+      </View>
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 10 }}>
+        {ANNEES_OPTIONS.map((a) => <Choix key={a} label={a === ANNEE_COURANTE ? `${a} · en cours` : String(a)} actif={anneeSaison === String(a)} onPress={() => setAnneeSaison(String(a))} />)}
+      </View>
+      <Text style={{ fontFamily: F.r, fontSize: 11.5, color: UI.soft, marginTop: 8 }}>La saison est proposée selon la date du jour ; une année passée permet de rattraper une production déjà écoulée.</Text>
+    </Carte>
+  )
 
-  React.useEffect(() => {
-    const { customer: routeCustomer } = route.params || {};
-    loadCustomer({ id_customer: id_customer, memberData: routeCustomer });
-    PosPrinter.init(false)
-      .then((res) => { })
-      .catch((err) => console.log(err));
-  }, []);
+  const blocSaisie = (
+    <Carte>
+      <EnTete icone="add-circle-outline" titre="Ajouter un produit" sousTitre="Une ligne par produit livré"
+        droite={sousTotal > 0 ? <View style={{ paddingVertical: 6, paddingHorizontal: 10, borderRadius: 999, backgroundColor: UI.vertPale }}><Text style={{ fontFamily: F.b, fontSize: 12.5, color: UI.vert }}>{montant(sousTotal, form.currency)}</Text></View> : null} />
 
-  const totals = calculateTotals();
+      <Label aide={produitsHabituels.length ? 'Ses produits habituels en premier' : `${products.length} produits ouverts`}>Produit</Label>
+      {produitChoisi ? (
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, padding: 10, borderRadius: 12, borderWidth: 1, borderColor: UI.vert, backgroundColor: UI.vertPale }}>
+          {produitChoisi.image ? <Image source={{ uri: produitChoisi.image }} style={{ width: 40, height: 40, borderRadius: 8 }} /> : null}
+          <View style={{ flex: 1 }}>
+            <Text style={{ fontFamily: F.b, fontSize: 14, color: UI.ink }}>{produitChoisi.produit}</Text>
+            <Text style={{ fontFamily: F.r, fontSize: 12, color: UI.muted }}>{produitChoisi.__tbl_ecom_category?.category || 'Catégorie'} · vendu au {uniteChoisie}</Text>
+          </View>
+          <Pressable onPress={() => majForm('produit', null)} hitSlop={8}><Text style={{ fontFamily: F.m, fontSize: 12.5, color: UI.vert }}>Changer</Text></Pressable>
+        </View>
+      ) : (
+        <View>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, ...champ(erreurs.produit), paddingVertical: 0 }}>
+            <SafeIcon IconComponent={Ionicons} name="search-outline" size={16} color={UI.soft} />
+            <TextInput value={rechercheProduit} onChangeText={setRechercheProduit} placeholder="Rechercher un produit ou une catégorie" placeholderTextColor={UI.soft}
+              style={{ flex: 1, paddingVertical: 11, fontFamily: F.r, fontSize: 13.5, color: UI.ink, ...(isWeb ? { outlineStyle: 'none' } : {}) }} />
+          </View>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 10 }}>
+            {produitsFiltres.slice(0, rechercheProduit ? 24 : 12).map((p) => {
+              const habituel = produitsHabituels.includes(Number(p.id))
+              return (
+                <Pressable key={p.id} onPress={() => choisirProduit(p)} style={{ flexGrow: 1, flexBasis: large ? '30%' : '45%', flexDirection: 'row', alignItems: 'center', gap: 8, padding: 8, borderRadius: 10, borderWidth: 1, borderColor: habituel ? UI.vert : UI.line, backgroundColor: UI.blanc }}>
+                  {p.image ? <Image source={{ uri: p.image }} style={{ width: 30, height: 30, borderRadius: 6 }} /> : <SafeIcon IconComponent={Ionicons} name="leaf-outline" size={18} color={UI.vert} />}
+                  <View style={{ flex: 1, minWidth: 0 }}>
+                    <Text style={{ fontFamily: F.m, fontSize: 12.5, color: UI.ink }} numberOfLines={1}>{p.produit}</Text>
+                    <Text style={{ fontFamily: F.r, fontSize: 11, color: habituel ? UI.vert : UI.soft }} numberOfLines={1}>{habituel ? 'Déjà livré par ce membre' : p.__tbl_ecom_unitesmesure?.unity || p.unite_mesure || ''}</Text>
+                  </View>
+                </Pressable>
+              )
+            })}
+          </View>
+          {!produitsFiltres.length ? <Text style={{ fontFamily: F.r, fontSize: 12.5, color: UI.soft, marginTop: 8 }}>Aucun produit ouvert à la production ne correspond.</Text> : null}
+          {produitsFiltres.length > (rechercheProduit ? 24 : 12) ? <Text style={{ fontFamily: F.r, fontSize: 11.5, color: UI.soft, marginTop: 8 }}>{produitsFiltres.length - (rechercheProduit ? 24 : 12)} autre(s) produit(s) : affinez la recherche.</Text> : null}
+          <Erreur e={erreurs.produit} />
+        </View>
+      )}
 
-  return (
-    <>
-      <Title
-        navigation={navigation}
-        action={() => navigation.replace('tabs')}
-        title={'Nouvel approvisionnement'}
-        subtitle={customer?.nom ? `Membre : ${customer.nom} ${customer.postnom || ''} ${customer.prenom || ''}` : 'Sélectionnez un membre'}
-      />
-      <KeyboardAvoidingView
-        style={{ flex: 1, backgroundColor: Colors.backgroundColor || '#F5F7FA' }}
-        behavior={isWeb ? 'padding' : 'height'}
-        keyboardVerticalOffset={isWeb ? 0 : 90}
-      >
-        <ScrollView
-          contentContainerStyle={containerStyle}
-          showsHorizontalScrollIndicator={false}
-          showsVerticalScrollIndicator={false}
-          keyboardDismissMode='interactive'
-          keyboardShouldPersistTaps='handled'
-          refreshControl={
-            <RefreshControl
-              refreshing={isloading}
-              onRefresh={() => loadCustomer({ id_customer: 9 })}
-              colors={[Colors.primaryColor]}
-            />
-          }
-        >
-          {!isloading && (
+      {dernierDuProduit ? (
+        <Text style={{ fontFamily: F.r, fontSize: 12, color: UI.muted, marginTop: 8 }}>
+          Dernier apport de ce produit : {nombre(dernierDuProduit.qte)} {unite(dernierDuProduit)} le {dateCourte(dernierDuProduit.createdAt)}{dernierDuProduit.prix_unitaire ? ` à ${prixU(dernierDuProduit.prix_unitaire, dernierDuProduit.currency || 'CDF')} / ${unite(dernierDuProduit)} (prix repris)` : ', sans prix'}.
+        </Text>
+      ) : null}
+
+      <View style={{ flexDirection: width >= 600 ? 'row' : 'column', gap: 12, marginTop: 14 }}>
+        <View style={{ flex: 1 }}>
+          <Label aide={`max ${nombre(QTE_MAX)}`}>Quantité ({uniteChoisie})</Label>
+          <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+            <TextInput value={form.qte} onChangeText={(t) => majForm('qte', t.replace(/[^0-9.,]/g, ''))} keyboardType="decimal-pad" placeholder="0" placeholderTextColor={UI.soft} style={[champ(erreurs.qte), { flex: 1, minWidth: 0, borderTopRightRadius: 0, borderBottomRightRadius: 0 }]} />
+            <View style={{ paddingHorizontal: 12, paddingVertical: 11, borderWidth: 1, borderLeftWidth: 0, borderColor: UI.champ, borderTopRightRadius: 12, borderBottomRightRadius: 12, backgroundColor: UI.piste }}>
+              <Text style={{ fontFamily: F.b, fontSize: 13, color: UI.muted }}>{uniteChoisie}</Text>
+            </View>
+          </View>
+          <Erreur e={erreurs.qte} />
+        </View>
+        <View style={{ flex: 1 }}>
+          <Label aide={`par ${uniteChoisie}`}>Prix unitaire</Label>
+          <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+            <TextInput value={form.prix} onChangeText={(t) => majForm('prix', t.replace(/[^0-9.,]/g, ''))} keyboardType="decimal-pad" placeholder="0" placeholderTextColor={UI.soft} style={[champ(erreurs.prix), { flex: 1, minWidth: 0, borderTopRightRadius: 0, borderBottomRightRadius: 0 }]} />
+            {['CDF', 'USD'].map((d, i) => (
+              <Pressable key={d} disabled={!!deviseVerrouillee && d !== deviseVerrouillee} onPress={() => majForm('currency', d)} style={{ opacity: deviseVerrouillee && d !== deviseVerrouillee ? 0.4 : 1, paddingHorizontal: 11, paddingVertical: 11, borderWidth: 1, borderLeftWidth: 0, borderColor: UI.champ, backgroundColor: form.currency === d ? UI.vert : UI.piste, ...(i === 1 ? { borderTopRightRadius: 12, borderBottomRightRadius: 12 } : {}) }}>
+                <Text style={{ fontFamily: F.b, fontSize: 12.5, color: form.currency === d ? UI.blanc : UI.muted }}>{d}</Text>
+              </Pressable>
+            ))}
+          </View>
+          <Erreur e={erreurs.prix} />
+          {deviseVerrouillee ? <Text style={{ fontFamily: F.r, fontSize: 11.5, color: UI.soft, marginTop: 5 }}>Devise de cet approvisionnement : {deviseVerrouillee}. Enregistrez séparément un apport dans l’autre devise.</Text> : null}
+        </View>
+      </View>
+      <View style={{ marginTop: 12 }}>
+        <View>
+          <Label aide="ne peut pas être dans le futur">Date de production</Label>
+          {isWeb ? (
+            <input type="date" value={form.date} max={aujourdhuiISO()} onChange={(e) => majForm('date', e.target.value || '')}
+              style={{ width: '100%', boxSizing: 'border-box', padding: '11px 12px', borderRadius: 12, border: `1px solid ${tente && erreurs.date ? STATUT.critique.fg : UI.champ}`, fontFamily: 'inherit', fontSize: 15, color: UI.ink, backgroundColor: UI.blanc, outline: 'none' }} />
+          ) : (
             <>
-              {/* === MEMBER CARD === */}
-              {Object.keys(customer).length > 0 && (
-                <View style={[cardStyle, { backgroundColor: Colors.primaryColor, marginTop: isWeb ? 8 : 0 }]}>
-                  <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
-                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-                      <Entypo name='user' size={28} color={Colors.whiteColor} />
-                      <View>
-                        <Text style={{ fontFamily: 'mons-b', color: Colors.whiteColor, fontSize: 18 }}>Membre associé</Text>
-                        <Text style={{ fontFamily: 'mons-e', color: 'rgba(255,255,255,0.85)', fontSize: 13 }}>
-                          {customer?.__tbl_ecom_hasmember ? `Carte #${customer.__tbl_ecom_hasmember.id}` : 'Saisie manuelle'}
-                        </Text>
-                      </View>
-                    </View>
-                    {memberAssociated && (
-                      <View style={{ paddingHorizontal: 12, paddingVertical: 6, backgroundColor: 'rgba(255,255,255,0.2)', borderRadius: 20 }}>
-                        <Entypo name='edit' size={14} color={Colors.whiteColor} />
-                        <Text style={{ fontFamily: 'mons-b', color: Colors.whiteColor, fontSize: 11, marginLeft: 4 }}>Saisie manuelle</Text>
-                      </View>
-                    )}
-                  </View>
-                  <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 16, marginTop: 8 }}>
-                    <View style={{ flex: 1, minWidth: 180 }}>
-                      <Text style={{ fontFamily: 'mons-e', color: 'rgba(255,255,255,0.7)', fontSize: 11, textTransform: 'uppercase', letterSpacing: 0.5 }}>Nom complet</Text>
-                      <Text style={{ fontFamily: 'mons-b', color: Colors.whiteColor, fontSize: 17, marginTop: 2 }}>
-                        {customer?.nom || ''} {customer?.postnom || ''} {customer?.prenom || ''}
-                      </Text>
-                    </View>
-                    <View style={{ flex: 1, minWidth: 150 }}>
-                      <Text style={{ fontFamily: 'mons-e', color: 'rgba(255,255,255,0.7)', fontSize: 11, textTransform: 'uppercase', letterSpacing: 0.5 }}>Téléphone</Text>
-                      <Text style={{ fontFamily: 'mons-b', color: Colors.whiteColor, fontSize: 16, marginTop: 2 }}>{customer?.phone || '---'}</Text>
-                    </View>
-                    <View style={{ flex: 1, minWidth: 200 }}>
-                      <Text style={{ fontFamily: 'mons-e', color: 'rgba(255,255,255,0.7)', fontSize: 11, textTransform: 'uppercase', letterSpacing: 0.5 }}>Email</Text>
-                      <Text style={{ fontFamily: 'mons-e', color: Colors.whiteColor, fontSize: 15, marginTop: 2 }}>{customer?.email || '---'}</Text>
-                    </View>
-                  </View>
-                </View>
-              )}
-
-              {Object.keys(customer).length === 0 && (
-                <View style={[cardStyle, { alignItems: 'center', padding: 32, backgroundColor: '#FFF8E1', borderColor: '#FFD54F' }]}>
-                  <Entypo name='add-user' size={48} color={Colors.warningColor || '#F57F17' } />
-                  <Text style={{ fontFamily: 'mons-b', color: Colors.textColor, marginTop: 12, fontSize: 16 }}>Aucun membre sélectionné</Text>
-                  <Text style={{ fontFamily: 'mons-e', color: Colors.greyColor, marginTop: 4, textAlign: 'center' }}>
-                    Revenez à l\'écran précédent et sélectionnez un membre via QR code, code ou nom.
-                  </Text>
-                </View>
-              )}
-
-              {/* === SAISON AGRICOLE (campagne) === */}
-              <View style={cardStyle}>
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 16 }}>
-                  <Entypo name='leaf' size={22} color={Colors.primaryColor} />
-                  <Text style={{ fontFamily: 'mons-b', color: Colors.primaryColor, fontSize: 18 }}>Saison agricole</Text>
-                </View>
-                <View style={formRowStyle}>
-                  <View style={formFieldStyle(true)}>
-                    <Text style={labelStyle}>Campagne <Text style={requiredMark}>*</Text></Text>
-                    <View style={{ flexDirection: 'row', gap: 8 }}>
-                      {SAISON_OPTIONS.map((opt) => (
-                        <TouchableOpacity
-                          key={opt.id}
-                          onPress={() => setSaison(opt.id)}
-                          style={{
-                            flex: 1,
-                            paddingVertical: 12,
-                            borderRadius: 10,
-                            alignItems: 'center',
-                            borderWidth: 1,
-                            backgroundColor: saison === opt.id ? Colors.primaryColor : Colors.whiteColor,
-                            borderColor: saison === opt.id ? Colors.primaryColor : (Colors.borderColor || '#E0E4E8'),
-                          }}
-                        >
-                          <Text style={{ fontFamily: 'mons-b', color: saison === opt.id ? Colors.whiteColor : Colors.textColor }}>
-                            {opt.label}
-                          </Text>
-                        </TouchableOpacity>
-                      ))}
-                    </View>
-                    <Text style={{ fontFamily: 'mons-e', color: Colors.greyColor, fontSize: 12, marginTop: 6 }}>
-                      {`Saison ${saison} ${anneeSaison} : couvre indicativement ${SAISON_OPTIONS.find(o => o.id === saison)?.mois || ''}`}
-                    </Text>
-                  </View>
-                </View>
-                <View style={formRowStyle}>
-                  <View style={formFieldStyle(true)}>
-                    <Text style={labelStyle}>Année <Text style={requiredMark}>*</Text></Text>
-                    <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap' }}>
-                      {ANNEES_OPTIONS.map((an) => (
-                        <TouchableOpacity
-                          key={an}
-                          onPress={() => setAnneeSaison(String(an))}
-                          style={{
-                            paddingVertical: 10,
-                            paddingHorizontal: 16,
-                            borderRadius: 10,
-                            borderWidth: 1,
-                            backgroundColor: anneeSaison === String(an) ? Colors.primaryColor : Colors.whiteColor,
-                            borderColor: anneeSaison === String(an) ? Colors.primaryColor : (Colors.borderColor || '#E0E4E8'),
-                          }}
-                        >
-                          <Text style={{ fontFamily: 'mons-b', color: anneeSaison === String(an) ? Colors.whiteColor : Colors.textColor }}>
-                            {an}{an === ANNEE_COURANTE ? ' (en cours)' : ''}
-                          </Text>
-                        </TouchableOpacity>
-                      ))}
-                    </View>
-                    <Text style={{ fontFamily: 'mons-e', color: Colors.greyColor, fontSize: 12, marginTop: 6 }}>
-                      Rattrapage possible d'une production d'une saison déjà écoulée.
-                    </Text>
-                  </View>
-                </View>
-              </View>
-
-              {/* === NEW PRODUCT FORM === */}
-              <Formik
-                initialValues={{
-                  qte: '',
-                  produit: '',
-                  prix_unitaire: '',
-                  currency: 'CDF',
-                  date_production: formatDate({ date: new Date() }), // Default to today's date
-                }}
-                validationSchema={itemSchema}
-                onSubmit={handleSubmit}
-                validateOnMount={true}
-                validateOnChange={true}
-                validateOnBlur={true}
-              >
-                {({ handleChange, handleBlur, handleSubmit: formikHandleSubmit, values, errors, setFieldValue, setErrors, isSubmitting, isValid, resetForm }) => {
-                  // Live subtotal
-                  const subtotal = calculateSubtotal(values.qte, values.prix_unitaire);
-                  const selectedProduct = products.find(p => p.id === Number(values.produit));
-                  const currentUnity = selectedProduct?.__tbl_ecom_unitesmesure?.unity || unity;
-
-                  // Manual validation check as fallback for isValid
-                  // Check that all required fields have values and no validation errors
-                  const requiredFields = ['produit', 'qte', 'prix_unitaire', 'currency', 'date_production'];
-                  const hasAllValues = requiredFields.every(field => {
-                    const val = values[field];
-                    return val !== undefined && val !== null && String(val).trim() !== '';
-                  });
-                  const hasNoErrors = requiredFields.every(field => !errors[field]);
-                  const isFormValid = hasAllValues && hasNoErrors;
-
-                  const handleFormSubmit = () => {
-                    // Trigger Formik validation and submit
-                    formikHandleSubmit();
-                  };
-
-                  return (
-                    <View style={cardStyle}>
-                      <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 20 }}>
-                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-                          <Entypo name='plus' size={24} color={Colors.primaryColor} />
-                          <Text style={{ fontFamily: 'mons-b', color: Colors.primaryColor, fontSize: 18 }}>Nouveau produit</Text>
-                        </View>
-                        {/* Live Subtotal Badge */}
-                        {subtotal > 0 && (
-                          <View style={{
-                            paddingHorizontal: 14,
-                            paddingVertical: 8,
-                            backgroundColor: '#E8F5E9',
-                            borderRadius: 20,
-                            borderWidth: 1,
-                            borderColor: '#C8E6C9',
-                          }}>
-                            <Text style={{ fontFamily: 'mons-b', color: Colors.primaryColor, fontSize: 15 }}>
-                              Sous-total : {subtotal.toLocaleString()} CDF
-                            </Text>
-                          </View>
-                        )}
-                      </View>
-
-                      <View style={formRowStyle}>
-                        {/* PRODUIT - Full width on mobile, 50% on desktop */}
-                        <View style={formFieldStyle(true)}>
-                          <Text style={labelStyle}>
-                            Produit <Text style={requiredMark}>*</Text>
-                          </Text>
-                          <CustomDropdown
-                            data={products}
-                            value={values.produit}
-                            onChange={(val) => {
-                              const selectedProduct = products.find(p => p.id === val);
-                              if (selectedProduct) {
-                                const { __tbl_ecom_unitesmesure } = selectedProduct;
-                                const { unity: asunity } = __tbl_ecom_unitesmesure;
-                                setunity(asunity);
-                              }
-                              handleChange('produit')(`${val}`);
-                            }}
-                            placeholder="Sélectionner un produit"
-                            itemKey="id"
-                            itemLabel="produit"
-                            inputHeight={56}
-                            inputFontSize={16}
-                            labelFontSize={14}
-                            required
-                            disabled={isloading}
-                            searchable={true}
-                            dropdownStyle={{
-                              maxHeight: 240,
-                            }}
-                          />
-                          {errors.produit && <Text style={errorTextStyle}>{errors.produit}</Text>}
-                        </View>
-
-                        {/* QUANTITÉ */}
-                        <View style={formFieldStyle(false)}>
-                          <Text style={labelStyle}>
-                            Quantité <Text style={requiredMark}>*</Text>
-                          </Text>
-                          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                            <View style={{
-                              ...inputStyle,
-                              width: isDesktop ? 80 : '30%',
-                              minWidth: 70,
-                              textAlign: 'center',
-                              backgroundColor: '#F5F7FA',
-                              borderColor: '#E0E4E8',
-                            }}>
-                              <Text style={{ fontFamily: 'mons-b', color: Colors.primaryColor, fontSize: 16 }}>{currentUnity || 'UN'}</Text>
-                            </View>
-                            <View style={{ flex: 1 }}>
-                              <TextInput
-                                placeholder='1'
-                                maxLength={5}
-                                keyboardType='numeric'
-                                value={values.qte}
-                                onChangeText={(t) => handleChange('qte')(`${t}`)}
-                                onBlur={handleBlur('qte')}
-                                style={{
-                                  ...inputStyle,
-                                  borderColor: errors.qte ? Colors.dangerColor : (values.qte ? Colors.primaryColor : Colors.borderColor || '#E0E4E8'),
-                                }}
-                              />
-                              {errors.qte && <Text style={errorTextStyle}>{errors.qte}</Text>}
-                            </View>
-                          </View>
-                        </View>
-
-                        {/* PRIX UNITAIRE */}
-                        <View style={formFieldStyle(false)}>
-                          <Text style={labelStyle}>
-                            Prix unitaire / {currentUnity || 'UN'} <Text style={requiredMark}>*</Text>
-                          </Text>
-                          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                            <View style={{
-                              ...inputStyle,
-                              width: isDesktop ? 100 : '35%',
-                              minWidth: 90,
-                              textAlign: 'center',
-                              backgroundColor: '#F5F7FA',
-                              borderColor: '#E0E4E8',
-                            }}>
-                              <Text style={{ fontFamily: 'mons-b', color: Colors.primaryColor, fontSize: 16 }}>CDF</Text>
-                            </View>
-                            <View style={{ flex: 1 }}>
-                              <TextInput
-                                placeholder='1000'
-                                maxLength={10}
-                                keyboardType='numeric'
-                                value={values.prix_unitaire}
-                                onChangeText={(t) => handleChange('prix_unitaire')(`${t}`)}
-                                onBlur={handleBlur('prix_unitaire')}
-                                style={{
-                                  ...inputStyle,
-                                  borderColor: errors.prix_unitaire ? Colors.dangerColor : (values.prix_unitaire ? Colors.primaryColor : Colors.borderColor || '#E0E4E8'),
-                                }}
-                              />
-                              {(errors.prix_unitaire || errors.currency) && <Text style={errorTextStyle}>{errors.prix_unitaire || errors.currency}</Text>}
-                            </View>
-                          </View>
-                        </View>
-
-                        {/* DATE DE PRODUCTION */}
-                        <View style={formFieldStyle(true)}>
-                          <Text style={labelStyle}>
-                            Date de production <Text style={requiredMark}>*</Text>
-                          </Text>
-                          {isWeb ? (
-                            <input
-                              type='date'
-                              value={webDate}
-                              onChange={(e) => {
-                                const newDate = e.target.value || '';
-                                setWebDate(newDate);
-                                if (newDate) {
-                                  const [year, month, day] = newDate.split('-');
-                                  if (year && month && day) {
-                                    handleChange('date_production')(`${day}-${month}-${year}`);
-                                  } else {
-                                    handleChange('date_production')('');
-                                  }
-                                } else {
-                                  handleChange('date_production')('');
-                                }
-                              }}
-                              onBlur={handleBlur('date_production')}
-                              style={{
-                                ...inputStyle,
-                                width: '100%',
-                                boxSizing: 'border-box',
-                                borderColor: errors.date_production ? Colors.dangerColor : (values.date_production ? Colors.primaryColor : Colors.borderColor || '#E0E4E8'),
-                              }}
-                            />
-                          ) : (
-                            <>
-                              <DatePicker
-                                key={randomString({ length: 12 })}
-                                title={null}
-                                modal
-                                mode='date'
-                                open={open}
-                                date={date}
-                                cancelText='Annuler'
-                                confirmText='Confirmer'
-                                onConfirm={(date) => {
-                                  setOpen(false);
-                                  handleChange('date_production')(`${formatDate({ date })}`);
-                                }}
-                                onCancel={() => setOpen(false)}
-                              />
-                              <TouchableOpacity
-                                onPress={() => setOpen(!open)}
-                                style={{
-                                  ...inputStyle,
-                                  width: '100%',
-                                  flexDirection: 'row',
-                                  alignItems: 'center',
-                                  justifyContent: 'space-between',
-                                  borderColor: errors.date_production ? Colors.dangerColor : (values.date_production ? Colors.primaryColor : Colors.borderColor || '#E0E4E8'),
-                                }}
-                              >
-                                <Text style={{ fontFamily: 'mons-e', color: values.date_production ? Colors.textColor : Colors.greyColor, fontSize: 16 }}>
-                                  {values.date_production || 'Sélectionner une date'}
-                                </Text>
-                                <Entypo name='calendar' size={22} color={values.date_production ? Colors.primaryColor : Colors.greyColor} />
-                              </TouchableOpacity>
-                            </>
-                          )}
-                          {errors.date_production && <Text style={errorTextStyle}>{errors.date_production}</Text>}
-                        </View>
-                      </View>
-
-                      {/* ACTION BUTTONS */}
-                      <View style={{ flexDirection: 'row', gap: 12, marginTop: 24, flexWrap: 'wrap' }}>
-                        <TouchableOpacity
-                          onPress={handleFormSubmit}
-                          disabled={isloading || isSubmitting || !isValid || !isFormValid}
-                          activeOpacity={0.9}
-                          style={[
-                            primaryButtonStyle,
-                            (isloading || isSubmitting || !isValid || !isFormValid) && disabledButtonStyle,
-                          ]}
-                        >
-                          <Entypo name='plus' size={20} color={Colors.whiteColor} />
-                          <Text style={{ color: Colors.whiteColor, fontFamily: 'mons-b', fontSize: 16 }}>Ajouter à la liste</Text>
-                        </TouchableOpacity>
-                        <TouchableOpacity
-                          onPress={() => clearForm({ setFieldValue, resetForm })}
-                          disabled={isloading}
-                          activeOpacity={0.9}
-                          style={[
-                            secondaryButtonStyle,
-                            isloading && disabledButtonStyle,
-                          ]}
-                        >
-                          <Entypo name='ccw' size={20} color={Colors.primaryColor} />
-                          <Text style={{ color: Colors.primaryColor, fontFamily: 'mons-b', fontSize: 16 }}>Réinitialiser</Text>
-                        </TouchableOpacity>
-                      </View>
-                    </View>
-                  );
-                }}
-              </Formik>
-
-              {/* === PRODUCTS LIST === */}
-              <View style={cardStyle}>
-                <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 16 }}>
-                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-                    <Entypo name='list' size={24} color={Colors.primaryColor} />
-                    <Text style={{ fontFamily: 'mons-b', color: Colors.primaryColor, fontSize: 18 }}>
-                      Produits ajoutés ({totals.totalItems})
-                    </Text>
-                  </View>
-                  {totals.totalItems > 0 && (
-                    <View style={{
-                      paddingHorizontal: 14,
-                      paddingVertical: 6,
-                      backgroundColor: '#E8F5E9',
-                      borderRadius: 20,
-                      borderWidth: 1,
-                      borderColor: '#C8E6C9',
-                    }}>
-                      <Text style={{ fontFamily: 'mons-b', color: Colors.primaryColor, fontSize: 13 }}>
-                        {totals.totalQuantity} articles • {totals.totalAmount.toLocaleString()} CDF
-                      </Text>
-                    </View>
-                  )}
-                </View>
-
-                {totals.totalItems > 0 ? (
-                  <>
-                    {/* Items List */}
-                    <View style={{ maxHeight: 400 }}>
-                      {Object.values(items).map((item, idx) => (
-                        <View
-                          key={item.id}
-                          style={{
-                            flexDirection: 'row',
-                            alignItems: 'center',
-                            justifyContent: 'space-between',
-                            paddingVertical: 14,
-                            paddingHorizontal: 4,
-                            borderBottomWidth: idx < Object.values(items).length - 1 ? 1 : 0,
-                            borderBottomColor: Colors.borderColor || '#E8EDF2',
-                            backgroundColor: idx % 2 === 0 ? 'transparent' : '#FAFAFA',
-                            marginHorizontal: -12,
-                            paddingHorizontal: 16,
-                            borderRadius: 8,
-                          }}
-                        >
-                          <View style={{ flex: 1, minWidth: 0, marginRight: 12 }}>
-                            <Text style={{ fontFamily: 'mons-b', color: Colors.textColor, fontSize: 15 }}>{item.produit_name}</Text>
-                            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12, marginTop: 4 }}>
-                              <Text style={{ fontFamily: 'mons-e', color: Colors.greyColor, fontSize: 12 }}>
-                                {item.qte} {item.unity}
-                              </Text>
-                              <Text style={{ fontFamily: 'mons-e', color: Colors.greyColor, fontSize: 12 }}>
-                                {Number(item.prix_unitaire).toLocaleString()} {item.currency}/{item.unity}
-                              </Text>
-                              <Text style={{ fontFamily: 'mons-e', color: Colors.greyColor, fontSize: 12 }}>
-                                {item.date_production}
-                              </Text>
-                              <Text style={{ fontFamily: 'mons-b', color: Colors.primaryColor, fontSize: 13 }}>
-                                {Number(item.subtotal || (item.qte * item.prix_unitaire)).toLocaleString()} CDF
-                              </Text>
-                            </View>
-                          </View>
-                          <TouchableOpacity
-                            onPress={() => removeItem(item.id)}
-                            activeOpacity={0.7}
-                            style={{ padding: 8, borderRadius: 8, backgroundColor: '#FFEBEE' }}
-                          >
-                            <Entypo name='trash' size={20} color={Colors.dangerColor} />
-                          </TouchableOpacity>
-                        </View>
-                      ))}
-                    </View>
-
-                    {/* Summary Totals */}
-                    <View style={{
-                      marginTop: 20,
-                      padding: 20,
-                      backgroundColor: '#F5F7FA',
-                      borderRadius: 12,
-                      borderWidth: 1,
-                      borderColor: '#E8EDF2',
-                    }}>
-                      <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginBottom: 8 }}>
-                        <Text style={{ fontFamily: 'mons-e', color: Colors.greyColor, fontSize: 14 }}>Nombre de produits différents</Text>
-                        <Text style={{ fontFamily: 'mons-b', color: Colors.textColor, fontSize: 16 }}>{totals.totalItems}</Text>
-                      </View>
-                      <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginBottom: 8 }}>
-                        <Text style={{ fontFamily: 'mons-e', color: Colors.greyColor, fontSize: 14 }}>Quantité totale</Text>
-                        <Text style={{ fontFamily: 'mons-b', color: Colors.textColor, fontSize: 16 }}>{totals.totalQuantity} unités</Text>
-                      </View>
-                      <View style={{ flexDirection: 'row', justifyContent: 'space-between', paddingTop: 12, borderTopWidth: 1, borderTopColor: '#E0E4E8' }}>
-                        <Text style={{ fontFamily: 'mons-b', color: Colors.textColor, fontSize: 16 }}>Montant total</Text>
-                        <Text style={{ fontFamily: 'mons-b', color: Colors.primaryColor, fontSize: 20 }}>{totals.totalAmount.toLocaleString()} CDF</Text>
-                      </View>
-                    </View>
-
-                    {/* FINAL VALIDATE BUTTON */}
-                    <TouchableOpacity
-                      onPress={() => {
-                        ref.current.confirm({
-                          title: 'Confirmer l\'approvisionnement',
-                          content: `Valider l'entrée de ${totals.totalItems} produit(s) (${totals.totalQuantity} unités, ${totals.totalAmount.toLocaleString()} CDF) pour ${customer?.nom || ''} ${customer?.postnom || ''} ?`,
-                          ok: {
-                            text: 'Confirmer',
-                            style: { color: Colors.primaryColor, fontFamily: 'mons-b' },
-                            callback: handleApprovisionnement,
-                          },
-                          cancel: {
-                            text: 'Annuler',
-                            style: { color: Colors.darkColor, fontFamily: 'mons-e' },
-                          },
-                        });
-                      }}
-                      disabled={isloading}
-                      activeOpacity={0.9}
-                      style={[primaryButtonStyle, { marginTop: 20, width: '100%' }]}
-                    >
-                      {isloading ? <Loader /> : (
-                        <>
-                          <Entypo name='check' size={20} color={Colors.whiteColor} />
-                          <Text style={{ color: Colors.whiteColor, fontFamily: 'mons-b', fontSize: 16 }}>Valider l\'approvisionnement</Text>
-                        </>
-                      )}
-                    </TouchableOpacity>
-                  </>
-                ) : (
-                  <View style={{ padding: 32, alignItems: 'center', backgroundColor: '#FAFAFA', borderRadius: 12, borderWidth: 1, borderColor: '#E8EDF2', borderStyle: 'dashed' }}>
-                    <Entypo name='box' size={48} color={Colors.greyColor} />
-                    <Text style={{ fontFamily: 'mons-b', color: Colors.textColor, marginTop: 12, fontSize: 16 }}>Aucun produit ajouté</Text>
-                    <Text style={{ fontFamily: 'mons-e', color: Colors.greyColor, marginTop: 4, textAlign: 'center', maxWidth: 300 }}>
-                      Remplissez le formulaire ci-dessus et appuyez sur <Text style={{ fontFamily: 'mons-b', color: Colors.primaryColor }}>« Ajouter à la liste »</Text> pour commencer.
-                    </Text>
-                  </View>
-                )}
-              </View>
+              <DatePicker modal mode="date" open={dateOuverte} date={form.date ? new Date(form.date) : new Date()} maximumDate={new Date()} title={null} cancelText="Annuler" confirmText="Confirmer"
+                onConfirm={(d) => { setDateOuverte(false); majForm('date', d.toISOString().split('T')[0]) }} onCancel={() => setDateOuverte(false)} />
+              <Pressable onPress={() => setDateOuverte(true)} style={[champ(erreurs.date), { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }]}>
+                <Text style={{ fontFamily: F.m, fontSize: 15, color: form.date ? UI.ink : UI.soft }}>{form.date ? dateCourte(form.date) : 'Choisir une date'}</Text>
+                <SafeIcon IconComponent={Ionicons} name="calendar-outline" size={18} color={UI.muted} />
+              </Pressable>
             </>
           )}
+          <Erreur e={erreurs.date} />
+        </View>
+      </View>
+
+      {sousTotal > 0 ? (
+        <View style={{ flexDirection: 'row', justifyContent: 'space-between', padding: 12, borderRadius: 12, backgroundColor: UI.piste, marginTop: 14 }}>
+          <Text style={{ fontFamily: F.r, fontSize: 13, color: UI.muted }}>{nombre(qte, 2)} {uniteChoisie} × {prixU(prix, form.currency)}</Text>
+          <Text style={{ fontFamily: F.b, fontSize: 14, color: UI.ink }}>{montant(sousTotal, form.currency)}</Text>
+        </View>
+      ) : null}
+
+      <View style={{ flexDirection: 'row', gap: 10, marginTop: 14 }}>
+        <Pressable onPress={() => { setForm((f) => ({ ...FORM_VIDE(), currency: f.currency })); setTente(false) }} style={{ paddingVertical: 12, paddingHorizontal: 16, borderRadius: 12, borderWidth: 1, borderColor: UI.champ, alignItems: 'center' }}>
+          <Text style={{ fontFamily: F.m, fontSize: 13.5, color: UI.ink }}>Effacer</Text>
+        </Pressable>
+        <Pressable onPress={ajouter} style={{ flex: 1, flexDirection: 'row', gap: 8, alignItems: 'center', justifyContent: 'center', paddingVertical: 12, borderRadius: 12, backgroundColor: tente && !formValide ? UI.piste : UI.vert }}>
+          <SafeIcon IconComponent={Ionicons} name="add" size={18} color={tente && !formValide ? UI.soft : UI.blanc} />
+          <Text style={{ fontFamily: F.b, fontSize: 13.5, color: tente && !formValide ? UI.soft : UI.blanc }}>Ajouter à la liste</Text>
+        </Pressable>
+      </View>
+    </Carte>
+  )
+
+  const blocListe = (
+    <Carte>
+      <EnTete icone="list-outline" titre="Produits à enregistrer" sousTitre={items.length ? `${items.length} ligne(s) · ${texteQuantites}` : 'Aucune ligne pour l’instant'} />
+      {!items.length ? (
+        <View style={{ alignItems: 'center', paddingVertical: 22, gap: 6, borderRadius: 12, borderWidth: 1, borderStyle: 'dashed', borderColor: UI.champ }}>
+          <SafeIcon IconComponent={Ionicons} name="cube-outline" size={26} color={UI.soft} />
+          <Text style={{ fontFamily: F.m, fontSize: 13, color: UI.ink }}>Aucun produit ajouté</Text>
+          <Text style={{ fontFamily: F.r, fontSize: 12, color: UI.muted, textAlign: 'center', maxWidth: 300 }}>Choisissez un produit, saisissez la quantité et le prix, puis « Ajouter à la liste ».</Text>
+        </View>
+      ) : (
+        <>
+          {items.map((l, i) => (
+            <View key={l.id} style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 11, borderBottomWidth: i === items.length - 1 ? 0 : 1, borderBottomColor: UI.line }}>
+              {l.image ? <Image source={{ uri: l.image }} style={{ width: 38, height: 38, borderRadius: 8 }} /> : <View style={{ width: 38, height: 38, borderRadius: 8, backgroundColor: UI.piste }} />}
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <Text style={{ fontFamily: F.m, fontSize: 13.5, color: UI.ink }} numberOfLines={1}>{l.produit_name}</Text>
+                <Text style={{ fontFamily: F.r, fontSize: 12, color: UI.muted }}>{nombre(l.qte, 2)} {l.unity} × {prixU(l.prix_unitaire, l.currency)} · produit le {l.date_production.replace(/-/g, '/')}</Text>
+              </View>
+              <Text style={{ fontFamily: F.b, fontSize: 13.5, color: UI.ink }}>{montant(l.qte * l.prix_unitaire, l.currency)}</Text>
+              <Pressable onPress={() => modifier(l)} hitSlop={6} style={{ padding: 7, borderRadius: 8, backgroundColor: UI.piste }}><SafeIcon IconComponent={Ionicons} name="create-outline" size={16} color={UI.ink} /></Pressable>
+              <Pressable onPress={() => retirer(l.id)} hitSlop={6} style={{ padding: 7, borderRadius: 8, backgroundColor: STATUT.critique.bg }}><SafeIcon IconComponent={Ionicons} name="trash-outline" size={16} color={STATUT.critique.fg} /></Pressable>
+            </View>
+          ))}
+          <View style={{ marginTop: 12, padding: 14, borderRadius: 12, backgroundColor: UI.piste, gap: 6 }}>
+            <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}><Text style={{ fontFamily: F.r, fontSize: 13, color: UI.muted }}>Quantités</Text><Text style={{ fontFamily: F.m, fontSize: 13, color: UI.ink }}>{texteQuantites}</Text></View>
+            <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}><Text style={{ fontFamily: F.r, fontSize: 13, color: UI.muted }}>Saison</Text><Text style={{ fontFamily: F.m, fontSize: 13, color: UI.ink }}>{saison} {anneeSaison}</Text></View>
+            <View style={{ flexDirection: 'row', justifyContent: 'space-between', paddingTop: 8, marginTop: 2, borderTopWidth: 1, borderTopColor: UI.line }}>
+              <Text style={{ fontFamily: F.b, fontSize: 14, color: UI.ink }}>Valeur brute</Text>
+              <Text style={{ fontFamily: F.b, fontSize: 17, color: UI.vert }}>{texteTotaux}</Text>
+            </View>
+            <Text style={{ fontFamily: F.r, fontSize: 11.5, color: UI.soft }}>Les commissions coopérative et KivuGreen sont calculées par le serveur à l’enregistrement et figurent sur le reçu.</Text>
+          </View>
+          <Pressable onPress={valider} disabled={envoi} style={{ marginTop: 14, flexDirection: 'row', gap: 8, alignItems: 'center', justifyContent: 'center', paddingVertical: 14, borderRadius: 12, backgroundColor: UI.vert }}>
+            {envoi ? <ActivityIndicator color={UI.blanc} /> : <SafeIcon IconComponent={Ionicons} name="checkmark-circle-outline" size={18} color={UI.blanc} />}
+            <Text style={{ fontFamily: F.b, fontSize: 14, color: UI.blanc }}>{envoi ? 'Enregistrement…' : 'Valider et imprimer le reçu'}</Text>
+          </Pressable>
+        </>
+      )}
+    </Carte>
+  )
+
+  const blocResultat = resultat ? (() => {
+    const produits = resultat.recu?.produits || []
+    const somme = (k) => produits.reduce((s, p) => s + (Number(p.deductions?.[k]) || 0), 0)
+    const devise = produits[0]?.currency || 'CDF'
+    const avecDeductions = produits.some((p) => p.deductions)
+    return (
+      <Carte style={{ borderColor: STATUT.bon.fg }}>
+        <View style={{ alignItems: 'center', gap: 6, marginBottom: 14 }}>
+          <View style={{ width: 52, height: 52, borderRadius: 26, backgroundColor: STATUT.bon.bg, alignItems: 'center', justifyContent: 'center' }}>
+            <SafeIcon IconComponent={Ionicons} name="checkmark" size={28} color={STATUT.bon.fg} />
+          </View>
+          <Text style={{ fontFamily: F.b, fontSize: 17, color: UI.ink }}>Approvisionnement enregistré</Text>
+          <Text style={{ fontFamily: F.r, fontSize: 12.5, color: UI.muted, textAlign: 'center' }}>
+            {resultat.recu?.transaction ? `Transaction ${resultat.recu.transaction} · ` : ''}{nomComplet(customer)} · saison {saison} {anneeSaison}
+          </Text>
+        </View>
+        {resultat.rejetees ? <View style={{ marginBottom: 12 }}><Alerte ton="attention" texte={`${resultat.rejetees} ligne(s) n’ont pas été acceptées par le serveur (produit ou données invalides). Vérifiez le reçu.`} /></View> : null}
+        {produits.map((p, i) => (
+          <View key={i} style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 8, paddingVertical: 8, borderBottomWidth: 1, borderBottomColor: UI.line }}>
+            <Text style={{ flex: 1, fontFamily: F.m, fontSize: 13, color: UI.ink }} numberOfLines={1}>{p.produit_name || p.produit?.produit || p.produit || `Produit #${p.id_produit}`}</Text>
+            <Text style={{ fontFamily: F.r, fontSize: 12.5, color: UI.muted }}>{nombre(p.qte, 2)} {p.unity || ''} · {montant((Number(p.qte) || 0) * (Number(p.prix_unitaire) || 0), p.currency || devise)}</Text>
+          </View>
+        ))}
+        {avecDeductions ? (
+          <View style={{ marginTop: 10, gap: 2 }}>
+            {[['Valeur brute', somme('montant_brut')], ['Commission coopérative', somme('montant_commission_cooperative')], ['Commission KivuGreen', somme('montant_commission_kivugreen')], ['Net producteur', somme('montant_net')]].map(([l, v], i) => (
+              <View key={l} style={{ flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 5 }}>
+                <Text style={{ fontFamily: i === 3 ? F.b : F.r, fontSize: 13, color: i === 3 ? UI.ink : UI.muted }}>{i === 1 || i === 2 ? `− ${l}` : l}</Text>
+                <Text style={{ fontFamily: F.b, fontSize: 13, color: i === 3 ? UI.vert : UI.ink }}>{montant(v, devise)}</Text>
+              </View>
+            ))}
+          </View>
+        ) : null}
+        <View style={{ flexDirection: large ? 'row' : 'column', gap: 10, marginTop: 14 }}>
+          <Pressable onPress={() => confirmAndPrint({ item: resultat.recu }).catch(() => {})} style={{ flex: 1, flexDirection: 'row', gap: 8, alignItems: 'center', justifyContent: 'center', paddingVertical: 12, borderRadius: 12, borderWidth: 1, borderColor: UI.champ }}>
+            <SafeIcon IconComponent={Ionicons} name="print-outline" size={17} color={UI.ink} /><Text style={{ fontFamily: F.m, fontSize: 13.5, color: UI.ink }}>Réimprimer le reçu</Text>
+          </Pressable>
+          <Pressable onPress={() => { setResultat(null); setMessage(null) }} style={{ flex: 1, flexDirection: 'row', gap: 8, alignItems: 'center', justifyContent: 'center', paddingVertical: 12, borderRadius: 12, borderWidth: 1, borderColor: UI.champ }}>
+            <SafeIcon IconComponent={Ionicons} name="add-outline" size={17} color={UI.ink} /><Text style={{ fontFamily: F.m, fontSize: 13.5, color: UI.ink }}>Autre apport de ce membre</Text>
+          </Pressable>
+          <Pressable onPress={() => navigation.goBack()} style={{ flex: 1, flexDirection: 'row', gap: 8, alignItems: 'center', justifyContent: 'center', paddingVertical: 12, borderRadius: 12, backgroundColor: UI.vert }}>
+            <SafeIcon IconComponent={Ionicons} name="people-outline" size={17} color={UI.blanc} /><Text style={{ fontFamily: F.b, fontSize: 13.5, color: UI.blanc }}>Autre producteur</Text>
+          </Pressable>
+        </View>
+      </Carte>
+    )
+  })() : null
+
+  return (
+    <View style={{ flex: 1, backgroundColor: UI.bg }}>
+      <Title navigation={navigation} title="Nouvel approvisionnement" subtitle={nomComplet(customer) ? `Producteur : ${nomComplet(customer)}` : 'Saisie des produits'} />
+      <KeyboardAvoidingView style={{ flex: 1 }} behavior={isWeb ? undefined : 'height'} keyboardVerticalOffset={isWeb ? 0 : 90}>
+        <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 80 }} keyboardShouldPersistTaps="handled" keyboardDismissMode="interactive">
+          <View style={{ width: '100%', maxWidth: 1120, alignSelf: 'center', gap: 14 }}>
+            <Carte style={{ paddingVertical: 12 }}><Etapes courante={resultat ? 2 : 1} compact={width < 600} /></Carte>
+            {message ? <Alerte ton={message.ton} icone={message.ton === 'bon' ? 'checkmark-circle-outline' : 'alert-circle-outline'} titre={message.titre} texte={message.texte} /> : null}
+            {resultat ? blocResultat : large ? (
+              <View style={{ flexDirection: 'row', gap: 14, alignItems: 'flex-start' }}>
+                <View style={{ flex: 1.35, gap: 14 }}>{blocMembre}{blocSaison}{blocSaisie}</View>
+                <View style={{ flex: 1, gap: 14 }}>{blocListe}</View>
+              </View>
+            ) : <>{blocMembre}{blocSaison}{blocSaisie}{blocListe}</>}
+          </View>
         </ScrollView>
       </KeyboardAvoidingView>
-      <DialogBox ref={ref} isOverlayClickClose={true} />
-    </>
-  );
-};
+      <DialogBox ref={ref} isOverlayClickClose={false} />
+    </View>
+  )
+}
+
+export default ApprovionnementScreen
