@@ -9,6 +9,13 @@ export const __routesRetributions = express.Router()
 // personnel de gestion de LA coopérative du membre concerné (ou
 // super_admin), jamais une autre coopérative (voir memberByUserId).
 __routesRetributions.get(
+    "/cooperative/:id_cooperative/synthese",
+    cooperativeIsolation.requireManagementRole,
+    cooperativeIsolation.ownCooperativeParam(),
+    __controllerRetributions.syntheseCooperative
+)
+
+__routesRetributions.get(
     "/membre/:id_membre/recapitulatif",
     cooperativeIsolation.requireManagementRole,
     cooperativeIsolation.memberByUserId('id_membre'),

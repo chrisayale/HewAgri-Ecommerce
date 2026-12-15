@@ -6,7 +6,8 @@ import { HttpStatusCode } from "../__enums/enum.httpsstatuscode";
 import { Responder } from "../__helpers/helper.responseserver";
 import { Services } from "../__services/serives.all";
 import { generateIdentifier } from "../__helpers/helper.random";
-import { validerRetributionCash, validerRetributionMobileMoney, calculerRecapitulatifMembre } from "../__helpers/helper.retributionmembre";
+import { validerRetributionCash, validerRetributionMobileMoney, calculerRecapitulatifMembre, syntheseCaisseCooperative } from "../__helpers/helper.retributionmembre";
+import { Users } from "../__models/model.users";
 import { log } from "console";
 
 /**
@@ -16,6 +17,35 @@ import { log } from "console";
  */
 
 export const __controllerRetributions = {
+    /**
+     * Synthèse de la caisse d'une coopérative : solde dû par membre,
+     * totaux par devise, paiements du mois et derniers paiements - voir
+     * syntheseCaisseCooperative(). Lecture seule.
+     */
+    syntheseCooperative: async (req: Request, res: Response) => {
+        const { id_cooperative } = req.params as any
+        try {
+            const adhesions = await Hasmembers.findAll({ where: { TblEcomCooperativeId: id_cooperative }, raw: true }) as any[]
+            const ids = adhesions.map((a) => a.TblEcomUserId)
+            const [users, livraisons, retributions] = await Promise.all([
+                Users.findAll({ where: { id: ids }, attributes: ['id', 'nom', 'postnom', 'prenom', 'phone'], raw: true }) as any,
+                Historiquesmembersstocks.findAll({ where: { TblEcomCooperativeId: id_cooperative }, attributes: ['TblEcomUserId', 'montant_net_producteur', 'currency', 'qte', 'prix_unitaire', 'createdAt'], raw: true }) as any,
+                Retributions.findAll({ where: { id_cooperative }, order: [['id', 'DESC']], raw: true }) as any,
+            ])
+            const carte = new Map(adhesions.map((a) => [a.TblEcomUserId, a.carte]))
+            const membres = (users as any[]).map((u) => ({ ...u, carte: carte.get(u.id) || '' }))
+            const synthese = syntheseCaisseCooperative({ membres, livraisons, retributions })
+            const nom = new Map(membres.map((m) => [m.id, [m.nom, m.postnom, m.prenom].filter(Boolean).join(' ')]))
+            return Responder(res, HttpStatusCode.Ok, {
+                ...synthese,
+                derniers_paiements: (retributions as any[]).slice(0, 10).map((r) => ({ ...r, membre: nom.get(r.id_membre) || `Membre #${r.id_membre}` })),
+            })
+        } catch (error) {
+            log(error)
+            return Responder(res, HttpStatusCode.InternalServerError, error)
+        }
+    },
+
     /**
      * Récapitulatif financier d'un membre : total dû (livraisons
      * enregistrées), déjà rétribué et solde restant - PAR devise

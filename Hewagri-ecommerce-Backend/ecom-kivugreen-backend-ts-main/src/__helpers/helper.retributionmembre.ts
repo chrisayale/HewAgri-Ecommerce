@@ -101,3 +101,68 @@ export function calculerRecapitulatifMembre({
 
     return recap
 }
+
+/**
+ * Synthèse de la caisse de rétribution d'UNE coopérative (écran POS
+ * « Caisse de rétribution ») : solde dû par membre et par devise, avec le
+ * même calcul que calculerRecapitulatifMembre(). Les livraisons antérieures
+ * au snapshot montant_net_producteur ne sont pas comptées dans le dû : elles
+ * sont signalées (nombre + valeur brute qte × prix) pour régularisation.
+ */
+export interface LivraisonCaisse { TblEcomUserId: number, montant_net_producteur: number | null, currency: string | null, qte?: number | null, prix_unitaire?: number | null, createdAt?: any }
+export interface RetributionCaisse extends LigneRetribution { id_membre: number, createdAt?: any, mode?: string, reference?: string }
+
+export function syntheseCaisseCooperative({ membres, livraisons, retributions }: {
+    membres: { id: number, nom?: string, postnom?: string, prenom?: string, phone?: string, carte?: string }[],
+    livraisons: LivraisonCaisse[],
+    retributions: RetributionCaisse[],
+}) {
+    const devises: ('CDF' | 'USD')[] = ['CDF', 'USD']
+    const temps = (d: any) => { const t = new Date(d).getTime(); return Number.isFinite(t) ? t : 0 }
+    const lignes = membres.map((m) => {
+        const liv = livraisons.filter((l) => Number(l.TblEcomUserId) === Number(m.id))
+        const ret = retributions.filter((r) => Number(r.id_membre) === Number(m.id))
+        const recap = calculerRecapitulatifMembre({ livraisons: liv, retributions: ret })
+        const sansNet = liv.filter((l) => l.montant_net_producteur === null || l.montant_net_producteur === undefined)
+        const brutNonCompte: Record<string, number> = {}
+        for (const l of sansNet) {
+            const v = (Number(l.qte) || 0) * (Number(l.prix_unitaire) || 0)
+            if (v > 0) { const d = l.currency === 'USD' ? 'USD' : 'CDF'; brutNonCompte[d] = (brutNonCompte[d] || 0) + v }
+        }
+        const derniereLiv = liv.reduce((t, l) => Math.max(t, temps(l.createdAt)), 0)
+        const reussies = ret.filter((r) => r.statut === 'reussi')
+        const dernierPai = reussies.reduce((t, r) => Math.max(t, temps(r.createdAt)), 0)
+        const solde = devises.some((d) => recap[d].solde_restant > 0.005)
+        return {
+            id: m.id, nom: m.nom || '', postnom: m.postnom || '', prenom: m.prenom || '', phone: m.phone || '', carte: m.carte || '',
+            recapitulatif: recap,
+            statut: solde ? 'a_payer' : liv.length ? (sansNet.length === liv.length ? 'a_regulariser' : 'a_jour') : 'sans_livraison',
+            nb_livraisons: liv.length, livraisons_sans_net: sansNet.length, brut_non_compte: brutNonCompte,
+            nb_paiements: reussies.length, paiements_en_attente: ret.filter((r) => r.statut === 'en_attente').length,
+            derniere_livraison: derniereLiv ? new Date(derniereLiv).toISOString() : null,
+            dernier_paiement: dernierPai ? new Date(dernierPai).toISOString() : null,
+        }
+    })
+    const rang: Record<string, number> = { a_payer: 0, a_regulariser: 1, a_jour: 2, sans_livraison: 3 }
+    lignes.sort((a, b) => (rang[a.statut] - rang[b.statut]) || (b.recapitulatif.CDF.solde_restant - a.recapitulatif.CDF.solde_restant) || (b.recapitulatif.USD.solde_restant - a.recapitulatif.USD.solde_restant))
+
+    const totaux = Object.fromEntries(devises.map((d) => [d, {
+        total_du: lignes.reduce((s, l) => s + l.recapitulatif[d].total_du, 0),
+        total_deja_paye: lignes.reduce((s, l) => s + l.recapitulatif[d].total_deja_paye, 0),
+        solde_restant: lignes.reduce((s, l) => s + Math.max(0, l.recapitulatif[d].solde_restant), 0),
+    }])) as Record<'CDF' | 'USD', RecapitulatifDeviseMembre>
+    const debutMois = new Date(); debutMois.setDate(1); debutMois.setHours(0, 0, 0, 0)
+    const payeMois: Record<string, number> = {}
+    retributions.filter((r) => r.statut === 'reussi' && temps(r.createdAt) >= debutMois.getTime()).forEach((r) => {
+        const d = r.currency === 'USD' ? 'USD' : 'CDF'; payeMois[d] = (payeMois[d] || 0) + (Number(r.montant) || 0)
+    })
+    return {
+        totaux,
+        membres_a_payer: lignes.filter((l) => l.statut === 'a_payer').length,
+        membres_a_regulariser: lignes.filter((l) => l.livraisons_sans_net > 0).length,
+        livraisons_sans_net: lignes.reduce((s, l) => s + l.livraisons_sans_net, 0),
+        paye_ce_mois: payeMois,
+        paiements_en_attente: retributions.filter((r) => r.statut === 'en_attente').length,
+        membres: lignes,
+    }
+}
