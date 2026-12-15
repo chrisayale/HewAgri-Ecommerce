@@ -1203,6 +1203,9 @@ const Home = () => {
                             value={formeJuridique || undefined}
                             onChange={(v) => setFormeJuridique(v)}
                           >
+                            <Option value="scoops">Société coopérative simplifiée (SCOOPS)</Option>
+                            <Option value="scoop_ca">Société coopérative avec conseil d&apos;administration (SCOOP-CA)</Option>
+                            <Option value="faitiere">Société coopérative faîtière (union, fédération)</Option>
                             <Option value="societe">Société (SARL/SA - OHADA)</Option>
                             <Option value="gie">Groupement d&apos;Intérêt Économique (GIE)</Option>
                             <Option value="asbl_ong">ASBL / ONG</Option>
@@ -2257,7 +2260,10 @@ const Home = () => {
                     value={formeJuridique || undefined}
                     onChange={(v) => setFormeJuridique(v)}
                   >
-                    <Option value="societe">Société (SARL/SA - OHADA)</Option>
+                    <Option value="scoops">Société coopérative simplifiée (SCOOPS)</Option>
+                            <Option value="scoop_ca">Société coopérative avec conseil d&apos;administration (SCOOP-CA)</Option>
+                            <Option value="faitiere">Société coopérative faîtière (union, fédération)</Option>
+                            <Option value="societe">Société (SARL/SA - OHADA)</Option>
                     <Option value="gie">Groupement d&apos;Intérêt Économique (GIE)</Option>
                     <Option value="asbl_ong">ASBL / ONG</Option>
                   </Select>
