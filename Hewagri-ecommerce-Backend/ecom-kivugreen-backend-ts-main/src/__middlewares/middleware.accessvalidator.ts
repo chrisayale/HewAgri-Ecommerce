@@ -4,6 +4,7 @@ import { exludedRoutes, isMarketplaceRoute, isOptionalAuthRoute, onDecodeJWT, on
 import { Responder } from '../__helpers/helper.responseserver';
 import { HttpStatusCode } from '../__enums/enum.httpsstatuscode';
 import { log } from 'console';
+import { Cooperatives } from '../__models/model.cooperatives';
 
 dotenv.config();
 
@@ -11,6 +12,24 @@ const { APP_CONNEXIONTOAPPWEB, APP_CONNEXIONTOAPPMOB } = process.env;
 
 if (!APP_CONNEXIONTOAPPMOB || !APP_CONNEXIONTOAPPWEB)
     throw Error("Connexion from web or mobile missing !");
+
+// Les jetons émis avant que la connexion n'y signe `id_cooperative` (voir
+// controller.users.ts) n'ont pas ce champ, alors que tout le contrôle
+// d'isolation (cooperativeIsolation, cartesmembres, profilcooperatif...) le
+// lit dans currentuser. Pour un responsable (rôles 1/2/3) sans coopérative
+// dans son jeton, on la résout côté serveur (coopérative dont il est
+// id_responsable) - jamais depuis une valeur fournie par le client.
+const completerCooperative = (req: Request, next: NextFunction) => {
+    const currentuser = (req as any).currentuser;
+    const roles: number[] = Array.isArray(currentuser?.roles) ? currentuser.roles : [];
+    if (!currentuser || currentuser.id_cooperative || !currentuser.__id || !roles.some((r: number) => [1, 2, 3].includes(r))) return next();
+    Cooperatives.findOne({ where: { id_responsable: currentuser.__id }, attributes: ['id'] })
+        .then((coop) => {
+            if (coop) currentuser.id_cooperative = (coop.toJSON() as any).id;
+            next();
+        })
+        .catch(() => next());
+};
 
 export const accessValidator = (req: Request, res: Response, next: NextFunction) => {
     let { headers, url }: any = req as any;
@@ -36,7 +55,7 @@ export const accessValidator = (req: Request, res: Response, next: NextFunction)
                 const { decoded, token: astoken } = onDecodeJWT({ encoded: token });
                 if (astoken !== null && decoded !== null) {
                     (req as any).currentuser = { ...decoded as any };
-                    return next();
+                    return completerCooperative(req, next);
                 }
                 return Responder(res, HttpStatusCode.Unauthorized, "Your Token has expired !")
             }
@@ -48,7 +67,7 @@ export const accessValidator = (req: Request, res: Response, next: NextFunction)
                 }, (err: any, done: any) => {
                     if (done) {
                         (req as any).currentuser = { ...done };
-                        return next();
+                        return completerCooperative(req, next);
                     }
                     return Responder(res, HttpStatusCode.Unauthorized, "Your Token has expired !")
                 })
@@ -78,7 +97,7 @@ export const accessValidator = (req: Request, res: Response, next: NextFunction)
                     const { decoded, token: astoken } = onDecodeJWT({ encoded: token });
                     if (astoken !== null && decoded !== null) {
                         (req as any).currentuser = { ...decoded as any };
-                        return next();
+                        return completerCooperative(req, next);
                     } else {
                         return Responder(res, HttpStatusCode.Unauthorized, "Your Token has expired !")
                     }
@@ -93,7 +112,7 @@ export const accessValidator = (req: Request, res: Response, next: NextFunction)
                     }, (err: any, done: any) => {
                         if (done) {
                             (req as any).currentuser = { ...done };
-                            return next();
+                            return completerCooperative(req, next);
                         } else {
                             return Responder(res, HttpStatusCode.Unauthorized, "Your Token has expired !")
                         }

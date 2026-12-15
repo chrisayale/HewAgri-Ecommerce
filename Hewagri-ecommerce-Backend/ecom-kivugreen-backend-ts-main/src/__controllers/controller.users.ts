@@ -30,6 +30,9 @@ import { validerDeclarationTelephone, construireEmailKivugreenCandidat, construi
 dotenv.config()
 
 const { APP_EXIPRES_IN_ADMIN, APP_EXIPRES_IN_ALL, APP_ESCAPESTRING, APP_NAME } = process.env
+// Hash bcrypt valide d'une valeur aléatoire, jamais égal à un vrai PIN (voir authcooperative()).
+const PIN_HASH_FACTICE = '$2b$10$QJF9o981T/2jgCtuzNMyqOA3NrPjKy7JUBkzKobLwjgqZfUbqe1ES'
+
 
 // Role hierarchy: lower role id = higher privilege (see startup.seed.ts -
 // 1=super_admin, 2=admin, 3=manager, 4=agent, 5=client). Used by
@@ -388,6 +391,77 @@ export const __controllerUsers = {
         } catch (error) {
             log(error)
             return Responder(res, HttpStatusCode.InternalServerError, error)
+        }
+    },
+
+    /**
+     * Connexion POS d'une coopérative par son code PIN (Cooperatives.pin_hash,
+     * défini à la création/validation - voir controller.cooperatives.ts).
+     * Identifiant : n° d'enregistrement, téléphone ou e-mail de la coopérative.
+     * Publique (whitelistée dans middleware.cookies.ts) + limiterSignin.
+     * Le jeton est scopé sur cette seule coopérative (id_cooperative) avec le
+     * rôle manager (3), comme posAccess() - jamais les rôles plus élevés que
+     * pourrait avoir le compte responsable.
+     */
+    authcooperative: async (req: Request, res: Response) => {
+        const identifiant = String((req.body as any)?.identifiant ?? '').trim()
+        const pin = String((req.body as any)?.pin ?? '').trim()
+        if (!identifiant || !isValidPin4(pin)) return Responder(res, HttpStatusCode.NotAcceptable, "Ces champs sont requis : identifiant de la coopérative, et code PIN (4 chiffres).")
+        const refus = "Identifiant ou code PIN incorrect."
+        try {
+            const conditions: any[] = [{ num_enregistrement: identifiant }, { email: identifiant }]
+            if (/^\+?\d{9,15}$/.test(identifiant.replace(/\s/g, ''))) conditions.push({ phone: fillphone({ phone: identifiant.replace(/\s/g, '') }) })
+            const candidates = await Cooperatives.scope('withPin').findAll({ where: { [Op.or]: conditions } })
+            let coop: any = null
+            for (const c of candidates) {
+                const cj = c.toJSON() as any
+                if (!cj.pin_hash) continue
+                const ok = await comparePWD({ plaintext: pin, hashedtext: cj.pin_hash }).catch(() => false)
+                if (ok) { coop = cj; break }
+            }
+            if (!coop) {
+                // Comparaison factice si aucun candidat n'avait de PIN : temps de réponse
+                // comparable, pour ne pas révéler si l'identifiant existe.
+                if (!candidates.some(c => (c.toJSON() as any).pin_hash)) await comparePWD({ plaintext: pin, hashedtext: PIN_HASH_FACTICE }).catch(() => false)
+                return Responder(res, HttpStatusCode.Forbidden, refus)
+            }
+            if (coop.statut !== 'active') return Responder(res, HttpStatusCode.NotAcceptable, "Cette coopérative n'est pas encore active. Contactez l'administrateur.")
+
+            const responsable = coop.id_responsable ? await Users.findOne({ where: { id: coop.id_responsable } }) : null
+            const r = responsable ? (responsable.toJSON() as any) : {}
+            Middleware.onSignin({
+                expiresIn: APP_EXIPRES_IN_ADMIN || '45m',
+                data: {
+                    phone: r.phone || coop.phone,
+                    uuid: r.uuid || `coop-pin-${coop.id}`,
+                    __id: coop.id_responsable ?? null,
+                    roles: [3],
+                    id_cooperative: coop.id,
+                }
+            }, (reject: string, token: string) => {
+                if (!token) return Responder(res, HttpStatusCode.InternalServerError, "Erreur lors de la génération du token.")
+                log(`[auth-cooperative] connexion PIN coopérative id=${coop.id}`)
+                return Responder(res, HttpStatusCode.Ok, {
+                    token,
+                    user: {
+                        id: coop.id_responsable ?? null,
+                        nom: r.nom || coop.cooperative,
+                        postnom: r.postnom || '',
+                        prenom: r.prenom || '',
+                        phone: r.phone || coop.phone,
+                        email: r.email || coop.email,
+                        uuid: r.uuid || `coop-pin-${coop.id}`,
+                        sexe: r.sexe || null,
+                        avatar: r.avatar || coop.logo,
+                        lastlogin: new Date().toISOString(),
+                        id_cooperative: coop.id,
+                        __tbl_ecom_roles: [{ id: 3, role: 'Manager' }],
+                    }
+                })
+            })
+        } catch (error) {
+            log(error)
+            return Responder(res, HttpStatusCode.InternalServerError, "Erreur serveur lors de la connexion.")
         }
     },
 
@@ -779,10 +853,11 @@ export const __controllerUsers = {
                             hashedtext: aspassword || '',
                             plaintext: password
                         })
-                            .then(verified => {
+                            .then(async verified => {
                                 if (verified) {
                                     if (isvalidated === 1) {
                                         if (Array.from(roles).some(r => role.includes(r))) {
+                                            const coopResponsable = await Cooperatives.findOne({ where: { id_responsable: (user as any)['id'] } })
                                             Middleware.onSignin({
                                                 expiresIn: APP_EXIPRES_IN_ADMIN || '45m',
                                                 data: {
@@ -794,7 +869,10 @@ export const __controllerUsers = {
                                                     // roles), so EVERY login via this endpoint - used by both the
                                                     // admin frontend and the POS app - minted a token claiming
                                                     // super_admin+admin+manager+agent regardless of the real role.
-                                                    roles
+                                                    roles,
+                                                    // Coopérative dont l'utilisateur est responsable, signée dans le jeton : les
+                                                    // contrôles d'isolation (cooperativeIsolation, cartesmembres...) lisent currentuser.id_cooperative.
+                                                    id_cooperative: coopResponsable ? (coopResponsable.toJSON() as any).id : undefined
                                                 }
                                             },
                                                 async (reject: string, token: string) => {
@@ -916,17 +994,21 @@ export const __controllerUsers = {
                             hashedtext: aspassword || '',
                             plaintext: password
                         })
-                            .then(verified => {
+                            .then(async verified => {
                                 if (verified) {
                                     if (isvalidated === 1) {
                                         if (Array.from(roles).some(r => role.includes(r))) {
+                                            const coopResponsable = await Cooperatives.findOne({ where: { id_responsable: (user as any)['id'] } })
                                             Middleware.onSignin({
                                                 expiresIn: APP_EXIPRES_IN_ADMIN || '45m',
                                                 data: {
                                                     phone: user && user['phone'],
                                                     uuid: user && user['uuid'],
                                                     __id: user && user['id'],
-                                                    roles
+                                                    roles,
+                                                    // Coopérative dont l'utilisateur est responsable, signée dans le jeton : les
+                                                    // contrôles d'isolation (cooperativeIsolation, cartesmembres...) lisent currentuser.id_cooperative.
+                                                    id_cooperative: coopResponsable ? (coopResponsable.toJSON() as any).id : undefined
                                                 }
                                             },
                                                 async (reject: string, token: string) => {

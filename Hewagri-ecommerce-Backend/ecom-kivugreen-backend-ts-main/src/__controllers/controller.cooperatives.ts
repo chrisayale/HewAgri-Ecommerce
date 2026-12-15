@@ -24,7 +24,7 @@ import { DossiersCredit } from "../__models/model.dossierscredit"
 import { statusCommandes } from "../__enums/enum.statecommande"
 import { calculerCompositionCooperative, calculerTauxRemboursementInterne, calculerStatistiquesTelephone } from "../__helpers/helper.dossierscredit"
 import { calculerIndiceDigitalisation } from "../__helpers/helper.digitalisation"
-import { calculerIndiceFormalisation, validerFormalisation, validerNouveauDocument } from "../__helpers/helper.formalisation"
+import { calculerIndiceFormalisation, validerFormalisation, validerNouveauDocument, validerDocumentLegalCreation, validerMembresMinimum, CATEGORIES_DOCUMENTS, LIBELLES_CATEGORIES_DOCUMENTS } from "../__helpers/helper.formalisation"
 import { PaiementsAdhesion } from "../__models/model.paiementsadhesion"
 import { Produits } from "../__models/model.produits"
 import { Configs } from "../__models/model.configs"
@@ -231,6 +231,23 @@ export const __controllerCooperatives = {
                     comptes_bancaires: coop.comptes_bancaires,
                     compte_mobile_money_business: coop.compte_mobile_money_business,
                 })
+                const indicateurs = {
+                    membres_digitalises: composition.membres_actifs,
+                    composition_genre: composition,
+                    statistiques_telephone,
+                    taux_digitalisation_membres: digitalisation.score_total,
+                    digitalisation,
+                    formalisation,
+                }
+                // Visiteur non connecté (route en auth optionnelle, voir
+                // isOptionalAuthRoute) : vue publique uniquement - jamais la
+                // liste des membres (téléphones, emails, contacts d'urgence),
+                // ni comptes bancaires, documents ou données de paiement.
+                if (!(req as any).currentuser) {
+                    const { id, cooperative, sigle, adresse, description, logo, cultures_cultivees, nombre_membres_declares, isformel, forme_juridique, statut } = coop
+                    return Responder(res, HttpStatusCode.Ok, { id, cooperative, sigle, adresse, description, logo, cultures_cultivees, nombre_membres_declares, isformel, forme_juridique, statut, ...indicateurs })
+                }
+
                 return Responder(res, HttpStatusCode.Ok, {
                     ...coop,
                     membres_digitalises: composition.membres_actifs,
@@ -773,14 +790,29 @@ export const __controllerCooperatives = {
             || validerCulturesCultivees(culturesCultivees)
             || validerParcellesCommunautaires(a_parcelles_communautaires, parcellesCommunautaires)
             || validerFormalisation(isformel, forme_juridique)
+            || validerMembresMinimum(isformel, forme_juridique, nombre_membres_declares)
         if (erreurValidation) return Responder(res, HttpStatusCode.NotAcceptable, erreurValidation)
+        // express-fileupload : un champ fichier est un objet (tableau s'il est
+        // envoyé plusieurs fois) - le logo était lu à tort comme un tableau
+        // (`logo?.[0]`) et donc toujours ignoré.
+        const premierFichier = (f: any) => (Array.isArray(f) ? f[0] : f) || undefined
+        // Au moins UN document légal est exigé au dépôt de la demande ; les
+        // autres pièces s'ajoutent ensuite (ajouterDocument()).
+        const { document_categorie, document_libelle } = req.body as any
+        const documentLegal = premierFichier((req.files as any)?.document)
+        const erreurDocument = validerDocumentLegalCreation(document_categorie, documentLegal)
+        if (erreurDocument) return Responder(res, HttpStatusCode.NotAcceptable, erreurDocument)
         const aParcelles = a_parcelles_communautaires === true || a_parcelles_communautaires === 'true' || a_parcelles_communautaires === '1'
         try {
+            // Une seule demande en attente par numéro de téléphone (la route est
+            // publique : évite les doublons et les envois répétés).
+            const enCours = await Cooperatives.findOne({ where: { phone, statut: 'en_attente' }, attributes: ['id'] })
+            if (enCours) return Responder(res, HttpStatusCode.NotAcceptable, "Une demande est déjà en cours d'examen pour ce numéro de téléphone.")
             // Logo FACULTATIF ici (contrairement à add(), réservé au
             // super_admin) - demande() reste un formulaire léger utilisable
             // depuis l'e-commerce (/devenir-cooperative) ou le POS.
             let logoPath: string | undefined
-            const logoFile = (req.files as any)?.logo?.[0]
+            const logoFile = premierFichier((req.files as any)?.logo)
             if (logoFile) {
                 const { mimetype } = logoFile
                 const type: false | any = checkFileType({ as: 'img', mimetype })
@@ -795,6 +827,18 @@ export const __controllerCooperatives = {
                 else return Responder(res, HttpStatusCode.NotAcceptable, "Erreur lors du téléversement du logo.")
             }
 
+            if (Array.isArray((req.files as any)?.document)) (req.files as any).document = documentLegal
+            const upDoc = await Services.uploadfile({ inputs: { file: req, saveas: 'as_docs', type: 'document' } }).catch(() => null)
+            if (upDoc?.code !== 200) return Responder(res, HttpStatusCode.NotAcceptable, "Échec du téléversement du document légal.")
+            const formeChoisie = (CATEGORIES_DOCUMENTS as any)[forme_juridique]
+            const documents = [{
+                categorie: document_categorie,
+                type: formeChoisie?.obligatoires?.includes(document_categorie) ? 'obligatoire' : 'additionnel',
+                libelle: (typeof document_libelle === 'string' && document_libelle.trim()) || LIBELLES_CATEGORIES_DOCUMENTS[document_categorie] || undefined,
+                fichier: upDoc.data.fullpath,
+                date_ajout: new Date().toISOString().slice(0, 10),
+            }]
+
             const pin_hash = pin ? await hashPWD({ plaintext: pin }) : undefined
             const coop = await Cooperatives.create({
                 ...(logoPath ? { logo: logoPath } : {}),
@@ -806,7 +850,7 @@ export const __controllerCooperatives = {
                 isformel: isformel !== undefined ? parseInt(isformel) : 0,
                 forme_juridique: forme_juridique || null,
                 compte_mobile_money_business: compte_mobile_money_business === true || compte_mobile_money_business === 'true' || compte_mobile_money_business === '1',
-                documents: [],
+                documents,
                 date_creation,
                 nombre_membres_declares: nombre_membres_declares !== undefined ? parseInt(nombre_membres_declares) : undefined,
                 mobile_money: mobileMoney,
@@ -820,7 +864,10 @@ export const __controllerCooperatives = {
                 demande_par: currentuser?.__id,
                 pin_hash
             } as any)
-            return Responder(res, HttpStatusCode.Ok, coop)
+            // Réponse minimale : jamais pin_hash (le defaultScope ne s'applique
+            // pas à l'instance renvoyée par create()).
+            const { id, num_enregistrement, statut } = coop.toJSON() as any
+            return Responder(res, HttpStatusCode.Ok, { id, cooperative, num_enregistrement, statut })
         } catch (error) {
             return Responder(res, HttpStatusCode.InternalServerError, error)
         }

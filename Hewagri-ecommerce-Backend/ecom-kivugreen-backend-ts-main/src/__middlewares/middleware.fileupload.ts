@@ -149,6 +149,16 @@ export const fileUploadMiddlewares = {
     expectedFields: [],
   }),
 
+  // Demande de création de coopérative (route publique, voir demande()) :
+  // logo facultatif + document légal OBLIGATOIRE (PDF ou image) - le
+  // contrôleur vérifie la présence et le type du document.
+  demandeCooperative: createFileUploadMiddleware({
+    maxFileSize: 10 * 1024 * 1024,
+    allowedMimeTypes: ['image/jpeg', 'image/png', 'image/webp', 'application/pdf'],
+    allowedExtensions: ['.jpg', '.jpeg', '.png', '.webp', '.pdf'],
+    expectedFields: [],
+  }),
+
   // Pour user avatar (image)
   avatar: createFileUploadMiddleware({
     maxFileSize: 2 * 1024 * 1024, // 2MB

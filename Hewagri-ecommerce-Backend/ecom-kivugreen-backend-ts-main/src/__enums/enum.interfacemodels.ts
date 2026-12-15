@@ -367,7 +367,7 @@ export interface ICooperative extends globalInterface {
     taux_commission_vente?: number,
     // Statut formel/informel (forme juridique, documents, voir
     // helper.formalisation.ts - CATEGORIES_DOCUMENTS/calculerIndiceFormalisation).
-    forme_juridique?: 'societe' | 'gie' | 'asbl_ong' | null,
+    forme_juridique?: 'scoops' | 'scoop_ca' | 'faitiere' | 'societe' | 'gie' | 'asbl_ong' | null,
     documents?: { categorie: string, type?: 'obligatoire' | 'additionnel' | 'import_export' | 'bancaire', libelle?: string, fichier: string, date_ajout?: string }[],
     compte_mobile_money_business?: boolean
     // Carte coopérative PVC (achat payant, 1 an de validité) - même

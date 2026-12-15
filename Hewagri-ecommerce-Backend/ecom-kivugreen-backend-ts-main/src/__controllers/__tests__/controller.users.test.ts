@@ -21,6 +21,8 @@ jest.mock('../../__models/model.users', () => {
 jest.mock('../../__models/model.cooperatives', () => {
   class Cooperatives { }
   (Cooperatives as any).findOne = jest.fn();
+  (Cooperatives as any).findAll = jest.fn();
+  (Cooperatives as any).scope = jest.fn(() => Cooperatives);
   return { Cooperatives };
 });
 jest.mock('../../__models/model.hasroles', () => ({ Hasroles: { destroy: jest.fn() } }));
@@ -579,5 +581,56 @@ describe('controller.users.definirpin / loginparcarte (connexion agriculteur par
     const signedData = (Middleware.onSignin as jest.Mock).mock.calls[0][0].data;
     expect(signedData.roles).toEqual([5]);
     expect(res.status).toHaveBeenCalledWith(200);
+  });
+});
+
+describe('controller.users.authcooperative (POST /user/auth/cooperative - connexion POS coopérative par PIN)', () => {
+  const coop = (o: any = {}) => ({ toJSON: () => ({ id: 7, cooperative: 'Coop Test', phone: '0810000999', email: 'c@t.cd', statut: 'active', id_responsable: null, pin_hash: 'HASH:4826', ...o }) });
+  const call = async (body: any) => {
+    const res = mockRes();
+    await __controllerUsers.authcooperative({ body } as unknown as Request, res);
+    return { status: (res.status as jest.Mock).mock.calls[0]?.[0], body: (res.json as jest.Mock).mock.calls[0]?.[0] };
+  };
+  beforeEach(() => {
+    ((Cooperatives as any).findAll as jest.Mock).mockReset().mockResolvedValue([coop()]);
+    ((Users as any).findOne as jest.Mock).mockReset().mockResolvedValue(null);
+    (comparePWD as jest.Mock).mockReset().mockImplementation(async ({ plaintext, hashedtext }: any) => hashedtext === `HASH:${plaintext}`);
+    (Middleware.onSignin as jest.Mock).mockReset().mockImplementation((opts: any, cb: Function) => cb(null, 'fake.jwt.token'));
+  });
+
+  it('refuse un PIN qui ne fait pas exactement 4 chiffres, sans interroger la base', async () => {
+    for (const pin of ['12', '12345', 'abcd', '']) {
+      const r = await call({ identifiant: 'RG-1', pin });
+      expect(r.status).toBe(406);
+    }
+    expect((Cooperatives as any).findAll).not.toHaveBeenCalled();
+  });
+
+  it('bon PIN : jeton scopé sur la coopérative, rôle manager uniquement, sans pin_hash dans la réponse', async () => {
+    const r = await call({ identifiant: 'RG-1', pin: '4826' });
+    expect(r.status).toBe(200);
+    const signed = (Middleware.onSignin as jest.Mock).mock.calls[0][0].data;
+    expect(signed).toMatchObject({ roles: [3], id_cooperative: 7 });
+    expect(JSON.stringify(r.body)).not.toMatch(/pin_hash|HASH:/);
+    expect(JSON.stringify(signed)).not.toMatch(/4826|HASH:/);
+  });
+
+  it('mauvais PIN et identifiant inconnu : même réponse générique 403', async () => {
+    const mauvais = await call({ identifiant: 'RG-1', pin: '1111' });
+    ((Cooperatives as any).findAll as jest.Mock).mockResolvedValue([]);
+    const inconnu = await call({ identifiant: 'INCONNU', pin: '1111' });
+    expect(mauvais.status).toBe(403);
+    expect(inconnu.status).toBe(403);
+    expect(inconnu.body).toEqual(mauvais.body);
+    expect(Middleware.onSignin).not.toHaveBeenCalled();
+    // comparaison factice exécutée même sans candidat (temps de réponse comparable)
+    expect(comparePWD).toHaveBeenCalledTimes(2);
+  });
+
+  it('coopérative non active : aucun jeton', async () => {
+    ((Cooperatives as any).findAll as jest.Mock).mockResolvedValue([coop({ statut: 'en_attente' })]);
+    const r = await call({ identifiant: 'RG-1', pin: '4826' });
+    expect(r.status).toBe(406);
+    expect(Middleware.onSignin).not.toHaveBeenCalled();
   });
 });

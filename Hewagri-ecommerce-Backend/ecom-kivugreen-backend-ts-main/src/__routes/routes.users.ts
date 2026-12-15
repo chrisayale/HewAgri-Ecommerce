@@ -1,11 +1,13 @@
 import { onValidate, userModelOnSignin, userModelValidator } from '../__middlewares/middleware.datavalidator'
 import { __controllerUsers } from '../__controllers/controller.users'
+import { fileUploadMiddlewares } from '../__middlewares/middleware.fileupload'
 import { limiterResend, limiterSignin, limiterSignup, limiterVerify } from '../__middlewares/middleware.ratelimit'
 import express from 'express'
 
 export const __routesUsers = express.Router()
 
-__routesUsers.put("/user/avatar", __controllerUsers.updateavatar)
+// Upload avatar - middleware fileUpload pour champ 'avatar'
+__routesUsers.put("/user/avatar", ...fileUploadMiddlewares.avatar, __controllerUsers.updateavatar)
 __routesUsers.put("/user/resetpassword", __controllerUsers.resetpassword)
 __routesUsers.put("/user/changepassword", __controllerUsers.changepassword)
 __routesUsers.post("/user/authentification", __controllerUsers.otp)
@@ -13,6 +15,8 @@ __routesUsers.put("/user/recoverypassword", __controllerUsers.recoverypassword)
 // Brute-force protection on the auth-sensitive endpoints (was defined but never mounted anywhere)
 __routesUsers.post("/user/auth", limiterSignin as any, onValidate(userModelOnSignin), __controllerUsers.auth)
 __routesUsers.post("/user/auth/bank", limiterSignin as any, onValidate(userModelOnSignin), __controllerUsers.authbank)
+// Connexion POS d'une coopérative par son code PIN - voir controller.users.ts authcooperative().
+__routesUsers.post("/user/auth/cooperative", limiterSignin as any, __controllerUsers.authcooperative)
 __routesUsers.post("/user/signin", limiterSignin as any, onValidate(userModelOnSignin), __controllerUsers.signin)
 // Connexion agriculteur par scan de carte + PIN (voir controller.users.ts
 // loginparcarte()) - même protection anti-bruteforce que signin().

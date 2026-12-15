@@ -218,10 +218,15 @@ app.use(helmet({
 app.use((req: Request, res: Response, next: NextFunction) => {
     if (req.method !== 'OPTIONS') {
         const { url, method, body, query, params, ip, ips } = req
+        // Ne jamais journaliser de secrets en clair (mots de passe, PIN, OTP...).
+        const SECRETS = /^(password|oldpassword|newpassword|pin|code|otp|token)$/i
+        const bodyMasque = body && typeof body === 'object' && !Array.isArray(body)
+            ? Object.fromEntries(Object.entries(body).map(([k, v]) => [k, SECRETS.test(k) ? '***' : v]))
+            : body
         log("::: Req ::: ", JSON.stringify({
             url,
             method,
-            body,
+            body: bodyMasque,
             query,
             params,
             ip,

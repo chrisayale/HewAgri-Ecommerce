@@ -63,6 +63,8 @@ export const exludedRoutes: string[] = [
     // Connexion rapide par scan de carte membre + code PIN - voir
     // controller.users.ts loginparcarte().
     "/users/user/loginparcarte",
+    // Connexion POS coopérative par code PIN - controller.users.ts authcooperative().
+    "/users/user/auth/cooperative",
     // API prefixed routes
     "/api/categories/list",
     "/api/produits/list",
@@ -93,7 +95,8 @@ export const exludedRoutes: string[] = [
     "/api/banks/bank/demande",
     "/api/partenaires/partenaire/demande",
     "/api/transporteurs/transporteur/demande",
-    "/api/users/user/loginparcarte"
+    "/api/users/user/loginparcarte",
+    "/api/users/user/auth/cooperative"
 ];
 
 export const isMarketplaceRoute = ({ route }: { route: string }) => {
@@ -129,6 +132,14 @@ export const isOptionalAuthRoute = ({ route }: { route: string }) => {
         // (/remise) reste, elle, toujours protégée par JWT (livreur).
         /^\/livraisons\/[^/]+$/,
         /^\/livraisons\/[^/]+\/ouverture$/,
+        // Profil public d'une coopérative (page e-commerce /cooperatives/:id) :
+        // sans jeton, controller.cooperatives.ts getonebyid ne renvoie qu'une
+        // vue publique (aucune donnée personnelle des membres).
+        /^\/cooperatives\/cooperative\/\d+$/,
+        // Demande d'adhésion d'une coopérative (bouton « Créer un compte » du
+        // POS, avant toute connexion) - toujours statut 'en_attente', à valider
+        // par le super_admin ; demande_par renseigné si un jeton est fourni.
+        /^\/cooperatives\/cooperative\/demande$/,
     ];
 
     return regexPatterns.some(pattern => pattern.test(route));

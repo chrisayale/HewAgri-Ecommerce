@@ -3,6 +3,7 @@ import { coopecModelValidator, onValidate, userModelOnSignin, userModelValidator
 import { fileUploadMiddlewares } from '../__middlewares/middleware.fileupload'
 import { cooperativeIsolation } from '../__middlewares/middleware.cooperativeIsolation'
 
+import { limiterSignup } from '../__middlewares/middleware.ratelimit'
 import express from 'express';
 
 export const __routesCooperatives = express.Router()
@@ -14,7 +15,7 @@ __routesCooperatives.get("/list", __controllerCooperatives.list)
 // coopérative ou valider/rejeter une demande - voir demande() pour le
 // cycle normal (ecommerce/mobile POS -> en_attente -> validation).
 __routesCooperatives.post("/cooperative/add", cooperativeIsolation.superAdminOnly, ...fileUploadMiddlewares.cooperative, __controllerCooperatives.add) // onValidate(coopecModelValidator)
-__routesCooperatives.post("/cooperative/demande", ...fileUploadMiddlewares.cooperativeLogoOptionnel, __controllerCooperatives.demande)
+__routesCooperatives.post("/cooperative/demande", limiterSignup as any, ...fileUploadMiddlewares.demandeCooperative, __controllerCooperatives.demande)
 __routesCooperatives.put("/cooperative/:idcooperative/valider", cooperativeIsolation.superAdminOnly, __controllerCooperatives.valider)
 __routesCooperatives.put("/cooperative/:idcooperative/rejeter", cooperativeIsolation.superAdminOnly, __controllerCooperatives.rejeter)
 __routesCooperatives.put("/cooperative/:idcooperative/desactiver", cooperativeIsolation.superAdminOnly, __controllerCooperatives.desactiver)

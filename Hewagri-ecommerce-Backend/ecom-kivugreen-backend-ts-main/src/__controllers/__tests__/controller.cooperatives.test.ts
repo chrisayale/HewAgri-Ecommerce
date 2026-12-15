@@ -36,7 +36,7 @@ jest.mock('../../__models/model.produits', () => ({ Produits: {} }));
 jest.mock('../../__models/model.configs', () => ({ Configs: { findOne: jest.fn().mockResolvedValue({ toJSON: () => ({ taux_change: 2800, commission_price: 2.5, prix_carte_membre: 5000 }) }) } }));
 jest.mock('../../__models/model.retributions', () => ({ Retributions: { findAll: jest.fn().mockResolvedValue([]) } }));
 jest.mock('../../__models/model.controlequalite', () => ({ ControleQualites: { findAll: jest.fn().mockResolvedValue([]) } }));
-jest.mock('../../__services/serives.all', () => ({ Services: { uploadfile: jest.fn() } }));
+jest.mock('../../__services/serives.all', () => ({ Services: { uploadfile: jest.fn().mockResolvedValue({ code: 200, data: { fullpath: 'as_docs/document-1.pdf' } }) } }));
 jest.mock('../../__services/services.images', () => ({ ServiceImage: { onUploadImage: jest.fn() } }));
 jest.mock('../../__helpers/helper.random', () => ({ randomLongNumber: jest.fn(() => '123456789012') }));
 jest.mock('../../__helpers/helper.fillphone', () => ({ fillphone: jest.fn(({ phone }: any) => phone) }));
@@ -96,12 +96,61 @@ beforeEach(() => {
   ((Cooperatives as any).create as jest.Mock).mockReset();
 });
 
+const UN_MOBILE_MONEY_DOC = [{ operateur: 'Orange Money', numero: '+243800000000', nom_compte: 'Coop A' }];
+
 describe('controller.cooperatives.demande (ecommerce/mobile POS -> toujours en_attente)', () => {
+  // Toute demande joint désormais au moins un document légal (voir
+  // validerDocumentLegalCreation) - ajouté ici par défaut si le test ne
+  // précise rien, pour garder chaque test centré sur sa propre règle.
+  const DOC_LEGAL = { mimetype: 'application/pdf', name: 'statuts.pdf' };
+  const demander = (req: any, res: any) => {
+    req.body = req.body || {};
+    if (!('document_categorie' in req.body)) req.body.document_categorie = 'statuts';
+    if (!req.files || !('document' in req.files)) req.files = { ...(req.files || {}), document: DOC_LEGAL };
+    return __controllerCooperatives.demande(req, res);
+  };
+
+  it('refuse une demande sans aucun document légal joint', async () => {
+    const req = { body: { cooperative: 'Coop A', phone: '+243800000000', adresse: 'Goma', mobile_money: UN_MOBILE_MONEY_DOC }, files: { document: undefined } } as unknown as Request;
+    const res = mockRes();
+    await demander(req, res);
+    expect(res.status).toHaveBeenCalledWith(406);
+    expect((Cooperatives as any).create).not.toHaveBeenCalled();
+  });
+
+  it("refuse un type de document légal inconnu ou un fichier qui n'est ni PDF ni image", async () => {
+    for (const [cat, mime] of [['facture', 'application/pdf'], ['statuts', 'application/zip']]) {
+      const req = { body: { cooperative: 'Coop A', phone: '+243800000000', adresse: 'Goma', mobile_money: UN_MOBILE_MONEY_DOC, document_categorie: cat }, files: { document: { mimetype: mime } } } as unknown as Request;
+      const res = mockRes();
+      await demander(req, res);
+      expect(res.status).toHaveBeenCalledWith(406);
+    }
+    expect((Cooperatives as any).create).not.toHaveBeenCalled();
+  });
+
+  it('refuse une SCOOPS déclarant moins de 5 membres', async () => {
+    const req = { body: { cooperative: 'Coop A', phone: '+243800000000', adresse: 'Goma', mobile_money: UN_MOBILE_MONEY_DOC, isformel: '1', forme_juridique: 'scoops', nombre_membres_declares: '3' } } as unknown as Request;
+    const res = mockRes();
+    await demander(req, res);
+    expect(res.status).toHaveBeenCalledWith(406);
+    expect((Cooperatives as any).create).not.toHaveBeenCalled();
+  });
+
+  it('enregistre le document légal (obligatoire pour la forme choisie) dans documents', async () => {
+    (Cooperatives as any).create.mockResolvedValue(fakeCoop({ statut: 'en_attente' }));
+    const req = { body: { cooperative: 'Coop A', phone: '+243800000000', adresse: 'Goma', mobile_money: UN_MOBILE_MONEY_DOC, isformel: '1', forme_juridique: 'scoops', nombre_membres_declares: '12', document_categorie: 'pv_ag_constitutive' }, files: { document: { mimetype: 'image/jpeg' } } } as unknown as Request;
+    const res = mockRes();
+    await demander(req, res);
+    expect(res.status).toHaveBeenCalledWith(200);
+    const payload = (Cooperatives as any).create.mock.calls[0][0];
+    expect(payload.documents).toEqual([expect.objectContaining({ categorie: 'pv_ag_constitutive', type: 'obligatoire', fichier: 'as_docs/document-1.pdf' })]);
+  });
+
   it('rejette une demande sans cooperative/phone/adresse', async () => {
     const req = { body: { phone: '+243800000000' }, currentuser: { __id: 7 } } as unknown as Request;
     const res = mockRes();
 
-    await __controllerCooperatives.demande(req, res);
+    await demander(req, res);
 
     expect(res.status).toHaveBeenCalledWith(406);
     expect((Cooperatives as any).create).not.toHaveBeenCalled();
@@ -114,7 +163,7 @@ describe('controller.cooperatives.demande (ecommerce/mobile POS -> toujours en_a
     } as unknown as Request;
     const res = mockRes();
 
-    await __controllerCooperatives.demande(req, res);
+    await demander(req, res);
 
     expect(res.status).toHaveBeenCalledWith(406);
     expect((Cooperatives as any).create).not.toHaveBeenCalled();
@@ -129,7 +178,7 @@ describe('controller.cooperatives.demande (ecommerce/mobile POS -> toujours en_a
     } as unknown as Request;
     const res = mockRes();
 
-    await __controllerCooperatives.demande(req, res);
+    await demander(req, res);
 
     expect(res.status).toHaveBeenCalledWith(406);
     expect((Cooperatives as any).create).not.toHaveBeenCalled();
@@ -142,7 +191,7 @@ describe('controller.cooperatives.demande (ecommerce/mobile POS -> toujours en_a
     } as unknown as Request;
     const res = mockRes();
 
-    await __controllerCooperatives.demande(req, res);
+    await demander(req, res);
 
     expect(res.status).toHaveBeenCalledWith(406);
   });
@@ -154,7 +203,7 @@ describe('controller.cooperatives.demande (ecommerce/mobile POS -> toujours en_a
     } as unknown as Request;
     const res = mockRes();
 
-    await __controllerCooperatives.demande(req, res);
+    await demander(req, res);
 
     expect(res.status).toHaveBeenCalledWith(406);
   });
@@ -169,9 +218,36 @@ describe('controller.cooperatives.demande (ecommerce/mobile POS -> toujours en_a
     } as unknown as Request;
     const res = mockRes();
 
-    await __controllerCooperatives.demande(req, res);
+    await demander(req, res);
 
     expect(res.status).toHaveBeenCalledWith(406);
+  });
+
+  it("refuse une 2e demande en attente pour le même téléphone (route publique)", async () => {
+    ((Cooperatives as any).findOne as jest.Mock).mockResolvedValue({ id: 9 });
+    const req = { body: { cooperative: 'Coop A', phone: '+243800000000', adresse: 'Goma', mobile_money: UN_MOBILE_MONEY } } as unknown as Request;
+    const res = mockRes();
+
+    await demander(req, res);
+
+    expect(res.status).toHaveBeenCalledWith(406);
+    expect((Cooperatives as any).create).not.toHaveBeenCalled();
+  });
+
+  it('sans jeton : crée la demande en_attente et ne renvoie jamais pin_hash', async () => {
+    (Cooperatives as any).create.mockResolvedValue(fakeCoop({ statut: 'en_attente', num_enregistrement: '123456789012', pin_hash: 'HASHED:4826' }));
+    const req = { body: { cooperative: 'Coop A', phone: '+243800000000', adresse: 'Goma', mobile_money: UN_MOBILE_MONEY, pin: '4826' } } as unknown as Request;
+    const res = mockRes();
+
+    await demander(req, res);
+
+    expect(res.status).toHaveBeenCalledWith(200);
+    const payload = (Cooperatives as any).create.mock.calls[0][0];
+    expect(payload.statut).toBe('en_attente');
+    expect(payload.demande_par).toBeUndefined();
+    const body = JSON.stringify((res.json as jest.Mock).mock.calls[0][0]);
+    expect(body).not.toMatch(/pin_hash|HASHED/);
+    expect(body).toMatch(/123456789012/);
   });
 
   it('accepte 0 compte bancaire (facultatif)', async () => {
@@ -182,7 +258,7 @@ describe('controller.cooperatives.demande (ecommerce/mobile POS -> toujours en_a
     } as unknown as Request;
     const res = mockRes();
 
-    await __controllerCooperatives.demande(req, res);
+    await demander(req, res);
 
     const payload = (Cooperatives as any).create.mock.calls[0][0];
     expect(payload.comptes_bancaires).toEqual([]);
@@ -205,7 +281,7 @@ describe('controller.cooperatives.demande (ecommerce/mobile POS -> toujours en_a
     } as unknown as Request;
     const res = mockRes();
 
-    await __controllerCooperatives.demande(req, res);
+    await demander(req, res);
 
     const payload = (Cooperatives as any).create.mock.calls[0][0];
     expect(payload.statut).toBe('en_attente');
@@ -228,7 +304,7 @@ describe('controller.cooperatives.demande (ecommerce/mobile POS -> toujours en_a
     } as unknown as Request;
     const res = mockRes();
 
-    await __controllerCooperatives.demande(req, res);
+    await demander(req, res);
 
     expect(res.status).toHaveBeenCalledWith(406);
     expect((Cooperatives as any).create).not.toHaveBeenCalled();
@@ -241,7 +317,7 @@ describe('controller.cooperatives.demande (ecommerce/mobile POS -> toujours en_a
     } as unknown as Request;
     const res = mockRes();
 
-    await __controllerCooperatives.demande(req, res);
+    await demander(req, res);
 
     expect(res.status).toHaveBeenCalledWith(406);
   });
@@ -253,7 +329,7 @@ describe('controller.cooperatives.demande (ecommerce/mobile POS -> toujours en_a
     } as unknown as Request;
     const res = mockRes();
 
-    await __controllerCooperatives.demande(req, res);
+    await demander(req, res);
 
     expect(res.status).toHaveBeenCalledWith(406);
   });
@@ -265,7 +341,7 @@ describe('controller.cooperatives.demande (ecommerce/mobile POS -> toujours en_a
     } as unknown as Request;
     const res = mockRes();
 
-    await __controllerCooperatives.demande(req, res);
+    await demander(req, res);
 
     expect(res.status).toHaveBeenCalledWith(406);
   });
@@ -277,7 +353,7 @@ describe('controller.cooperatives.demande (ecommerce/mobile POS -> toujours en_a
     } as unknown as Request;
     const res = mockRes();
 
-    await __controllerCooperatives.demande(req, res);
+    await demander(req, res);
 
     expect(res.status).toHaveBeenCalledWith(406);
   });
@@ -290,7 +366,7 @@ describe('controller.cooperatives.demande (ecommerce/mobile POS -> toujours en_a
     } as unknown as Request;
     const res = mockRes();
 
-    await __controllerCooperatives.demande(req, res);
+    await demander(req, res);
 
     const payload = (Cooperatives as any).create.mock.calls[0][0];
     expect(payload.a_parcelles_communautaires).toBe(false);
@@ -306,7 +382,7 @@ describe('controller.cooperatives.demande (ecommerce/mobile POS -> toujours en_a
     } as unknown as Request;
     const res = mockRes();
 
-    await __controllerCooperatives.demande(req, res);
+    await demander(req, res);
 
     const payload = (Cooperatives as any).create.mock.calls[0][0];
     expect(payload.logo).toBeUndefined();
@@ -321,12 +397,12 @@ describe('controller.cooperatives.demande (ecommerce/mobile POS -> toujours en_a
     );
     const req = {
       body: { cooperative: 'Coop A', phone: '+243800000000', adresse: 'Goma', mobile_money: UN_MOBILE_MONEY },
-      files: { logo: [{ mimetype: 'image/png' }] },
+      files: { logo: { mimetype: 'image/png' } },
       currentuser: { __id: 7 },
     } as unknown as Request;
     const res = mockRes();
 
-    await __controllerCooperatives.demande(req, res);
+    await demander(req, res);
 
     const payload = (Cooperatives as any).create.mock.calls[0][0];
     expect(payload.logo).toBe('as_image/logo-1.png');
@@ -342,7 +418,7 @@ describe('controller.cooperatives.demande (ecommerce/mobile POS -> toujours en_a
     } as unknown as Request;
     const res = mockRes();
 
-    await __controllerCooperatives.demande(req, res);
+    await demander(req, res);
 
     expect(res.status).toHaveBeenCalledWith(406);
     expect((Cooperatives as any).create).not.toHaveBeenCalled();

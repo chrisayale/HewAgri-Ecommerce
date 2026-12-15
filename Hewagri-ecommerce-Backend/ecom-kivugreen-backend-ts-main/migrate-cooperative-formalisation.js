@@ -33,6 +33,10 @@ const ALTER_COLONNES = [
     "ALTER TABLE `__tbl_ecom_cooperatives` ADD COLUMN `forme_juridique` ENUM('societe','gie','asbl_ong') NULL",
     "ALTER TABLE `__tbl_ecom_cooperatives` ADD COLUMN `documents` JSON NULL",
     "ALTER TABLE `__tbl_ecom_cooperatives` ADD COLUMN `compte_mobile_money_business` TINYINT(1) NOT NULL DEFAULT 0",
+    // Formes coopératives OHADA/SNCOOP (SCOOPS, SCOOP-CA, faîtière) - les
+    // anciennes valeurs sont conservées pour les coopératives existantes.
+    // MODIFY est idempotent : relançable sans risque.
+    "ALTER TABLE `__tbl_ecom_cooperatives` MODIFY COLUMN `forme_juridique` ENUM('scoops','scoop_ca','faitiere','societe','gie','asbl_ong') NULL",
 ];
 
 async function migrer() {

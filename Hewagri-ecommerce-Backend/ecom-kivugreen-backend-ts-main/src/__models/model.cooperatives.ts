@@ -129,7 +129,7 @@ export const Cooperatives = connect.define<Coopec>('__tbl_ecom_cooperatives', {
     // (droit congolais/OHADA) et documents, voir helper.formalisation.ts.
     // Requise si isformel=true (validerFormalisation()).
     forme_juridique: {
-        type: DataTypes.ENUM('societe', 'gie', 'asbl_ong'),
+        type: DataTypes.ENUM('scoops', 'scoop_ca', 'faitiere', 'societe', 'gie', 'asbl_ong'),
         allowNull: true,
     },
     // Pièces ajoutées PROGRESSIVEMENT (voir controller.cooperatives.ts
