@@ -1,0 +1,28 @@
+/**
+ * Espace auquel appartient la session connectée. Une seule session est
+ * partagée par tout le site : sans ce contrôle, un compte banque ou une
+ * coopérative connectée par PIN s'affichait comme « agriculteur ».
+ *
+ * - banque : connexion de l'espace banque (l'utilisateur porte id_bank, rôle 6) ;
+ * - cooperative : connexion PIN de la coopérative (uuid « coop-pin-… ») ;
+ * - transporteur : rôle 8 seul ;
+ * - agriculteur : les autres comptes (membres, rôle 5 ; un responsable de
+ *   coopérative peut aussi être membre d'une coopérative).
+ */
+export type EspaceCompte = "agriculteur" | "banque" | "cooperative" | "transporteur";
+
+export function espaceDuCompte(user: any): EspaceCompte {
+  if (!user) return "agriculteur";
+  const roles: number[] = Array.isArray(user.__tbl_ecom_roles) ? user.__tbl_ecom_roles.map((r: any) => Number(r?.id ?? r)) : [];
+  if (user.id_bank != null || (roles.includes(6) && !roles.includes(5))) return "banque";
+  if (String(user.uuid || "").startsWith("coop-pin-")) return "cooperative";
+  if (roles.length && roles.every((r) => r === 8)) return "transporteur";
+  return "agriculteur";
+}
+
+export const ESPACES: Record<EspaceCompte, { libelle: string; lien: string }> = {
+  agriculteur: { libelle: "l’espace agriculteur", lien: "/espace-agriculteur" },
+  banque: { libelle: "l’espace banque", lien: "/espace-banque" },
+  cooperative: { libelle: "l’espace coopérative", lien: "/cooperative" },
+  transporteur: { libelle: "l’espace transporteur", lien: "/espace-transporteur" },
+};

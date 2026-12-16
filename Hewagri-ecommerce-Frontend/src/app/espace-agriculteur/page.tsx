@@ -1,7 +1,8 @@
 "use client";
 
 import { useAppDispatch, useAppSelector } from "@/lib/hook";
-import { loginByCard, loginUser, resetAuthStatus, setStatus } from "@/lib/redux/slices/authSlice";
+import { loginByCard, loginUser, logout, resetAuthStatus, setStatus } from "@/lib/redux/slices/authSlice";
+import { espaceDuCompte, ESPACES, type EspaceCompte } from "@/lib/espaceCompte";
 import CardPinLogin from "@/components/Login/CardPinLogin";
 import { baseUrl } from "@/constants";
 import { resolveImageUrl } from "@/utils";
@@ -103,8 +104,28 @@ function ConnexionAgriculteur() {
   );
 }
 
+/** Session d'un autre espace (banque, coopérative…) : pas de faux espace agriculteur. */
+function AutreCompte({ espace, nom }: { espace: EspaceCompte; nom: string }) {
+  const dispatch = useAppDispatch();
+  const e = ESPACES[espace];
+  return (
+    <div className="mx-auto max-w-xl rounded-3xl bg-white p-8 text-center shadow-sm ring-1 ring-black/5">
+      <UserIcon className="mx-auto h-10 w-10 text-primary-green" />
+      <h1 className="mt-3 text-xl font-bold text-slate-900">Espace réservé aux agriculteurs</h1>
+      <p className="mt-2 text-[14px] text-slate-600">
+        Vous êtes connecté avec le compte <b>{nom}</b>, qui relève de {e.libelle}. Pour accéder à l’espace agriculteur, déconnectez-vous puis connectez-vous avec la carte ou le téléphone d’un membre.
+      </p>
+      <div className="mt-6 flex flex-wrap justify-center gap-3">
+        <Link href={e.lien} className="rounded-lg bg-primary-green px-4 py-2.5 text-[14px] font-semibold text-white hover:bg-emerald-800">Aller à {e.libelle}</Link>
+        <button type="button" onClick={() => dispatch(logout())} className="rounded-lg px-4 py-2.5 text-[14px] font-semibold text-slate-700 ring-1 ring-inset ring-slate-300 hover:bg-slate-50">Se déconnecter</button>
+      </div>
+    </div>
+  );
+}
+
 const Page = () => {
   const { isAuthenticated, user } = useAppSelector((state) => state.auth);
+  const espace = espaceDuCompte(user);
   const [adhesions, setAdhesions] = useState<Adhesion[]>([]);
   const [credits, setCredits] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
@@ -112,7 +133,7 @@ const Page = () => {
   const userId = u.id;
 
   useEffect(() => {
-    if (!isAuthenticated || !userId) {
+    if (!isAuthenticated || !userId || espace !== "agriculteur") {
       setLoading(false);
       return;
     }
@@ -126,7 +147,7 @@ const Page = () => {
     ])
       .then(([a, c]) => { setAdhesions(a); setCredits(c); })
       .finally(() => setLoading(false));
-  }, [isAuthenticated, userId]);
+  }, [isAuthenticated, userId, espace]);
 
   if (!isAuthenticated) {
     return (
@@ -137,6 +158,13 @@ const Page = () => {
   }
 
   const nom = [u.nom, u.postnom, u.prenom].filter(Boolean).join(" ") || "Agriculteur";
+  if (espace !== "agriculteur") {
+    return (
+      <main className="w-full bg-slate-50">
+        <div className="section-container px-5 py-10 md:px-10 lg:px-20"><AutreCompte espace={espace} nom={nom} /></div>
+      </main>
+    );
+  }
   const initiales = nom.split(" ").slice(0, 2).map((m: string) => m[0]).join("").toUpperCase();
   const actives = adhesions.filter((a) => a.__tbl_ecom_cooperative);
   const parStatut = (s: number) => credits.filter((c) => Number(c.status) === s).length;

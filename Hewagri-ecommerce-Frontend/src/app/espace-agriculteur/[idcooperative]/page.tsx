@@ -6,7 +6,8 @@ import { baseUrl } from "@/constants";
 import axios from "axios";
 import Link from "next/link";
 import React, { useEffect, useState } from "react";
-import { useParams } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
+import { espaceDuCompte } from "@/lib/espaceCompte";
 
 const STATUTS_CREDIT: Record<number, { label: string; color: string }> = {
   0: { label: "En attente", color: "bg-amber-100 text-amber-700" },
@@ -18,6 +19,11 @@ const STATUTS_CREDIT: Record<number, { label: string; color: string }> = {
 const Page = () => {
   const { idcooperative } = useParams<{ idcooperative: string }>();
   const { isAuthenticated, user } = useAppSelector((state) => state.auth);
+  // Compte banque / coopérative / transporteur : retour à l'accueil de l'espace,
+  // qui explique pourquoi (voir lib/espaceCompte.ts).
+  const routeur = useRouter();
+  const autreEspace = isAuthenticated && espaceDuCompte(user) !== "agriculteur";
+  useEffect(() => { if (autreEspace) routeur.replace("/espace-agriculteur"); }, [autreEspace, routeur]);
   const notify = useToast();
   const userId = (user as any)?.id;
 
@@ -106,6 +112,7 @@ const Page = () => {
       .finally(() => setEnvoiEnCours(false));
   };
 
+  if (autreEspace) return null;
   if (!isAuthenticated) {
     return (
       <main className="section-container p-5 md:px-10 lg:px-20">
