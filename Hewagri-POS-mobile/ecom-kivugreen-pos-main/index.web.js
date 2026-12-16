@@ -22,6 +22,30 @@ if (typeof window !== 'undefined' && process.env.NODE_ENV !== 'production') {
   };
 }
 
+// POS intégré dans un cadre (page « Espace coopérative » de l'e-commerce) :
+// react-native-web ne recalcule Dimensions que sur l'événement « resize » de
+// visualViewport, que Chrome ne déclenche pas dans un iframe redimensionné
+// (ouverture/fermeture de la console, rotation, cadre agrandi après coup).
+// L'application restait alors figée à sa taille de départ, tronquée.
+// On observe la taille réelle du document et on relaie l'événement.
+if (typeof window !== 'undefined' && typeof ResizeObserver !== 'undefined') {
+  let derniere = '';
+  let attente;
+  const relayer = () => {
+    const taille = `${document.documentElement.clientWidth}x${document.documentElement.clientHeight}`;
+    if (taille === derniere) return;
+    derniere = taille;
+    clearTimeout(attente);
+    attente = setTimeout(() => {
+      const cible = window.visualViewport || window;
+      cible.dispatchEvent(new Event('resize'));
+      if (cible !== window) window.dispatchEvent(new Event('resize'));
+    }, 50);
+  };
+  new ResizeObserver(relayer).observe(document.documentElement);
+  window.addEventListener('load', relayer);
+}
+
 import { registerRootComponent } from 'expo';
 
 import App from './App.web';
