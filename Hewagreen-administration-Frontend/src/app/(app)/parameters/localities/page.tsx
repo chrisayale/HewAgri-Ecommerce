@@ -11,7 +11,7 @@ import { useState, useCallback, useEffect, useRef } from "react";
 import * as XLSX from "xlsx";
 import useAuth from "@/controller/hooks/useAuth";
 import { useImportLocalities, useDownloadTemplate, useImportStatus, useHierarchy, useAsyncImportLocalities } from "@/controller/tanstack/localities/useImportLocalities";
-import { LocalityRow, ImportResult, HierarchyData, ImportStatus, AsyncImportStatus } from "@/controller/tanstack/localities/getLocalities.service";
+import { LocalityRow, ImportResult, HierarchyData, ImportStatus, AsyncImportStatus, STATS_IMPORT_VIDES } from "@/controller/tanstack/localities/getLocalities.service";
 import Loader from "@/components/global/loader/Loader";
 import { format } from "date-fns";
 
@@ -224,7 +224,7 @@ const HomeLocalities = () => {
     }
 
     setImporting(true);
-    setAsyncProgress({ progress: 0, status: 'pending', currentBatch: 0, totalBatches: 0, stats: importResult?.stats, elapsedMs: 0, elapsedSec: 0, jobId: '', success: true });
+    setAsyncProgress({ progress: 0, status: 'pending', currentBatch: 0, totalBatches: 0, stats: importResult?.stats ?? STATS_IMPORT_VIDES, elapsedMs: 0, elapsedSec: 0, jobId: '', success: true });
 
     try {
       const result = await asyncImportLocalities({
@@ -658,7 +658,7 @@ const HomeLocalities = () => {
                     </div>
                     <Progress
                       percent={asyncProgress.progress}
-                      status={asyncProgress.status === 'failed' ? 'exception' : 'active'}
+                      status="active"
                       showInfo={true}
                       format={(percent) => `${percent}%`}
                       strokeWidth={8}

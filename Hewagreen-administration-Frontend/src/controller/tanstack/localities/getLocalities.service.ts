@@ -35,6 +35,19 @@ export interface ImportResult {
   };
 }
 
+/** Compteurs à zéro (progression d'un import qui démarre). */
+export const STATS_IMPORT_VIDES: ImportResult['stats'] = {
+  pays: { created: 0, updated: 0, errors: 0 },
+  provinces: { created: 0, updated: 0, errors: 0 },
+  territoires: { created: 0, updated: 0, errors: 0 },
+  chefferies: { created: 0, updated: 0, errors: 0 },
+  groupements: { created: 0, updated: 0, errors: 0 },
+  villages: { created: 0, updated: 0, errors: 0 },
+  totalRows: 0,
+  processedRows: 0,
+  skippedRows: 0,
+};
+
 export interface HierarchyData {
   pays?: Array<{ id: number; code: string; nom: string }>;
   provinces?: Array<{ id: number; code: string; province: string; latitude: number | null; longitude: number | null }>;
@@ -254,7 +267,8 @@ export const _startAsyncImport = async (
     const endpoint = `${auth?.importLocalitiesAsync?.() || "api/localities/import-async"}`;
     console.log('[DEBUG] Endpoint:', endpoint);
 
-    const response = await apiRequest<{ data: AsyncImportStartResult }>({
+    // apiRequest renvoie la réponse axios : response.data EST le corps { success, jobId, … }.
+    const response = await apiRequest<AsyncImportStartResult>({
       method: "POST",
       endpoint,
       token,

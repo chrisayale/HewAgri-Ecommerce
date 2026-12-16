@@ -1,0 +1,34 @@
+# Migrations de la version (ordre d'exécution = ordre d'ajout dans l'historique git).
+# Toutes sont rejouables : CREATE TABLE IF NOT EXISTS, colonnes/index déjà
+# présents ignorés, compléments de données limités aux valeurs NULL.
+migrate-credit-scoring.js
+migrate-cooperative-cycle.js
+migrate-produits-stock.js
+migrate-stock-saison-fifo.js
+migrate-controle-qualite.js
+migrate-payements-provider-reference.js
+migrate-retributions-membres.js
+migrate-reversements-cooperatives.js
+migrate-approvisionnement-deductions.js
+migrate-approvisionnement-validation-kivugreen.js
+migrate-carte-cooperative.js
+migrate-ciblage-banques-credits.js
+migrate-cooperative-finance.js
+migrate-cooperative-formalisation.js
+migrate-credit-saison.js
+migrate-depenses-production.js
+migrate-marketplace-enligne.js
+migrate-membre-telephone-proche.js
+migrate-multiappartenance-cooperatives.js
+migrate-partenaires-banques.js
+migrate-preparations-transporteurs.js
+migrate-produits-caracteristiques.js
+migrate-produits-ecommerce.js
+migrate-audit-sms-livraisons.js
+migrate-cashflow-snapshot.js
+migrate-fraistransferts.js
+migrate-commandes-lots.js
+migrate-credit-motifs-garanties.js
+migrate-membre-localisation-kyc.js
+migrate-zones-livraison.js
+migrate-emballages.js
