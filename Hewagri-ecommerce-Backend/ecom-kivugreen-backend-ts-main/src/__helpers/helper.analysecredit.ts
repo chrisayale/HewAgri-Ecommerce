@@ -37,6 +37,10 @@ export interface ResumeLivraisons {
     derniere: string | null
     jours_depuis_derniere: number | null
     saisons_actives: number
+    /** Saisons avec livraisons parmi les 6 dernières saisons calendaires (2 ans), saison en cours comprise. */
+    saisons_recentes: number
+    /** Plus longue suite de saisons sans livraison entre deux saisons actives. */
+    interruption: { saisons: number, de: string, a: string } | null
     par_produit: Array<{ produit: string, unite: string | null, nombre: number, quantite: number, valeur_cdf: number | null }>
     par_saison: SaisonResume[]
     par_mois: Array<{ mois: number, libelle: string, nombre: number, quantite: number, valeur_cdf: number | null }>
@@ -119,6 +123,7 @@ export function resumerLivraisons(lignes: LivraisonAnalyse[], { maintenant = new
         derniere: dates.length ? iso(new Date(dates[dates.length - 1])) : null,
         jours_depuis_derniere: dates.length ? Math.max(0, Math.floor((maintenant.getTime() - dates[dates.length - 1]) / MS_JOUR)) : null,
         saisons_actives: parSaison.length,
+        ...regularite(parSaison, maintenant),
         par_produit: Array.from(produits.values()).map((p) => ({ ...p, quantite: arrondi(p.quantite), valeur_cdf: p.valeur_cdf == null ? null : arrondi(p.valeur_cdf, 0) })).sort((a, b) => b.quantite - a.quantite),
         par_saison: parSaison.map(({ produits: prods, membres, ...s }) => ({
             ...s,
@@ -141,6 +146,28 @@ export function enCDF(montant: number, devise: string | null | undefined, taux_c
     if (String(devise || 'CDF').toUpperCase() === 'CDF') return m
     if (!taux_change || taux_change <= 0) return null
     return arrondi(m * taux_change, 0)
+}
+
+/** Régularité : activité sur les 2 dernières années et plus longue interruption. */
+function regularite(parSaison: Array<{ code: string, annee: number }>, maintenant: Date) {
+    const actives = new Set(parSaison.map((x) => `${x.annee}-${x.code}`))
+    let { code, annee } = determinerSaison(maintenant) as { code: string, annee: number }
+    let recentes = 0
+    for (let k = 0; k < 6; k++) { if (actives.has(`${annee}-${code}`)) recentes++; ({ code, annee } = saisonPrecedenteInterne(code, annee)) }
+    let interruption: { saisons: number, de: string, a: string } | null = null
+    for (let i = 1; i < parSaison.length; i++) {
+        // Compte les saisons vides entre deux saisons actives consécutives.
+        let c = parSaison[i].code, a = parSaison[i].annee, vides = 0
+        const debut = { code: c, annee: a }
+        ;({ code: c, annee: a } = saisonPrecedenteInterne(c, a))
+        while (!(c === parSaison[i - 1].code && a === parSaison[i - 1].annee) && vides < 60) { vides++; ({ code: c, annee: a } = saisonPrecedenteInterne(c, a)) }
+        if (vides > 0 && (!interruption || vides > interruption.saisons))
+            interruption = { saisons: vides, de: `Saison ${parSaison[i - 1].code} ${parSaison[i - 1].annee}`, a: `Saison ${debut.code} ${debut.annee}` }
+    }
+    return { saisons_recentes: recentes, interruption }
+}
+function saisonPrecedenteInterne(code: string, annee: number) {
+    return code === 'B' ? { code: 'A', annee: annee - 1 } : code === 'C' ? { code: 'B', annee } : { code: 'C', annee }
 }
 
 /** Mois entiers écoulés entre une date et maintenant (ancienneté). */
@@ -186,6 +213,8 @@ export interface EntreeIndicateurs {
     revenu_annuel_indicatif_cdf?: number | null
     jours_depuis_derniere_livraison?: number | null
     saisons_actives?: number
+    saisons_recentes?: number
+    interruption?: { saisons: number, de: string, a: string } | null
     tendance_pct?: number | null
     depenses_declarees?: number
     anciennete_mois?: number | null
@@ -198,6 +227,7 @@ export interface EntreeIndicateurs {
     formelle?: boolean | null
     /** Indice de formalisation 0-100 (helper.formalisation.ts). */
     indice_formalisation?: number | null
+    nb_documents_deposes?: number
     /** Part des documents obligatoires fournis (0-1). */
     documents_obligatoires_ratio?: number | null
     /** Garanties chiffrées / montant demandé, en %. */
@@ -276,17 +306,23 @@ export function syntheseDecision(e: EntreeIndicateurs): SyntheseDecision {
     if (e.type === 'membre' && !e.depenses_declarees) { manquantes.push('Dépenses de production non déclarées : le cash flow peut être surestimé.'); jF += ' · charges non déclarées' }
 
     // 3. Production agricole (15)
+    // Régularité jugée sur les 2 dernières années (6 saisons) quand elle est
+    // connue : 4 saisons actives dont 3 il y a deux ans ne valent pas une
+    // production régulière.
     const sa = e.saisons_actives || 0
-    let pP = sa >= 3 ? 12 : sa === 2 ? 9 : sa === 1 ? 5 : 0
+    const sr = e.saisons_recentes ?? sa
+    let pP = sr >= 3 ? 12 : sr === 2 ? 9 : sr === 1 ? 5 : 0
     const j = e.jours_depuis_derniere_livraison
-    let jP = `${sa} saison(s) active(s)`
+    let jP = e.saisons_recentes != null ? `${sr} saison(s) active(s) sur les 6 dernières (${sa} au total)` : `${sa} saison(s) active(s)`
+    const coupure = e.interruption && e.interruption.saisons >= 2 ? e.interruption : null
+    if (coupure) { pP -= 2; jP += ` · interruption de ${coupure.saisons} saisons`; attention.push(`Activité interrompue pendant ${coupure.saisons} saisons (entre ${coupure.de} et ${coupure.a}).`) }
     if (j == null) { attention.push('Aucune livraison enregistrée.'); jP += ' · aucune livraison' }
     else {
         pP += j <= 180 ? 3 : j <= 365 ? 1 : 0
         jP += ` · dernière livraison il y a ${j < 60 ? `${j} j` : `${Math.round(j / 30)} mois`}`
         if (j > 365) attention.push(`Dernière livraison il y a ${Math.round(j / 30)} mois.`)
     }
-    if (sa >= 3) forts.push(`Livraisons régulières sur ${sa} saisons.`)
+    if (sr >= 3 && !coupure) forts.push(`Livraisons régulières : ${sr} saisons actives sur les 6 dernières.`)
     if (e.tendance_pct != null) {
         jP += ` · tendance ${e.tendance_pct > 0 ? '+' : ''}${fr(e.tendance_pct)} %`
         if (e.tendance_pct <= -30) { attention.push(`Volumes en baisse de ${fr(Math.abs(e.tendance_pct))} % sur la dernière saison.`); pP -= 2 }
@@ -309,7 +345,7 @@ export function syntheseDecision(e: EntreeIndicateurs): SyntheseDecision {
         const ma = e.membres_actifs ?? 0
         pC += ma >= 20 ? 2 : ma >= 10 ? 1 : 0
         pC += anc == null ? 0 : anc >= 24 ? 2 : anc >= 6 ? 1 : 0
-        if (e.membres_actifs != null) (ma >= 20 ? forts : attention).push(`${ma} membre(s) actif(s).`)
+        if (e.membres_actifs != null) { if (ma >= 20) forts.push(`${ma} membres actifs.`); else attention.push(`Seulement ${ma} membre(s) actif(s) : base de production étroite.`) }
         jC = `${e.formelle ? 'Formelle' : 'Informelle'} · ${ma} membres actifs · ${ancTxt}${e.indice_formalisation != null ? ` · formalisation ${fr(e.indice_formalisation, 0)}/100` : ''}`
     }
     if (anc != null) {
@@ -334,10 +370,19 @@ export function syntheseDecision(e: EntreeIndicateurs): SyntheseDecision {
         if (e.consentement) pK += 2
         jK = `${e.kyc_verifie ? 'Identité vérifiée' : 'Identité non vérifiée'} · dossier KYC ${fr(e.kyc_completion_pct || 0, 0)} % · consentement ${e.consentement ? 'recueilli' : 'absent'}`
     } else {
-        const ratioDocs = e.documents_obligatoires_ratio ?? 0
-        pK = 10 * ratioDocs
-        jK = `${fr(ratioDocs * 100, 0)} % des pièces obligatoires fournies`
-        if (ratioDocs < 1) manquantes.push('Pièces légales obligatoires incomplètes (voir la formalisation).')
+        if (e.documents_obligatoires_ratio == null) {
+            // Forme juridique inconnue : la liste des pièces obligatoires n'existe
+            // pas, on ne peut pas afficher un pourcentage. Crédit partiel par pièce déposée.
+            const nb = e.nb_documents_deposes || 0
+            pK = Math.min(3, nb)
+            jK = `Forme juridique non précisée : pièces obligatoires non déterminables · ${nb} pièce(s) déposée(s)`
+            manquantes.push('Forme juridique à préciser pour établir la liste des pièces légales obligatoires.')
+        } else {
+            const ratioDocs = e.documents_obligatoires_ratio
+            pK = 10 * ratioDocs
+            jK = `${fr(ratioDocs * 100, 0)} % des pièces obligatoires fournies`
+            if (ratioDocs < 1) manquantes.push('Pièces légales obligatoires incomplètes (voir la formalisation).')
+        }
     }
 
     const detail: CritereScore[] = [
@@ -389,7 +434,7 @@ export interface Risque { risque: string, niveau: NiveauRisque, mesure: string }
 
 /** Risques déduits des données du dossier, avec une mesure d'atténuation. */
 export function risquesDossier(x: {
-    type: 'membre' | 'cooperative', dscr: number | null, saisons_actives: number, part_premier_produit_pct: number | null,
+    type: 'membre' | 'cooperative', dscr: number | null, saisons_actives: number, saisons_recentes?: number, part_premier_produit_pct: number | null,
     jours_depuis_derniere_livraison: number | null, couverture_garanties_pct: number | null, devise: string,
     remboursement: ReturnType<typeof comportementRemboursement>, kyc_ou_docs_complets: boolean, formelle?: boolean | null,
 }): Risque[] {
@@ -403,7 +448,8 @@ export function risquesDossier(x: {
     if (p != null) r.push(p >= 60
         ? { risque: `Dépendance à une culture (${Math.round(p)} % des volumes)`, niveau: 'Moyen', mesure: 'Diversifier les cultures sur les saisons B et C' }
         : { risque: 'Concentration des cultures', niveau: 'Faible', mesure: 'Production répartie sur plusieurs produits' })
-    r.push({ risque: 'Climat et rendements', niveau: x.saisons_actives >= 3 ? 'Faible' : 'Moyen', mesure: x.saisons_actives >= 3 ? 'Production étalée sur les trois saisons' : 'Produire sur plusieurs saisons, assurance récolte à envisager' })
+    const reg = (x.saisons_recentes ?? x.saisons_actives) >= 3
+    r.push({ risque: 'Climat et rendements', niveau: reg ? 'Faible' : 'Moyen', mesure: reg ? 'Production étalée sur plusieurs saisons récentes' : 'Production peu régulière : vérifier la saison en cours, assurance récolte à envisager' })
     if (x.jours_depuis_derniere_livraison == null || x.jours_depuis_derniere_livraison > 365)
         r.push({ risque: 'Activité récente non démontrée', niveau: 'Élevé', mesure: 'Vérifier la production de la saison en cours avant décaissement' })
     const c = x.couverture_garanties_pct
@@ -415,4 +461,215 @@ export function risquesDossier(x: {
     if (!x.kyc_ou_docs_complets) r.push({ risque: x.type === 'membre' ? 'Identité non vérifiée' : 'Dossier légal incomplet', niveau: 'Moyen', mesure: x.type === 'membre' ? 'Faire vérifier la pièce d’identité par la coopérative' : 'Obtenir les pièces légales manquantes avant décaissement' })
     if (x.type === 'cooperative' && x.formelle === false) r.push({ risque: 'Coopérative informelle', niveau: 'Moyen', mesure: 'Accompagner l’immatriculation au registre des sociétés coopératives' })
     return r
+}
+
+// ---------------------------------------------------------------------------
+// Tableau saison par saison : revenus, dépenses par poste, cash flow net.
+// ---------------------------------------------------------------------------
+
+export interface LivraisonSaisonCredit extends LivraisonAnalyse {
+    /** Revenu réel net de commissions (montant payé enregistré), si connu. */
+    revenu_net_cdf?: number | null
+}
+export interface DepenseSaisonCredit { campagne?: string | null, annee?: number | null, date?: string | Date | null, poste: string, libelle: string, montant_cdf: number }
+
+export interface LigneSaisonCredit {
+    cle: string, saison: string, code: string, annee: number, periode: string
+    livraisons: number, quantite: number, produits: string[], participants: number | null
+    valeur_brute_cdf: number | null
+    revenu_reel_cdf: number
+    revenu_indicatif_cdf: number
+    revenu_retenu_cdf: number
+    source: 'reel' | 'indicatif' | 'mixte' | 'aucun'
+    depenses_par_poste: Array<{ poste: string, libelle: string, montant_cdf: number }>
+    depenses_cdf: number
+    cash_flow_net_cdf: number
+    marge_pct: number | null
+    dans_fenetre: boolean
+}
+
+export interface TableauSaisonsCredit {
+    saisons: LigneSaisonCredit[]
+    fenetre: string[]
+    totaux_fenetre: { revenu_cdf: number, depenses_cdf: number, cash_flow_net_cdf: number, marge_pct: number | null }
+    cash_flow_moyen_saison_cdf: number | null
+    revenu_moyen_saison_cdf: number | null
+    saisons_sans_depenses: string[]
+    service_dette_existante_saison_cdf: number
+    echeance_nouvelle_saison_cdf: number | null
+    dscr: number | null
+    dscr_source: 'reel' | 'indicatif' | 'mixte' | null
+    base_revenu: string
+}
+
+const RANG_SAISON: Record<string, number> = { B: 0, C: 1, A: 2 }
+// 3 saisons agricoles par an : une saison couvre en moyenne 4 mois (même
+// convention que calculerDSCRBancable, helper.cashflowbancable.ts).
+const MOIS_PAR_SAISON = 4
+
+/** Saison agricole précédente : B(n) ← A(n−1), C(n) ← B(n), A(n) ← C(n). */
+export function saisonPrecedente(code: string, annee: number): { code: string, annee: number } {
+    if (code === 'B') return { code: 'A', annee: annee - 1 }
+    if (code === 'C') return { code: 'B', annee }
+    return { code: 'C', annee }
+}
+
+/** Échéance d'un crédit ramenée à une saison (capital / nombre de saisons couvertes). */
+export function echeanceParSaison(montant_cdf: number | null, periode_mois: number): number | null {
+    if (!montant_cdf || montant_cdf <= 0 || !periode_mois || periode_mois <= 0) return null
+    return arrondi(montant_cdf / Math.max(1, periode_mois / MOIS_PAR_SAISON), 0)
+}
+
+/**
+ * Regroupe livraisons et dépenses par saison agricole et calcule, pour
+ * chaque saison : revenu (réel si payé, sinon estimé), dépenses par poste,
+ * cash flow net et marge. Les indicateurs de décision portent sur les
+ * `fenetre` dernières saisons actives (3 = environ 12 mois), pas sur tout
+ * l'historique, pour refléter l'activité actuelle.
+ *
+ * Revenu estimé (livraisons sans prix réel) : valeur au prix de vente de la
+ * coopérative, nette de sa commission pour un membre ; pour une coopérative,
+ * seule sa commission constitue son revenu propre.
+ *
+ * DSCR = cash flow net moyen par saison / (échéance du crédit demandé par
+ * saison + échéances des crédits déjà en cours).
+ */
+export function tableauSaisonsCredit({
+    type, livraisons, depenses, taux_commission_pct, montant_cdf, periode_mois, service_dette_existante_saison_cdf = 0, fenetre = 3, revenus_reels_saison = [],
+}: {
+    type: 'membre' | 'cooperative'
+    livraisons: LivraisonSaisonCredit[]
+    depenses: DepenseSaisonCredit[]
+    taux_commission_pct: number
+    montant_cdf: number | null
+    periode_mois: number
+    service_dette_existante_saison_cdf?: number
+    fenetre?: number
+    /** Revenu net réellement encaissé par saison (coopérative : ventes nettes + adhésions − rétributions − pénalités). */
+    revenus_reels_saison?: Array<{ campagne: string | null, annee: number | null, montant_cdf: number }>
+}): TableauSaisonsCredit {
+    const t = Math.max(0, Math.min(100, Number(taux_commission_pct) || 0)) / 100
+    const partRevenu = type === 'membre' ? 1 - t : t
+    type B = Omit<LigneSaisonCredit, 'produits' | 'participants' | 'depenses_par_poste' | 'source' | 'cash_flow_net_cdf' | 'marge_pct' | 'dans_fenetre' | 'revenu_retenu_cdf'> & {
+        produits: Set<string>, membres: Set<string>, postes: Map<string, { poste: string, libelle: string, montant_cdf: number }>, lignesReelles: number, lignesEstimees: number, reelMoteur?: boolean
+    }
+    const buckets = new Map<string, B>()
+    const bucket = (code: string, annee: number) => {
+        const cle = `${annee}-${code}`
+        if (!buckets.has(cle)) buckets.set(cle, {
+            cle, saison: `Saison ${code} ${annee}`, code, annee, periode: periodeSaison(code, annee), livraisons: 0, quantite: 0,
+            valeur_brute_cdf: null, revenu_reel_cdf: 0, revenu_indicatif_cdf: 0, depenses_cdf: 0,
+            produits: new Set(), membres: new Set(), postes: new Map(), lignesReelles: 0, lignesEstimees: 0,
+        })
+        return buckets.get(cle)!
+    }
+
+    for (const l of livraisons) {
+        const d = new Date(l.date)
+        if (Number.isNaN(d.getTime())) continue
+        const { code, annee } = determinerSaison(d)
+        const b = bucket(code, annee)
+        b.livraisons += 1
+        b.quantite += Number(l.quantite) || 0
+        if (l.produit) b.produits.add(l.produit)
+        if (l.membre != null) b.membres.add(String(l.membre))
+        if (l.montant_cdf != null) {
+            b.valeur_brute_cdf = (b.valeur_brute_cdf || 0) + Number(l.montant_cdf)
+            // Revenu réel : le net payé ; pour une coopérative, sa commission sur cette vente.
+            const net = l.revenu_net_cdf != null ? Number(l.revenu_net_cdf) : Number(l.montant_cdf) * (type === 'membre' ? 1 : t)
+            b.revenu_reel_cdf += net
+            b.lignesReelles += 1
+        } else if (l.prix_indicatif_cdf != null) {
+            const brut = (Number(l.quantite) || 0) * Number(l.prix_indicatif_cdf)
+            b.valeur_brute_cdf = (b.valeur_brute_cdf || 0) + brut
+            b.revenu_indicatif_cdf += brut * partRevenu
+            b.lignesEstimees += 1
+        }
+    }
+    // Revenu réellement encaissé (moteur bancable) : il remplace l'estimation de la
+    // saison, qui sinon compterait deux fois la même vente.
+    for (const r of revenus_reels_saison) {
+        const code = r.campagne ? String(r.campagne).toUpperCase() : null
+        if (!code || r.annee == null || !RANG_SAISON.hasOwnProperty(code) || !Number(r.montant_cdf)) continue
+        const b = bucket(code, Number(r.annee))
+        b.revenu_reel_cdf += Number(r.montant_cdf)
+        b.lignesReelles += 1
+        b.reelMoteur = true
+    }
+    for (const b of Array.from(buckets.values())) if (b.reelMoteur) { b.revenu_indicatif_cdf = 0; b.lignesEstimees = 0 }
+    for (const dp of depenses) {
+        let code = dp.campagne ? String(dp.campagne).toUpperCase() : null
+        let annee = dp.annee != null ? Number(dp.annee) : null
+        if ((!code || !annee) && dp.date) { const s = determinerSaison(new Date(dp.date)); code = s.code; annee = s.annee }
+        if (!code || !annee || !RANG_SAISON.hasOwnProperty(code)) continue
+        const b = bucket(code, annee)
+        const m = Number(dp.montant_cdf) || 0
+        b.depenses_cdf += m
+        const p = b.postes.get(dp.poste) || { poste: dp.poste, libelle: dp.libelle, montant_cdf: 0 }
+        p.montant_cdf += m
+        b.postes.set(dp.poste, p)
+    }
+
+    // Fenêtre de décision : les `fenetre` saisons CALENDAIRES consécutives qui se
+    // terminent à la dernière saison active (3 = 12 mois). Les saisons vides
+    // de cette période comptent pour zéro : une moyenne calculée seulement sur
+    // les saisons actives surestimerait le revenu d'une activité interrompue.
+    const tri = (a: { annee: number, code: string }, b: { annee: number, code: string }) => a.annee - b.annee || (RANG_SAISON[a.code] ?? 9) - (RANG_SAISON[b.code] ?? 9)
+    const actives = Array.from(buckets.values()).filter((b) => b.livraisons > 0 || b.depenses_cdf > 0 || b.revenu_reel_cdf).sort(tri)
+    const cles = new Set<string>()
+    if (actives.length) {
+        let { code, annee } = actives[actives.length - 1]
+        for (let k = 0; k < Math.max(1, fenetre); k++) {
+            bucket(code, annee); cles.add(`${annee}-${code}`)
+            ;({ code, annee } = saisonPrecedente(code, annee))
+        }
+    }
+    const ordonnees = Array.from(buckets.values()).sort(tri)
+
+    const saisons: LigneSaisonCredit[] = ordonnees.map((b) => {
+        const revenu = b.revenu_reel_cdf + b.revenu_indicatif_cdf
+        const cf = revenu - b.depenses_cdf
+        return {
+            cle: b.cle, saison: b.saison, code: b.code, annee: b.annee, periode: b.periode,
+            livraisons: b.livraisons, quantite: arrondi(b.quantite), produits: Array.from(b.produits), participants: b.membres.size || null,
+            valeur_brute_cdf: b.valeur_brute_cdf == null ? null : arrondi(b.valeur_brute_cdf, 0),
+            revenu_reel_cdf: arrondi(b.revenu_reel_cdf, 0),
+            revenu_indicatif_cdf: arrondi(b.revenu_indicatif_cdf, 0),
+            revenu_retenu_cdf: arrondi(revenu, 0),
+            source: b.lignesReelles && b.lignesEstimees ? 'mixte' : b.lignesReelles ? 'reel' : b.lignesEstimees ? 'indicatif' : 'aucun',
+            depenses_par_poste: Array.from(b.postes.values()).map((p) => ({ ...p, montant_cdf: arrondi(p.montant_cdf, 0) })).sort((x, y) => y.montant_cdf - x.montant_cdf),
+            depenses_cdf: arrondi(b.depenses_cdf, 0),
+            cash_flow_net_cdf: arrondi(cf, 0),
+            // Sans dépense déclarée, une marge de 100 % n'aurait pas de sens : non calculable.
+            marge_pct: revenu > 0 && b.depenses_cdf > 0 ? arrondi((cf / revenu) * 100, 1) : null,
+            dans_fenetre: cles.has(b.cle),
+        }
+    })
+
+    const fen = saisons.filter((s) => s.dans_fenetre)
+    const revenuF = fen.reduce((a, s) => a + s.revenu_retenu_cdf, 0)
+    const depF = fen.reduce((a, s) => a + s.depenses_cdf, 0)
+    const cfF = revenuF - depF
+    const n = fen.length
+    const echeance = echeanceParSaison(montant_cdf, periode_mois)
+    const service = Math.max(0, Number(service_dette_existante_saison_cdf) || 0)
+    const cfMoyen = n ? arrondi(cfF / n, 0) : null
+    // n = nombre de saisons de la fenêtre, vides comprises.
+    const sources = new Set(fen.filter((s) => s.source !== 'aucun').map((s) => s.source))
+    const dscr_source = !sources.size || revenuF <= 0 ? null : sources.size === 1 && sources.has('reel') ? 'reel' : sources.has('reel') || sources.has('mixte') ? 'mixte' : 'indicatif'
+    return {
+        saisons,
+        fenetre: fen.map((s) => s.saison),
+        totaux_fenetre: { revenu_cdf: arrondi(revenuF, 0), depenses_cdf: arrondi(depF, 0), cash_flow_net_cdf: arrondi(cfF, 0), marge_pct: revenuF > 0 && depF > 0 ? arrondi((cfF / revenuF) * 100, 1) : null },
+        cash_flow_moyen_saison_cdf: cfMoyen,
+        revenu_moyen_saison_cdf: n ? arrondi(revenuF / n, 0) : null,
+        saisons_sans_depenses: fen.filter((s) => s.revenu_retenu_cdf > 0 && s.depenses_cdf === 0).map((s) => s.saison),
+        service_dette_existante_saison_cdf: arrondi(service, 0),
+        echeance_nouvelle_saison_cdf: echeance,
+        dscr: echeance && cfMoyen != null && dscr_source ? arrondi(Math.max(cfMoyen, 0) / (echeance + service), 2) : null,
+        dscr_source,
+        base_revenu: type === 'membre'
+            ? `revenu du membre net de la commission de la coopérative (${arrondi(t * 100, 1)} %)`
+            : `commission de la coopérative (${arrondi(t * 100, 1)} %) sur les livraisons de ses membres`,
+    }
 }

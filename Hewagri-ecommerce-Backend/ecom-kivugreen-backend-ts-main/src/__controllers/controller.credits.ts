@@ -1,3 +1,5 @@
+import crypto from "crypto";
+import { DossiersCredit } from "../__models/model.dossierscredit";
 import { Extras } from "../__models/model.extras";
 import fs from "fs";
 import path from "path";
@@ -650,6 +652,39 @@ export const __controllersCredits = {
                 },
                 decision_possible: credit.status === 0 || credit.status === 2,
             })
+        } catch (error) {
+            log(error)
+            return Responder(res, HttpStatusCode.InternalServerError, error)
+        }
+    },
+
+    /**
+     * Émission d'un dossier PDF par la banque : enregistre une référence et une
+     * empreinte (DossiersCredit) que le QR code du PDF permet de vérifier
+     * publiquement via GET /credits/dossier/verifier (sans données financières).
+     */
+    emissionDossierBanque: async (req: Request, res: Response) => {
+        const { id_credit } = req.params as any
+        try {
+            const b = await banqueActiveOuRefus(req, res)
+            if (!b) return
+            const [credit] = await creditsVisiblesBanque(b.id, { id: id_credit })
+            if (!credit) return Responder(res, HttpStatusCode.NotFound, "Dossier introuvable ou non adressé à votre banque.")
+            const { score, classe } = req.body as any
+            const estCoop = credit.type_credit === 'cooperative'
+            const horodatage = Date.now().toString(36).toUpperCase()
+            const reference = `BQ-CRD-${String(credit.id).padStart(5, '0')}-${horodatage}`
+            const empreinte = crypto.createHash('sha256')
+                .update([reference, credit.id, credit.montant, credit.currency, b.id, score ?? '', classe ?? '', crypto.randomBytes(16).toString('hex')].join('|'))
+                .digest('hex').slice(0, 32)
+            await DossiersCredit.create({
+                reference, empreinte, format: 'pdf', type: estCoop ? 'cooperative' : 'membre',
+                id_membre: estCoop ? null : credit.id_user, id_cooperative: credit.id_cooperative ?? null,
+                score: Number.isFinite(Number(score)) ? Math.round(Number(score)) : null,
+                classe: typeof classe === 'string' && /^[A-E]$/.test(classe) ? classe : null,
+                genere_par: null,
+            } as any)
+            return Responder(res, HttpStatusCode.Ok, { reference, empreinte })
         } catch (error) {
             log(error)
             return Responder(res, HttpStatusCode.InternalServerError, error)

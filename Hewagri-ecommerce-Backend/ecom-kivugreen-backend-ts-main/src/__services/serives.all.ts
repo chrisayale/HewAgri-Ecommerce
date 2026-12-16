@@ -1,3 +1,19 @@
+import { lireDateProduction } from '../__helpers/helper.dossierscredit'
+
+/**
+ * Ventes encaissées d'une coopérative, en CDF : commandes payées (3) ET
+ * livrées (4). Montant net (après commission plateforme) ; pour les commandes
+ * antérieures à ce calcul, prix total moins la commission connue.
+ */
+function ventesNettesCooperative(rows: any[], configRow: any) {
+    const taux = Number(configRow?.toJSON?.()?.taux_change) || 0
+    return rows.map((c: any) => {
+        const d = c.toJSON() as any
+        const net = d.montant_net_cooperative != null ? Number(d.montant_net_cooperative) : (Number(d.prix_total) || 0) - (Number(d.montant_commission_kivugreen) || 0)
+        const enCdf = String(d.currency || 'CDF').toUpperCase() === 'USD' ? (taux > 0 ? net * taux : 0) : net
+        return { date: d.createdAt, montant: enCdf }
+    })
+}
 import { tries } from './../__middlewares/middleware.cookies';
 import dotenv from 'dotenv';
 import axios from 'axios';
@@ -470,7 +486,7 @@ export const Services = {
         ])
         const creditsActifs = creditsRows.map(c => c.toJSON() as any).filter((c: any) => c.status === 1 && c.statut_remboursement === 'en_cours')
         return calculerCashFlowMembre({
-            revenus_approvisionnement: livraisons.map(l => { const d = l.toJSON() as any; return { date: d.date_production, montant: (Number(d.montant_cdf) || 0) - (Number(d.montant_commission_kivugreen) || 0) - (Number(d.montant_commission_cooperative) || 0) } }),
+            revenus_approvisionnement: livraisons.map(l => { const d = l.toJSON() as any; return { date: lireDateProduction(d.date_production, d.createdAt), montant: (Number(d.montant_cdf) || 0) - (Number(d.montant_commission_kivugreen) || 0) - (Number(d.montant_commission_cooperative) || 0) } }),
             retributions: retributions.map(r => { const d = r.toJSON() as any; return { date: d.createdAt, montant: Number(d.montant) || 0 } }),
             depenses_production: depenses.map(dp => { const d = dp.toJSON() as any; return { campagne: d.campagne, annee: d.annee, montant: Number(d.montant) || 0 } }),
             echeances_credits: creditsActifs.map((c: any) => ({ campagne: c.campagne, annee: c.annee, date: c.createdAt, montant: Number(c.montant) || 0 })),
@@ -480,7 +496,9 @@ export const Services = {
     /** Cash flow COOPÉRATIVE actuel - voir helper.cashflowengine.ts. */
     calculerCashFlowActuelCooperative: async ({ id_cooperative }: { id_cooperative: number }) => {
         const [commandesPayeesRows, adhesionsRows, retributionsRows, controlesRows, creditsRows, configRow] = await Promise.all([
-            Commandes.findAll({ where: { id_cooperative, state: 3 } }),
+            // Ventes encaissées : payées (3) ET livrées (4) - une commande payée qui
+            // passe à « livrée » reste un encaissement (avant : seul l'état 3 comptait).
+            Commandes.findAll({ where: { id_cooperative, state: [3, 4] } }),
             PaiementsAdhesion.findAll({ where: { TblEcomCooperativeId: id_cooperative } }),
             Retributions.findAll({ where: { id_cooperative, statut: 'reussi' } }),
             ControleQualites.findAll({ where: { id_cooperative } }),
@@ -489,7 +507,7 @@ export const Services = {
         ])
         const creditsActifs = creditsRows.map(c => c.toJSON() as any).filter((c: any) => c.status === 1 && c.statut_remboursement === 'en_cours')
         return calculerCashFlowCooperative({
-            ventes_nettes: commandesPayeesRows.map(c => { const d = c.toJSON() as any; return { date: d.createdAt, montant: Number(d.montant_net_cooperative) || 0 } }),
+            ventes_nettes: ventesNettesCooperative(commandesPayeesRows, configRow),
             adhesions: adhesionsRows.map(p => { const d = p.toJSON() as any; return { date: d.createdAt, montant: Number(d.montant) || 0 } }),
             retributions_versees: retributionsRows.map(r => { const d = r.toJSON() as any; return { date: d.createdAt, montant: Number(d.montant) || 0 } }),
             penalites: controlesRows.map(r => { const d = r.toJSON() as any; return { date: d.createdAt, montant: Number(d.penalite_montant) || 0 } }),
@@ -520,14 +538,14 @@ export const Services = {
     /** Cash Flow BANCABLE coopérative actuel - voir helper.cashflowbancable.ts. */
     calculerCashFlowBancableActuelCooperative: async ({ id_cooperative }: { id_cooperative: number }) => {
         const [commandesPayeesRows, adhesionsRows, retributionsRows, controlesRows, configRow] = await Promise.all([
-            Commandes.findAll({ where: { id_cooperative, state: 3 } }),
+            Commandes.findAll({ where: { id_cooperative, state: [3, 4] } }),
             PaiementsAdhesion.findAll({ where: { TblEcomCooperativeId: id_cooperative } }),
             Retributions.findAll({ where: { id_cooperative, statut: 'reussi' } }),
             ControleQualites.findAll({ where: { id_cooperative } }),
             Configs.findOne({ order: [['id', 'DESC']] }),
         ])
         return calculerCashFlowBancableCooperative({
-            ventes_nettes: commandesPayeesRows.map(c => { const d = c.toJSON() as any; return { date: d.createdAt, montant: Number(d.montant_net_cooperative) || 0 } }),
+            ventes_nettes: ventesNettesCooperative(commandesPayeesRows, configRow),
             adhesions: adhesionsRows.map(p => { const d = p.toJSON() as any; return { date: d.createdAt, montant: Number(d.montant) || 0 } }),
             retributions_versees: retributionsRows.map(r => { const d = r.toJSON() as any; return { date: d.createdAt, montant: Number(d.montant) || 0 } }),
             penalites: controlesRows.map(r => { const d = r.toJSON() as any; return { date: d.createdAt, montant: Number(d.penalite_montant) || 0 } }),

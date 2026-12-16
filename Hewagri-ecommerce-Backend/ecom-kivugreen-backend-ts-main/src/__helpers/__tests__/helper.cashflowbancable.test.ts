@@ -135,3 +135,17 @@ describe('calculerDSCRBancable - seuils bancaires dédiés', () => {
     expect(calculerDSCRBancable({ cash_flow_net_moyen_par_saison: 5000, montant_credit_demande: 0, periode_remboursement_mois: 4 }).niveau).toBe('tendu');
   });
 });
+
+describe('calculerCashFlowBancableMembre - ordre des saisons', () => {
+  it("trie les saisons dans l'ordre agricole B, C puis A (pas alphabétique)", () => {
+    const r = calculerCashFlowBancableMembre({
+      revenus_approvisionnement: [
+        { date: '2025-10-01', montant: 100 }, // A 2025
+        { date: '2025-03-01', montant: 100 }, // B 2025
+        { date: '2025-07-15', montant: 100 }, // C 2025
+      ],
+      depenses_production: [], echeances_credits: [], taux_change: 2800,
+    });
+    expect(r.par_saison.map(s => s.saison)).toEqual(['2025-B', '2025-C', '2025-A']);
+  });
+});

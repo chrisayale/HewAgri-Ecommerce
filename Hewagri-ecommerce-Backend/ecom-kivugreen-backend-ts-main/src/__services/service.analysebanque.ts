@@ -23,7 +23,9 @@ import { Territoires } from '../__models/model.territoires'
 import { Villages } from '../__models/model.villages'
 import { Services } from './serives.all'
 import { calculerDSCRBancable } from '../__helpers/helper.cashflowbancable'
-import { resumerLivraisons, enCDF, moisEcoules, comportementRemboursement, syntheseDecision, LivraisonAnalyse, confianceDossier, echeancier, risquesDossier } from '../__helpers/helper.analysecredit'
+import { resumerLivraisons, enCDF, moisEcoules, comportementRemboursement, syntheseDecision, LivraisonAnalyse, confianceDossier, echeancier, risquesDossier, tableauSaisonsCredit, echeanceParSaison, LivraisonSaisonCredit, DepenseSaisonCredit } from '../__helpers/helper.analysecredit'
+import { determinerSaison, lireDateProduction } from '../__helpers/helper.dossierscredit'
+import { LIBELLES_POSTES_DEPENSE } from '../__helpers/helper.cashflowsaison'
 import { calculerIndiceFormalisation, CATEGORIES_DOCUMENTS, LIBELLES_CATEGORIES_DOCUMENTS } from '../__helpers/helper.formalisation'
 
 const json = (r: any) => (r && typeof r.toJSON === 'function' ? r.toJSON() : r)
@@ -58,7 +60,10 @@ async function livraisonsAnalysees(where: any, taux: number | null) {
         Historiquesmembersstocks.findAll({ where, order: [['date_production', 'DESC']] }),
         indexPrix(taux),
     ])
-    const lignes = rows.map(json)
+    // Dates de production en formats mixtes (ISO / jj-mm-aaaa) : lues explicitement,
+    // puis tri chronologique décroissant (le tri SQL sur le texte serait faux).
+    const dateDe = (l: any) => lireDateProduction(l.date_production, l.createdAt)
+    const lignes = rows.map(json).sort((a: any, b: any) => (dateDe(b)?.getTime() || 0) - (dateDe(a)?.getTime() || 0))
     const idsProduits = Array.from(new Set(lignes.map((l: any) => l.TblEcomProduitId).filter(Boolean)))
     const idsUnites = Array.from(new Set(lignes.map((l: any) => l.TblEcomUnitesmesureId).filter(Boolean)))
     const [produits, unites] = await Promise.all([
@@ -67,14 +72,16 @@ async function livraisonsAnalysees(where: any, taux: number | null) {
     ])
     const nomProduit = new Map((produits as any[]).map((p) => [json(p).id, json(p).produit]))
     const nomUnite = new Map((unites as any[]).map((u) => [json(u).id, json(u).unity]))
-    const analyse: LivraisonAnalyse[] = lignes.map((l: any) => ({
-        date: l.date_production || l.createdAt,
+    const analyse: LivraisonSaisonCredit[] = lignes.map((l: any) => ({
+        date: dateDe(l)?.toISOString().slice(0, 10) || l.createdAt,
         quantite: Number(l.qte) || 0,
         produit: nomProduit.get(l.TblEcomProduitId) || null,
         unite: nomUnite.get(l.TblEcomUnitesmesureId) || null,
         montant_cdf: l.montant_cdf != null ? Number(l.montant_cdf) : null,
         prix_indicatif_cdf: prix(l.TblEcomCooperativeId, l.TblEcomProduitId),
         membre: l.TblEcomUserId ?? null,
+        // Revenu réel du producteur : montant payé moins les commissions prélevées.
+        revenu_net_cdf: l.montant_cdf != null ? (Number(l.montant_cdf) || 0) - (Number(l.montant_commission_kivugreen) || 0) - (Number(l.montant_commission_cooperative) || 0) : null,
     }))
     const resume = resumerLivraisons(analyse)
     const dernieres = analyse.slice(0, 12).map((l, i) => ({
@@ -82,7 +89,43 @@ async function livraisonsAnalysees(where: any, taux: number | null) {
         montant_cdf: l.montant_cdf, valeur_indicative_cdf: l.montant_cdf == null && l.prix_indicatif_cdf != null ? Math.round(l.quantite * l.prix_indicatif_cdf) : null,
         id_cooperative: lignes[i].TblEcomCooperativeId, membre: lignes[i].TblEcomUserId,
     }))
-    return { resume, dernieres, lignes }
+    return { resume, dernieres, lignes, analyse }
+}
+
+/** Dépenses de production en CDF, avec le libellé du poste. */
+function depensesSaison(rows: any[], taux: number | null): DepenseSaisonCredit[] {
+    return rows.map((d: any) => ({
+        campagne: d.campagne, annee: d.annee, date: d.createdAt, poste: d.poste,
+        libelle: (LIBELLES_POSTES_DEPENSE as any)[d.poste] || d.poste || 'Autres charges',
+        montant_cdf: enCDF(Number(d.montant) || 0, d.currency, taux) || 0,
+    }))
+}
+
+/** Échéance par saison des crédits déjà accordés et pas encore remboursés. */
+function serviceDetteExistante(credits: any[], taux: number | null) {
+    const actifs = credits.filter((c) => c.status === 1 && c.statut_remboursement !== 'solde' && c.statut_remboursement !== 'defaut' && (!c.date_echeance || new Date(c.date_echeance) >= new Date()))
+    return {
+        nombre: actifs.length,
+        par_saison_cdf: actifs.reduce((t, c) => t + (echeanceParSaison(enCDF(Number(c.montant) || 0, c.currency, taux), Number(c.periode_remboursement) || 0) || 0), 0),
+    }
+}
+
+/** Livraisons de chaque saison (détail affiché quand on choisit une saison). */
+function livraisonsParSaison(analyse: LivraisonSaisonCredit[], nomMembre?: (id: any) => string | null) {
+    const out: Record<string, any[]> = {}
+    for (const l of analyse) {
+        const d = new Date(l.date); if (Number.isNaN(d.getTime())) continue
+        const { code, annee } = determinerSaison(d)
+        const k = `${annee}-${code}`
+        ;(out[k] = out[k] || []).push({
+            date: l.date, produit: l.produit, quantite: l.quantite, unite: l.unite,
+            montant_cdf: l.montant_cdf ?? null,
+            valeur_indicative_cdf: l.montant_cdf == null && l.prix_indicatif_cdf != null ? Math.round((Number(l.quantite) || 0) * l.prix_indicatif_cdf) : null,
+            membre: nomMembre ? nomMembre(l.membre) : undefined,
+        })
+    }
+    for (const k of Object.keys(out)) out[k] = out[k].slice(0, 40)
+    return out
 }
 
 /** DSCR réel (montants enregistrés) et indicatif (valeur estimée), sur le montant demandé en CDF. */
@@ -190,7 +233,7 @@ export async function analyserDossierMembre(credit: any) {
     const u = json(userRow) || {}
     const ex = json(extra) || {}
     const adhesions = adhesionsRows.map(json)
-    const coops = adhesions.length ? (await Cooperatives.findAll({ where: { id: adhesions.map((a: any) => a.TblEcomCooperativeId) }, attributes: ['id', 'cooperative', 'sigle', 'isformel', 'statut'] })).map(json) : []
+    const coops = adhesions.length ? (await Cooperatives.findAll({ where: { id: adhesions.map((a: any) => a.TblEcomCooperativeId) }, attributes: ['id', 'cooperative', 'sigle', 'isformel', 'statut', 'taux_commission_vente'] })).map(json) : []
     const coopParId = new Map(coops.map((c: any) => [c.id, c]))
     const [prov, terr, vill] = await Promise.all([
         u.idprovince ? Provinces.findOne({ where: { id: u.idprovince }, attributes: ['province'] }) : null,
@@ -208,6 +251,13 @@ export async function analyserDossierMembre(credit: any) {
     const periode = Number(credit.periode_remboursement) || 0
     const d = dscrs({ cashflow, resume: livraisons.resume, montant_cdf, periode })
     const remboursement = comportementRemboursement(credits.filter((c: any) => c.id !== credit.id), taux)
+    const coopDossierRow = coops.find((x: any) => x.id === credit.id_cooperative)
+    const tauxCoop = Number(coopDossierRow?.taux_commission_vente) || 0
+    const dette = serviceDetteExistante(credits.filter((c: any) => c.id !== credit.id), taux)
+    const saisons = tableauSaisonsCredit({
+        type: 'membre', livraisons: livraisons.analyse, depenses: depensesSaison(depenses, taux), taux_commission_pct: tauxCoop,
+        montant_cdf, periode_mois: periode, service_dette_existante_saison_cdf: dette.par_saison_cdf,
+    })
     const kyc_verifie = u.statut_verification === 'verifie' || ex.documents_verifies === true || ex.documents_verifies === 1
     const consentement = !!(u.consent_kyc || u.consent_accepted)
     const garanties = analyseGaranties(credit, montant_cdf)
@@ -215,14 +265,12 @@ export async function analyserDossierMembre(credit: any) {
     const parcelles = parcellesResume(parcellesRows as any[])
 
     const synthese = syntheseDecision({
+        ...entreesSaisons(saisons),
         type: 'membre', montant_cdf, periode_mois: periode,
         kyc_completion_pct: Number(u.kyc_completion) || 0, consentement,
         couverture_garanties_pct: garanties.couverture_pct, garanties_non_chiffrees: garanties.non_chiffrees,
-        dscr_reel: d.reel?.dscr ?? (credit.dscr_snapshot != null ? Number(credit.dscr_snapshot) : null),
-        dscr_indicatif: d.indicatif?.dscr ?? null,
-        revenu_annuel_indicatif_cdf: livraisons.resume.revenu_annuel_indicatif_cdf,
         jours_depuis_derniere_livraison: livraisons.resume.jours_depuis_derniere,
-        saisons_actives: livraisons.resume.saisons_actives,
+        saisons_actives: livraisons.resume.saisons_actives, saisons_recentes: livraisons.resume.saisons_recentes, interruption: livraisons.resume.interruption,
         tendance_pct: livraisons.resume.tendance_pct,
         depenses_declarees: depenses.length,
         anciennete_mois: moisEcoules(dateAdhesion),
@@ -230,6 +278,8 @@ export async function analyserDossierMembre(credit: any) {
         cotisation_a_jour: adhesionDossier ? adhesionDossier.is_payed === 1 : null,
         remboursement,
     })
+
+    pointsSaisons(synthese, saisons, dette.nombre, demandesEnAttente(credits, credit.id, taux))
 
     return {
         demandeur: {
@@ -260,10 +310,11 @@ export async function analyserDossierMembre(credit: any) {
         cashflow_bancable: cashflow,
         cashflow_source: snapshot ? 'demande' : cashflow ? 'calcul_du_jour' : null,
         dscr: d.reel ? { valeur: d.reel.dscr, niveau: d.reel.niveau, echeance_par_saison_cdf: d.reel.echeance_par_saison_cdf, source: 'reel' } : credit.dscr_snapshot != null ? { valeur: Number(credit.dscr_snapshot), niveau: Number(credit.dscr_snapshot) >= 1.5 ? 'solide' : Number(credit.dscr_snapshot) >= 1.1 ? 'modere' : 'tendu', source: 'demande' } : null,
-        dscr_indicatif: d.indicatif ? { valeur: d.indicatif.dscr, niveau: d.indicatif.niveau, echeance_par_saison_cdf: d.indicatif.echeance_par_saison_cdf, revenu_moyen_saison_cdf: d.revenu_moyen_saison_indicatif_cdf } : null,
+        dscr_indicatif: dscrSaisons(saisons),
         remboursement,
         historique: historiqueCredits(credits, credit.id),
         synthese,
+        saisons: { ...saisons, livraisons: livraisonsParSaison(livraisons.analyse), credits_en_cours: dette.nombre },
         ...complements({
             credit, type: 'membre', montant_cdf, periode, resume: livraisons.resume, synthese, garanties, remboursement,
             kyc_ou_docs_complets: kyc_verifie,
@@ -285,6 +336,50 @@ export async function analyserDossierMembre(credit: any) {
     }
 }
 
+/** Entrées de la synthèse tirées du tableau par saison (dépenses et crédits en cours déduits). */
+function entreesSaisons(t: ReturnType<typeof tableauSaisonsCredit>) {
+    return {
+        dscr_reel: t.dscr_source === 'reel' ? t.dscr : null,
+        dscr_indicatif: t.dscr_source !== 'reel' ? t.dscr : null,
+        revenu_annuel_indicatif_cdf: t.revenu_moyen_saison_cdf ? t.revenu_moyen_saison_cdf * 3 : null,
+    }
+}
+
+function dscrSaisons(t: ReturnType<typeof tableauSaisonsCredit>) {
+    if (t.dscr == null) return null
+    return {
+        valeur: t.dscr, niveau: t.dscr >= 1.5 ? 'solide' : t.dscr >= 1.1 ? 'modere' : 'tendu', source: t.dscr_source,
+        echeance_par_saison_cdf: t.echeance_nouvelle_saison_cdf, service_dette_existante_saison_cdf: t.service_dette_existante_saison_cdf,
+        revenu_moyen_saison_cdf: t.revenu_moyen_saison_cdf, cash_flow_moyen_saison_cdf: t.cash_flow_moyen_saison_cdf,
+        fenetre: t.fenetre, base: t.base_revenu,
+    }
+}
+
+/** Points de la synthèse liés au calcul par saison. */
+/** Autres demandes du même demandeur encore en attente ou en examen. */
+function demandesEnAttente(credits: any[], idCourant: number, taux: number | null) {
+    const l = credits.filter((c) => c.id !== idCourant && (c.status === 0 || c.status === 2))
+    return { nombre: l.length, montant_cdf: l.reduce((t, c) => t + (enCDF(Number(c.montant) || 0, c.currency, taux) || 0), 0), references: l.map((c) => `CRD-${String(c.id).padStart(5, '0')}`) }
+}
+
+const fmtCdf = (v: number) => Math.round(v).toLocaleString('fr-FR').replace(/[\u00a0\u202f]/g, ' ')
+
+function pointsSaisons(synthese: any, t: ReturnType<typeof tableauSaisonsCredit>, creditsEnCours: number, attente?: { nombre: number, montant_cdf: number, references: string[] }) {
+    if (attente?.nombre) synthese.points_attention.push(`${attente.nombre} autre(s) demande(s) en attente (${attente.references.join(', ')}) pour ${fmtCdf(attente.montant_cdf)} CDF : l'endettement total serait plus élevé si elles sont accordées.`)
+    // Volume atypique : une saison > 10 fois la médiane des autres saisons livrées.
+    const livrees = t.saisons.filter((x) => x.quantite > 0)
+    for (const x of livrees) {
+        const autres = livrees.filter((y) => y.cle !== x.cle).map((y) => y.quantite).sort((a, b) => a - b)
+        if (autres.length < 2) continue
+        const med = autres[Math.floor(autres.length / 2)]
+        if (med > 0 && x.quantite > 10 * med) synthese.points_attention.push(`Volume atypique en ${x.saison} : ${fmtCdf(x.quantite)} kg, ${Math.round(x.quantite / med)} fois une saison habituelle (${fmtCdf(med)} kg) : à vérifier avant décision.`)
+    }
+    if (t.saisons_sans_depenses.length) synthese.points_attention.push(`Aucune dépense déclarée pour ${t.saisons_sans_depenses.join(', ')} : le cash flow de ${t.saisons_sans_depenses.length > 1 ? 'ces saisons' : 'cette saison'} est surestimé.`)
+    if (creditsEnCours > 0 && t.service_dette_existante_saison_cdf > 0) synthese.points_attention.push(`${creditsEnCours} crédit(s) en cours déduit(s) de la capacité (${Math.round(t.service_dette_existante_saison_cdf).toLocaleString('fr-FR').replace(/[\u00a0\u202f]/g, ' ')} CDF par saison).`)
+    const negatives = t.saisons.filter((x) => x.dans_fenetre && x.cash_flow_net_cdf < 0).map((x) => x.saison)
+    if (negatives.length) synthese.points_attention.push(`Cash flow négatif en ${negatives.join(', ')}.`)
+}
+
 /** Échéancier, risques, confiance et garanties : communs membre / coopérative. */
 function complements({ credit, type, montant_cdf, periode, resume, synthese, garanties, remboursement, kyc_ou_docs_complets, formelle, elements }: any) {
     const confiance = confianceDossier(elements)
@@ -295,7 +390,7 @@ function complements({ credit, type, montant_cdf, periode, resume, synthese, gar
         echeancier: montant_cdf ? echeancier({ montant: montant_cdf, periode_mois: periode, debut }) : [],
         echeancier_debut: debut.toISOString().slice(0, 10),
         risques: risquesDossier({
-            type, dscr: synthese.dscr_retenu, saisons_actives: resume.saisons_actives, part_premier_produit_pct: partPremierProduit(resume),
+            type, dscr: synthese.dscr_retenu, saisons_actives: resume.saisons_actives, saisons_recentes: resume.saisons_recentes, part_premier_produit_pct: partPremierProduit(resume),
             jours_depuis_derniere_livraison: resume.jours_depuis_derniere, couverture_garanties_pct: garanties.couverture_pct,
             devise: credit.currency || 'CDF', remboursement, kyc_ou_docs_complets, formelle,
         }),
@@ -305,7 +400,7 @@ function complements({ credit, type, montant_cdf, periode, resume, synthese, gar
 export async function analyserDossierCooperative(credit: any) {
     const id_cooperative = credit.id_cooperative
     const taux = await tauxChange()
-    const [coopRow, membresRows, creditsCoopRows, creditsMembresRows, stockRows, commandesRows, livraisons, cashflowActuel, parcellesRows] = await Promise.all([
+    const [coopRow, membresRows, creditsCoopRows, creditsMembresRows, stockRows, commandesRows, livraisons, cashflowActuel, parcellesRows, depensesCoopRows] = await Promise.all([
         Cooperatives.findOne({ where: { id: id_cooperative } }),
         Hasmembers.findAll({ where: { TblEcomCooperativeId: id_cooperative } }),
         Credits.findAll({ where: { id_cooperative, type_credit: 'cooperative' }, order: [['id', 'DESC']] }),
@@ -315,6 +410,8 @@ export async function analyserDossierCooperative(credit: any) {
         livraisonsAnalysees({ TblEcomCooperativeId: id_cooperative }, taux),
         Services.calculerCashFlowBancableActuelCooperative({ id_cooperative }).catch(() => null),
         Parcelles.findAll({ where: { id_cooperative, id_user: { [Op.is]: null } } as any }).catch(() => []),
+        // Charges propres de la coopérative (dépenses sans membre rattaché).
+        DepensesProduction.findAll({ where: { TblEcomCooperativeId: id_cooperative, TblEcomUserId: { [Op.is]: null } } as any }).catch(() => []),
     ])
     const c = json(coopRow) || {}
     const membres = membresRows.map(json)
@@ -356,30 +453,46 @@ export async function analyserDossierCooperative(credit: any) {
     }
     const d = dscrs({ cashflow, resume: resumeMarge, montant_cdf, periode })
     const remboursement = comportementRemboursement(creditsCoop.filter((x: any) => x.id !== credit.id), taux)
+    const depensesCoop = (depensesCoopRows as any[]).map(json)
+    const dette = serviceDetteExistante(creditsCoop.filter((x: any) => x.id !== credit.id), taux)
+    const saisons = tableauSaisonsCredit({
+        type: 'cooperative', livraisons: livraisons.analyse, depenses: depensesSaison(depensesCoop, taux), taux_commission_pct: tauxCommission,
+        montant_cdf, periode_mois: periode, service_dette_existante_saison_cdf: dette.par_saison_cdf,
+        // Revenu réellement encaissé (calcul à jour, pas l'instantané de la demande) :
+        // ventes nettes + adhésions − rétributions − pénalités ; les échéances sont comptées à part.
+        revenus_reels_saison: ((cashflowActuel as any)?.par_saison || []).map((x: any) => ({
+            campagne: x.campagne, annee: x.annee,
+            montant_cdf: (Number(x.encaissements_cdf) || 0) - (Number(x.decaissements_detail_cdf?.['Rétributions versées aux membres']) || 0) - (Number(x.decaissements_detail_cdf?.['Pénalités qualité/quantité']) || 0),
+        })),
+    })
     const remboursementMembres = comportementRemboursement(creditsMembres, taux)
 
     const formelle = c.isformel === 1 || c.isformel === true
+    const datesActivite = [c.date_creation, c.date_creation ? null : c.createdAt, c.date_creation ? null : livraisons.resume.premiere]
+        .map((x) => (x ? new Date(x).getTime() : NaN)).filter((x) => Number.isFinite(x))
+    const debutActivite = datesActivite.length ? new Date(Math.min(...datesActivite)) : null
     const docsCoop = Array.isArray(lireJSON(c.documents)) ? lireJSON(c.documents) : []
     const indice = calculerIndiceFormalisation({ isformel: c.isformel, forme_juridique: c.forme_juridique, documents: docsCoop, comptes_bancaires: lireJSON(c.comptes_bancaires), compte_mobile_money_business: !!c.compte_mobile_money_business })
     const obligatoires = indice.documents_obligatoires
-    const ratioDocs = obligatoires.length ? obligatoires.filter((x) => x.satisfait).length / obligatoires.length : (docsCoop.length || c.file ? 0.5 : 0)
+    // Sans forme juridique, la liste des pièces obligatoires n'existe pas : ratio inconnu (null), pas 50 %.
+    const ratioDocs: number | null = obligatoires.length ? obligatoires.filter((x) => x.satisfait).length / obligatoires.length : null
     const garanties = analyseGaranties(credit, montant_cdf)
     const pieces = piecesJointesCooperative(c)
     const parcelles = parcellesResume(parcellesRows as any[])
 
     const synthese = syntheseDecision({
+        ...entreesSaisons(saisons),
         type: 'cooperative', montant_cdf, periode_mois: periode,
-        saisons_actives: livraisons.resume.saisons_actives, jours_depuis_derniere_livraison: livraisons.resume.jours_depuis_derniere, tendance_pct: livraisons.resume.tendance_pct,
+        saisons_actives: livraisons.resume.saisons_actives, saisons_recentes: livraisons.resume.saisons_recentes, interruption: livraisons.resume.interruption,
+        nb_documents_deposes: docsCoop.length + (c.file ? 1 : 0), jours_depuis_derniere_livraison: livraisons.resume.jours_depuis_derniere, tendance_pct: livraisons.resume.tendance_pct,
         indice_formalisation: indice.score_total, documents_obligatoires_ratio: ratioDocs,
         couverture_garanties_pct: garanties.couverture_pct, garanties_non_chiffrees: garanties.non_chiffrees,
-        dscr_reel: d.reel?.dscr ?? (credit.dscr_snapshot != null ? Number(credit.dscr_snapshot) : null),
-        dscr_indicatif: d.indicatif?.dscr ?? null,
-        revenu_annuel_indicatif_cdf: d.revenu_moyen_saison_indicatif_cdf ? d.revenu_moyen_saison_indicatif_cdf * 3 : null,
-        anciennete_mois: moisEcoules(c.date_creation || c.createdAt),
+        anciennete_mois: moisEcoules(debutActivite),
         formelle,
         membres_actifs: actifs,
         remboursement,
     })
+    pointsSaisons(synthese, saisons, dette.nombre, demandesEnAttente(creditsCoop, credit.id, taux))
     if (tauxCommission <= 0) synthese.donnees_manquantes.push('Taux de commission de la coopérative non renseigné : sa marge sur les ventes ne peut pas être estimée.')
     if (ventesEncaissees > 0) synthese.points_forts.push(`Ventes encaissées sur la plateforme : ${Math.round(ventesEncaissees).toLocaleString('fr-FR').replace(/[\u00a0\u202f]/g, ' ')} CDF.`)
     else synthese.points_attention.push('Aucune vente encaissée sur la plateforme.')
@@ -392,7 +505,11 @@ export async function analyserDossierCooperative(credit: any) {
             forme_juridique: c.forme_juridique, formelle: c.isformel === 1 || c.isformel === true, statut: c.statut,
             phone: c.phone, email: c.email, adresse: c.adresse,
             localisation: [json(terr)?.territoire, json(prov)?.province].filter(Boolean).join(', ') || null,
-            date_creation: c.date_creation || c.createdAt, anciennete_mois: moisEcoules(c.date_creation || c.createdAt),
+            // date_creation : la date légale seulement (null si non renseignée) ;
+            // l'ancienneté part de la plus ancienne date connue d'activité.
+            date_creation: c.date_creation || null, date_inscription_plateforme: c.createdAt || null,
+            premiere_livraison: livraisons.resume.premiere, debut_activite: debutActivite ? new Date(debutActivite).toISOString().slice(0, 10) : null,
+            anciennete_mois: moisEcoules(debutActivite),
             responsable: responsable ? { nom: nomComplet(json(responsable)), phone: json(responsable).phone, email: json(responsable).email } : null,
             cultures: lireJSON(c.cultures_cultivees), comptes_bancaires: lireJSON(c.comptes_bancaires), mobile_money: c.compte_mobile_money_business || c.mobile_money || null,
             taux_commission_vente: c.taux_commission_vente,
@@ -412,11 +529,12 @@ export async function analyserDossierCooperative(credit: any) {
         cashflow_bancable: cashflow,
         cashflow_source: snapshot ? 'demande' : cashflow ? 'calcul_du_jour' : null,
         dscr: d.reel ? { valeur: d.reel.dscr, niveau: d.reel.niveau, echeance_par_saison_cdf: d.reel.echeance_par_saison_cdf, source: 'reel' } : null,
-        dscr_indicatif: d.indicatif ? { valeur: d.indicatif.dscr, niveau: d.indicatif.niveau, echeance_par_saison_cdf: d.indicatif.echeance_par_saison_cdf, revenu_moyen_saison_cdf: d.revenu_moyen_saison_indicatif_cdf, base: `marge de ${tauxCommission} % sur la valeur des livraisons` } : null,
+        dscr_indicatif: dscrSaisons(saisons),
         remboursement,
         remboursement_membres: remboursementMembres,
         historique: historiqueCredits(creditsCoop, credit.id),
         synthese,
+        saisons: { ...saisons, livraisons: livraisonsParSaison(livraisons.analyse, (id) => nomComplet(users.find((x: any) => x.id === id)) || null), credits_en_cours: dette.nombre, depenses_cooperative: depensesCoop.length },
         formalisation: {
             formelle,
             statut_juridique: formelle ? 'Formelle (enregistrée)' : 'Informelle',
@@ -425,7 +543,9 @@ export async function analyserDossierCooperative(credit: any) {
             num_enregistrement: c.num_enregistrement || null,
             date_creation: c.date_creation || null,
             date_inscription_plateforme: c.createdAt || null,
-            indice: indice.score_total, palier: indice.palier,
+            indice: indice.score_total,
+            // « Informel » contredirait le statut d'une coopérative enregistrée.
+            palier: formelle && indice.palier === 'Informel' ? 'Enregistrée, dossier légal incomplet' : indice.palier,
             composantes: { statut: indice.score_statut, documents: indice.score_documents, import_export: indice.score_import_export, compte: indice.score_rib },
             documents_obligatoires: obligatoires.map((o) => ({ ...o, piece: pieces.find((p) => p.categorie === o.categorie)?.code || null })),
             nb_documents: pieces.length,
@@ -435,12 +555,12 @@ export async function analyserDossierCooperative(credit: any) {
         },
         ...complements({
             credit, type: 'cooperative', montant_cdf, periode, resume: livraisons.resume, synthese, garanties, remboursement,
-            kyc_ou_docs_complets: ratioDocs >= 1, formelle,
+            kyc_ou_docs_complets: ratioDocs != null && ratioDocs >= 1, formelle,
             elements: [
                 { libelle: 'Prix réels des livraisons', present: livraisons.resume.lignes_avec_prix > 0 },
                 { libelle: 'Taux de commission (marge)', present: tauxCommission > 0 },
                 { libelle: 'Forme juridique', present: !!c.forme_juridique },
-                { libelle: 'Pièces légales obligatoires', present: ratioDocs >= 1 },
+                { libelle: 'Pièces légales obligatoires', present: ratioDocs != null && ratioDocs >= 1 },
                 { libelle: 'Date de création', present: !!c.date_creation },
                 { libelle: 'Compte bancaire ou mobile money business', present: indice.score_rib > 0 },
                 { libelle: 'Historique de crédit', present: remboursement.accordes > 0 },

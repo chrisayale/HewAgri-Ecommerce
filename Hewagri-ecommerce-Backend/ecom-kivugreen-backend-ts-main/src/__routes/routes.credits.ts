@@ -25,6 +25,7 @@ __routesCredits.get("/banque/list", __controllersCredits.listPourBanque)
 __routesCredits.get("/banque/dashboard", __controllersCredits.dashboardBanque)
 __routesCredits.get("/banque/credit/:id_credit", __controllersCredits.detailPourBanque)
 __routesCredits.get("/banque/credit/:id_credit/piece/:code", __controllersCredits.pieceDossierBanque)
+__routesCredits.post("/banque/credit/:id_credit/emission", __controllersCredits.emissionDossierBanque)
 __routesCredits.put("/banque/credit/:id_credit/decision", __controllersCredits.decisionBanque)
 // SECURITY : réservé au membre concerné ou à un responsable de SA
 // coopérative (financialMemberAccess) - pas à n'importe quel utilisateur

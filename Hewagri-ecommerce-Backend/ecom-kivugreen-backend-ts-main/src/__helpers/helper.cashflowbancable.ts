@@ -66,6 +66,8 @@ function convertirEnUSD(montant_cdf: number, taux_change: number | null | undefi
 
 function arrondi(n: number): number { return Math.round(n * 100) / 100 }
 
+const RANG_SAISON: Record<string, number> = { B: 0, C: 1, A: 2 }
+
 /**
  * `decaissementsDetailles` : UN tableau de postes {libelle, lignes} - jamais
  * un tableau plat - pour que chaque saison puisse ventiler son détail par
@@ -112,7 +114,9 @@ function construireMoteurBancable({
                 marge_saisonniere_pct,
             }
         })
-        .sort((a, b) => (a.annee ?? 0) - (b.annee ?? 0) || String(a.campagne).localeCompare(String(b.campagne)))
+        // Ordre chronologique d'une année agricole : B (févr.-juin), C (juil.-août),
+        // puis A (sept.-janv., étiquetée avec son année de début) - pas l'ordre alphabétique.
+        .sort((a, b) => (a.annee ?? 0) - (b.annee ?? 0) || (RANG_SAISON[String(a.campagne)] ?? 9) - (RANG_SAISON[String(b.campagne)] ?? 9))
 
     const total_encaissements_cdf = par_saison.reduce((s, p) => s + p.encaissements_cdf, 0)
     const total_decaissements_cdf = par_saison.reduce((s, p) => s + p.total_decaissements_cdf, 0)

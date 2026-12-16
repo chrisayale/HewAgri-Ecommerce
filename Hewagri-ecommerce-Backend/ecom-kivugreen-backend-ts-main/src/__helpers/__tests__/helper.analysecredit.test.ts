@@ -1,4 +1,4 @@
-import { resumerLivraisons, enCDF, moisEcoules, comportementRemboursement, syntheseDecision, classeScore, confianceDossier, echeancier, risquesDossier, periodeSaison } from '../helper.analysecredit'
+import { resumerLivraisons, enCDF, moisEcoules, comportementRemboursement, syntheseDecision, classeScore, confianceDossier, echeancier, risquesDossier, periodeSaison, tableauSaisonsCredit, echeanceParSaison } from '../helper.analysecredit'
 
 const maintenant = new Date('2026-12-15T12:00:00Z')
 
@@ -151,5 +151,121 @@ describe('score détaillé, échéancier, risques', () => {
         expect(r.par_saison[0]).toMatchObject({ code: 'B', prix_moyen_cdf: 1000, produits: ['Maïs', 'Haricot'], participants: 2, periode: 'févr. – juin 2026' })
         expect(r.par_mois[2]).toMatchObject({ libelle: 'Mar', quantite: 100, valeur_cdf: 50000 })
         expect(r.par_mois[0].valeur_cdf).toBeNull()
+    })
+})
+
+describe('tableau saison par saison et cash flow', () => {
+    const liv = (date: string, quantite: number, prix: number | null, montant?: number, net?: number) => ({ date, quantite, produit: 'Maïs', prix_indicatif_cdf: prix, montant_cdf: montant ?? null, revenu_net_cdf: net ?? null })
+    const dep = (campagne: string, annee: number, poste: string, montant_cdf: number) => ({ campagne, annee, poste, libelle: poste, montant_cdf })
+
+    it('déduit les dépenses de chaque saison du revenu de cette saison', () => {
+        const r = tableauSaisonsCredit({
+            type: 'membre', taux_commission_pct: 0, montant_cdf: 120000, periode_mois: 12,
+            livraisons: [liv('2026-03-10', 100, 1000), liv('2026-07-10', 50, 1000)],
+            depenses: [dep('B', 2026, 'semences_plants', 30000), dep('B', 2026, 'main_oeuvre', 20000)],
+        })
+        const b = r.saisons.find((x) => x.cle === '2026-B')!
+        expect(b.revenu_retenu_cdf).toBe(100000)
+        expect(b.depenses_cdf).toBe(50000)
+        expect(b.cash_flow_net_cdf).toBe(50000)
+        expect(b.marge_pct).toBe(50)
+        expect(b.depenses_par_poste.map((p) => p.poste)).toEqual(['semences_plants', 'main_oeuvre'])
+        expect(r.saisons_sans_depenses).toEqual(['Saison C 2026'])
+        // Fenêtre = A 2025 (vide), B 2026, C 2026 : CF moyen = 100 000 / 3 ; échéance/saison = 120 000 / 3
+        expect(r.fenetre).toEqual(['Saison A 2025', 'Saison B 2026', 'Saison C 2026'])
+        expect(r.cash_flow_moyen_saison_cdf).toBe(33333)
+        expect(r.echeance_nouvelle_saison_cdf).toBe(40000)
+        expect(r.dscr).toBe(0.83)
+        expect(r.dscr_source).toBe('indicatif')
+    })
+
+    it('une saison avec seulement des dépenses compte (cash flow négatif)', () => {
+        const r = tableauSaisonsCredit({ type: 'membre', taux_commission_pct: 0, montant_cdf: 100, periode_mois: 4, livraisons: [liv('2026-03-10', 10, 100)], depenses: [dep('A', 2026, 'engrais_amendements', 400)] })
+        expect(r.saisons.map((x) => x.cle)).toEqual(['2026-B', '2026-C', '2026-A'])
+        expect(r.saisons.find((x) => x.cle === '2026-C')!.livraisons).toBe(0)
+        expect(r.saisons.find((x) => x.cle === '2026-A')!.cash_flow_net_cdf).toBe(-400)
+        expect(r.totaux_fenetre.cash_flow_net_cdf).toBe(600)
+    })
+
+    it('les crédits en cours réduisent le DSCR', () => {
+        const base = { type: 'membre' as const, taux_commission_pct: 0, montant_cdf: 120000, periode_mois: 12, livraisons: [liv('2026-03-10', 100, 1000)], depenses: [] }
+        // 100 000 sur 12 mois = 33 333 par saison ; échéance 40 000 (+ 40 000 de crédits en cours)
+        expect(tableauSaisonsCredit(base).dscr).toBe(0.83)
+        expect(tableauSaisonsCredit({ ...base, service_dette_existante_saison_cdf: 40000 }).dscr).toBe(0.42)
+    })
+
+    it('revenu réel prioritaire, net de commission ; revenu estimé net de la commission coop', () => {
+        const r = tableauSaisonsCredit({ type: 'membre', taux_commission_pct: 10, montant_cdf: 1000, periode_mois: 4, livraisons: [liv('2026-03-10', 10, 100, 2000, 1800), liv('2026-04-10', 10, 100)], depenses: [] })
+        const b = r.saisons.find((x) => x.cle === '2026-B')!
+        expect(b.revenu_reel_cdf).toBe(1800)
+        expect(b.revenu_indicatif_cdf).toBe(900)
+        expect(b.source).toBe('mixte')
+    })
+
+    it('coopérative : seule sa commission est un revenu propre', () => {
+        const r = tableauSaisonsCredit({ type: 'cooperative', taux_commission_pct: 5, montant_cdf: 1000, periode_mois: 4, livraisons: [liv('2026-03-10', 100, 1000)], depenses: [] })
+        expect(r.saisons.find((x) => x.cle === '2026-B')!.revenu_retenu_cdf).toBe(5000)
+        const sans = tableauSaisonsCredit({ type: 'cooperative', taux_commission_pct: 0, montant_cdf: 1000, periode_mois: 4, livraisons: [liv('2026-03-10', 100, 1000)], depenses: [] })
+        expect(sans.dscr).toBeNull()
+    })
+
+    it('fenêtre : seules les 3 dernières saisons actives comptent', () => {
+        const r = tableauSaisonsCredit({
+            type: 'membre', taux_commission_pct: 0, montant_cdf: 1000, periode_mois: 4, depenses: [],
+            livraisons: [liv('2024-03-10', 1000, 1000), liv('2025-03-10', 1, 1000), liv('2025-07-10', 1, 1000), liv('2025-10-10', 1, 1000)],
+        })
+        expect(r.fenetre).toEqual(['Saison B 2025', 'Saison C 2025', 'Saison A 2025'])
+        expect(r.cash_flow_moyen_saison_cdf).toBe(1000)
+    })
+
+    it('coopérative : le revenu encaissé remplace l’estimation de la saison', () => {
+        const r = tableauSaisonsCredit({
+            type: 'cooperative', taux_commission_pct: 5, montant_cdf: 3000, periode_mois: 12, depenses: [],
+            livraisons: [liv('2026-03-10', 100, 1000), liv('2026-07-10', 100, 1000)],
+            revenus_reels_saison: [{ campagne: 'B', annee: 2026, montant_cdf: 9000 }],
+        })
+        const b = r.saisons.find((x) => x.cle === '2026-B')!, c = r.saisons.find((x) => x.cle === '2026-C')!
+        expect([b.revenu_retenu_cdf, b.source]).toEqual([9000, 'reel'])
+        expect([c.revenu_retenu_cdf, c.source]).toEqual([5000, 'indicatif'])
+        expect(r.dscr_source).toBe('mixte')
+    })
+
+    it('échéance par saison = capital / (mois / 4), au moins une saison', () => {
+        expect(echeanceParSaison(120000, 12)).toBe(40000)
+        expect(echeanceParSaison(100, 2)).toBe(100)
+        expect(echeanceParSaison(null, 12)).toBeNull()
+    })
+})
+
+import { lireDateProduction } from '../helper.dossierscredit'
+describe('lecture des dates de production', () => {
+    it('jj-mm-aaaa (point de vente) : 02-12-2026 = 2 décembre, pas 12 février', () => {
+        const d = lireDateProduction('02-12-2026')!
+        expect([d.getUTCFullYear(), d.getUTCMonth() + 1, d.getUTCDate()]).toEqual([2026, 12, 2])
+        expect(lireDateProduction('5/3/2025')!.getUTCMonth()).toBe(2)
+    })
+    it('ISO, date invalide avec repli, valeur vide', () => {
+        expect(lireDateProduction('2024-05-24')!.toISOString().slice(0, 10)).toBe('2024-05-24')
+        expect(lireDateProduction('31-02-2026', '2026-01-10')!.toISOString().slice(0, 10)).toBe('2026-01-10')
+        expect(lireDateProduction(null)).toBeNull()
+    })
+})
+
+describe('régularité de la production', () => {
+    const l = (date: string) => ({ date, quantite: 100, produit: 'Maïs' })
+    it('une longue interruption est signalée et la régularité se juge sur 2 ans', () => {
+        const r = resumerLivraisons([l('2024-03-10'), l('2024-07-10'), l('2024-10-10'), l('2026-10-10')], { maintenant: new Date('2026-12-16') })
+        expect(r.saisons_actives).toBe(4)
+        expect(r.saisons_recentes).toBe(1)
+        expect(r.interruption).toEqual({ saisons: 5, de: 'Saison A 2024', a: 'Saison A 2026' })
+        const s = syntheseDecision({ type: 'cooperative', montant_cdf: 1000, periode_mois: 4, remboursement: comportementRemboursement([], 1), saisons_actives: 4, saisons_recentes: 1, interruption: r.interruption, jours_depuis_derniere_livraison: 60 } as any)
+        expect(s.points_forts.join(' ')).not.toMatch(/régulières/)
+        expect(s.points_attention.join(' ')).toMatch(/interrompue pendant 5 saisons/)
+    })
+    it('pièces obligatoires non déterminables sans forme juridique', () => {
+        const s = syntheseDecision({ type: 'cooperative', montant_cdf: 1000, periode_mois: 4, remboursement: comportementRemboursement([], 1), documents_obligatoires_ratio: null, nb_documents_deposes: 2 } as any)
+        const k = s.detail_score.find((x) => x.critere === 'KYC et documents')!
+        expect(k.points).toBe(2)
+        expect(k.justification).toMatch(/non déterminables/)
     })
 })

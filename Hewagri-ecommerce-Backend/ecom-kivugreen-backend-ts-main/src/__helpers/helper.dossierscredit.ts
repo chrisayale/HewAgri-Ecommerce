@@ -57,6 +57,26 @@ export function mapCreditsAnterieurs(credits: CreditSource[]): CreditAnterieur[]
 // Saison C = juil.-août. `annee` désigne l'année de DÉBUT de la saison
 // (une vente de janvier 2026 appartient à la Saison A 2025, pas 2026).
 
+/**
+ * Date de production d'une livraison. La colonne est un texte : ISO
+ * (« 2024-05-24 ») pour les anciennes saisies, « jj-mm-aaaa » ou
+ * « jj/mm/aaaa » pour celles du point de vente. `new Date("02-12-2026")`
+ * lirait le 12 février au lieu du 2 décembre : on lit donc le format
+ * explicitement. Repli sur `repli` (ex. createdAt) si illisible.
+ */
+export function lireDateProduction(v: any, repli?: any): Date | null {
+    if (v instanceof Date && !Number.isNaN(v.getTime())) return v
+    const s = String(v ?? '').trim()
+    const jma = /^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})/.exec(s)
+    if (jma) {
+        const d = new Date(Date.UTC(Number(jma[3]), Number(jma[2]) - 1, Number(jma[1])))
+        if (!Number.isNaN(d.getTime()) && d.getUTCDate() === Number(jma[1])) return d
+    }
+    if (/^\d{4}-\d{2}-\d{2}/.test(s)) { const d = new Date(s); if (!Number.isNaN(d.getTime())) return d }
+    if (repli != null && repli !== v) return lireDateProduction(repli)
+    return null
+}
+
 export type CodeSaison = 'A' | 'B' | 'C';
 
 export function determinerSaison(date: Date): { code: CodeSaison; annee: number } {
@@ -93,7 +113,9 @@ export interface SaisonAgregat {
 export function agregerSaisonsMembre(livraisons: LivraisonSource[]): SaisonAgregat[] {
     const buckets = new Map<string, SaisonAgregat>();
     for (const l of livraisons) {
-        const { code, annee } = determinerSaison(new Date(l.date_production));
+        const date = lireDateProduction(l.date_production);
+        if (!date) continue;
+        const { code, annee } = determinerSaison(date);
         const cle = `${annee}-${code}`;
         if (!buckets.has(cle)) {
             buckets.set(cle, { code, annee, quantite_vendue_kg: 0, ventes_cdf: null, lignes_sans_prix: 0 });
