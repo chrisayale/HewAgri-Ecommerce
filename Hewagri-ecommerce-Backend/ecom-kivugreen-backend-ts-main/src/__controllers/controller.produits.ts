@@ -11,6 +11,30 @@ import { Unites } from "../__models/model.unitemesures";
 import { Hasproducts } from "../__models/model.hasproducts";
 import { Commandes } from "../__models/model.commandes";
 import { Op } from "sequelize";
+import { Emballages } from "../__models/model.emballages";
+
+const AUCUN_EMBALLAGE = ['', 'null', '0', 'aucun']
+
+/**
+ * Conditionnement de vente (vente en gros par emballage) : un produit
+ * rattaché à un emballage du catalogue (ex. « Sac bande rouge ») est vendu,
+ * stocké et commandé PAR EMBALLAGE ; unite_mesure prend le nom de
+ * l'emballage et equivalence_kg son poids net (par défaut la capacité
+ * nominale de l'emballage, ajustable selon la densité du produit).
+ * Renvoie les champs à enregistrer, ou {} si le conditionnement n'est pas
+ * modifié par la requête.
+ */
+async function resoudreConditionnement(body: any): Promise<{ champs?: any, erreur?: string }> {
+    if (body.id_emballage === undefined) return {}
+    const brut = String(body.id_emballage).trim().toLowerCase()
+    const eq = parseFloat(body.equivalence_kg)
+    if (AUCUN_EMBALLAGE.includes(brut)) {
+        return { champs: { id_emballage: null, unite_mesure: String(body.unite_mesure || 'kg').trim() || 'kg', equivalence_kg: eq > 0 ? eq : 1 } }
+    }
+    const e = await Emballages.findByPk(Number(brut))
+    if (!e) return { erreur: "Emballage introuvable : choisissez-en un dans le catalogue des emballages." }
+    return { champs: { id_emballage: Number(e.id), unite_mesure: e.nom, equivalence_kg: eq > 0 ? eq : Number(e.capacite_kg) } }
+}
 
 const METHODES_GESTION_STOCK = ['FIFO', 'FEFO']
 
@@ -22,7 +46,7 @@ const toBool = (v: any, defaut: boolean) => v === undefined ? defaut : (v === tr
 // promisifie ServiceImage.onUploadImage (callback) pour pouvoir gérer les 3
 // images d'un produit sans empiler les callbacks. Renvoie undefined si le
 // champ n'a pas été envoyé (image2/image3 sont facultatives).
-const uploadProductImage = (req: Request, field: string): Promise<string | undefined> => {
+export const uploadProductImage = (req: Request, field: string): Promise<string | undefined> => {
     const files = req.files as any
     if (!files || !files[field]) return Promise.resolve(undefined)
     return new Promise((resolve, reject) => {
@@ -96,6 +120,9 @@ export const __controllerProduits = {
                 uploadProductImage(req, 'image3'),
             ])
 
+            const cond = await resoudreConditionnement(req.body)
+            if (cond.erreur) return Responder(res, HttpStatusCode.NotAcceptable, cond.erreur)
+
             const prd = await Produits.create({
                 tva: tva ? (tva / 100) : .16,
                 produit: capitalizeWords({ text: produit }),
@@ -114,6 +141,7 @@ export const __controllerProduits = {
                 equivalence_kg: equivalence_kg !== undefined ? parseFloat(equivalence_kg) : 1,
                 qte_min_commande: qte_min_commande !== undefined ? parseInt(qte_min_commande) : 1,
                 caracteristiques: parseJSONField(req.body.caracteristiques) || undefined,
+                ...(cond.champs || {}),
             } as any)
 
             if (prd instanceof Produits) return Responder(res, HttpStatusCode.Ok, prd)
@@ -172,6 +200,30 @@ export const __controllerProduits = {
             if (payload.equivalence_kg !== undefined) payload.equivalence_kg = parseFloat(payload.equivalence_kg)
             if (payload.qte_min_commande !== undefined) payload.qte_min_commande = parseInt(payload.qte_min_commande)
             if (payload.caracteristiques !== undefined) payload.caracteristiques = parseJSONField(payload.caracteristiques)
+
+            const forcer = payload.forcer_unite === true || payload.forcer_unite === 'true'
+            delete payload.forcer_unite
+            delete payload.id_emballage
+            const cond = await resoudreConditionnement(req.body)
+            if (cond.erreur) return Responder(res, HttpStatusCode.NotAcceptable, cond.erreur)
+            Object.assign(payload, cond.champs || {})
+
+            // Les quantités en stock sont comptées dans l'unité de vente du
+            // produit : changer cette unité (kg -> sac de 170 kg…) change leur
+            // signification. On exige une confirmation explicite s'il y a du stock.
+            const actuel: any = (await Produits.findByPk(idproduit))?.toJSON()
+            if (!actuel) return Responder(res, HttpStatusCode.NotFound, "Produit introuvable.")
+            const change = (k: string) => payload[k] !== undefined && String(payload[k] ?? '') !== String(actuel[k] ?? '')
+            if (!forcer && (change('id_emballage') || change('unite_mesure') || (payload.equivalence_kg !== undefined && Number(payload.equivalence_kg) !== Number(actuel.equivalence_kg)))) {
+                const enStock = Number(await Hasproducts.sum('qte', { where: { TblEcomProduitId: idproduit } as any })) || 0
+                if (enStock > 0) {
+                    return Responder(res, HttpStatusCode.Conflict, {
+                        code: 'UNITE_AVEC_STOCK',
+                        message: `${enStock.toLocaleString('fr-FR')} ${actuel.unite_mesure || 'unité(s)'} de ce produit sont en stock dans les coopératives. Après le changement, ces quantités seront lues en « ${payload.unite_mesure ?? actuel.unite_mesure} » (${payload.equivalence_kg ?? actuel.equivalence_kg} kg l'unité). Confirmez seulement si le stock est déjà compté dans cette unité ou sera régularisé.`,
+                        stock: enStock,
+                    })
+                }
+            }
 
             if (aDesFichiers) {
                 const [image, image2, image3] = await Promise.all([

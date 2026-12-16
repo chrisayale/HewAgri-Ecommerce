@@ -25,6 +25,8 @@ import { __routesRetributions } from "./routes.retributions";
 import { __routesControleQualite } from "./routes.controlequalite";
 import { __routesLivraisons } from "./routes.livraisons";
 import { __routesFraisTransfert } from "./routes.fraistransfert";
+import { __routesZonesLivraison } from "./routes.zoneslivraison";
+import { __routesEmballages } from "./routes.emballages";
 import { __routesCredits } from "./routes.credits";
 import { __routesCategcoope } from "./routes.categcooperatives";
 import { __routesMembers } from "./routes.memebers";
@@ -67,6 +69,8 @@ routes.use('/retributions', __routesRetributions)
 routes.use('/controlequalite', __routesControleQualite)
 routes.use('/livraisons', __routesLivraisons)
 routes.use('/fraistransfert', __routesFraisTransfert)
+routes.use('/zoneslivraison', __routesZonesLivraison)
+routes.use('/emballages', __routesEmballages)
 routes.use('/credits', __routesCredits)
 routes.use('/coopeccategs', __routesCategcoope)
 routes.use('/members', __routesMembers)

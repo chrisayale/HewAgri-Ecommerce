@@ -6,6 +6,8 @@ import HomeRoles from "./roles/page";
 import HomeUniteMesure from "./unitemesure/page";
 import HomeTypeLivraison from "./typelivraison/page";
 import HomeTaux from "./taux/page";
+import ZonesLivraisonPage from "./zoneslivraison/page";
+import EmballagesPage from "./emballages/page";
 
 
 const Home = () => {
@@ -24,6 +26,16 @@ const Home = () => {
       key: "cmd-type",
       label: "Type Livraison",
       children: <HomeTypeLivraison />,
+    },
+    {
+      key: "cmd-emballages",
+      label: "Emballages",
+      children: <EmballagesPage />,
+    },
+    {
+      key: "cmd-zones",
+      label: "Zones de livraison",
+      children: <ZonesLivraisonPage />,
     },
     {
       key: "cmd-taux",

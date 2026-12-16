@@ -9,6 +9,13 @@ type CartItem = {
   // Quantité minimum à commander pour ce produit (voir model.produits.ts
   // qte_min_commande) - plancher respecté par addItemToCart/decreaseQuantity.
   qte_min_commande?: number;
+  // Vente en gros : unité de vente (ex. « Sac bande rouge ») et poids d'une
+  // unité en kg - affichage du panier (2 sacs = 340 kg).
+  unite?: string;
+  id_emballage?: number | null;
+  kg_par_unite?: number | null;
+  couleur_emballage?: string | null;
+  type_emballage?: string | null;
 };
 
 type CartState = {
@@ -98,8 +105,10 @@ const cartSlice = createSlice({
         const previousQuantity = existingItem.quantity;
         const previousPrice = existingItem.price * previousQuantity;
 
-        // Update quantity and price
+        // Update quantity and price (le prix unitaire stocké suit le nouveau
+        // prix, sinon le total et les lignes divergent ensuite).
         existingItem.quantity = quantity;
+        existingItem.price = item.price;
         const newPrice = item.price * quantity;
 
         state.totalQuantity = state.totalQuantity - previousQuantity + quantity;

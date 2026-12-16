@@ -162,6 +162,7 @@ export interface IProduit extends globalInterface {
     methode_gestion_stock?: 'FIFO' | 'FEFO',
     unite_mesure?: string,
     equivalence_kg?: number,
+    id_emballage?: number | null,
     qte_min_commande?: number,
     caracteristiques?: {
         variete?: string,
@@ -728,6 +729,11 @@ export interface ILivraison extends globalInterface {
     anomalie_ouverture?: string | null,
     adresse_livraison?: string | null,
     id_transporteur?: number | null,
+    id_zone?: number | null,
+    zone_ville?: string | null,
+    service_livraison?: string | null,
+    poids_kg?: number | null,
+    detail_frais?: any,
     createdby?: number | null,
 }
 

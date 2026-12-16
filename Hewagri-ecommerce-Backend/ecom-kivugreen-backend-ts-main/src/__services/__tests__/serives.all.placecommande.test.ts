@@ -29,6 +29,8 @@ jest.mock('../../__models/model.commandes', () => ({ Commandes: mockModel() }));
 jest.mock('../../__models/model.configs', () => ({ Configs: mockModel() }));
 jest.mock('../../__models/model.preparationscommande', () => ({ PreparationsCommande: mockModel({ findOrCreate: jest.fn().mockResolvedValue([{}, true]) }) }));
 jest.mock('../../__models/model.livraisons', () => ({ Livraisons: mockModel() }));
+jest.mock('../../__models/model.typelivraison', () => ({ Typelivraisons: mockModel() }));
+jest.mock('../../__models/model.zoneslivraison', () => ({ ZonesLivraison: mockModel() }));
 jest.mock('../../__models/model.fraistransferts', () => ({ FraisTransferts: mockModel() }));
 jest.mock('../../__models/model.smslogs', () => ({ SmsLogs: mockModel() }));
 jest.mock('../../__models/model.auditlogs', () => ({ AuditLogs: mockModel() }));
@@ -46,6 +48,8 @@ import { Configs } from '../../__models/model.configs';
 import { PreparationsCommande } from '../../__models/model.preparationscommande';
 import { Livraisons } from '../../__models/model.livraisons';
 import { FraisTransferts } from '../../__models/model.fraistransferts';
+import { Typelivraisons } from '../../__models/model.typelivraison';
+import { ZonesLivraison } from '../../__models/model.zoneslivraison';
 import { Payements } from '../services.payements';
 import { connect } from '../../__databases/connecte';
 
@@ -175,7 +179,7 @@ describe('Services.placecommande - mode invité (sans compte)', () => {
     (Configs.findOne as jest.Mock).mockReset().mockResolvedValue({ toJSON: () => ({ commission_price: 0.05, prix_livraison_domicile: 2000 }) });
 
     const req = {
-      body: { ...baseBody, guest_nom: 'Alice Mbuyi', guest_phone: '0810000001', mode_livraison: 'domicile' },
+      body: { ...baseBody, guest_nom: 'Alice Mbuyi', guest_phone: '0810000001', mode_livraison: 'domicile', shipped_to: 'Av. du Lac 12, Goma' },
     } as unknown as Request;
     const res = mockRes();
     await Services.placecommande({ req, res, next: jest.fn() as any, id_transaction: undefined });
@@ -190,11 +194,66 @@ describe('Services.placecommande - mode invité (sans compte)', () => {
     expect(Payements.pay).toHaveBeenCalledWith(expect.objectContaining({ amount: 13000 }));
   });
 
+  it('refuse une livraison à domicile sans adresse (rien créé, rien débité)', async () => {
+    const req = {
+      body: { ...baseBody, guest_nom: 'Alice Mbuyi', guest_phone: '0810000001', mode_livraison: 'domicile', shipped_to: '  ' },
+    } as unknown as Request;
+    const res = mockRes();
+    await Services.placecommande({ req, res, next: jest.fn() as any, id_transaction: undefined });
+
+    expect(res.status).toHaveBeenCalledWith(406);
+    expect(Commandes.create).not.toHaveBeenCalled();
+    expect(Payements.pay).not.toHaveBeenCalled();
+  });
+
+  it('facture le tarif de la méthode choisie (celui affiché au client) en plus du supplément de modalité', async () => {
+    (Configs.findOne as jest.Mock).mockReset().mockResolvedValue({ toJSON: () => ({ commission_price: 0.05, prix_livraison_domicile: 2000 }) });
+    (Typelivraisons.findOne as jest.Mock).mockResolvedValueOnce({ toJSON: () => ({ id: 1, frais_livraison: 5000 }) });
+
+    const req = {
+      body: { ...baseBody, guest_nom: 'Alice Mbuyi', guest_phone: '0810000001', mode_livraison: 'domicile', shipped_to: 'Av. du Lac 12, Goma' },
+    } as unknown as Request;
+    const res = mockRes();
+    await Services.placecommande({ req, res, next: jest.fn() as any, id_transaction: undefined });
+    await new Promise(process.nextTick);
+    await new Promise(process.nextTick);
+
+    expect(Livraisons.create).toHaveBeenCalledWith(
+      expect.objectContaining({ prix_livraison: 7000, adresse_livraison: 'Av. du Lac 12, Goma' }),
+      expect.anything()
+    );
+    // Montant produits (11000) + méthode (5000) + modalité domicile (2000).
+    expect(Payements.pay).toHaveBeenCalledWith(expect.objectContaining({ amount: 18000 }));
+  });
+
+  it('avec une zone ciblée : facture acheminement au kg + forfait de remise + service, et fige le détail', async () => {
+    (Configs.findOne as jest.Mock).mockReset().mockResolvedValue({ toJSON: () => ({ commission_price: 0.05 }) });
+    (Typelivraisons.findOne as jest.Mock).mockResolvedValueOnce({ toJSON: () => ({ id: 1, type: 'Livraison Standard', frais_livraison: 1000, lieux: ['Goma'] }) });
+    (ZonesLivraison.findOne as jest.Mock).mockResolvedValueOnce({ toJSON: () => ({
+      id: 7, ville: 'Goma', est_entrepot: true, prix_kg: 50, forfait_entrepot: 0, forfait_proximite: 2000, forfait_domicile: 5000, delai_min_jours: 1, delai_max_jours: 2, actif: true,
+    }) });
+
+    const req = {
+      body: { ...baseBody, guest_nom: 'Alice Mbuyi', guest_phone: '0810000001', mode_livraison: 'domicile', shipped_to: 'Av. du Lac 12', id_zone: 7 },
+    } as unknown as Request;
+    const res = mockRes();
+    await Services.placecommande({ req, res, next: jest.fn() as any, id_transaction: undefined });
+    await new Promise(process.nextTick);
+    await new Promise(process.nextTick);
+
+    // 10 unités x 1 kg x 50 = 500 ; + domicile 5000 ; + Standard 1000 = 6500.
+    expect(Livraisons.create).toHaveBeenCalledWith(
+      expect.objectContaining({ prix_livraison: 6500, id_zone: 7, zone_ville: 'Goma', service_livraison: 'Livraison Standard', poids_kg: 10 }),
+      expect.anything()
+    );
+    expect(Payements.pay).toHaveBeenCalledWith(expect.objectContaining({ amount: 11000 + 6500 }));
+  });
+
   it("antifraude : un appel invité ne peut PAS saisir son propre prix de livraison (ignoré, tarif configuré appliqué)", async () => {
     (Configs.findOne as jest.Mock).mockReset().mockResolvedValue({ toJSON: () => ({ commission_price: 0.05, prix_livraison_domicile: 2000 }) });
 
     const req = {
-      body: { ...baseBody, guest_nom: 'Alice Mbuyi', guest_phone: '0810000001', mode_livraison: 'domicile', prix_livraison: 0 },
+      body: { ...baseBody, guest_nom: 'Alice Mbuyi', guest_phone: '0810000001', mode_livraison: 'domicile', shipped_to: 'Av. du Lac 12, Goma', prix_livraison: 0 },
     } as unknown as Request;
     const res = mockRes();
     await Services.placecommande({ req, res, next: jest.fn() as any, id_transaction: undefined });

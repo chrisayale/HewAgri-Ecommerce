@@ -67,6 +67,10 @@ import { calculerCashFlowMembre, calculerCashFlowCooperative } from '../__helper
 import { calculerCashFlowBancableMembre, calculerCashFlowBancableCooperative } from '../__helpers/helper.cashflowbancable';
 import { serialiserSnapshot } from '../__helpers/helper.auditlog';
 import { modeLivraisonValide, resoudrePrixLivraison } from '../__helpers/helper.livraison';
+import { adresseLivraisonRequise, calculerFraisLivraisonCdf, lieuxLivraison, analyserTelephoneMobileMoney, MINIMUM_PAIEMENT_USD } from '../__helpers/helper.checkout';
+import { Typelivraisons } from '../__models/model.typelivraison';
+import { ZonesLivraison } from '../__models/model.zoneslivraison';
+import { calculerTransport, poidsLigneKg, LigneTransport, Modalite, Colis } from '../__helpers/helper.transport';
 import { generateIdentifier } from '../__helpers/helper.random';
 
 dotenv.config()
@@ -105,7 +109,7 @@ export const Services = {
         // alors absent, jamais undefined.__id - __id reste undefined pour un
         // invité (createdby NULL sur Commandes, voir plus bas).
         const __id = currentuser?.__id;
-        const { items, type_livraison, payament_phone, currency_payement, shipped_to, retry, guest_nom, guest_phone, guest_email, mode_livraison, prix_livraison: prix_livraison_saisi } = req.body;
+        const { items, type_livraison, payament_phone, currency_payement, shipped_to, retry, guest_nom, guest_phone, guest_email, mode_livraison, prix_livraison: prix_livraison_saisi, id_zone } = req.body;
         const default_currency = "CDF"
         const estInvite = !__id
         // Mode de livraison final au client (entrepot/proximite/domicile) -
@@ -116,8 +120,12 @@ export const Services = {
         const modeLivraisonFinal = modeLivraisonValide(mode_livraison) ? mode_livraison : 'entrepot'
 
         if (!items || !Array.isArray(items) || !type_livraison) return Responder(res, HttpStatusCode.NotAcceptable, "This request must have at least items and can not be empty ! and type_livraison");
-        if (type_livraison === 4) {
-            if (!shipped_to) return Responder(res, HttpStatusCode.NotAcceptable, "please provide the shipped_to as addresse !")
+        // Adresse obligatoire pour une livraison à domicile (modalité) ou la
+        // méthode "à adresse" - auparavant seul type_livraison === 4 (strict,
+        // donc jamais vrai pour "4") était contrôlé, jamais la modalité domicile.
+        const adresseRequise = id_zone ? modeLivraisonFinal === 'domicile' : adresseLivraisonRequise({ mode_livraison: modeLivraisonFinal, type_livraison })
+        if (adresseRequise && !String(shipped_to ?? '').trim()) {
+            return Responder(res, HttpStatusCode.NotAcceptable, "Adresse de livraison requise pour une livraison à domicile.")
         }
         if (estInvite && (!guest_nom || !guest_phone)) {
             return Responder(res, HttpStatusCode.NotAcceptable, "Mode invité : guest_nom et guest_phone sont requis pour passer une commande sans compte.")
@@ -160,7 +168,7 @@ export const Services = {
                             {
                                 model: Produits,
                                 required: true,
-                                attributes: ['id', 'produit', 'image', 'description', 'qte_min_commande']
+                                attributes: ['id', 'produit', 'image', 'description', 'qte_min_commande', 'equivalence_kg', 'id_emballage', 'unite_mesure']
                             },
                             {
                                 model: Unites,
@@ -246,7 +254,7 @@ export const Services = {
                                     is_pending: 1,
                                     id_cooperative,
                                     id_unity,
-                                    shipped_to: parseInt(type_livraison) === 4 ? shipped_to : "---",
+                                    shipped_to: adresseRequise ? String(shipped_to).trim() : "---",
                                     payament_phone: payament_phone || phone,
                                     currency: currency_payement || converted_currency,
                                     prix_total: converted_price,
@@ -293,15 +301,30 @@ export const Services = {
 
                     if (c_treated.length > 0) {
 
-                        // Frais de livraison (entrepot/proximite/domicile) - prix SAISI
-                        // au checkout prioritaire sur le prix CONFIGURÉ par défaut (voir
-                        // helper.livraison.ts resoudrePrixLivraison), inclus dans le
-                        // montant total facturé au client, jamais recalculé après coup.
-                        const fraisLivraisonConfigure = modeLivraisonFinal === 'domicile' ? prix_livraison_domicile
-                            : modeLivraisonFinal === 'proximite' ? prix_livraison_proximite
-                                : prix_livraison_entrepot
+                        // Transport (zone de livraison ciblée : acheminement au kg +
+                        // forfait de remise + supplément de service, voir
+                        // helper.transport.ts) - même calcul que le devis affiché au
+                        // client, inclus dans le montant débité, figé sur la Livraison.
+                        const poidsCommandeKg = treated.reduce((p: number, t: any) => p + poidsLigneKg({
+                            qte: Number(t.qte), equivalence_kg: t.__tbl_ecom_produit?.equivalence_kg || t.__tbl_ecom_unitesmesure?.equival_kgs,
+                        }), 0)
+                        // Transport payé par emballage (sac bande rouge…) selon la zone.
+                        const colis: Colis[] = treated.map((t: any) => ({
+                            id_emballage: t.__tbl_ecom_produit?.id_emballage ?? null,
+                            emballage: t.__tbl_ecom_produit?.id_emballage ? t.__tbl_ecom_produit?.unite_mesure : null,
+                            qte: Number(t.qte),
+                            poids_kg: poidsLigneKg({ qte: Number(t.qte), equivalence_kg: t.__tbl_ecom_produit?.equivalence_kg || t.__tbl_ecom_unitesmesure?.equival_kgs }),
+                        }))
+                        const transport = await Services.resoudreTransport({
+                            id_zone, type_livraison, modalite: modeLivraisonFinal as Modalite, poids_kg: poidsCommandeKg, colis,
+                            config: { prix_livraison_entrepot, prix_livraison_proximite, prix_livraison_domicile }, transaction: tr_,
+                        })
+                        if (!transport.resultat.disponible) {
+                            tr_.rollback()
+                            return Responder(res, HttpStatusCode.NotAcceptable, transport.resultat.motif || "Livraison impossible pour cette zone.")
+                        }
                         const fraisLivraisonConverti = await Services.converterDevise({
-                            amount: Number(fraisLivraisonConfigure) || 0,
+                            amount: transport.resultat.total_cdf,
                             currency: currency_payement || default_currency,
                         })
                         // Antifraude : le prix "saisi" ne peut JAMAIS venir d'un appel
@@ -322,7 +345,12 @@ export const Services = {
                             await Livraisons.create({
                                 transaction, mode: modeLivraisonFinal, prix_livraison: prixLivraisonFinal,
                                 currency: currency_payement || default_currency, code_remise, statut: 'en_attente',
-                                adresse_livraison: parseInt(type_livraison) === 4 ? shipped_to : null,
+                                adresse_livraison: adresseRequise ? String(shipped_to).trim() : null,
+                                id_zone: transport.zone?.id ?? null,
+                                zone_ville: transport.zone?.ville ?? null,
+                                service_livraison: transport.service?.type ? String(transport.service.type).trim() : null,
+                                poids_kg: Math.round(poidsCommandeKg * 100) / 100,
+                                detail_frais: { lignes: transport.resultat.lignes, total_cdf: transport.resultat.total_cdf, delai: transport.resultat.delai ?? null, prix_saisi: peutSaisirPrix && prix_livraison_saisi !== undefined },
                                 createdby: __id,
                             }, { transaction: tr_ })
                         }
@@ -404,6 +432,166 @@ export const Services = {
 
         } catch (error) {
             return Responder(res, HttpStatusCode.InternalServerError, error)
+        }
+    },
+    /**
+     * Transport d'une commande : avec une zone ciblée (id_zone), tarif de la
+     * zone (helper.transport.ts) ; sans zone (anciens appels, ex. POS),
+     * ancien calcul conservé : tarif du service + supplément de modalité
+     * configuré (Configs.prix_livraison_*).
+     */
+    resoudreTransport: async ({ id_zone, type_livraison, modalite, poids_kg, colis, config, transaction }: {
+        id_zone?: number | string | null, type_livraison?: number | string | null, modalite: Modalite, poids_kg: number, colis?: Colis[],
+        config: { prix_livraison_entrepot?: number, prix_livraison_proximite?: number, prix_livraison_domicile?: number }, transaction?: any,
+    }) => {
+        const serviceRow = type_livraison ? await Typelivraisons.findOne({ where: { id: type_livraison }, transaction }) : null
+        const service = (serviceRow?.toJSON() as any) || null
+        if (id_zone) {
+            const zoneRow = await ZonesLivraison.findOne({ where: { id: id_zone }, transaction })
+            const zone = (zoneRow?.toJSON() as any) || null
+            return { zone, service, resultat: calculerTransport({ zone, modalite, service, poids_kg, colis }) }
+        }
+        const frais_modalite = Number(modalite === 'domicile' ? config.prix_livraison_domicile : modalite === 'proximite' ? config.prix_livraison_proximite : config.prix_livraison_entrepot) || 0
+        const lignes: LigneTransport[] = []
+        if (service) lignes.push({ code: 'service', libelle: `Service ${String(service.type ?? '').trim()}`, calcul: 'Tarif', montant_cdf: Number(service.frais_livraison) || 0 })
+        if (frais_modalite > 0) lignes.push({ code: 'remise', libelle: modalite, calcul: 'Supplément', montant_cdf: frais_modalite })
+        return {
+            zone: null, service,
+            resultat: { disponible: true, lignes, total_cdf: calculerFraisLivraisonCdf({ frais_methode: service?.frais_livraison, frais_modalite }) } as any,
+        }
+    },
+    /**
+     * Devis du panier, EN LECTURE SEULE (aucune écriture, aucun stock touché) :
+     * même recherche produit, même règle d'acceptation (validerLigneCommande),
+     * même prix (prix_plus_commission + frais de transfert) et mêmes frais de
+     * livraison que placecommande - le client voit avant de payer exactement
+     * ce qui sera débité, ligne par ligne, et chaque anomalie détectée.
+     */
+    devisCommande: async ({ items, type_livraison, mode_livraison, currency_payement, shipped_to, payament_phone, id_zone }: {
+        items: { id_produit: number | string, qte: number, prix_affiche?: number }[], type_livraison?: number | string, id_zone?: number | string,
+        mode_livraison?: string, currency_payement?: string, shipped_to?: string, payament_phone?: string,
+    }) => {
+        const devise = String(currency_payement || 'CDF').toUpperCase() === 'USD' ? 'USD' : 'CDF'
+        const modeFinal = modeLivraisonValide(String(mode_livraison)) ? String(mode_livraison) : 'entrepot'
+        const configRow = await Configs.findOne({ order: [['id', 'DESC']] })
+        const config = (configRow?.toJSON() as any) || {}
+        const taux = Number(config.taux_change) || 3000
+        const versDevise = (cdf: number) => devise === 'USD' ? Number((cdf / taux).toFixed(3)) : cdf
+
+        Hasproducts.belongsTo(Produits)
+        Hasproducts.belongsTo(Unites)
+        Hasproducts.belongsTo(Cooperatives)
+
+        const lignes: any[] = []
+        const rejets: any[] = []
+        const alertes: { niveau: 'erreur' | 'attention', code: string, message: string }[] = []
+
+        for (const item of Array.isArray(items) ? items : []) {
+            const qte = Number(item?.qte) || 0
+            const has = await Hasproducts.findOne({
+                include: [
+                    { model: Produits, required: true, attributes: ['id', 'produit', 'image', 'qte_min_commande', 'id_emballage', 'unite_mesure', 'equivalence_kg'] },
+                    { model: Unites, required: true, attributes: ['id', 'unity', 'equival_kgs'] },
+                    { model: Cooperatives, required: true, attributes: ['id', 'cooperative', 'sigle'] },
+                ],
+                where: { id: item?.id_produit },
+            })
+            if (!(has instanceof Hasproducts)) {
+                rejets.push({ id_produit: item?.id_produit, produit: null, qte, motif: "Produit introuvable ou retiré de la vente." })
+                continue
+            }
+            const h = has.toJSON() as any
+            const produit = h.__tbl_ecom_produit?.produit
+            // Vente par emballage (ex. « Sac bande rouge ») : l'unité affichée est l'emballage.
+            const unite = (h.__tbl_ecom_produit?.id_emballage && h.__tbl_ecom_produit?.unite_mesure) || h.__tbl_ecom_unitesmesure?.unity || ''
+            const cooperative = h.__tbl_ecom_cooperative?.cooperative || h.__tbl_ecom_cooperative?.sigle || ''
+            const qte_disponible = Number(h.qte_en_ligne) || 0
+            const qte_min = Number(h.__tbl_ecom_produit?.qte_min_commande) || 1
+            const verdict = validerLigneCommande({ qte, qte_disponible, qte_min_commande: qte_min })
+            if (!verdict.accepte) {
+                const motif = qte < qte_min
+                    ? `Quantité minimum : ${qte_min} ${unite} (demandé : ${qte}).`
+                    : qte_disponible <= 0 ? 'Rupture de stock.' : `Stock insuffisant : ${qte_disponible} ${unite} disponible(s), ${qte} demandé(s).`
+                rejets.push({ id_produit: h.id, produit, cooperative, unite, qte, qte_disponible, qte_min, motif })
+                continue
+            }
+            const fraisTransfertRow = await FraisTransferts.findOne({ where: { id_cooperative: h.__tbl_ecom_cooperative?.id, id_produit: h.TblEcomProduitId } })
+            const frais_transfert = Number((fraisTransfertRow?.toJSON() as any)?.montant_cdf) || 0
+            const prix_unitaire_cdf = (parseFloat(h.prix_plus_commission) || 0) + frais_transfert
+            const prix_affiche = item?.prix_affiche !== undefined ? Number(item.prix_affiche) : undefined
+            const prix_modifie = prix_affiche !== undefined && Number.isFinite(prix_affiche) && Math.abs(prix_affiche - prix_unitaire_cdf) >= 0.01
+            if (prix_modifie) {
+                alertes.push({ niveau: 'attention', code: 'PRIX_MODIFIE', message: `Le prix de « ${produit} » a changé : ${prix_affiche} → ${prix_unitaire_cdf} CDF / ${unite}. Le nouveau prix sera appliqué.` })
+            }
+            lignes.push({
+                id_produit: h.id, produit, image: h.__tbl_ecom_produit?.image, cooperative, unite, qte, qte_disponible, qte_min,
+                prix_unitaire_cdf, prix_affiche_cdf: prix_affiche ?? null, prix_modifie,
+                total_cdf: prix_unitaire_cdf * qte, total: versDevise(prix_unitaire_cdf * qte),
+                poids_kg: poidsLigneKg({ qte, equivalence_kg: h.__tbl_ecom_produit?.equivalence_kg || h.__tbl_ecom_unitesmesure?.equival_kgs }),
+                id_emballage: h.__tbl_ecom_produit?.id_emballage ?? null,
+            })
+        }
+        for (const r of rejets) {
+            alertes.push({ niveau: 'erreur', code: 'LIGNE_REJETEE', message: `${r.produit ? `« ${r.produit} »` : `Article #${r.id_produit}`} ne sera pas commandé : ${r.motif}` })
+        }
+
+        // Livraison : zone ciblée + modalité + niveau de service
+        const poids_kg = Math.round(lignes.reduce((p, l) => p + l.poids_kg, 0) * 100) / 100
+        if (!type_livraison) alertes.push({ niveau: 'erreur', code: 'SERVICE_MANQUANT', message: 'Choisissez un niveau de service (Standard, Express…).' })
+        if (!id_zone) alertes.push({ niveau: 'erreur', code: 'ZONE_MANQUANTE', message: 'Choisissez votre ville / zone de livraison.' })
+        const transport = (type_livraison || id_zone) ? await Services.resoudreTransport({
+            id_zone, type_livraison, modalite: modeFinal as Modalite, poids_kg,
+            colis: lignes.map((l: any) => ({ id_emballage: l.id_emballage, emballage: l.id_emballage ? l.unite : null, qte: l.qte, poids_kg: l.poids_kg })),
+            config: { prix_livraison_entrepot: config.prix_livraison_entrepot, prix_livraison_proximite: config.prix_livraison_proximite, prix_livraison_domicile: config.prix_livraison_domicile },
+        }) : null
+        if (transport && !transport.resultat.disponible && id_zone && type_livraison) {
+            alertes.push({ niveau: 'erreur', code: 'LIVRAISON_IMPOSSIBLE', message: transport.resultat.motif || 'Livraison impossible.' })
+        }
+        if (type_livraison && !transport?.service) alertes.push({ niveau: 'erreur', code: 'SERVICE_INCONNU', message: "Le niveau de service choisi n'existe plus." })
+        const methode = transport?.service ?? null
+        const frais_livraison_cdf = transport?.resultat.disponible ? transport.resultat.total_cdf : 0
+        const adresse_requise = id_zone ? modeFinal === 'domicile' : adresseLivraisonRequise({ mode_livraison: modeFinal, type_livraison })
+        if (adresse_requise && !String(shipped_to ?? '').trim()) {
+            alertes.push({ niveau: 'erreur', code: 'ADRESSE_MANQUANTE', message: 'Saisissez votre adresse de livraison (livraison à domicile).' })
+        }
+
+        // Paiement
+        if (payament_phone !== undefined) {
+            const tel = analyserTelephoneMobileMoney(payament_phone)
+            if (!tel.valide) alertes.push({ niveau: 'erreur', code: 'TELEPHONE_INVALIDE', message: `Numéro de paiement invalide : ${tel.motif}` })
+        }
+        const sous_total_cdf = lignes.reduce((s, l) => s + l.total_cdf, 0)
+        const total_cdf = lignes.length > 0 ? sous_total_cdf + frais_livraison_cdf : 0
+        const total = lignes.reduce((s, l) => s + l.total, 0) + (lignes.length > 0 ? versDevise(frais_livraison_cdf) : 0)
+        if (lignes.length === 0) {
+            alertes.push({ niveau: 'erreur', code: 'PANIER_VIDE', message: 'Aucun article commandable dans le panier.' })
+        }
+        if (devise === 'USD' && lignes.length > 0 && total < MINIMUM_PAIEMENT_USD) {
+            alertes.push({ niveau: 'erreur', code: 'MINIMUM_USD', message: `Paiement minimum en USD : ${MINIMUM_PAIEMENT_USD} USD. Payez en CDF pour ce montant.` })
+        }
+
+        return {
+            devise, taux_change: taux,
+            lignes, rejets,
+            livraison: {
+                methode: methode ? { id: methode.id, type: String(methode.type ?? '').trim(), description: methode.description, lieux: lieuxLivraison(methode.lieux) } : null,
+                zone: transport?.zone ? {
+                    id: transport.zone.id, ville: transport.zone.ville, province: transport.zone.province, est_entrepot: transport.zone.est_entrepot,
+                    nom_entrepot: transport.zone.nom_entrepot, adresse_entrepot: transport.zone.adresse_entrepot, telephone: transport.zone.telephone,
+                } : null,
+                modalite: modeFinal,
+                poids_kg,
+                detail: (transport?.resultat.lignes ?? []).map((l: LigneTransport) => ({ ...l, montant: versDevise(l.montant_cdf) })),
+                delai: transport?.resultat.delai ?? null,
+                disponible: Boolean(transport?.resultat.disponible),
+                motif_indisponible: transport?.resultat.disponible ? null : (transport?.resultat.motif ?? null),
+                frais_cdf: frais_livraison_cdf, frais: versDevise(frais_livraison_cdf),
+                adresse_requise,
+            },
+            sous_total_cdf, sous_total: lignes.reduce((s, l) => s + l.total, 0),
+            total_cdf, total: Number(total.toFixed(3)),
+            alertes,
+            peut_payer: !alertes.some(a => a.niveau === 'erreur'),
         }
     },
     calcAmountBeforePaiement: ({ amount }: { amount: number }) => {

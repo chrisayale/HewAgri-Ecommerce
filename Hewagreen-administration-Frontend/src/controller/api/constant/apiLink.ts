@@ -220,3 +220,19 @@ export const statistiqueBanque = {
   loadstatByMember: (idmembre: string) => `/api/statistiques/ventes/bymember/${idmembre}`,
   loadstatApprovByMember: (idmembre: string) => `/api/statistiques/approvionnements/bymember/${idmembre}`,
 }
+// Zones de livraison ciblées et tarifs transport (super_admin / admin plateforme)
+export const zonesLivraison = {
+  lister: `api/zoneslivraison/admin/list`,
+  ajouter: `api/zoneslivraison/zone`,
+  modifier: (id: number) => `api/zoneslivraison/zone/${id}`,
+  supprimer: (id: number) => `api/zoneslivraison/zone/${id}`,
+}
+
+// Catalogue des emballages de vente en gros (sacs à bande, caisses…)
+export const emballages = {
+  public: `api/emballages`,
+  lister: `api/emballages/admin/list`,
+  ajouter: `api/emballages/emballage`,
+  modifier: (id: number) => `api/emballages/emballage/${id}`,
+  supprimer: (id: number) => `api/emballages/emballage/${id}`,
+}

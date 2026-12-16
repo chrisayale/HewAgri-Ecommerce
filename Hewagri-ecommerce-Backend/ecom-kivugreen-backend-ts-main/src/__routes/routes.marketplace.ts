@@ -5,6 +5,7 @@ export const __routesMarketplace = express.Router()
 
 __routesMarketplace.get('/', __controllerMarketplace.marketplace)
 __routesMarketplace.get('/product/:idproduit', __controllerMarketplace.marketplaceoneproductbyid)
+__routesMarketplace.post('/command/devis', __controllerMarketplace.devis)
 __routesMarketplace.post('/command', __controllerMarketplace.placecommand)
 __routesMarketplace.post('/command/retry', __controllerMarketplace.replacecommande)
 __routesMarketplace.post('/card/addtopanier', __controllerMarketplace.addtopanier)

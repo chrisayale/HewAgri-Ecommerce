@@ -30,6 +30,9 @@ import { useForm } from "antd/lib/form/Form";
 import { FiPrinter } from "react-icons/fi";
 import { generateProduitPdf } from "@/components/docs/produitpdf";
 import SpinLoader from "@/components/global/lazy/SpinLoader";
+import ConditionnementVente, { ValeurConditionnement } from "./ConditionnementVente";
+import { _emballagesActifs } from "@/controller/tanstack/emballages/emballages.service";
+import { _zonesLivraison } from "@/controller/tanstack/zonesLivraison/zonesLivraison.service";
 const { Option } = Select;
 
 // Fiche technique déclarative (voir model.produits.ts caracteristiques) -
@@ -165,6 +168,10 @@ const Home = () => {
       retry: (failureCount, error: any) => error?.response?.status !== 401 && failureCount < 2,
     }
   );
+  const { data: dataEmballages } = useQuery("emballages-actifs", () => _emballagesActifs(token!), { enabled: Boolean(token) })
+  const emballagesActifs = dataEmballages?.rows ?? []
+  const { data: dataZones } = useQuery("zones-livraison-admin", () => _zonesLivraison(token!), { enabled: Boolean(token) })
+  const zonesLivraison = dataZones?.rows ?? []
 
   const [image_default_name, setImageDefaultName] = useState('')
   const [saveFile, setSaveFile] = useState('')
@@ -210,6 +217,9 @@ const Home = () => {
   const [actifProductionModif, setActifProductionModif] = useState(true);
   const [uniteMesureModif, setUniteMesureModif] = useState("kg");
   const [equivalenceKgModif, setEquivalenceKgModif] = useState(1);
+  // Conditionnement de vente en gros (emballage du catalogue) - ajout / modification.
+  const [condAjout, setCondAjout] = useState<ValeurConditionnement>({ id_emballage: null, unite_mesure: "kg", equivalence_kg: 1 });
+  const [idEmballageModif, setIdEmballageModif] = useState<number | null>(null);
   const [qteMinCommandeModif, setQteMinCommandeModif] = useState(1);
   const [saveFile2Modif, setSaveFile2Modif] = useState<any>('')
   const [saveFile3Modif, setSaveFile3Modif] = useState<any>('')
@@ -245,8 +255,9 @@ const Home = () => {
     formData.append('actif_marketplace', credentials?.actif_marketplace === false ? 'false' : 'true');
     formData.append('actif_production', credentials?.actif_production === false ? 'false' : 'true');
     formData.append('methode_gestion_stock', credentials?.methode_gestion_stock || 'FIFO');
-    formData.append('unite_mesure', credentials?.unite_mesure || 'kg');
-    formData.append('equivalence_kg', String(credentials?.equivalence_kg || 1));
+    formData.append('id_emballage', condAjout.id_emballage ? String(condAjout.id_emballage) : '');
+    formData.append('unite_mesure', condAjout.unite_mesure || 'kg');
+    formData.append('equivalence_kg', String(condAjout.equivalence_kg || 1));
     formData.append('qte_min_commande', String(credentials?.qte_min_commande || 1));
     formData.append('caracteristiques', serializeCaracteristiques(caracteristiques));
 
@@ -293,6 +304,7 @@ const Home = () => {
             qte_min_commande: 1,
           });
           setSaveFile2('');
+          setCondAjout({ id_emballage: null, unite_mesure: 'kg', equivalence_kg: 1 });
           setSaveFile3('');
           setImageDefault2('');
           setImageDefault3('');
@@ -345,6 +357,7 @@ const Home = () => {
     formData.append('actif_marketplace', actifMarketplaceModif ? 'true' : 'false');
     formData.append('actif_production', actifProductionModif ? 'true' : 'false');
     formData.append('methode_gestion_stock', methodeGestionStockModif);
+    formData.append('id_emballage', idEmballageModif ? String(idEmballageModif) : '');
     formData.append('unite_mesure', uniteMesureModif || 'kg');
     formData.append('equivalence_kg', String(equivalenceKgModif || 1));
     formData.append('qte_min_commande', String(qteMinCommandeModif || 1));
@@ -361,7 +374,7 @@ const Home = () => {
       });
     } else {
       try {
-        const response = await axios.put(
+        const envoyer = () => axios.put(
           baseURL + `${produit?.updateProduit(idProd)}`,
           formData,
           {
@@ -373,6 +386,18 @@ const Home = () => {
             },
           }
         );
+        let response;
+        try {
+          response = await envoyer();
+        } catch (e: any) {
+          // Changement d'unité de vente alors que du stock existe : confirmation explicite.
+          const d = e?.response?.data?.data;
+          if (e?.response?.status === 409 && d?.code === 'UNITE_AVEC_STOCK') {
+            if (!window.confirm(`${d.message}\n\nConfirmer le changement d'unité de vente ?`)) { setLoading(false); return; }
+            formData.append('forcer_unite', 'true');
+            response = await envoyer();
+          } else throw e;
+        }
 
         const json = response.data;
         if (json.status == 200) {
@@ -558,6 +583,7 @@ const Home = () => {
     setActifProductionModif(element.actif_production !== false);
     setUniteMesureModif(element.unite_mesure || "kg");
     setEquivalenceKgModif(element.equivalence_kg || 1);
+    setIdEmballageModif(element.id_emballage ?? null);
     setQteMinCommandeModif(element.qte_min_commande || 1);
     setSaveFile2Modif('');
     setSaveFile3Modif('');
@@ -791,7 +817,7 @@ const Home = () => {
                 <Col span={8}>
                   <Form.Item
                     name="image"
-                    label="Image Produit (principale)"
+                    label="Photo 1 · Couverture (obligatoire)"
                     rules={[
                       {
                         required: true,
@@ -815,7 +841,7 @@ const Home = () => {
                   </Form.Item>
                 </Col>
                 <Col span={8}>
-                  <Form.Item label="Image 2 (facultative)">
+                  <Form.Item label="Photo 2 · Produit dans son emballage" tooltip="Ex. les sacs bande rouge remplis. À défaut, la photo de l’emballage du catalogue est affichée.">
                     <div className="col" style={{ marginTop: 15 }}>
                       {imageDefault2 && <><Image className='form-control' src={imageDefault2} style={{ width: 120 }} alt="" /><br /></>}
                       <label className={'badge bg-primary'} style={{ color: 'white' }}>
@@ -826,7 +852,7 @@ const Home = () => {
                   </Form.Item>
                 </Col>
                 <Col span={8}>
-                  <Form.Item label="Image 3 (facultative)">
+                  <Form.Item label="Photo 3 · Autre vue utile" tooltip="Gros plan, calibre, champ, entrepôt…">
                     <div className="col" style={{ marginTop: 15 }}>
                       {imageDefault3 && <><Image className='form-control' src={imageDefault3} style={{ width: 120 }} alt="" /><br /></>}
                       <label className={'badge bg-primary'} style={{ color: 'white' }}>
@@ -840,29 +866,9 @@ const Home = () => {
 
               <Divider orientation="left" plain>Logistique & vente</Divider>
               <Row gutter={16}>
-                <Col span={8}>
-                  <Form.Item label="Unité de mesure principale (vente)">
-                    <Input
-                      style={{ width: "100%" }}
-                      placeholder="ex. sac, kg, caisse, bidon, tonne"
-                      value={credentials.unite_mesure}
-                      onChange={(e) => setCredentials((p) => ({ ...p, unite_mesure: e.target.value }))}
-                    />
-                  </Form.Item>
-                </Col>
-                <Col span={8}>
-                  <Form.Item label="Équivalence en kg">
-                    <Input
-                      type="number"
-                      min={0.01}
-                      step="0.01"
-                      style={{ width: "100%" }}
-                      value={credentials.equivalence_kg}
-                      onChange={(e) => setCredentials((p) => ({ ...p, equivalence_kg: parseFloat(e.target.value) || 0 }))}
-                    />
-                    <small style={{ color: '#888' }}>
-                      1 {credentials.unite_mesure || 'unité'} = {credentials.equivalence_kg || 0} kg
-                    </small>
+                <Col span={24}>
+                  <Form.Item label="Conditionnement de vente">
+                    <ConditionnementVente valeur={condAjout} onChange={setCondAjout} emballages={emballagesActifs} zones={zonesLivraison} produit={credentials.produit} />
                   </Form.Item>
                 </Col>
                 <Col span={8}>
@@ -1417,7 +1423,7 @@ const Home = () => {
           <Col span={8}>
             <Form.Item
               name="image"
-              label="Image Produit (principale)"
+              label="Photo 1 · Couverture (obligatoire)"
               rules={[
                 {
                   required: true,
@@ -1441,7 +1447,7 @@ const Home = () => {
             </Form.Item>
           </Col>
           <Col span={8}>
-            <Form.Item label="Image 2 (facultative)">
+            <Form.Item label="Photo 2 · Produit dans son emballage" tooltip="Ex. les sacs bande rouge remplis. À défaut, la photo de l’emballage du catalogue est affichée.">
               <div className="col" style={{ marginTop: 15 }}>
                 {imageDefault2Modif && <><Image className='form-control' src={imageDefault2Modif} style={{ width: 120 }} alt="" /><br /></>}
                 <label className={'badge bg-primary'} style={{ color: 'white' }}>
@@ -1452,7 +1458,7 @@ const Home = () => {
             </Form.Item>
           </Col>
           <Col span={8}>
-            <Form.Item label="Image 3 (facultative)">
+            <Form.Item label="Photo 3 · Autre vue utile" tooltip="Gros plan, calibre, champ, entrepôt…">
               <div className="col" style={{ marginTop: 15 }}>
                 {imageDefault3Modif && <><Image className='form-control' src={imageDefault3Modif} style={{ width: 120 }} alt="" /><br /></>}
                 <label className={'badge bg-primary'} style={{ color: 'white' }}>
@@ -1466,29 +1472,14 @@ const Home = () => {
 
         <Divider orientation="left" plain>Logistique & vente</Divider>
         <Row gutter={16}>
-          <Col span={8}>
-            <Form.Item label="Unité de mesure principale (vente)">
-              <Input
-                style={{ width: "100%" }}
-                placeholder="ex. sac, kg, caisse, bidon, tonne"
-                value={uniteMesureModif}
-                onChange={(e) => setUniteMesureModif(e.target.value)}
+          <Col span={24}>
+            <Form.Item label="Conditionnement de vente">
+              <ConditionnementVente
+                valeur={{ id_emballage: idEmballageModif, unite_mesure: uniteMesureModif, equivalence_kg: equivalenceKgModif }}
+                onChange={(v) => { setIdEmballageModif(v.id_emballage); setUniteMesureModif(v.unite_mesure); setEquivalenceKgModif(v.equivalence_kg); }}
+                emballages={emballagesActifs} zones={zonesLivraison}
+                produit={produit1}
               />
-            </Form.Item>
-          </Col>
-          <Col span={8}>
-            <Form.Item label="Équivalence en kg">
-              <Input
-                type="number"
-                min={0.01}
-                step="0.01"
-                style={{ width: "100%" }}
-                value={equivalenceKgModif}
-                onChange={(e) => setEquivalenceKgModif(parseFloat(e.target.value) || 0)}
-              />
-              <small style={{ color: '#888' }}>
-                1 {uniteMesureModif || 'unité'} = {equivalenceKgModif || 0} kg
-              </small>
             </Form.Item>
           </Col>
           <Col span={8}>

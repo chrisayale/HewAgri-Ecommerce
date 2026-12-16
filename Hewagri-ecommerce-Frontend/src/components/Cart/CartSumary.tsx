@@ -1,695 +1,477 @@
 "use client";
 
-import { useToast } from "@/context";
-import { useAppDispatch, useAppSelector } from "@/lib/hook";
-import { clearCart } from "@/lib/redux/slices/cartSlice";
-import { fetchLivraisons } from "@/lib/redux/slices/livraisonsSlice";
-import { createOrder, resetStatus } from "@/lib/redux/slices/orderSlice";
-import { formatMoney } from "@/utils";
-import {
-  CheckBadgeIcon,
-  ChevronDoubleDownIcon,
-} from "@heroicons/react/24/solid";
-import { motion, AnimatePresence } from "framer-motion";
-import Link from "next/link";
-import { useRouter } from "next/navigation";
-import React, { useEffect, useState } from "react";
-import { CustomImage } from "../shared";
+import { baseUrl } from "@/constants";
 import { images } from "@/data";
-import { useModal } from "../layout/Modal";
-import { DialogTitle } from "@headlessui/react";
-import { set } from "lodash";
+import { useAppDispatch, useAppSelector } from "@/lib/hook";
+import { addItemWithQuantity, removeItemFromCart } from "@/lib/redux/slices/cartSlice";
+import { resetStatus } from "@/lib/redux/slices/orderSlice";
+import {
+  ArrowPathIcon,
+  BoltIcon,
+  BuildingStorefrontIcon,
+  CheckCircleIcon,
+  ExclamationTriangleIcon,
+  HomeIcon,
+  LockClosedIcon,
+  MapPinIcon,
+  XCircleIcon,
+} from "@heroicons/react/24/solid";
+import axios from "axios";
+import Link from "next/link";
+import React, { useEffect, useMemo, useState } from "react";
+import { CustomImage } from "../shared";
+import CheckoutDialog from "./CheckoutDialog";
+import TransportDetail, { libelleDelai } from "./TransportDetail";
+import { formatDevise, RequeteDevis, useDevisCommande } from "./useDevisCommande";
+
+type Modalite = "entrepot" | "proximite" | "domicile";
+
+interface ServiceZone {
+  id: number;
+  type: string;
+  description?: string;
+  frais_livraison: number;
+}
+
+interface Zone {
+  id: number;
+  ville: string;
+  province?: string | null;
+  est_entrepot: boolean;
+  nom_entrepot?: string | null;
+  adresse_entrepot?: string | null;
+  prix_kg: number;
+  tarifs_emballage?: Record<string, number> | null;
+  forfait_entrepot: number | null;
+  forfait_proximite: number | null;
+  forfait_domicile: number | null;
+  delai_min_jours: number;
+  delai_max_jours: number;
+  modalites: Modalite[];
+  services: ServiceZone[];
+}
+
+const MODALITES: { id: Modalite; label: string; aide: string; Icone: typeof HomeIcon }[] = [
+  { id: "entrepot", label: "Entrepôt", aide: "Vous retirez à l'entrepôt", Icone: BuildingStorefrontIcon },
+  { id: "proximite", label: "Proximité", aide: "Point de retrait près de chez vous", Icone: MapPinIcon },
+  { id: "domicile", label: "Domicile", aide: "Livré à votre adresse", Icone: HomeIcon },
+];
+
+const LOGOS = [
+  { src: images.logos.mpesa, alt: "M-Pesa" },
+  { src: images.logos.airtel, alt: "Airtel Money" },
+  { src: images.logos.orange, alt: "Orange Money" },
+  { src: images.logos.africel, alt: "Afrimoney" },
+];
+
+const CLE_ZONE = "hewagri:zone-livraison";
+
+const forfait = (z: Zone, m: Modalite) =>
+  m === "domicile" ? z.forfait_domicile : m === "proximite" ? z.forfait_proximite : z.forfait_entrepot;
+
+const cdf = (n: number) => formatDevise(n, "CDF");
+
+const Etape = ({ n, titre, fait, children }: { n: number; titre: string; fait: boolean; children: React.ReactNode }) => (
+  <section className="space-y-2.5">
+    <h3 className="flex items-center gap-2 text-[13px] font-semibold">
+      <span className={`flex h-5 w-5 items-center justify-center rounded-full text-[10px] text-white ${fait ? "bg-secondary-green" : "bg-primary-green"}`}>
+        {fait ? "✓" : n}
+      </span>
+      {titre}
+    </h3>
+    {children}
+  </section>
+);
 
 const CartSummary = () => {
-  const notify = useToast();
-  const { openModal, closeModal } = useModal();
-  const router = useRouter();
   const dispatch = useAppDispatch();
-  const { currency, rate } = useAppSelector((state) => state.currency);
-  const status = useAppSelector((state) => state.order.status);
-  const order = useAppSelector((state) => state.order.order);
+  const { currency } = useAppSelector((state) => state.currency);
   const isAuthenticated = useAppSelector((state) => state.auth.isAuthenticated);
-  const { livraisons, loading } = useAppSelector((state) => state.livraisons);
+  const user = useAppSelector((state) => state.auth.user as unknown as { phone?: string } | null);
   const cart = useAppSelector((state) => state.cart);
+
   const [isClient, setIsClient] = useState(false);
-  const [openShipping, setOpenShipping] = useState(false);
-  const [selectedShippingMethod, setSelectedShippingMethod] = useState(0);
-  // Mode de livraison final (entrepot/proximite/domicile) - voir
-  // helper.livraison.ts côté backend, distinct de la méthode de livraison
-  // ci-dessus (lieu/tarif configuré par l'admin, Typelivraisons).
-  const [modeLivraison, setModeLivraison] = useState<"entrepot" | "proximite" | "domicile">("entrepot");
-  const [shippingData, setShippingData] = useState<any>({
-    id: 0,
-    type: "",
-    description: "",
-    lieux: "",
-    frais: 0,
-  });
-  const [shippingAddress, setShippingAddress] = useState("");
-  const [paymentPhone, setPaymentPhone] = useState("");
-  const [payWhitAnotherPhone, setPayWhitAnotherPhone] = useState(false);
-  const [paymentCurrency, setPaymentCurrency] = useState(currency);
-  const [errors, setErrors] = useState<any>({});
-  const [step, setStep] = useState(0);
-  const [guestNom, setGuestNom] = useState("");
-  const [guestPhone, setGuestPhone] = useState("");
-  const [guestEmail, setGuestEmail] = useState("");
-  const user = useAppSelector(
-    (state) =>
-      state.auth.user as unknown as {
-        phone: string;
-      }
-  );
+  const [zones, setZones] = useState<Zone[] | null>(null);
+  const [erreurZones, setErreurZones] = useState(false);
+  const [idZone, setIdZone] = useState<number>(0);
+  const [modalite, setModalite] = useState<Modalite>("entrepot");
+  const [service, setService] = useState<number>(0);
+  const [adresse, setAdresse] = useState("");
+  const [ouvert, setOuvert] = useState(false);
+  // Commande figée à l'ouverture du paiement : la fenêtre reste affichée
+  // (confirmation) même après que le panier a été vidé.
+  const [requeteFigee, setRequeteFigee] = useState<RequeteDevis | null>(null);
 
-  const handleNextStep = () => setStep((prev) => prev + 1);
-  const handlePrevStep = () => setStep((prev) => Math.max(1, prev - 1));
-
-  const handleShipping = (event: any) => {
-    const selectedShippingMethod = parseInt(event.target.value);
-    setSelectedShippingMethod(selectedShippingMethod);
-
-    const selectedShipping = (
-      livraisons as { data: { rows: any[] } }
-    )?.data?.rows?.find((livraison) => livraison.id === selectedShippingMethod);
-
-    setShippingData({
-      id: selectedShipping?.id || 0,
-      type: selectedShipping?.type || "",
-      description: selectedShipping?.description || "",
-      lieux: selectedShipping?.lieux || "",
-      frais: selectedShipping?.frais_livraison || 0,
-    });
-  };
-
-  // Create a function to handle the checkout process
-
-  const handleCheckout = () => {
-    if (selectedShippingMethod === 0) {
-      notify("Veuillez sélectionner une méthode d'expédition", "error");
-      return;
-    }
-    if (!isAuthenticated && (!guestNom.trim() || !guestPhone.trim())) {
-      notify("Veuillez renseigner votre nom et votre téléphone", "error");
-      return;
-    }
-    const checkoutData: any = {
-      shipped_to: shippingAddress,
-      payament_phone: paymentPhone,
-      currency_payement: paymentCurrency,
-      type_livraison: selectedShippingMethod,
-      mode_livraison: modeLivraison,
-      items: Object.values(cart.items).map((item) => ({
-        id_produit: item.id,
-        qte: item.quantity,
-      })),
-    };
-    if (!isAuthenticated) {
-      checkoutData.guest_nom = guestNom.trim();
-      checkoutData.guest_phone = guestPhone.trim();
-      checkoutData.guest_email = guestEmail.trim() || undefined;
-    }
-    try {
-      dispatch(createOrder(checkoutData));
-    } catch (error: any) {
-      notify(error.message, "error");
-    }
+  const chargerZones = () => {
+    setErreurZones(false);
+    axios
+      .get(`${baseUrl}/api/zoneslivraison`)
+      .then((r) => setZones(r.data?.data?.rows ?? []))
+      .catch(() => { setZones([]); setErreurZones(true); });
   };
 
   useEffect(() => {
     setIsClient(true);
-    dispatch(fetchLivraisons());
-    if (status === "succeeded") {
-      // notify("Commande créée avec succès", "success");
-      // notify("Entrez votre code PIN pour confirmer la commande", "success");
-      setStep(3);
-      setTimeout(() => {
-        // Invité : pas de liste "mes commandes" (pas de compte), on redirige
-        // directement vers le suivi par référence de transaction.
-        const idTransaction = order?.data?.id_transaction;
-        router.push(
-          !isAuthenticated && idTransaction ? `/orders/${idTransaction}` : "/orders"
-        );
-        dispatch(clearCart());
-        dispatch(resetStatus());
-      }, 1000);
+    dispatch(resetStatus());
+    chargerZones();
+    const memo = Number(localStorage.getItem(CLE_ZONE));
+    if (memo) setIdZone(memo);
+  }, [dispatch]);
 
-      setTimeout(() => {
-        closeModal();
-        setStep(0);
-      }, 20000);
-    }
+  const zone = zones?.find((z) => z.id === idZone) ?? null;
 
-    if (status === "failed") {
-      notify("La création de la commande a échoué", "error");
-      dispatch(resetStatus());
-    }
-  }, [dispatch, status, notify, router, closeModal, isAuthenticated, order]);
+  // Cohérence des choix quand la zone change : modalité proposée, service qui dessert la ville.
+  useEffect(() => {
+    if (!zones) return;
+    if (idZone && !zone) { setIdZone(0); return; }
+    if (zones.length === 1 && !idZone) { setIdZone(zones[0].id); return; }
+    if (!zone) return;
+    localStorage.setItem(CLE_ZONE, String(zone.id));
+    if (!zone.modalites.includes(modalite)) setModalite(zone.modalites[0] ?? "entrepot");
+    if (!zone.services.some((s) => s.id === service)) setService(zone.services[0]?.id ?? 0);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [zones, idZone]);
 
-  const handleOpen = () => {
-    openModal(renderModalContent());
+  const items = Object.values(cart.items);
+
+  // Devis serveur : montants et contrôles réels, recalculés à chaque changement.
+  const requete = useMemo<RequeteDevis | null>(() => {
+    if (!isClient || items.length === 0) return null;
+    return {
+      items: items.map((i) => ({ id_produit: i.id, qte: i.quantity, prix_affiche: i.price })),
+      id_zone: idZone || undefined,
+      type_livraison: service || undefined,
+      mode_livraison: modalite,
+      currency_payement: String(currency || "CDF").toUpperCase(),
+      shipped_to: modalite === "domicile" ? adresse.trim() || undefined : undefined,
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isClient, JSON.stringify(cart.items), idZone, service, modalite, currency, adresse]);
+  const { devis, chargement, erreur, recharger } = useDevisCommande(requete);
+
+  if (!isClient) return null;
+
+  const fenetre = requeteFigee && (
+    <CheckoutDialog
+      open={ouvert}
+      onClose={() => setOuvert(false)}
+      requete={requeteFigee}
+      isAuthenticated={isAuthenticated}
+      userPhone={user?.phone}
+    />
+  );
+
+  if (items.length === 0) {
+    return (
+      <div className="w-full p-6 text-center space-y-3">
+        {fenetre}
+        <div className="font-semibold text-[16px]">Résumé de la commande</div>
+        <p className="text-[13px] text-black/60">Votre panier est vide.</p>
+        <Link href="/shop" className="inline-block text-[13px] font-semibold text-secondary-green">← Découvrir le marché</Link>
+      </div>
+    );
+  }
+
+  const devise = devis?.devise ?? (String(currency).toUpperCase() === "USD" ? "USD" : "CDF");
+  const adresseRequise = modalite === "domicile";
+  const prixModifies = devis?.lignes.filter((l) => l.prix_modifie) ?? [];
+  const attentions = devis?.alertes.filter((a) => a.niveau === "attention") ?? [];
+  // Choix encore en cours (zone/service/adresse) : guidés par les étapes, pas listés en rouge.
+  const CODES_GUIDES = ["ZONE_MANQUANTE", "SERVICE_MANQUANT", "ADRESSE_MANQUANTE", "METHODE_MANQUANTE", "LIGNE_REJETEE"];
+  const autresErreurs = devis?.alertes.filter((a) => a.niveau === "erreur" && !CODES_GUIDES.includes(a.code)) ?? [];
+  const raisonBlocage = !zone
+    ? "Choisissez votre ville de livraison"
+    : !service
+      ? "Aucun service de livraison ne dessert cette ville"
+      : adresseRequise && !adresse.trim()
+        ? "Saisissez l'adresse de livraison"
+        : erreur
+          ? "Vérification du panier impossible"
+          : (devis?.rejets.length ?? 0) > 0 || autresErreurs.length > 0
+            ? "Corrigez le panier pour continuer"
+            : null;
+  const peutContinuer = !raisonBlocage && !!devis?.peut_payer && !chargement;
+
+  const appliquerPrix = () => {
+    prixModifies.forEach((l) => {
+      const item = cart.items[String(l.id_produit)];
+      if (item) dispatch(addItemWithQuantity({ item: { ...item, price: l.prix_unitaire_cdf }, quantity: item.quantity }));
+    });
   };
 
-  const renderModalContent = () => {
+  const ajusterRejet = (r: NonNullable<typeof devis>["rejets"][number]) => {
+    const item = cart.items[String(r.id_produit)];
+    if (!item) return;
+    const possible = Math.floor(Number(r.qte_disponible) || 0);
+    if (possible >= (r.qte_min || 1)) dispatch(addItemWithQuantity({ item, quantity: possible }));
+    else dispatch(removeItemFromCart(String(r.id_produit)));
+  };
+
+  const Montant = ({ valeur, gras }: { valeur?: number; gras?: boolean }) =>
+    chargement && !devis ? (
+      <span className="inline-block h-4 w-20 animate-pulse rounded bg-gray-200" />
+    ) : (
+      <span className={`notranslate ${gras ? "font-bold" : "font-semibold"}`}>{formatDevise(valeur ?? 0, devise)}</span>
+    );
+
+  const entrepots = zones?.filter((z) => z.est_entrepot) ?? [];
+  const villes = zones?.filter((z) => !z.est_entrepot) ?? [];
+
+  // Estimation de l'acheminement du panier vers une ville : par sac selon le
+  // tarif de la zone pour chaque emballage, sinon au poids (le montant exact
+  // vient du devis serveur).
+  const acheminementEstime = (z: Zone) =>
+    Object.values(cart.items).reduce((s: number, it: any) => {
+      const parSac = it.id_emballage ? Number(z.tarifs_emballage?.[String(it.id_emballage)]) : 0;
+      return s + (parSac > 0 ? it.quantity * parSac : it.quantity * (Number(it.kg_par_unite) || 1) * (Number(z.prix_kg) || 0));
+    }, 0);
+
+  const CarteZone = ({ z }: { z: Zone }) => {
+    const actif = z.id === idZone;
     return (
-      <div className="relative w-[280px] md:w-[500px] lg:w-[700px]">
-        {step === 1 && (
-          <div className="flex flex-col items-start w-full justify-start mx-auto gap-5">
-            <DialogTitle className="font-bold">
-              Instructions de Paiement Mobile Money
-            </DialogTitle>
-            <div className="w-full space-y-3">
-              {!isAuthenticated && (
-                <div className="w-full md:w-[80%] space-y-3">
-                  <div>
-                    <label
-                      htmlFor="guest-nom"
-                      className="block text-[13px] font-medium leading-6 text-dark"
-                    >
-                      Nom complet
-                    </label>
-                    <input
-                      type="text"
-                      id="guest-nom"
-                      value={guestNom}
-                      placeholder="Entrer votre nom complet"
-                      onChange={(e) => setGuestNom(e.target.value)}
-                      className="outline-none block w-full border-0 rounded-md py-1.5 text-dark shadow-sm ring-1 ring-inset ring-gray-300 placeholder:text-gray-400 focus:ring-2 focus:ring-inset focus:ring-primary-green text-[12px] px-4"
-                    />
-                  </div>
-                  <div>
-                    <label
-                      htmlFor="guest-phone"
-                      className="block text-[13px] font-medium leading-6 text-dark"
-                    >
-                      Téléphone de contact
-                    </label>
-                    <input
-                      type="tel"
-                      id="guest-phone"
-                      value={guestPhone}
-                      placeholder="Entrer votre numéro de téléphone"
-                      onChange={(e) => setGuestPhone(e.target.value)}
-                      minLength={9}
-                      maxLength={13}
-                      className="outline-none block w-full border-0 rounded-md py-1.5 text-dark shadow-sm ring-1 ring-inset ring-gray-300 placeholder:text-gray-400 focus:ring-2 focus:ring-inset focus:ring-primary-green text-[12px] px-4"
-                    />
-                  </div>
-                  <div>
-                    <label
-                      htmlFor="guest-email"
-                      className="block text-[13px] font-medium leading-6 text-dark"
-                    >
-                      Email (optionnel)
-                    </label>
-                    <input
-                      type="email"
-                      id="guest-email"
-                      value={guestEmail}
-                      placeholder="Entrer votre email"
-                      onChange={(e) => setGuestEmail(e.target.value)}
-                      className="outline-none block w-full border-0 rounded-md py-1.5 text-dark shadow-sm ring-1 ring-inset ring-gray-300 placeholder:text-gray-400 focus:ring-2 focus:ring-inset focus:ring-primary-green text-[12px] px-4"
-                    />
-                  </div>
-                </div>
-              )}
-
-              <p className="text-[13px] text-black/70">
-                Nous allons débiter le compte mobile money lié au{" "}
-                <strong>{isAuthenticated ? user?.phone : guestPhone || "votre numéro"}</strong>. Vous pouvez également choisir un
-                autre numéro pour le paiement.{" "}
-              </p>
-
-              <div
-                onClick={() => setPayWhitAnotherPhone(!payWhitAnotherPhone)}
-                className="w-full md:w-[80%] flex flex-row items-center justify-between text-[14px] bg-gray-200 p-2"
-              >
-                <span>Voulez-vous payer avec un autre numéro ?</span>
-                <input
-                  type="checkbox"
-                  checked={payWhitAnotherPhone}
-                  onChange={() => setPayWhitAnotherPhone(!payWhitAnotherPhone)}
-                  className="w-4 h-4 border text-primary-green"
-                />
-              </div>
-
-              {payWhitAnotherPhone && (
-                <div className="w-full md:w-[80%]">
-                  <label
-                    htmlFor="phone"
-                    className="block text-[13px] font-medium leading-6 text-dark space-x-2"
-                  >
-                    Numero de payement
-                  </label>
-
-                  <div className="flex items-center justify-between space-x-2 relative rounded-md overflow-hidden">
-                    <input
-                      type="tel"
-                      id="payment-phone"
-                      name="payment-phone"
-                      value={paymentPhone}
-                      placeholder="Entrer le numero de payement"
-                      onChange={(e) => setPaymentPhone(e.target.value)}
-                      minLength={9}
-                      maxLength={13}
-                      className="outline-none block w-full border-0 rounded-md py-1.5 text-dark shadow-sm ring-1 ring-inset ring-gray-300 placeholder:text-gray-400 focus:ring-2 focus:ring-inset focus:ring-primary-green text-[12px] px-4"
-                    />
-                  </div>
-                </div>
-              )}
-            </div>
-          </div>
-        )}
-        {/* Step 2 */}
-        {step === 2 && (
-          <div className="flex flex-col items-start w-full justify-start mx-auto gap-5">
-            <DialogTitle className="font-bold">
-              Résumé de la commande
-            </DialogTitle>
-            <div className="space-y-2 w-full">
-              <div className="w-full flex flex-row items-center justify-between hover:bg-light/70 text-[13px]">
-                <span>Sous-total</span>
-                <span className="font-semibold notranslate">
-                  {formatMoney(cart.totalPrice, currency, rate)}
-                </span>
-              </div>
-              <div className="w-full flex flex-row items-center justify-between hover:bg-light/70 text-[13px]">
-                <span>TVA</span>
-                <span className="font-semibold notranslate">
-                  {formatMoney(0, currency, rate)}
-                </span>
-              </div>
-              <div className="w-full flex flex-row items-center justify-between hover:bg-light/70 text-[13px]">
-                <span>Methode de livraison</span>
-                <span className="font-semibold notranslate">
-                  {shippingData.type}
-                </span>
-              </div>
-              {selectedShippingMethod === 4 && (
-                <div className="w-full flex flex-row items-center justify-between hover:bg-light/70 text-[13px]">
-                  <span>Adresse de livraison</span>
-                  <span className="font-semibold notranslate">
-                    {shippingAddress}
-                  </span>
-                </div>
-              )}
-              <div className="w-full flex flex-row items-center justify-between hover:bg-light/70 text-[13px]">
-                <span>Frais de livraison</span>
-                <span className="font-semibold notranslate">
-                  {formatMoney(shippingData.frais, currency, rate)}
-                </span>
-              </div>
-              <div className="w-full flex flex-row items-center justify-between hover:bg-light/70 text-[13px]">
-                <span>Devise</span>
-                <span className="font-semibold notranslate">
-                  {currency.toUpperCase()}
-                </span>
-              </div>
-              <div className="w-full flex flex-row items-center justify-between hover:bg-light/70 text-[13px]">
-                <span>Compte &nbsp;</span>
-                {!isAuthenticated || payWhitAnotherPhone ? (
-                  <span className="font-semibold notranslate">
-                    {paymentPhone || guestPhone}
-                  </span>
-                ) : (
-                  <span className="font-semibold notranslate">
-                    {user?.phone}
-                  </span>
-                )}
-              </div>
-              <div className="w-full border-t border-black/30"></div>
-              <div className="w-full flex flex-row items-center justify-between hover:bg-light/70 text-[13px]">
-                <span>Total à payer &nbsp;</span>
-
-                <span className="font-semibold notranslate">
-                  {" "}
-                  {formatMoney(
-                    cart.totalPrice + shippingData.frais,
-                    currency,
-                    rate
-                  )}
-                </span>
-              </div>
-            </div>
-          </div>
-        )}
-
-        {/* Step 3 */}
-
-        {step === 3 && (
-          <div className="flex flex-col items-start w-full justify-start mx-auto gap-5">
-            <div className="w-full mx-auto flex flex-col items-center justify-center gap-5">
-              <CheckBadgeIcon className="w-16 h-16 text-green-500" />
-              <div className="w-full text-start space-y-5">
-                <div className="text-[14px] text-black/70">
-                  <strong>🎉 Votre commande est presque terminée !</strong> Pour
-                  confirmer et finaliser votre achat en toute sécurité, veuillez
-                  entrer votre code PIN.
-                </div>
-                <div className="text-[14px] text-black/70">
-                  <strong>💳 Étape finale : </strong>
-                  Validation du paiement Votre commande n&apos;attend plus que
-                  votre confirmation pour être traitée immédiatement.
-                </div>
-
-                <div className="text-[14px] text-black/70">
-                  🔒 Ne vous inquiétez pas, vos informations sont sécurisées
-                  avec nous !
-                </div>
-              </div>
-            </div>
-          </div>
-        )}
-
-        <div className="flex gap-4 mt-5">
-          {step === 1 && (
-            <>
-              <button
-                onClick={closeModal}
-                className="px-4 py-2 text-[14px] bg-red-400 text-white rounded-lg overflow-hidden"
-              >
-                Annuler
-              </button>
-              {(() => {
-                const canProceed = !isAuthenticated
-                  ? guestNom.trim() !== "" && guestPhone.trim().length >= 9
-                  : !payWhitAnotherPhone || paymentPhone.length >= 9;
-                return (
-                  canProceed && (
-                    <button
-                      onClick={handleNextStep}
-                      className="px-4 py-2 text-[14px] bg-blue-400 text-white rounded-lg overflow-hidden"
-                    >
-                      Suivant
-                    </button>
-                  )
-                );
-              })()}
-            </>
-          )}
-
-          {step > 1 && step < 3 && (
-            <button
-              onClick={handlePrevStep}
-              className="px-4 py-2 text-[14px] bg-orange-400 text-white rounded-lg overflow-hidden"
-            >
-              Retour
-            </button>
-          )}
-          {step === 2 && (
-            <button
-              onClick={handleCheckout}
-              className="px-4 py-2 text-[14px] bg-primary-green text-white rounded-lg overflow-hidden"
-            >
-              {status === "loading" ? "Traitement ..." : "Confirmer"}
-            </button>
-          )}
+      <button
+        type="button"
+        role="radio"
+        aria-checked={actif}
+        onClick={() => setIdZone(z.id)}
+        className={`relative rounded-xl border-2 p-2.5 text-left transition ${actif ? "border-primary-green bg-primary-green/5 shadow-sm" : "border-gray-200 hover:border-gray-300"}`}
+      >
+        <div className="flex items-center justify-between gap-1">
+          <span className="truncate text-[13px] font-semibold">{z.ville}</span>
+          {actif && <CheckCircleIcon className="h-4 w-4 shrink-0 text-primary-green" />}
         </div>
-      </div>
+        <div className="truncate text-[10px] text-black/50">{z.province || (z.est_entrepot ? "Entrepôt" : "Ville desservie")}</div>
+        <div className="mt-1.5 flex items-center justify-between text-[10px]">
+          <span className="text-black/60">{libelleDelai({ min: z.delai_min_jours, max: z.delai_max_jours })}</span>
+          <span className="font-semibold text-black/70 notranslate" title="Acheminement estimé de votre panier">≈ {Math.round(acheminementEstime(z)).toLocaleString("fr-FR")} CDF</span>
+        </div>
+      </button>
     );
   };
 
-  const handleOpenModal = () => {
-    if (selectedShippingMethod === 0) {
-      setErrors({
-        ...errors,
-        shippingMethod: "Veuillez sélectionner une méthode d'expédition",
-      });
-      notify("Veuillez sélectionner une méthode d'expédition", "error");
-    } else if (selectedShippingMethod === 4 && shippingAddress === "") {
-      setErrors({ ...errors, shippingAddress: "Veuillez entrer l'adresse" });
-      notify("Veuillez entrer l'adresse de livraison", "error");
-    } else {
-      try {
-        setStep(1);
-        handleOpen();
-      } catch (error: any) {
-        notify(error.message, "error");
-      }
-    }
-  };
-
-  useEffect(() => {
-    if (step >= 1) {
-      handleOpen();
-    }
-  }, [step, status, payWhitAnotherPhone, paymentPhone]);
-
   return (
-    <div className="w-full p-5 space-y-8">
-      <div className="font-semibold text-[16px]">Résumé de la commande</div>
-      {isClient && cart.totalPrice > 0 && (
-        <div className="space-y-5">
-          <div className="w-full flex flex-row items-center justify-between text-[14px]">
-            <span>Sous-total</span>
-            <span className="font-semibold notranslate">
-              {formatMoney(cart.totalPrice, currency, rate)}
-            </span>
-          </div>
-          <div className="w-full flex flex-row items-center justify-between text-[14px]">
-            <span>TVA</span>
-            <span className="font-semibold notranslate">
-              {formatMoney(0, currency, rate)}
-            </span>
-          </div>
+    <div className="w-full p-5 space-y-6">
+      {fenetre}
+      <div className="flex items-center justify-between">
+        <div className="font-semibold text-[16px]">Résumé de la commande</div>
+        <span className="flex items-center gap-1 text-[11px] text-black/50">
+          {chargement ? (
+            <><ArrowPathIcon className="h-3.5 w-3.5 animate-spin" /> Calcul…</>
+          ) : devis && !erreur ? (
+            <><CheckCircleIcon className="h-3.5 w-3.5 text-secondary-green" /> Prix vérifiés</>
+          ) : null}
+        </span>
+      </div>
 
-          <div className="relative w-full cursor-pointer flex flex-col items-center justify-between text-[14px]">
-            <button
-              className={`p-1 bg-gray-100 w-full text-start flex flex-row items-center justify-between`}
-              type="button"
-              onClick={() => setOpenShipping(!openShipping)}
-            >
-              <span className="text-[14px]">Méthode de livraison</span>
-              <ChevronDoubleDownIcon
-                className={`w-4 h-4 text-black font-bold transition-all duration-200 ease-linear ${
-                  openShipping && "rotate-180"
-                }`}
-              />
-            </button>
-            <AnimatePresence>
-              {openShipping && (
-                <motion.div
-                  initial={{ height: 0, opacity: 0 }}
-                  animate={{ height: "auto", opacity: 1 }}
-                  exit={{ height: 0, opacity: 0 }}
-                  transition={{ duration: 0.2 }}
-                  className="relative w-full rounded-b-lg overflow-hidden bg-dark/20 p-2"
-                >
-                  {loading ? (
-                    <div>Loading</div>
-                  ) : (
-                    (livraisons as { data: { rows: any[] } })?.data?.rows?.map(
-                      (livraison) => (
-                        <div
-                          onClick={() =>
-                            setTimeout(() => {
-                              setOpenShipping(!openShipping);
-                            }, 200)
-                          }
-                          key={livraison.id}
-                          className="w-full space-y-2"
-                        >
-                          <input
-                            type="radio"
-                            id={livraison.id}
-                            name="shipping_method"
-                            value={livraison.id}
-                            checked={selectedShippingMethod === livraison.id}
-                            onChange={handleShipping}
-                            className="hidden"
-                          />
-                          <label
-                            htmlFor={livraison.id}
-                            className={`block w-full text-black rounded-md p-2 mb-2 space-y-2 ${
-                              selectedShippingMethod === livraison.id
-                                ? "bg-primary-green/40"
-                                : "bg-white hover:bg-primary-green/20"
-                            }`}
-                          >
-                            <div className="w-full inline-flex items-center justify-between font-semibold">
-                              <span className="capitalize text-[12px]">
-                                {livraison.type.trim()}
-                              </span>
-                              <span className="text-[10px] notranslate">
-                                {formatMoney(
-                                  livraison.frais_livraison,
-                                  currency,
-                                  rate
-                                )}
-                              </span>
-                            </div>
-                            <div className="text-[11px]">
-                              {livraison.description.trim()}
-                            </div>
-
-                            <div className="text-[11px]">
-                              <span>Lieux : </span>{" "}
-                              <span>{livraison.lieux.trim()}</span>
-                            </div>
-                          </label>
-                        </div>
-                      )
-                    )
-                  )}
-                </motion.div>
-              )}
-            </AnimatePresence>
-          </div>
-
-          <div className="w-full space-y-2">
-            <span className="text-[14px]">Modalité de livraison</span>
-            <div className="w-full flex gap-2">
-              {(
-                [
-                  { id: "entrepot", label: "Entrepôt" },
-                  { id: "proximite", label: "Proximité" },
-                  { id: "domicile", label: "Domicile" },
-                ] as const
-              ).map((m) => (
-                <button
-                  key={m.id}
-                  type="button"
-                  onClick={() => setModeLivraison(m.id)}
-                  className={`flex-1 text-[12px] py-2 rounded-md border ${
-                    modeLivraison === m.id
-                      ? "bg-primary-green text-white border-primary-green"
-                      : "bg-white border-gray-200"
-                  }`}
-                >
-                  {m.label}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {shippingData.type && (
-            <>
-              <div className="w-full flex flex-row items-center justify-between text-[14px]">
-                <span className="font-semibold text-center w-full text-primary-green">
-                  {shippingData.type}
-                </span>
-              </div>
-              <div className="w-full flex flex-row items-center justify-between text-[14px]">
-                <span>Frais de livraison</span>
-                <span className="font-semibold notranslate">
-                  {formatMoney(shippingData.frais, currency, rate)}
-                </span>
-              </div>
-              {selectedShippingMethod === 4 ? (
-                <div className="w-full">
-                  <label
-                    htmlFor="phone"
-                    className="block text-[13px] font-medium leading-6 text-dark space-x-2"
-                  >
-                    Address de Livraison
-                  </label>
-
-                  <div className="mt-1 relative rounded-md overflow-hidden">
-                    <textarea
-                      id="shipping-adress"
-                      name="shipping-adress"
-                      value={shippingAddress}
-                      placeholder="Entrer l'Adresse de livraison"
-                      onChange={(e) => setShippingAddress(e.target.value)}
-                      minLength={0}
-                      className={`outline-none block w-full border-0 rounded-md py-1.5 text-dark shadow-sm ring-1 ring-inset ring-gray-300 placeholder:text-gray-400 focus:ring-2 focus:ring-inset focus:ring-primary-green text-[14px] px-4 
-                    
-                    `}
-                    />
-                  </div>
-                </div>
-              ) : (
-                <div className="w-full flex flex-row items-center justify-between text-[14px]">
-                  <span className="text-nowrap">Adresse de livraison</span>
-                  <span className="font-semibold">{shippingData.lieux}</span>
-                </div>
-              )}
-            </>
-          )}
-          <div className="w-full border-t border-black/30"></div>
-          <div className="w-full flex flex-row items-center justify-between text-[14px]">
-            <span>Total à payer</span>
-            <span className="font-semibold notranslate">
-              {formatMoney(
-                cart.totalPrice + shippingData.frais,
-                currency,
-                rate
-              )}
-            </span>
-          </div>
-
-          {/* Mode de payment */}
-          <fieldset className="border border-black  p-5">
-            <legend className="px-2 text-center text-[14px]">
-              Paiement pris en charge
-            </legend>
-            <div className="w-full grid grid-cols-4 items-center justify-center gap-4">
-              <div className="w-full h-[50px] rounded-md overflow-hidden">
-                <CustomImage
-                  src={images.logos.airtel}
-                  alt="africel"
-                  className="w-full h-full object-contain object-center"
-                  width={500}
-                  height={500}
-                />
-              </div>
-              <div className="w-full h-[50px] rounded-md overflow-hidden">
-                <CustomImage
-                  src={images.logos.mpesa}
-                  alt="africel"
-                  className="w-full h-full object-contain object-center"
-                  width={500}
-                  height={500}
-                />
-              </div>
-              <div className="w-full h-[50px] rounded-md overflow-hidden">
-                <CustomImage
-                  src={images.logos.orange}
-                  alt="africel"
-                  className="w-full h-full object-contain object-center"
-                  width={500}
-                  height={500}
-                />
-              </div>
-              <div className="w-full h-[50px] rounded-md overflow-hidden">
-                <CustomImage
-                  src={images.logos.africel}
-                  alt="africel"
-                  className="w-full h-full object-contain object-center"
-                  width={500}
-                  height={500}
-                />
-              </div>
-            </div>
-          </fieldset>
-
-          {cart.totalPrice > 0 && (
-            <button
-              type="submit"
-              onClick={() => handleOpenModal()}
-              className="text-white bg-secondary-green hover:bg-primary-green py-3 px-5 text-center rounded-lg w-full"
-            >
-              Passer à la caisse
-            </button>
-          )}
-          {!isAuthenticated && (
-            <Link
-              href={"/login"}
-              className="text-primary-green block text-center text-[13px] underline"
-            >
-              Déjà un compte ? Connectez-vous pour suivre vos commandes
-            </Link>
-          )}
-          <div className="text-center text-[14px] space-y-5">
-            <p>ou</p>
-            <Link
-              className="text-[14px] text-secondary-green font-semibold"
-              href={"/shop"}
-            >
-              &larr; Continuer vos achats &rarr;
-            </Link>
-          </div>
+      {/* Anomalies détectées sur le panier */}
+      {erreur && (
+        <div className="flex items-start gap-2 rounded-lg bg-red-50 p-3 text-[12px] text-red-700">
+          <XCircleIcon className="h-4 w-4 shrink-0" />
+          <div className="flex-1">{erreur}</div>
+          <button onClick={recharger} className="font-semibold underline">Réessayer</button>
         </div>
       )}
+      {devis?.rejets.map((r) => (
+        <div key={String(r.id_produit)} className="rounded-lg bg-red-50 p-3 text-[12px] text-red-700 space-y-2">
+          <div className="flex items-start gap-2">
+            <XCircleIcon className="h-4 w-4 shrink-0" />
+            <div><strong>{r.produit ?? `Article #${r.id_produit}`}</strong> — {r.motif}</div>
+          </div>
+          <button onClick={() => ajusterRejet(r)} className="ml-6 rounded-md bg-red-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-red-700">
+            {Number(r.qte_disponible) >= (r.qte_min || 1) && Number(r.qte) > Number(r.qte_disponible)
+              ? `Ajuster à ${Math.floor(Number(r.qte_disponible))} ${r.unite ?? ""}`
+              : "Retirer du panier"}
+          </button>
+        </div>
+      ))}
+      {prixModifies.length > 0 && (
+        <div className="rounded-lg bg-amber-50 p-3 text-[12px] text-amber-800 space-y-2">
+          {attentions.filter((a) => a.code === "PRIX_MODIFIE").map((a, i) => (
+            <div key={i} className="flex items-start gap-2"><ExclamationTriangleIcon className="h-4 w-4 shrink-0" />{a.message}</div>
+          ))}
+          <button onClick={appliquerPrix} className="ml-6 rounded-md bg-amber-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-amber-700">
+            Mettre le panier à jour
+          </button>
+        </div>
+      )}
+      {autresErreurs.map((a) => (
+        <div key={a.code} className="flex items-start gap-2 rounded-lg bg-red-50 p-3 text-[12px] text-red-700">
+          <XCircleIcon className="h-4 w-4 shrink-0" />{a.message}
+        </div>
+      ))}
+
+      {/* 1. Zone */}
+      <Etape n={1} titre="Où livrer ?" fait={!!zone}>
+        {zones === null ? (
+          <div className="grid grid-cols-2 gap-2">{[0, 1, 2, 3].map((i) => <div key={i} className="h-16 animate-pulse rounded-xl bg-gray-100" />)}</div>
+        ) : erreurZones ? (
+          <p className="text-[12px] text-red-600">Zones de livraison indisponibles. <button onClick={chargerZones} className="underline">Réessayer</button></p>
+        ) : zones.length === 0 ? (
+          <p className="rounded-lg bg-amber-50 p-3 text-[12px] text-amber-800">Aucune zone de livraison n&apos;est encore ouverte. Contactez le service client.</p>
+        ) : (
+          <div className="space-y-3" role="radiogroup">
+            {entrepots.length > 0 && (
+              <div className="space-y-1.5">
+                <div className="flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wide text-black/45">
+                  <BuildingStorefrontIcon className="h-3 w-3" /> Villes avec entrepôt
+                </div>
+                <div className="grid grid-cols-2 gap-2">{entrepots.map((z) => <CarteZone key={z.id} z={z} />)}</div>
+              </div>
+            )}
+            {villes.length > 0 && (
+              <div className="space-y-1.5">
+                <div className="flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wide text-black/45">
+                  <MapPinIcon className="h-3 w-3" /> Autres villes desservies
+                </div>
+                <div className="grid grid-cols-2 gap-2">{villes.map((z) => <CarteZone key={z.id} z={z} />)}</div>
+              </div>
+            )}
+          </div>
+        )}
+      </Etape>
+
+      {zone && (
+        <>
+          {/* 2. Modalité */}
+          <Etape n={2} titre="Comment recevoir ?" fait>
+            <div className="grid grid-cols-3 gap-2">
+              {MODALITES.map(({ id, label, Icone }) => {
+                const dispo = zone.modalites.includes(id);
+                const prix = forfait(zone, id);
+                const actif = modalite === id;
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    disabled={!dispo}
+                    onClick={() => setModalite(id)}
+                    title={dispo ? undefined : `Non proposé à ${zone.ville}`}
+                    className={`flex flex-col items-center gap-0.5 rounded-xl border-2 px-1 py-2 text-[12px] font-semibold transition ${
+                      actif ? "border-primary-green bg-primary-green text-white" : dispo ? "border-gray-200 text-black/70 hover:border-gray-300" : "border-dashed border-gray-200 text-black/25 cursor-not-allowed"
+                    }`}
+                  >
+                    <Icone className="h-5 w-5" />
+                    {label}
+                    <span className={`text-[10px] font-medium notranslate ${actif ? "text-white/85" : "text-black/45"}`}>
+                      {!dispo ? "Indisponible" : prix ? `+${cdf(prix)}` : "Gratuit"}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+            <p className="text-[11px] text-black/55">
+              {modalite === "entrepot" && zone.nom_entrepot
+                ? <>Retrait à <strong>{zone.nom_entrepot}</strong>{zone.adresse_entrepot ? ` — ${zone.adresse_entrepot}` : ""}</>
+                : MODALITES.find((m) => m.id === modalite)?.aide}
+            </p>
+            {adresseRequise && (
+              <div>
+                <label htmlFor="adresse-livraison" className="mb-1 block text-[12px] font-medium">Adresse de livraison à {zone.ville} *</label>
+                <textarea
+                  id="adresse-livraison"
+                  rows={2}
+                  value={adresse}
+                  onChange={(e) => setAdresse(e.target.value)}
+                  placeholder="Quartier, avenue, numéro, point de repère…"
+                  className={`block w-full rounded-lg border-0 px-3 py-2 text-[13px] shadow-sm ring-1 ring-inset outline-none focus:ring-2 focus:ring-primary-green ${adresse.trim() ? "ring-gray-300" : "ring-amber-400"}`}
+                />
+              </div>
+            )}
+          </Etape>
+
+          {/* 3. Service */}
+          <Etape n={3} titre="Quel service ?" fait={!!service}>
+            {zone.services.length === 0 ? (
+              <p className="rounded-lg bg-amber-50 p-3 text-[12px] text-amber-800">Aucun service de livraison ne dessert {zone.ville} pour le moment.</p>
+            ) : (
+              <div className="space-y-1.5" role="radiogroup">
+                {zone.services.map((s) => {
+                  const actif = service === s.id;
+                  return (
+                    <button
+                      key={s.id}
+                      type="button"
+                      role="radio"
+                      aria-checked={actif}
+                      onClick={() => setService(s.id)}
+                      className={`flex w-full items-start gap-2.5 rounded-xl border-2 p-2.5 text-left transition ${actif ? "border-primary-green bg-primary-green/5" : "border-gray-200 hover:border-gray-300"}`}
+                    >
+                      <span className={`mt-0.5 h-3.5 w-3.5 shrink-0 rounded-full border-2 ${actif ? "border-primary-green bg-primary-green ring-2 ring-inset ring-white" : "border-gray-300"}`} />
+                      <span className="min-w-0 flex-1">
+                        <span className="flex items-center justify-between gap-2">
+                          <span className="flex items-center gap-1 text-[12px] font-semibold">
+                            {/express/i.test(s.type) && <BoltIcon className="h-3.5 w-3.5 text-amber-500" />}
+                            {s.type}
+                          </span>
+                          <span className={`shrink-0 text-[11px] font-semibold notranslate ${s.frais_livraison > 0 ? "text-black/70" : "text-secondary-green"}`}>
+                            {s.frais_livraison > 0 ? `+${cdf(s.frais_livraison)}` : "Sans supplément"}
+                          </span>
+                        </span>
+                        {s.description && <span className="block text-[11px] text-black/55">{String(s.description).trim()}</span>}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </Etape>
+        </>
+      )}
+
+      {/* Montants (devis serveur) */}
+      <section className="space-y-2 rounded-xl bg-gray-50 p-4 text-[13px]">
+        <div className="flex justify-between">
+          <span className="text-black/70">Sous-total ({devis?.lignes.length ?? items.length} article{(devis?.lignes.length ?? items.length) > 1 ? "s" : ""})</span>
+          <Montant valeur={devis?.sous_total} />
+        </div>
+        <div className="flex justify-between">
+          <span className="text-black/70">Transport</span>
+          {zone && devis?.livraison.disponible ? <Montant valeur={devis.livraison.frais} /> : <span className="text-[12px] text-black/40">{zone ? "—" : "Choisissez la ville"}</span>}
+        </div>
+        {devis && devis.livraison.disponible && <TransportDetail devis={devis} compact />}
+        {devis && zone && !devis.livraison.disponible && devis.livraison.motif_indisponible && service && (
+          <p className="text-[11px] text-red-600">{devis.livraison.motif_indisponible}</p>
+        )}
+        <div className="flex items-baseline justify-between border-t border-dashed border-gray-300 pt-2">
+          <span className="font-semibold">Total à payer</span>
+          <span className="text-[18px] text-primary-green"><Montant valeur={devis?.total} gras /></span>
+        </div>
+        {devise === "USD" && devis && (
+          <div className="text-right text-[10px] text-black/50 notranslate">≈ {formatDevise(devis.total_cdf, "CDF")} · 1 USD = {devis.taux_change} CDF</div>
+        )}
+      </section>
+
+      <div className="space-y-2">
+        <button
+          type="button"
+          onClick={() => { setRequeteFigee(requete); setOuvert(true); }}
+          disabled={!peutContinuer}
+          className="flex w-full items-center justify-center gap-2 rounded-xl bg-primary-green py-3.5 text-[14px] font-semibold text-white shadow-sm transition hover:bg-secondary-green disabled:cursor-not-allowed disabled:bg-gray-300"
+        >
+          <LockClosedIcon className="h-4 w-4" /> Passer à la caisse
+        </button>
+        {raisonBlocage && <p className="text-center text-[11px] text-black/50">{raisonBlocage}</p>}
+      </div>
+
+      <div className="space-y-2">
+        <p className="text-center text-[11px] text-black/50">Paiement mobile money accepté</p>
+        <div className="grid grid-cols-4 gap-2">
+          {LOGOS.map((l) => (
+            <div key={l.alt} className="h-10 overflow-hidden rounded-md">
+              <CustomImage src={l.src} alt={l.alt} className="h-full w-full object-contain" width={200} height={200} />
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {!isAuthenticated && (
+        <Link href="/login" className="block text-center text-[12px] text-primary-green underline">
+          Déjà un compte ? Connectez-vous pour suivre vos commandes
+        </Link>
+      )}
+      <Link href="/shop" className="block text-center text-[13px] font-semibold text-secondary-green">
+        ← Continuer vos achats
+      </Link>
     </div>
   );
 };

@@ -83,7 +83,10 @@ export const ApprovionnementScreen = ({ route, navigation }) => {
 
   // ---------- Données dérivées ----------
   const produitChoisi = products.find((p) => Number(p.id) === Number(form.produit)) || null
-  const uniteChoisie = produitChoisi?.__tbl_ecom_unitesmesure?.unity || produitChoisi?.unite_mesure || 'unité'
+  // Vente en gros : un produit rattaché à un emballage (ex. « Sac bande rouge » de
+  // 170 kg) est déposé, stocké et vendu PAR EMBALLAGE.
+  const uniteChoisie = (produitChoisi?.id_emballage && produitChoisi?.unite_mesure) || produitChoisi?.__tbl_ecom_unitesmesure?.unity || produitChoisi?.unite_mesure || 'unité'
+  const kgParUnite = produitChoisi?.id_emballage ? Number(produitChoisi?.equivalence_kg) || null : null
   const dernierDuProduit = React.useMemo(() => {
     if (!produitChoisi) return null
     return historiqueMembre.filter((h) => Number(h.TblEcomProduitId) === Number(produitChoisi.id)).sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt))[0] || null
@@ -622,7 +625,7 @@ export const ApprovionnementScreen = ({ route, navigation }) => {
                   {p.image ? <Image source={{ uri: p.image }} style={{ width: 30, height: 30, borderRadius: 6 }} /> : <SafeIcon IconComponent={Ionicons} name="leaf-outline" size={18} color={UI.vert} />}
                   <View style={{ flex: 1, minWidth: 0 }}>
                     <Text style={{ fontFamily: F.m, fontSize: 12.5, color: UI.ink }} numberOfLines={1}>{p.produit}</Text>
-                    <Text style={{ fontFamily: F.r, fontSize: 11, color: habituel ? UI.vert : UI.soft }} numberOfLines={1}>{habituel ? 'Déjà livré par ce membre' : p.__tbl_ecom_unitesmesure?.unity || p.unite_mesure || ''}</Text>
+                    <Text style={{ fontFamily: F.r, fontSize: 11, color: habituel ? UI.vert : UI.soft }} numberOfLines={1}>{habituel ? 'Déjà livré par ce membre' : (p.id_emballage && p.unite_mesure ? `${p.unite_mesure} · ${p.equivalence_kg} kg` : null) || p.__tbl_ecom_unitesmesure?.unity || p.unite_mesure || ''}</Text>
                   </View>
                 </Pressable>
               )
@@ -687,7 +690,7 @@ export const ApprovionnementScreen = ({ route, navigation }) => {
 
       {sousTotal > 0 ? (
         <View style={{ flexDirection: 'row', justifyContent: 'space-between', padding: 12, borderRadius: 12, backgroundColor: UI.piste, marginTop: 14 }}>
-          <Text style={{ fontFamily: F.r, fontSize: 13, color: UI.muted }}>{nombre(qte, 2)} {uniteChoisie} × {prixU(prix, form.currency)}</Text>
+          <Text style={{ fontFamily: F.r, fontSize: 13, color: UI.muted }}>{nombre(qte, 2)} {uniteChoisie}{kgParUnite ? ` (${nombre(qte * kgParUnite, 0)} kg)` : ''} × {prixU(prix, form.currency)}</Text>
           <Text style={{ fontFamily: F.b, fontSize: 14, color: UI.ink }}>{montant(sousTotal, form.currency)}</Text>
         </View>
       ) : null}

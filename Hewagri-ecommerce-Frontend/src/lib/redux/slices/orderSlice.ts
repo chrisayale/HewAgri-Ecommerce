@@ -48,7 +48,9 @@ export const createOrder = createAsyncThunk(
       return response.data;
     } catch (err: any) {
       if (err.response && err.response.data) {
-        return rejectWithValue(err.response.data.message);
+        // Le motif utile est dans data (message = simple libellé HTTP).
+        const d = err.response.data;
+        return rejectWithValue(typeof d.data === "string" && d.data ? d.data : d.message);
       }
       return rejectWithValue(err.message);
     }

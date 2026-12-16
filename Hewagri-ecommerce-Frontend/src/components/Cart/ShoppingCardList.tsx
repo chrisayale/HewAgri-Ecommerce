@@ -18,6 +18,7 @@ import {
   removeItemFromCart,
 } from "@/lib/redux/slices/cartSlice";
 import { useToast } from "@/context";
+import { kgTexte, quantiteTexte, SacBande } from "../Produit/Emballage";
 
 const ShoppingCardList = () => {
   const { currency, rate } = useAppSelector((state) => state.currency);
@@ -92,11 +93,18 @@ const ShoppingCardList = () => {
                 <div className="w-full mx-auto flex flex-col items-start justify-between space-y-2  lg:space-y-5">
                   <div className="w-full mx-auto flex flex-row items-start justify-between space-x-2">
                     <div className="w-2/4 lg:w-1/4 flex flex-col items-start justify-between">
-                      <Link href="/produits/1">
+                      <Link href={`/produits/${item.id}`}>
                         <span className="text-[14px] lg:text-[16px] text-black">
                           {item.name}
                         </span>
                       </Link>
+                      {item.unite ? (
+                        <span className="mt-1 inline-flex items-center gap-1.5 text-[11.5px] text-black/55">
+                          {item.couleur_emballage ? <SacBande couleur={item.couleur_emballage} type={item.type_emballage ?? "sac"} className="h-4 w-4" /> : null}
+                          {quantiteTexte(item.quantity, item.unite)}
+                          {item.kg_par_unite ? <strong className="text-primary-green">= {kgTexte(item.quantity * item.kg_par_unite)}</strong> : null}
+                        </span>
+                      ) : null}
                       <div className="font-semibold text-[12px] lg:hidden mt-3 notranslate">
                         {formatMoney(item.price, currency, rate)}
                       </div>

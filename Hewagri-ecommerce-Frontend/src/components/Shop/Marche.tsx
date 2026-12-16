@@ -22,6 +22,7 @@ import CustomImage from "@/components/shared/CustomImage";
 import LoadingProduct from "@/components/LoadingProduct";
 import { ErrorComponent } from "@/components/shared";
 import { AucunProduitEnLigne } from "@/components/Home/ChiffresMarche";
+import { BadgeEmballage, kgTexte, quantiteTexte, useEmballages } from "@/components/Produit/Emballage";
 
 type Vue = "categorie" | "cooperative" | "liste";
 type Tri = "pertinence" | "prix_asc" | "prix_desc" | "stock" | "recent";
@@ -43,6 +44,7 @@ interface ProduitMarche {
   kgParUnite: number | null;
   critique: number | null;
   minCommande: number | null;
+  idEmballage: number | null;
   date: number;
 }
 
@@ -67,7 +69,9 @@ function lire(r: any): ProduitMarche {
     coop: c.cooperative || "Coopérative",
     sigle: c.sigle || null,
     prix: Number(r.prix_ecommerce ?? r.prix_plus_commission) || 0,
-    unite: u.unity || p.unite_mesure || "unité",
+    // Vente en gros par emballage (« Sac bande rouge ») : l'unité est l'emballage.
+    unite: (p.id_emballage && p.unite_mesure) || u.unity || p.unite_mesure || "unité",
+    idEmballage: p.id_emballage ? Number(p.id_emballage) : null,
     disponible: Number(r.qte_en_ligne ?? r.qte) || 0,
     kgParUnite: kg,
     critique: r.qte_critique != null ? Number(r.qte_critique) : null,
@@ -84,8 +88,9 @@ function CarteProduit({ p }: { p: ProduitMarche }) {
   const notify = useToast();
   const { currency, rate } = useAppSelector((s) => s.currency);
   const limite = p.critique != null && p.disponible <= p.critique;
+  const emb = useEmballages().get(p.idEmballage ?? -1);
   const ajouter = () => {
-    dispatch(addItemToCart({ id: String(p.id), name: p.nom, price: p.prix, quantity: Math.max(1, p.minCommande || 1), image: p.image, qte_min_commande: p.minCommande ?? undefined } as any));
+    dispatch(addItemToCart({ id: String(p.id), name: p.nom, price: p.prix, quantity: Math.max(1, p.minCommande || 1), image: p.image, qte_min_commande: p.minCommande ?? undefined, unite: p.unite, kg_par_unite: p.kgParUnite, couleur_emballage: emb?.couleur ?? null, type_emballage: emb?.type ?? null, id_emballage: p.idEmballage } as any));
     notify(`${p.nom} ajouté au panier`, "success");
   };
   return (
@@ -103,11 +108,12 @@ function CarteProduit({ p }: { p: ProduitMarche }) {
           <BuildingStorefrontIcon className="h-3.5 w-3.5" />{p.sigle || p.coop}
         </Link>
         <p className="mt-3 text-[18px] font-bold text-primary-green notranslate">
-          {formatMoney(p.prix, currency, rate)}<span className="ml-1 text-[12px] font-medium text-slate-500">/ {p.unite}</span>
+          {formatMoney(p.prix, currency, rate)}<span className="ml-1 text-[12px] font-medium text-slate-500">/ {p.unite.charAt(0).toLowerCase() + p.unite.slice(1)}</span>
         </p>
+        {emb ? <BadgeEmballage nom={emb.nom} couleur={emb.couleur} type={emb.type} kg={p.kgParUnite} className="mt-1 self-start" /> : null}
         <dl className="mt-2 grid grid-cols-2 gap-2 text-[11.5px]">
-          <div className="rounded-lg bg-slate-50 px-2 py-1.5"><dt className="text-slate-500">Disponible</dt><dd className="font-semibold text-slate-800">{nombre(p.disponible)} {p.unite}</dd></div>
-          <div className="rounded-lg bg-slate-50 px-2 py-1.5"><dt className="text-slate-500">Commande min.</dt><dd className="font-semibold text-slate-800">{p.minCommande ? `${nombre(p.minCommande)} ${p.unite}` : "—"}</dd></div>
+          <div className="rounded-lg bg-slate-50 px-2 py-1.5"><dt className="text-slate-500">Disponible</dt><dd className="font-semibold text-slate-800">{quantiteTexte(p.disponible, p.unite)}{p.idEmballage && p.kgParUnite ? <span className="block text-[10.5px] font-normal text-slate-500">{kgTexte(p.disponible * p.kgParUnite)}</span> : null}</dd></div>
+          <div className="rounded-lg bg-slate-50 px-2 py-1.5"><dt className="text-slate-500">Commande min.</dt><dd className="font-semibold text-slate-800">{p.minCommande ? quantiteTexte(p.minCommande, p.unite) : "—"}</dd></div>
         </dl>
         <button type="button" onClick={ajouter} disabled={p.disponible <= 0}
           className="mt-3 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-primary-green px-3 py-2.5 text-[13.5px] font-semibold text-white transition hover:bg-emerald-800 disabled:cursor-not-allowed disabled:bg-slate-300">
@@ -129,6 +135,7 @@ function regrouper(l: ProduitMarche[]): ProduitGroupe[] {
 
 function CarteOffres({ g }: { g: ProduitGroupe }) {
   const [ouvert, setOuvert] = useState(false);
+  const emballages = useEmballages();
   const dispatch = useAppDispatch();
   const notify = useToast();
   const { currency, rate } = useAppSelector((s) => s.currency);
@@ -137,7 +144,8 @@ function CarteOffres({ g }: { g: ProduitGroupe }) {
   const max = g.offres[g.offres.length - 1].prix;
   const total = g.offres.reduce((t, o) => t + o.disponible, 0);
   const ajouter = (o: ProduitMarche) => {
-    dispatch(addItemToCart({ id: String(o.id), name: o.nom, price: o.prix, quantity: Math.max(1, o.minCommande || 1), image: o.image, qte_min_commande: o.minCommande ?? undefined } as any));
+    const e = emballages.get(o.idEmballage ?? -1);
+    dispatch(addItemToCart({ id: String(o.id), name: o.nom, price: o.prix, quantity: Math.max(1, o.minCommande || 1), image: o.image, qte_min_commande: o.minCommande ?? undefined, unite: o.unite, kg_par_unite: o.kgParUnite, couleur_emballage: e?.couleur ?? null, type_emballage: e?.type ?? null, id_emballage: o.idEmballage } as any));
     notify(`${o.nom} (${o.sigle || o.coop}) ajouté au panier`, "success");
   };
   return (
@@ -152,12 +160,12 @@ function CarteOffres({ g }: { g: ProduitGroupe }) {
         <p className="mt-1 text-[12px] text-slate-500">Proposé par {g.offres.length} coopératives</p>
         <p className="mt-3 text-[12px] text-slate-500">Meilleur prix</p>
         <p className="text-[18px] font-bold leading-tight text-primary-green notranslate">
-          {formatMoney(best.prix, currency, rate)}<span className="ml-1 text-[12px] font-medium text-slate-500">/ {best.unite}</span>
+          {formatMoney(best.prix, currency, rate)}<span className="ml-1 text-[12px] font-medium text-slate-500">/ {best.unite.charAt(0).toLowerCase() + best.unite.slice(1)}</span>
         </p>
         <p className="text-[11.5px] text-slate-500 notranslate">{max > best.prix ? `jusqu’à ${formatMoney(max, currency, rate)} · ` : ""}chez {best.sigle || best.coop}</p>
         <dl className="mt-2 grid grid-cols-2 gap-2 text-[11.5px]">
-          <div className="rounded-lg bg-slate-50 px-2 py-1.5"><dt className="text-slate-500">Disponible (total)</dt><dd className="font-semibold text-slate-800">{nombre(total)} {best.unite}</dd></div>
-          <div className="rounded-lg bg-slate-50 px-2 py-1.5"><dt className="text-slate-500">Commande min.</dt><dd className="font-semibold text-slate-800">{best.minCommande ? `${nombre(best.minCommande)} ${best.unite}` : "—"}</dd></div>
+          <div className="rounded-lg bg-slate-50 px-2 py-1.5"><dt className="text-slate-500">Disponible (total)</dt><dd className="font-semibold text-slate-800">{quantiteTexte(total, best.unite)}</dd></div>
+          <div className="rounded-lg bg-slate-50 px-2 py-1.5"><dt className="text-slate-500">Commande min.</dt><dd className="font-semibold text-slate-800">{best.minCommande ? quantiteTexte(best.minCommande, best.unite) : "—"}</dd></div>
         </dl>
         <div className="mt-3 flex gap-2">
           <button type="button" onClick={() => ajouter(best)} className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-primary-green px-3 py-2.5 text-[13px] font-semibold text-white hover:bg-emerald-800">

@@ -128,6 +128,13 @@ export const isOptionalAuthRoute = ({ route }: { route: string }) => {
     const regexPatterns = [
         /^\/marketplace\/command$/,
         /^\/marketplace\/command\/retry$/,
+        // Devis du panier (lecture seule, aucune donnée personnelle).
+        /^\/marketplace\/command\/devis$/,
+        // Zones de livraison et tarifs transport (lecture publique).
+        /^\/zoneslivraison\/?$/,
+        /^\/emballages\/?$/,
+        // Facture / bon de livraison d'une commande (accès par référence, comme bytransaction).
+        /^\/commandes\/document\/[^/]+$/,
         /^\/commandes\/commande\/add$/,
         /^\/commandes\/commande\/retry$/,
         /^\/commandes\/list\/bytransaction\/[^/]+$/,

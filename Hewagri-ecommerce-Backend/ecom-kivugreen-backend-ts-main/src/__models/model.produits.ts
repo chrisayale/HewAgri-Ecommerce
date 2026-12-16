@@ -68,6 +68,14 @@ export const Produits = connect.define<Produit>('__tbl_ecom_produits', {
         defaultValue: 'kg',
         allowNull: false
     },
+    // Emballage de vente en gros (catalogue __tbl_ecom_emballages, ex. « Sac
+    // bande rouge ») : quand il est défini, unite_mesure = nom de l'emballage
+    // et equivalence_kg = poids net d'un emballage de CE produit. Stock,
+    // offres, prix et commandes sont alors comptés par emballage.
+    id_emballage: {
+        type: DataTypes.INTEGER,
+        allowNull: true,
+    },
     equivalence_kg: {
         type: DataTypes.FLOAT,
         defaultValue: 1,

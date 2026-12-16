@@ -70,5 +70,29 @@ export const Livraisons = connect.define<Livraison>('__tbl_ecom_livraisons', {
         type: DataTypes.INTEGER,
         allowNull: true,
     },
+    // Zone de livraison ciblée et détail du tarif transport figé à la
+    // commande (voir model.zoneslivraison.ts / helper.transport.ts) - le
+    // bon de livraison et la facture se basent sur ce snapshot, jamais sur
+    // le tarif courant de la zone.
+    id_zone: {
+        type: DataTypes.INTEGER,
+        allowNull: true,
+    },
+    zone_ville: {
+        type: DataTypes.STRING,
+        allowNull: true,
+    },
+    service_livraison: {
+        type: DataTypes.STRING,
+        allowNull: true,
+    },
+    poids_kg: {
+        type: DataTypes.FLOAT,
+        allowNull: true,
+    },
+    detail_frais: {
+        type: DataTypes.JSON,
+        allowNull: true,
+    },
     createdby: DataTypes.INTEGER,
 }, { paranoid: true, timestamps: true });
