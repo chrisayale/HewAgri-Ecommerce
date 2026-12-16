@@ -5,19 +5,11 @@ import { useReactToPrint } from "react-to-print";
 import { XMarkIcon, PrinterIcon, DocumentTextIcon, CheckCircleIcon, MagnifyingGlassCircleIcon, XCircleIcon } from "@heroicons/react/24/outline";
 import { Badge, Bouton, Alerte, TableauCashFlow, STATUTS, REMBOURSEMENT, montant, dateFr, dateCredit, reference, nombre, motifLisible } from "./ui";
 import { exporterDossierPDF } from "./exports";
+import { Ligne, Bloc, SyntheseDecision, ProfilMembre, ProfilCooperative, Adhesions, Production, StockVentes, Remboursement, DscrIndicatif, ScoreDetaille, Formalisation, PerformanceSaisons, Parcelles, Garanties, Risques, Echeancier } from "./AnalyseDossier";
+import { PiecesJointes } from "./PiecesJointes";
 
-const Ligne = ({ label, children }: { label: string; children: React.ReactNode }) => (
-  <div className="flex gap-3 py-1.5 text-[13px]">
-    <dt className="w-36 shrink-0 text-slate-500">{label}</dt>
-    <dd className="min-w-0 flex-1 break-words font-medium text-slate-800">{children || "—"}</dd>
-  </div>
-);
-const Bloc = ({ titre, children }: { titre: string; children: React.ReactNode }) => (
-  <section className="rounded-xl border border-slate-200 p-4">
-    <h3 className="mb-2 text-[12px] font-semibold uppercase tracking-wide text-slate-500">{titre}</h3>
-    {children}
-  </section>
-);
+const SECTIONS_MEMBRE = [["synthese", "Synthèse"], ["demandeur", "Demandeur"], ["demande", "Demande"], ["production", "Production"], ["cashflow", "Cash flow"], ["historique", "Historique"], ["risques", "Risques"], ["score", "Score"], ["pieces", "Pièces jointes"]];
+const SECTIONS_COOP = [["synthese", "Synthèse"], ["demandeur", "Coopérative"], ["formalisation", "Formalisation"], ["demande", "Demande"], ["production", "Production"], ["activite", "Stock et ventes"], ["cashflow", "Cash flow"], ["historique", "Historique"], ["risques", "Risques"], ["score", "Score"], ["pieces", "Pièces jointes"]];
 
 /**
  * Détail complet d'un dossier (GET /credits/banque/credit/:id) et décision
@@ -43,6 +35,7 @@ export default function DetailDossierBanque({ detail, statut, erreur, banque, en
   const d = detail?.demandeur || {};
   const histo: any[] = detail?.historique?.credits || [];
   const defauts = histo.filter((h) => h.statut_remboursement === "defaut").length;
+  const estCoop = d.type === "cooperative" || c.type_credit === "cooperative";
   const LIB_DECISION: Record<number, string> = { 1: "Valider ce crédit", 2: "Mettre en examen", 3: "Rejeter la demande" };
 
   return (
@@ -81,6 +74,7 @@ export default function DetailDossierBanque({ detail, statut, erreur, banque, en
                     <p className="text-[12.5px] text-slate-500">Montant demandé</p>
                     <p className="text-[28px] font-bold leading-tight tabular-nums text-slate-900 notranslate">{montant(c.montant, c.currency)}</p>
                     <p className="mt-1 text-[13px] text-slate-600">sur {c.periode_remboursement} mois{c.campagne ? ` · campagne ${c.campagne} ${c.annee || ""}` : ""} · demandé le {dateFr(dateCredit(c))}</p>
+                    <p className="mt-0.5 text-[12px] text-slate-500">{estCoop ? "Crédit coopérative" : "Crédit membre"}{c.currency === "USD" && detail.montant_cdf ? ` · ≈ ${montant(detail.montant_cdf)} au taux de ${nombre(detail.taux_change)} CDF/USD` : ""}</p>
                   </div>
                   <Badge status={c.status} />
                 </div>
@@ -92,56 +86,58 @@ export default function DetailDossierBanque({ detail, statut, erreur, banque, en
               {defauts > 0 ? <Alerte ton="rouge" titre="Antécédent de défaut">{defauts} crédit(s) antérieur(s) de ce demandeur sont déclarés en défaut.</Alerte> : null}
               {detail.dscr?.niveau === "tendu" ? <Alerte ton="ambre" titre="DSCR tendu">Le cash flow de la saison couvre mal les échéances de ce crédit (DSCR {nombre(detail.dscr.valeur, 2)}).</Alerte> : null}
 
-              <div className="grid gap-4 md:grid-cols-2">
-                <Bloc titre={d.type === "cooperative" ? "Coopérative demandeuse" : "Membre demandeur"}>
-                  <dl>
-                    <Ligne label="Nom">{d.nom}</Ligne>
-                    <Ligne label="Téléphone">{d.phone}</Ligne>
-                    <Ligne label="E-mail">{d.email}</Ligne>
-                    {d.type === "cooperative" ? (
-                      <>
-                        <Ligne label="Sigle">{d.sigle}</Ligne>
-                        <Ligne label="N° enregistrement">{d.num_enregistrement}</Ligne>
-                        <Ligne label="Statut juridique">{d.isformel ? "Formelle" : "Informelle"}</Ligne>
-                      </>
-                    ) : (
-                      <>
-                        <Ligne label="Sexe">{d.sexe === "F" ? "Femme" : d.sexe === "M" ? "Homme" : ""}</Ligne>
-                        <Ligne label="Coopérative">{c.__tbl_ecom_cooperative?.cooperative}</Ligne>
-                        <Ligne label="Adhésions">{(d.adhesions || []).length ? `${d.adhesions.length} coopérative(s) · ${d.adhesions.filter((a: any) => a.is_payed === 1).length} cotisation(s) à jour` : ""}</Ligne>
-                      </>
-                    )}
-                  </dl>
-                </Bloc>
-                <Bloc titre="Objet et garanties">
-                  <dl>
-                    <Ligne label="Motif">{motifLisible(c)}</Ligne>
-                    <Ligne label="Motifs détaillés">{Array.isArray(c.motifs) && c.motifs.length ? c.motifs.map((m: any) => m.libelle || m.code || m).join(", ") : ""}</Ligne>
-                    <Ligne label="Garanties">{c.a_garantie ? (c.garanties || []).map((g: any) => `${g.libelle || g.code}${g.valeur ? ` (${nombre(g.valeur)})` : ""}`).join(", ") || "Oui" : "Aucune garantie déclarée"}</Ligne>
-                    <Ligne label="Banques ciblées">{Array.isArray(c.banques_cibles) && c.banques_cibles.length ? `${c.banques_cibles.length} banque(s) choisie(s)` : "Toutes les banques partenaires"}</Ligne>
-                  </dl>
-                </Bloc>
-              </div>
+              <nav className="flex flex-wrap gap-1.5 print:hidden" aria-label="Sections du dossier">
+                {(estCoop ? SECTIONS_COOP : SECTIONS_MEMBRE).map(([id, l]) => (
+                  <a key={id} href={`#${id}`} onClick={(e) => { e.preventDefault(); document.getElementById(id)?.scrollIntoView({ behavior: "smooth" }); }}
+                    className="rounded-full bg-white px-3 py-1 text-[12px] font-medium text-slate-600 ring-1 ring-inset ring-slate-200 hover:text-primary-green hover:ring-primary-green">{l}</a>
+                ))}
+              </nav>
 
-              <Bloc titre="Cash flow bancable et DSCR">
-                <TableauCashFlow cashflow={detail.cashflow_bancable} dscr={detail.dscr} />
-                <p className="mt-2 text-[11.5px] text-slate-400">Valeurs figées au moment de la demande.</p>
+              <SyntheseDecision detail={detail} />
+
+              {estCoop ? <ProfilCooperative d={d} /> : <ProfilMembre d={d} coopDossier={c.__tbl_ecom_cooperative?.cooperative} />}
+              {estCoop ? <Formalisation f={detail.formalisation} /> : <Adhesions adhesions={d.adhesions} />}
+              {!estCoop ? <Parcelles parcelles={detail.parcelles} /> : null}
+
+              <Bloc id="demande" titre="Objet, garanties et échéancier">
+                <dl>
+                  <Ligne label="Objet du crédit">{motifLisible(c)}</Ligne>
+                  {c.motif_autre ? <Ligne label="Précision">{c.motif_autre}</Ligne> : null}
+                  <Ligne label="Durée">{`${c.periode_remboursement} mois${c.campagne ? ` · campagne ${c.campagne} ${c.annee || ""}` : ""}`}</Ligne>
+                  <Ligne label="Banques ciblées">{Array.isArray(c.banques_cibles) && c.banques_cibles.length ? `${c.banques_cibles.length} banque(s) choisie(s)` : "Toutes les banques partenaires"}</Ligne>
+                </dl>
+                <div className="mt-3 space-y-4">
+                  <Garanties g={detail.garanties} montantCdf={detail.montant_cdf} />
+                  <Echeancier e={detail.echeancier} debut={detail.echeancier_debut} />
+                </div>
               </Bloc>
 
-              <Bloc titre={`Historique de crédit (${histo.length})`}>
+              <Production p={detail.production} cooperative={estCoop} />
+              <PerformanceSaisons p={detail.production} cooperative={estCoop} />
+              {estCoop ? <StockVentes stock={detail.stock} ventes={detail.ventes} /> : null}
+
+              <Bloc id="cashflow" titre="Cash flow bancable et DSCR" sousTitre={detail.cashflow_source === "calcul_du_jour" ? "Calculé aujourd’hui sur les montants réellement enregistrés." : detail.cashflow_source === "demande" ? "Figé au moment de la demande." : undefined}>
+                <TableauCashFlow cashflow={detail.cashflow_bancable} dscr={detail.dscr} />
+                <DscrIndicatif dscr={detail.dscr_indicatif} />
+                {!estCoop && detail.depenses ? (
+                  <p className="mt-2 text-[12px] text-slate-500">Dépenses de production déclarées : {detail.depenses.nombre ? `${detail.depenses.nombre} ligne(s), ${montant(detail.depenses.total_cdf)}` : "aucune"}.</p>
+                ) : null}
+              </Bloc>
+
+              <Bloc id="historique" titre={`Historique de crédit (${histo.length})`}>
+                <div className="mb-3 space-y-3">
+                  <Remboursement r={detail.remboursement} titre={estCoop ? "Crédits de la coopérative" : "Comportement de remboursement"} />
+                  {estCoop ? <Remboursement r={detail.remboursement_membres} titre="Crédits des membres de la coopérative" /> : null}
+                </div>
                 {histo.length ? (
                   <>
-                    <div className="mb-3 flex flex-wrap gap-2 text-[12px]">
-                      {[["Remboursés", histo.filter((h) => h.statut_remboursement === "solde").length], ["En cours", histo.filter((h) => h.statut_remboursement === "en_cours").length], ["En défaut", defauts]].map(([l, v]) => (
-                        <span key={l as string} className="rounded-full bg-slate-100 px-2.5 py-1 text-slate-600">{l} : <b className="text-slate-900">{v as any}</b></span>
-                      ))}
-                    </div>
                     <ul className="divide-y divide-slate-100">
                       {histo.map((h) => (
                         <li key={h.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2 text-[12.5px]">
                           <span className="font-semibold text-slate-800">{reference(h)}</span>
                           <span className="text-slate-500">{dateFr(h.date)}</span>
                           <span className="font-medium tabular-nums notranslate">{montant(h.montant, h.currency)}</span>
+                          {h.motif ? <span className="min-w-0 truncate text-slate-500">{motifLisible(h)}</span> : null}
                           <span className="ml-auto flex items-center gap-2">
                             {h.statut_remboursement ? <span className="text-slate-500">{REMBOURSEMENT[h.statut_remboursement]}{h.retard_max_jours ? ` · ${h.retard_max_jours} j de retard` : ""}</span> : null}
                             <Badge status={h.status} />
@@ -150,8 +146,12 @@ export default function DetailDossierBanque({ detail, statut, erreur, banque, en
                       ))}
                     </ul>
                   </>
-                ) : <p className="text-[12.5px] text-slate-500">Première demande de crédit de ce demandeur.</p>}
+                ) : <p className="text-[12.5px] text-slate-500">Aucune autre demande de crédit : première demande de ce demandeur.</p>}
               </Bloc>
+
+              <Risques risques={detail.risques} />
+              <ScoreDetaille s={detail.synthese} confiance={detail.confiance} />
+              <PiecesJointes idCredit={c.id} pieces={detail.pieces_jointes || []} />
             </div>
           ) : null}
         </div>

@@ -69,7 +69,8 @@ export function Badge({ status }: { status: number }) {
 }
 
 export function PastilleDscr({ valeur }: { valeur: any }) {
-  const n = niveauDscr(valeur);
+  // Un DSCR à 0 signifie « aucun revenu valorisé », pas une capacité nulle mesurée.
+  const n = Number(valeur) > 0 ? niveauDscr(valeur) : null;
   if (!n) return <span className="text-[12px] text-slate-400">—</span>;
   const d = NIVEAUX_DSCR[n];
   return <span title={d.aide} className={`inline-flex items-center rounded-md px-1.5 py-0.5 text-[11.5px] font-semibold tabular-nums ${d.classe}`}>{nombre(valeur, 2)} · {d.label}</span>;
