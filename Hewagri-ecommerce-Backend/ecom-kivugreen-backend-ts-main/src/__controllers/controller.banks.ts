@@ -24,7 +24,7 @@ import { calculerCashFlowSaison } from "../__helpers/helper.cashflowsaison";
 import { Retributions } from "../__models/model.retributions";
 import { Configs } from "../__models/model.configs";
 import { calculerCashFlowBancableMembre, calculerDSCRBancable } from "../__helpers/helper.cashflowbancable";
-import { validerDemandeBanque, suiviDemandeBanque, accesEspaceBanque, decoderCodeCarte, decisionConnexionBanque } from "../__helpers/helper.espacebanque";
+import { validerDemandeBanque, suiviDemandeBanque, accesEspaceBanque, decoderCodeCarte, decisionConnexionBanque, normaliserConnexionBanque } from "../__helpers/helper.espacebanque";
 
 
 /**
@@ -56,12 +56,11 @@ export const __controllerBanks = {
      * de /users/user/auth/bank, utilisée par le portail d'administration.
      */
     connexion: async (req: Request, res: Response) => {
-        const identifiant = String((req.body as any)?.identifiant || (req.body as any)?.phone || '').trim()
-        const pin = String((req.body as any)?.pin || (req.body as any)?.password || '')
+        const corps = req.body as any
+        const { identifiant, estEmail, pin } = normaliserConnexionBanque({ identifiant: corps?.identifiant || corps?.phone, pin: corps?.pin || corps?.password })
         if (!identifiant || !pin) return Responder(res, HttpStatusCode.NotAcceptable, "Saisissez l'identifiant et le code PIN de la banque.")
         try {
-            const conditions: any[] = [{ email: identifiant.toLowerCase() }]
-            if (/\d{6,}/.test(identifiant.replace(/\D/g, ''))) conditions.push({ phone: fillphone({ phone: identifiant }) })
+            const conditions: any[] = estEmail ? [{ email: identifiant }] : [{ phone: fillphone({ phone: identifiant }) }]
             const compte = await Users.findOne({ where: { [Op.or]: conditions } })
             const c = compte ? (compte.toJSON() as any) : null
             const motDePasseValide = c ? await comparePWD({ hashedtext: c.password || '', plaintext: pin }).catch(() => false) : false

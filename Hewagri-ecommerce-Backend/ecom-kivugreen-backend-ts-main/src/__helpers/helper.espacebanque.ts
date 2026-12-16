@@ -87,6 +87,21 @@ export function accesEspaceBanque(banque?: { statut?: string } | null): Decision
 }
 
 /**
+ * Normalise ce que la banque saisit : e-mail en minuscules ; téléphone sans
+ * espaces, points, tirets ni parenthèses (« 0997 000 111 ») ; PIN sans
+ * espaces (copier-coller du SMS, remplissage automatique du navigateur).
+ */
+export function normaliserConnexionBanque({ identifiant, pin }: { identifiant?: any, pin?: any }) {
+    const brut = String(identifiant ?? '').trim()
+    const estEmail = brut.includes('@')
+    return {
+        identifiant: estEmail ? brut.toLowerCase() : brut.replace(/[\s.\-()]/g, ''),
+        estEmail,
+        pin: String(pin ?? '').replace(/\s/g, ''),
+    }
+}
+
+/**
  * Connexion à l'espace banque : identifiant (téléphone ou e-mail) + code PIN
  * reçu par SMS à la création du compte. Le même message couvre « compte
  * inconnu » et « PIN faux » pour ne pas révéler quels identifiants existent.

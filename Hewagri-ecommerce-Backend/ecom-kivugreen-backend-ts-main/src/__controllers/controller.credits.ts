@@ -1,3 +1,6 @@
+import { Extras } from "../__models/model.extras";
+import fs from "fs";
+import path from "path";
 import { normaliserMotifsGaranties, MOTIFS_CREDIT, GARANTIES_CREDIT } from "../__helpers/helper.creditmotifs";
 import { log } from "console";
 import { HttpStatusCode } from "../__enums/enum.httpsstatuscode";
@@ -16,6 +19,7 @@ import { mapCreditsAnterieurs } from "../__helpers/helper.dossierscredit";
 import { determinerTypeCredit, resoudreCooperativeCible, validerDemandeCredit, normaliserBanquesCibles, estVisiblePourBanque } from "../__helpers/helper.creditrequest";
 import { calculerDSCRBancable } from "../__helpers/helper.cashflowbancable";
 import { trouverBanqueUtilisateur } from "./controller.banks";
+import { analyserDossierMembre, analyserDossierCooperative, piecesJointesMembre, piecesJointesCooperative, cheminPiece } from "../__services/service.analysebanque";
 import { accesEspaceBanque, peutDeciderCredit, filtrerTrierCreditsBanque, optionsFiltresBanque, syntheseBanque, nomMembreCredit } from "../__helpers/helper.espacebanque";
 
 /** Banque active de l'appelant, ou réponse 403 déjà envoyée (null). */
@@ -635,26 +639,46 @@ export const __controllersCredits = {
             if (!b) return
             const [credit] = await creditsVisiblesBanque(b.id, { id: id_credit })
             if (!credit) return Responder(res, HttpStatusCode.NotFound, "Dossier introuvable ou non adressé à votre banque.")
-            const whereHisto: any = credit.type_credit === 'cooperative' ? { id_cooperative: credit.id_cooperative, type_credit: 'cooperative' } : { id_user: credit.id_user }
-            const [histo, adhesions] = await Promise.all([
-                Credits.findAll({ where: whereHisto, order: [['id', 'DESC']] }),
-                credit.id_user ? Hasmembers.findAll({ where: { TblEcomUserId: credit.id_user }, attributes: ['TblEcomCooperativeId', 'carte', 'statut', 'date_adhesion', 'is_payed'] }) : Promise.resolve([]),
-            ])
-            const historique = histo.map(h => h.toJSON() as any).filter(h => h.id !== credit.id)
-            const cashflow = lireJSON(credit.cashflow_snapshot)
+            // Analyse détaillée sur les données réelles (voir service.analysebanque.ts).
+            const analyse: any = credit.type_credit === 'cooperative' ? await analyserDossierCooperative(credit) : await analyserDossierMembre(credit)
             return Responder(res, HttpStatusCode.Ok, {
                 credit: { ...credit, cashflow_snapshot: undefined, motifs: lireJSON(credit.motifs), garanties: lireJSON(credit.garanties), banques_cibles: lireJSON(credit.banques_cibles) },
-                demandeur: credit.type_credit === 'cooperative'
-                    ? { ...credit.__tbl_ecom_cooperative, type: 'cooperative', nom: credit.__tbl_ecom_cooperative?.cooperative }
-                    : { ...credit.__tbl_ecom_user, type: 'membre', nom: nomMembreCredit(credit), adhesions: (adhesions as any[]).map(a => a.toJSON()) },
-                cashflow_bancable: cashflow,
-                dscr: credit.dscr_snapshot != null ? { valeur: Number(credit.dscr_snapshot), niveau: Number(credit.dscr_snapshot) >= 1.5 ? 'solide' : Number(credit.dscr_snapshot) >= 1.1 ? 'modere' : 'tendu' } : null,
+                ...analyse,
                 historique: {
-                    credits: historique.map(h => ({ id: h.id, montant: h.montant, currency: h.currency, status: h.status, statut_remboursement: h.statut_remboursement, date: h.createdat || h.created_at, date_echeance: h.date_echeance, retard_max_jours: h.retard_max_jours })),
-                    anterieurs: mapCreditsAnterieurs(historique),
+                    credits: analyse.historique,
+                    anterieurs: mapCreditsAnterieurs(analyse.historique.map((h: any) => ({ ...h, created_at: h.date }))),
                 },
                 decision_possible: credit.status === 0 || credit.status === 2,
             })
+        } catch (error) {
+            log(error)
+            return Responder(res, HttpStatusCode.InternalServerError, error)
+        }
+    },
+
+    /**
+     * Pièce jointe d'un dossier (KYC du membre ou documents légaux de la
+     * coopérative), servie à la banque destinataire uniquement. Le chemin du
+     * fichier n'est jamais exposé : la banque demande un code (A1, B2...).
+     * ?telecharger=1 force le téléchargement, sinon affichage dans le navigateur.
+     */
+    pieceDossierBanque: async (req: Request, res: Response) => {
+        const { id_credit, code } = req.params as any
+        try {
+            const b = await banqueActiveOuRefus(req, res)
+            if (!b) return
+            const [credit] = await creditsVisiblesBanque(b.id, { id: id_credit })
+            if (!credit) return Responder(res, HttpStatusCode.NotFound, "Dossier introuvable ou non adressé à votre banque.")
+            const pieces = credit.type_credit === 'cooperative'
+                ? piecesJointesCooperative((await Cooperatives.findOne({ where: { id: credit.id_cooperative } }))?.toJSON())
+                : piecesJointesMembre((await Extras.findOne({ where: { id_user: credit.id_user }, order: [['id', 'DESC']] }))?.toJSON())
+            const piece = pieces.find((p) => p.code === String(code).toUpperCase())
+            const chemin = piece ? cheminPiece(piece.fichier) : null
+            if (!piece || !chemin || !fs.existsSync(chemin)) return Responder(res, HttpStatusCode.NotFound, "Pièce jointe introuvable.")
+            const nom = `CRD-${String(credit.id).padStart(5, '0')}-${piece.code}-${piece.libelle}`.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^A-Za-z0-9-]+/g, '_') + path.extname(chemin)
+            res.setHeader('Content-Disposition', `${req.query.telecharger ? 'attachment' : 'inline'}; filename="${nom}"`)
+            res.setHeader('Cache-Control', 'private, no-store')
+            return res.sendFile(chemin)
         } catch (error) {
             log(error)
             return Responder(res, HttpStatusCode.InternalServerError, error)

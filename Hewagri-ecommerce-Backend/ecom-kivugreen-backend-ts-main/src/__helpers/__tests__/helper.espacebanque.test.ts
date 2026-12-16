@@ -1,4 +1,4 @@
-import { validerDemandeBanque, suiviDemandeBanque, accesEspaceBanque, decisionConnexionBanque, peutDeciderCredit, filtrerTrierCreditsBanque, optionsFiltresBanque, syntheseBanque, decoderCodeCarte } from '../helper.espacebanque'
+import { validerDemandeBanque, suiviDemandeBanque, accesEspaceBanque, decisionConnexionBanque, normaliserConnexionBanque, peutDeciderCredit, filtrerTrierCreditsBanque, optionsFiltresBanque, syntheseBanque, decoderCodeCarte } from '../helper.espacebanque'
 
 const coop = (id: number, nom: string) => ({ id_cooperative: id, __tbl_ecom_cooperative: { cooperative: nom } })
 const membre = (id: number, nom: string, postnom: string) => ({ id_user: id, __tbl_ecom_user: { nom, postnom } })
@@ -128,5 +128,18 @@ describe('connexion à l’espace banque', () => {
     })
     test('banque active acceptée', () => {
         expect(decisionConnexionBanque({ compte, motDePasseValide: true, banque: { statut: 'active' } })).toEqual({ autorise: true })
+    })
+})
+
+describe('saisie de connexion banque', () => {
+    test('numéro avec espaces, points ou tirets et PIN avec espaces', () => {
+        expect(normaliserConnexionBanque({ identifiant: ' 0997 000 111 ', pin: '649 487 ' })).toEqual({ identifiant: '0997000111', estEmail: false, pin: '649487' })
+        expect(normaliserConnexionBanque({ identifiant: '+243 (997) 000-111', pin: '1' }).identifiant).toBe('+243997000111')
+    })
+    test('e-mail en minuscules, sans toucher aux points', () => {
+        expect(normaliserConnexionBanque({ identifiant: ' Credit.Agri@Banque.CD ', pin: '1' })).toEqual({ identifiant: 'credit.agri@banque.cd', estEmail: true, pin: '1' })
+    })
+    test('champs absents', () => {
+        expect(normaliserConnexionBanque({})).toEqual({ identifiant: '', estEmail: false, pin: '' })
     })
 })
