@@ -4,6 +4,14 @@ Branche à livrer : `feature/credit-scoring` (contient `origin/main` : la fusion
 **Un push sur `main` déclenche le déploiement automatique** (`.github/workflows/deploy.yml` : backend, e-commerce, admin, POS web).
 La CI ne touche **jamais** à la base de données : les migrations se font à la main, **avant** le push.
 
+> **État réel du serveur (vérifié le 16/12/2026, `server.kivugreen.cd`, 95.216.18.142)**
+> - L'API utilise la base **`kivugreen_dev`** (utilisateur `kgreen_dev_user`) du conteneur Docker `kivugreen-db` (MySQL 8.4) : `config/local.ts` l'emporte sur `default.ts`. La base `EcomProd` n'existe pas.
+> - Le client `mysql`/`mysqldump` n'est pas installé sur l'hôte : passer par `docker exec kivugreen-db …`.
+> - La base était vide (26 tables, 0 ligne). Elle a été **initialisée le 16/12** : sauvegarde `backups/kivugreen_dev-avant-init-20261216-152244.sql.gz`, schéma complet (`initialiser-base.js --schema`, 46 tables), 31 migrations (deux passes OK), 8 rôles. Schéma identique à celui de dev, colonne par colonne. **L'étape 3 ci-dessous est donc déjà faite** pour cette version.
+> - Reste à créer le super-admin : `SUPERADMIN_NOM=… SUPERADMIN_PRENOM=… SUPERADMIN_EMAIL=… SUPERADMIN_PHONE=… SUPERADMIN_FICHIER=/home/kivugreen/superadmin.txt node ../initialiser-base.js --super-admin` depuis `release-2026-12/backend` (mot de passe généré dans le fichier, chmod 600).
+> - Le backend lit `config/*.ts` via ts-node : il lui faut `tsconfig.json` à côté (la CI ne l'envoie pas, elle réutilise celui du serveur).
+> - Les domaines publics ne sont pas servis : le Caddy du serveur (projet réservation de bus, `guv.kivugreen.cd`) ne connaît pas les hôtes Kivugreen et nginx est arrêté ; derrière Cloudflare, cela donne une boucle de redirections 308.
+
 ## Contenu de la version (70 commits depuis `main`)
 
 - Crédit : scoring, analyse par saison, cash-flow, dossiers banque (PDF, QR de vérification), espace banque.

@@ -56,3 +56,13 @@ public/workbox-*.js
 # Build artifacts
 *.zip
 *.tar.gz
+
+# Environnements Python, exports Expo web
+venv/
+.venv/
+__pycache__/
+dist-web/
+.expo/
+
+# Jetons et sessions locales (jamais dans git)
+auth.json

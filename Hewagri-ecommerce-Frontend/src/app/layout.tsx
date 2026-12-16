@@ -17,7 +17,7 @@ export default function RootLayout({
     <html lang="fr">
       <head>
         <title className="notranslate">HewAgri</title>
-        <link rel="icon" href="./images/icons/favicon.png" />
+        <link rel="icon" href="/images/icons/favicon.png" />
         <link rel="manifest" href="/manifest.json" />
         <meta
           name="description"
