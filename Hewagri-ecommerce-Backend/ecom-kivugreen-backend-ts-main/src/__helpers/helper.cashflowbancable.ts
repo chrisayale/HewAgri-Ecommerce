@@ -15,7 +15,7 @@
  */
 
 import { determinerSaison } from './helper.dossierscredit'
-import { POSTES_DEPENSE, LIBELLES_POSTES_DEPENSE, posteDepenseValide } from './helper.cashflowsaison'
+import { POSTES_DEPENSE, LIBELLES_POSTES_DEPENSE, posteDepenseValide, dateLivraison } from './helper.cashflowsaison'
 
 export interface LigneSaisonniere {
     campagne?: string | null
@@ -51,8 +51,9 @@ export interface CashFlowBancableResultat {
 
 function resoudreSaison({ campagne, annee, date }: LigneSaisonniere): { campagne: string | null, annee: number | null } {
     if (campagne && annee) return { campagne, annee }
-    if (date) {
-        const d = determinerSaison(new Date(date))
+    const jour = date ? dateLivraison(date) : null
+    if (jour) {
+        const d = determinerSaison(jour)
         return { campagne: d.code, annee: d.annee }
     }
     return { campagne: null, annee: null }

@@ -149,3 +149,21 @@ describe('calculerCashFlowBancableMembre - ordre des saisons', () => {
     expect(r.par_saison.map(s => s.saison)).toEqual(['2025-B', '2025-C', '2025-A']);
   });
 });
+
+describe('calculerCashFlowBancableMembre - dates de livraison', () => {
+  it('range les livraisons par saison quel que soit le format de date (JJ-MM-AAAA ou AAAA-MM-JJ)', () => {
+    const r = calculerCashFlowBancableMembre({
+      revenus_approvisionnement: [
+        { date: '15-03-2024', montant: 1000 },
+        { date: '2024-04-20', montant: 2000 },
+        { date: '2024-10-05', montant: 500 },
+      ],
+      depenses_production: [{ campagne: 'B', annee: 2024, poste: 'semences_plants', montant: 1200 }],
+      echeances_credits: [],
+      taux_change: 2800,
+    })
+    expect(r.par_saison.map((s) => s.saison)).toEqual(['2024-B', '2024-A'])
+    expect(r.par_saison[0].encaissements_cdf).toBe(3000)
+    expect(r.par_saison[0].cash_flow_net_cdf).toBe(1800)
+  })
+})

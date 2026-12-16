@@ -7,7 +7,7 @@
  * cette même saison (obligation de remboursement).
  */
 
-import { determinerSaison } from './helper.dossierscredit'
+import { determinerSaison, lireDateProduction } from './helper.dossierscredit'
 
 export const POSTES_DEPENSE = [
     'semences_plants',
@@ -125,8 +125,8 @@ export function resumerLivraisonsSaison(livraisons: LigneLivraisonSaison[]): Res
 
 /**
  * Saison d'une livraison : celle de son lot de stock si elle est renseignée,
- * sinon déduite de la date de livraison (date_production 'JJ-MM-AAAA', repli
- * createdAt) avec la convention A/B/C de determinerSaison. Sans ce repli,
+ * sinon déduite de la date de livraison (date_production 'JJ-MM-AAAA' du POS
+ * ou 'AAAA-MM-JJ', repli createdAt) avec la convention A/B/C de determinerSaison. Sans ce repli,
  * une livraison sur un lot sans saison n'apparaît dans AUCUNE saison.
  */
 export interface LivraisonSaisonSource {
@@ -136,11 +136,27 @@ export interface LivraisonSaisonSource {
     stock_annee?: number | null
 }
 
+/**
+ * Date de livraison au jour près : date_production ('JJ-MM-AAAA', 'JJ/MM/AAAA'
+ * ou 'AAAA-MM-JJ', voir lireDateProduction), repli createdAt. Le jour calendaire
+ * est repris en heure locale pour que determinerSaison (getMonth) ne bascule
+ * pas de saison selon le fuseau du serveur (le 01-02 reste en février).
+ */
+export function dateLivraison(date_production: any, repli?: any): Date | null {
+    const lue = lireDateProduction(date_production)
+    if (lue) {
+        // Date seule (lue à minuit UTC) : on garde son jour calendaire.
+        return /T|\d:\d/.test(String(date_production)) ? lue : new Date(lue.getUTCFullYear(), lue.getUTCMonth(), lue.getUTCDate())
+    }
+    if (repli == null || repli === '') return null
+    const d = repli instanceof Date ? repli : new Date(repli)
+    return isNaN(d.getTime()) ? null : d
+}
+
 export function saisonDeLivraison(l: LivraisonSaisonSource): { campagne: string, annee: number } | null {
     if (l.stock_campagne && l.stock_annee) return { campagne: l.stock_campagne, annee: Number(l.stock_annee) }
-    const m = String(l.date_production || '').match(/^(\d{1,2})-(\d{1,2})-(\d{4})$/)
-    const date = m ? new Date(+m[3], +m[2] - 1, +m[1]) : (l.createdAt ? new Date(l.createdAt) : null)
-    if (!date || isNaN(date.getTime())) return null
+    const date = dateLivraison(l.date_production, l.createdAt)
+    if (!date) return null
     const { code, annee } = determinerSaison(date)
     // Lot avec année mais sans campagne (ou l'inverse) : on garde la partie connue.
     return { campagne: l.stock_campagne || code, annee: l.stock_annee ? Number(l.stock_annee) : annee }

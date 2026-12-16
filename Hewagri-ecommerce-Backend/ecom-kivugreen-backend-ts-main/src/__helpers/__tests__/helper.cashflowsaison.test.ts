@@ -1,4 +1,4 @@
-import { calculerCashFlowSaison, posteDepenseValide, POSTES_DEPENSE, repartirCreditsSaison, resumerLivraisonsSaison, saisonDeLivraison, livraisonDansSaison } from '../helper.cashflowsaison';
+import { calculerCashFlowSaison, posteDepenseValide, POSTES_DEPENSE, repartirCreditsSaison, resumerLivraisonsSaison, saisonDeLivraison, livraisonDansSaison, dateLivraison } from '../helper.cashflowsaison';
 
 describe('helper.cashflowsaison', () => {
     describe('posteDepenseValide', () => {
@@ -89,6 +89,20 @@ describe('helper.cashflowsaison', () => {
             expect(saisonDeLivraison({ date_production: '15-01-2027' })).toEqual({ campagne: 'A', annee: 2026 })
             expect(saisonDeLivraison({ date_production: '10-04-2026' })).toEqual({ campagne: 'B', annee: 2026 })
             expect(saisonDeLivraison({ date_production: '10-07-2026' })).toEqual({ campagne: 'C', annee: 2026 })
+        })
+        it('lit aussi les dates AAAA-MM-JJ sans se replier sur createdAt', () => {
+            const createdAt = new Date(2026, 11, 16)
+            expect(saisonDeLivraison({ date_production: '2024-01-15', createdAt })).toEqual({ campagne: 'A', annee: 2023 })
+            expect(saisonDeLivraison({ date_production: '2024-02-01', createdAt })).toEqual({ campagne: 'B', annee: 2024 })
+            expect(saisonDeLivraison({ date_production: '2024-08-31', createdAt })).toEqual({ campagne: 'C', annee: 2024 })
+            expect(saisonDeLivraison({ date_production: '2024-09-01', createdAt })).toEqual({ campagne: 'A', annee: 2024 })
+            expect(saisonDeLivraison({ date_production: '01/02/2024', createdAt })).toEqual({ campagne: 'B', annee: 2024 })
+        })
+        it('garde le jour calendaire d\'une date seule', () => {
+            const d = dateLivraison('2024-02-01')!
+            expect([d.getFullYear(), d.getMonth(), d.getDate()]).toEqual([2024, 1, 1])
+            expect(dateLivraison('pas une date', '2025-03-04T10:00:00Z')?.toISOString()).toBe('2025-03-04T10:00:00.000Z')
+            expect(dateLivraison(null)).toBeNull()
         })
         it('se replie sur createdAt, et renvoie null sans aucune date', () => {
             expect(saisonDeLivraison({ createdAt: new Date(2026, 2, 3) })).toEqual({ campagne: 'B', annee: 2026 })
