@@ -19,6 +19,7 @@ import { Credits } from '../__models/model.credits';
 import { seedCreditsCooperatives } from './seed.creditscooperatives';
 import { seedDepensesMembres } from './seed.depensesmembres';
 import { seedValorisationLivraisons } from './seed.valorisationlivraisons';
+import { seedLivraisonsRecentes } from './seed.livraisonsrecentes';
 import { Configs } from '../__models/model.configs';
 import { Pays } from '../__models/model.pays';
 import { hashPWD } from '../__helpers/helper.passwords';
@@ -374,8 +375,10 @@ export async function runStartupSeed(): Promise<void> {
         // 17. Phase 6: Seed Cooperative Sales (Ventes réalisées par plusieurs coopératives)
         await seedSales();
 
-        // 17 bis. Valeur des livraisons de démonstration, puis dépenses de
-        // production des membres calées sur ces livraisons (cash flow par saison).
+        // 17 bis. Livraisons récentes (2025-2026), valeur des livraisons de
+        // démonstration, puis dépenses de production des membres calées sur
+        // ces livraisons (cash flow par saison).
+        await seedLivraisonsRecentes(logSeed);
         await seedValorisationLivraisons(logSeed);
         await seedDepensesMembres(logSeed);
 
