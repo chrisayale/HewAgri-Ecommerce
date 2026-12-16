@@ -16,6 +16,7 @@ import { Hasproducts } from '../__models/model.hasproducts';
 import { Historiquesmembersstocks } from '../__models/model.histories';
 import { Typelivraisons } from '../__models/model.typelivraison';
 import { Credits } from '../__models/model.credits';
+import { seedCreditsCooperatives } from './seed.creditscooperatives';
 import { Configs } from '../__models/model.configs';
 import { Pays } from '../__models/model.pays';
 import { hashPWD } from '../__helpers/helper.passwords';
@@ -373,6 +374,9 @@ export async function runStartupSeed(): Promise<void> {
 
         // 18. Phase 7: Seed Credit Requests (Demandes de crédit de plusieurs coopératives et de plusieurs membres)
         await seedCredits();
+
+        // 18 bis. Demandes de crédit agricole des coopératives (dossier complet).
+        await seedCreditsCooperatives(logSeed);
 
         logSeed('✅ Startup seed routine completed successfully');
     } catch (error) {
@@ -3074,15 +3078,23 @@ async function seedCredits(): Promise<void> {
             // Create credit request - idempotent on unique motif code
             const creditDateStr = creditDate.toISOString().slice(0, 19).replace('T', ' '); // YYYY-MM-DD HH:MM:SS
 
+            // Demande DE LA COOPÉRATIVE : type_credit='cooperative', sans membre
+            // (comme controller.credits.ts add()). Les lignes créées par
+            // d'anciennes versions de ce seed (id_user = admin, type 'member')
+            // sont reclassées ici, puis retrouvées par leur motif unique.
+            await Credits.update(
+                { type_credit: 'cooperative', id_user: null as any },
+                { where: { id_cooperative: coopId, motif, type_credit: 'member' } },
+            );
             const [credit, creditCreated] = await Credits.findOrCreate({
                 where: {
                     id_cooperative: coopId,
-                    id_user: createdById,
                     motif: motif, // Unique motif with embedded code ensures idempotency
                 },
                 defaults: {
                     id_cooperative: coopId,
-                    id_user: createdById,
+                    id_user: null as any,
+                    type_credit: 'cooperative',
                     montant,
                     currency,
                     motif,
