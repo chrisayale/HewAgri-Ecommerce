@@ -5,11 +5,11 @@ import { useReactToPrint } from "react-to-print";
 import { XMarkIcon, PrinterIcon, DocumentTextIcon, CheckCircleIcon, MagnifyingGlassCircleIcon, XCircleIcon } from "@heroicons/react/24/outline";
 import { Badge, Bouton, Alerte, TableauCashFlow, STATUTS, REMBOURSEMENT, montant, dateFr, dateCredit, reference, nombre, motifLisible } from "./ui";
 import { exporterDossierPDF } from "./exports";
-import { Ligne, Bloc, SyntheseDecision, ProfilMembre, ProfilCooperative, Adhesions, Production, StockVentes, Remboursement, DscrIndicatif, ScoreDetaille, Formalisation, PerformanceSaisons, Parcelles, Garanties, Risques, Echeancier } from "./AnalyseDossier";
+import { Ligne, Bloc, SyntheseDecision, ProfilMembre, ProfilCooperative, Adhesions, Production, StockVentes, Remboursement, DscrIndicatif, ScoreDetaille, Formalisation, AnalyseSaisons, Parcelles, Garanties, Risques, Echeancier } from "./AnalyseDossier";
 import { PiecesJointes } from "./PiecesJointes";
 
-const SECTIONS_MEMBRE = [["synthese", "Synthèse"], ["demandeur", "Demandeur"], ["demande", "Demande"], ["production", "Production"], ["cashflow", "Cash flow"], ["historique", "Historique"], ["risques", "Risques"], ["score", "Score"], ["pieces", "Pièces jointes"]];
-const SECTIONS_COOP = [["synthese", "Synthèse"], ["demandeur", "Coopérative"], ["formalisation", "Formalisation"], ["demande", "Demande"], ["production", "Production"], ["activite", "Stock et ventes"], ["cashflow", "Cash flow"], ["historique", "Historique"], ["risques", "Risques"], ["score", "Score"], ["pieces", "Pièces jointes"]];
+const SECTIONS_MEMBRE = [["synthese", "Synthèse"], ["demandeur", "Demandeur"], ["demande", "Demande"], ["production", "Production"], ["saisons", "Saisons"], ["cashflow", "Cash flow"], ["historique", "Historique"], ["risques", "Risques"], ["score", "Score"], ["pieces", "Pièces jointes"]];
+const SECTIONS_COOP = [["synthese", "Synthèse"], ["demandeur", "Coopérative"], ["formalisation", "Formalisation"], ["demande", "Demande"], ["production", "Production"], ["saisons", "Saisons"], ["activite", "Stock et ventes"], ["cashflow", "Cash flow"], ["historique", "Historique"], ["risques", "Risques"], ["score", "Score"], ["pieces", "Pièces jointes"]];
 
 /**
  * Détail complet d'un dossier (GET /credits/banque/credit/:id) et décision
@@ -113,7 +113,7 @@ export default function DetailDossierBanque({ detail, statut, erreur, banque, en
               </Bloc>
 
               <Production p={detail.production} cooperative={estCoop} />
-              <PerformanceSaisons p={detail.production} cooperative={estCoop} />
+              <AnalyseSaisons t={detail.saisons} mois={detail.production?.par_mois} cooperative={estCoop} />
               {estCoop ? <StockVentes stock={detail.stock} ventes={detail.ventes} /> : null}
 
               <Bloc id="cashflow" titre="Cash flow bancable et DSCR" sousTitre={detail.cashflow_source === "calcul_du_jour" ? "Calculé aujourd’hui sur les montants réellement enregistrés." : detail.cashflow_source === "demande" ? "Figé au moment de la demande." : undefined}>

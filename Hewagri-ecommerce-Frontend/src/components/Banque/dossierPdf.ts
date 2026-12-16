@@ -2,6 +2,8 @@ import { jsPDF } from "jspdf";
 import { autoTable } from "jspdf-autotable";
 import axios from "axios";
 import { baseUrl } from "@/constants";
+import QRCode from "qr.js/lib/QRCode";
+import ErrorCorrectLevel from "qr.js/lib/ErrorCorrectLevel";
 import { STATUTS, REMBOURSEMENT, reference, dateFr, dateCredit, motifLisible } from "./ui";
 
 // Dossier de crédit PDF (A4, 4 pages environ) : identité et score, demande,
@@ -42,6 +44,29 @@ const RECO: Record<string, string> = {
   defavorable: "dossier non recommandé en l’état : capacité ou historique insuffisants.",
 };
 
+/**
+ * Enregistre l'émission du PDF (référence + empreinte) : le QR code renvoie à
+ * /verifier-dossier, qui confirme l'authenticité sans exposer les données.
+ */
+async function emettre(idCredit: number, score: any, classe: any): Promise<{ reference: string; url: string } | null> {
+  try {
+    const { data } = await axios.post(`${baseUrl}/api/credits/banque/credit/${idCredit}/emission`, { score, classe });
+    const e = data?.data;
+    if (!e?.reference || !e?.empreinte) return null;
+    return { reference: e.reference, url: `${window.location.origin}/verifier-dossier?ref=${encodeURIComponent(e.reference)}&h=${encodeURIComponent(e.empreinte)}` };
+  } catch { return null; }
+}
+
+/** QR code vectoriel (modules noirs dessinés un à un, marge blanche de 2 modules). */
+function dessinerQr(doc: jsPDF, texte: string, x: number, y: number, taille: number) {
+  const qr = new QRCode(-1, ErrorCorrectLevel.M);
+  qr.addData(texte); qr.make();
+  const mods = qr.modules, nb = mods.length, cote = taille / (nb + 4);
+  doc.setFillColor(255, 255, 255); doc.rect(x, y, taille, taille, "F");
+  doc.setFillColor(...VERT);
+  for (let r = 0; r < nb; r++) for (let c = 0; c < nb; c++) if (mods[r][c]) doc.rect(x + (c + 2) * cote, y + (r + 2) * cote, cote + 0.02, cote + 0.02, "F");
+}
+
 async function imageEnDataUrl(idCredit: number, code: string): Promise<string | null> {
   try {
     const r = await axios.get(`${baseUrl}/api/credits/banque/credit/${idCredit}/piece/${code}`, { responseType: "blob" });
@@ -58,6 +83,7 @@ export async function exporterDossierPDF({ detail, banque }: { detail: any; banq
   const taux = detail.taux_change;
   const ref = reference(c);
   const emis = new Date().toLocaleDateString("fr-FR");
+  const emission = await emettre(c.id, s.score, s.classe);
   const doc = new jsPDF({ unit: "mm", format: "a4" });
   let y = 0;
 
@@ -164,7 +190,11 @@ export async function exporterDossierPDF({ detail, banque }: { detail: any; banq
   const infos: [string, string][] = estCoop ? [
     ["N° D’ENREGISTREMENT", d.num_enregistrement || "—"],
     ["STATUT", `${d.formelle ? "Formelle" : "Informelle"} · ${f.forme_juridique_libelle || "forme juridique non précisée"}`],
-    ["CRÉATION", d.date_creation ? `${dateFr(d.date_creation)}${d.anciennete_mois != null ? ` · ${d.anciennete_mois >= 12 ? `${Math.floor(d.anciennete_mois / 12)} an(s)` : `${d.anciennete_mois} mois`} d’activité` : ""}` : "—"],
+    ["CRÉATION", (() => {
+      const anc = d.anciennete_mois != null ? `${d.anciennete_mois >= 12 ? `${Math.floor(d.anciennete_mois / 12)} an(s)` : `${d.anciennete_mois} mois`} d’activité` : "";
+      if (d.date_creation) return `${dateFr(d.date_creation)}${anc ? ` · ${anc}` : ""}`;
+      return `non renseignée${d.debut_activite ? ` · active depuis ${dateFr(d.debut_activite)}` : ""}`;
+    })()],
     ["MEMBRES", `${fmt(m.actifs)} actifs sur ${fmt(m.total)} · ${fmt(m.femmes)} femmes${m.total ? ` (${fmt((n(m.femmes) / n(m.total)) * 100)} %)` : ""}`],
     ["CULTURES", cultures || "—"],
     ["FORMALISATION", `Indice ${fmt(f.indice)}/100 · ${f.palier || "—"} · ${fmt(f.nb_documents)} pièce(s) jointe(s)`],
@@ -284,10 +314,11 @@ export async function exporterDossierPDF({ detail, banque }: { detail: any; banq
   besoin(26);
   const r = detail.remboursement || {};
   const dscr = s.dscr_retenu;
-  tuile(M, wt, 20, `Valeur livrée · ${p.saisons_actives || 0} saison(s)`, p.valeur_indicative_cdf != null ? fmtM(p.valeur_indicative_cdf) : "—", `CDF${p.valeur_reelle_cdf ? "" : " · estimée au prix de vente coop."}`);
-  tuile(M + (wt + 3), wt, 20, estCoop ? "Ventes encaissées" : "Livraisons", estCoop ? fmtM(detail.ventes?.montant_encaisse_cdf) : `${fmt(p.nombre)}`, estCoop ? `CDF · ${fmt(detail.ventes?.encaissees)} commande(s)` : `${fmt(p.quantite_totale)} kg livrés`);
+  const tsK = detail.saisons || {}, tfK = tsK.totaux_fenetre || {};
+  tuile(M, wt, 20, `Revenu sur ${(tsK.fenetre || []).length} saison(s)`, fmtM(tfK.revenu_cdf), `CDF${n(taux) ? ` · env. ${fmt(n(tfK.revenu_cdf) / n(taux))} USD` : ""}`);
+  tuile(M + (wt + 3), wt, 20, "Cash flow net", fmtM(tfK.cash_flow_net_cdf), tfK.marge_pct != null ? `CDF · marge ${fmt(tfK.marge_pct, 1)} %` : `CDF · dépenses ${tfK.depenses_cdf ? fmtM(tfK.depenses_cdf) : "non déclarées"}`);
   tuile(M + 2 * (wt + 3), wt, 20, "Remboursement", r.taux_remboursement_pct != null ? `${fmt(r.taux_remboursement_pct, 1)} %` : r.accordes ? `${fmt(r.en_cours)} en cours` : "Premier crédit", `${fmt(r.soldes)} soldé(s) · ${fmt(r.defauts)} défaut(s)${r.retard_max_jours ? ` · retard max ${r.retard_max_jours} j` : ""}`);
-  tuile(M + 3 * (wt + 3), wt, 20, "Capacité de remboursement", dscr != null ? `${fmt(dscr, 2)} ×` : "—", dscr != null ? `${s.dscr_source === "indicatif" ? "indicative · " : ""}seuil indicatif >= 1,25` : "non calculable : revenus non valorisés");
+  tuile(M + 3 * (wt + 3), wt, 20, "Capacité (DSCR)", dscr != null ? `${fmt(dscr, 2)} ×` : "—", dscr != null ? `${s.dscr_source === "indicatif" ? "indicative · " : ""}seuil indicatif >= 1,25` : "non calculable : revenus non valorisés");
   y += 24;
 
   // Lecture rapide
@@ -296,15 +327,23 @@ export async function exporterDossierPDF({ detail, banque }: { detail: any; banq
     (s.points_attention || []).length ? `Points de vigilance : ${(s.points_attention || []).slice(0, 3).map((x: string) => x.replace(/\.$/, "").replace(/^./, (l: string) => l.toLowerCase())).join(" ; ")}.` : null,
   ].filter(Boolean) as string[];
   police(8.4, "normal", ENCRE);
-  const blocs = puces.map((x) => doc.splitTextToSize(t(`• ${x}`), LARG - 12));
+  let blocs = puces.map((x) => doc.splitTextToSize(t(`• ${x}`), LARG - 12));
   const reco = doc.splitTextToSize(t(`Recommandation indicative : ${RECO[s.recommandation] || "—"}`), LARG - 12);
-  const hLect = 10 + blocs.reduce((h, b) => h + b.length * 3.7, 0) + reco.length * 3.7 + 3;
+  const hauteur = () => 10 + blocs.reduce((h, b) => h + b.length * 3.7, 0) + reco.length * 3.7 + 3;
+  // Garder la lecture rapide en page 1 : on retire d'abord les points forts
+  // secondaires (le détail complet figure plus loin) plutôt que d'ouvrir une
+  // page presque vide. Les points de vigilance et la recommandation restent.
+  while (y + hauteur() + 2 > BAS && blocs.length > 2) blocs = [...blocs.slice(0, blocs.length - 2), blocs[blocs.length - 1]];
+  // Encore trop haut de quelques millimètres : interligne resserré plutôt qu'une page quasi vide.
+  let lh = 3.7;
+  if (y + hauteur() + 2 > BAS) { lh = 3.3; }
+  const hLect = 9 + blocs.reduce((h, b) => h + b.length * lh, 0) + reco.length * lh + 2.5;
   besoin(hLect + 2);
   doc.setFillColor(...FOND_VERT); doc.rect(M, y, LARG, hLect, "F"); doc.setFillColor(...VERT_MOYEN); doc.rect(M, y, 1.2, hLect, "F");
   police(9, "bold", VERT_MOYEN); doc.text(t("Lecture rapide pour le comité de crédit"), M + 6, y + 6);
   let yl = y + 11;
   police(8.4, "normal", ENCRE);
-  for (const b of blocs) { doc.text(b, M + 6, yl); yl += b.length * 3.7; }
+  for (const b of blocs) { doc.text(b, M + 6, yl, lh < 3.7 ? { lineHeightFactor: lh / (8.4 * 0.3528) } : undefined); yl += b.length * lh; }
   police(8.4, "bold", ENCRE); doc.text(reco, M + 6, yl + 1);
   y += hLect + 6;
 
@@ -315,7 +354,8 @@ export async function exporterDossierPDF({ detail, banque }: { detail: any; banq
     tableau(null, [
       ["Statut juridique", `${d.formelle ? "Formelle (enregistrée)" : "Informelle"} · ${f.forme_juridique_libelle || "forme juridique non précisée"}`],
       ["N° d’enregistrement", d.num_enregistrement || "—"],
-      ["Date de création", d.date_creation ? dateFr(d.date_creation) : "non renseignée"],
+      ["Date de création", d.date_creation ? dateFr(d.date_creation) : "non renseignée (à fournir : statuts ou certificat)"],
+      ["Activité sur la plateforme", [d.date_inscription_plateforme ? `inscrite le ${dateFr(d.date_inscription_plateforme)}` : null, d.premiere_livraison ? `première livraison le ${dateFr(d.premiere_livraison)}` : null].filter(Boolean).join(" · ") || "—"],
       ["Indice de formalisation", `${fmt(f.indice)} / 100 · ${f.palier || "—"} (statut ${fmt(f.composantes?.statut)}/30 · pièces ${fmt(f.composantes?.documents)}/40 · import-export ${fmt(f.composantes?.import_export)}/15 · compte ${fmt(f.composantes?.compte)}/15)`],
       ["Compte bancaire · mobile money business", `${f.compte_bancaire ? "compte bancaire déclaré" : "aucun compte bancaire"} · ${f.mobile_money_business ? "mobile money business : oui" : "mobile money business : non"}`],
       ["Pièces jointes déposées", `${fmt(f.nb_documents)} (liste en dernière page)`],
@@ -327,58 +367,107 @@ export async function exporterDossierPDF({ detail, banque }: { detail: any; banq
     } else paragraphe("Forme juridique non précisée : la liste des pièces obligatoires ne peut pas être établie. À compléter par la coopérative.", 8.3, GRIS);
   }
 
-  const saisons: any[] = (p.par_saison || []).slice(-4);
+  // ---------- Analyse par saison : revenus, dépenses, cash flow ----------
+  const ts = detail.saisons || {};
+  const toutes: any[] = ts.saisons || [];
+  const saisons: any[] = toutes.filter((x) => x.dans_fenetre).length ? toutes.filter((x) => x.dans_fenetre) : toutes.slice(-3);
+  const SRC: Record<string, string> = { reel: "réel", mixte: "réel + estimé", indicatif: "estimé", aucun: "—" };
   titreSection("Performance par saison culturale");
-  paragraphe("Calendrier : saison A de septembre à janvier, saison B de février à juin, saison C de juillet à août. Valeurs au prix réel quand il est enregistré, sinon estimées au prix de vente de la coopérative.", 7.5, GRIS);
+  paragraphe(`Saison A : septembre à janvier · B : février à juin · C : juillet à août. Décision calculée sur les ${saisons.length} saisons (environ 12 mois) qui se terminent à la dernière saison d’activité ; une saison sans livraison compte pour zéro. Revenu retenu : ${ts.base_revenu || "—"} ; réel quand le paiement est enregistré, sinon estimé au prix de vente de la coopérative.`, 7.5, GRIS);
   if (saisons.length) {
-    const tot = (k: string) => fmt(saisons.reduce((a, x) => a + n(x[k]), 0));
+    const tf = ts.totaux_fenetre || {};
     const lignes: any[][] = [
       ["Période", ...saisons.map((x) => x.periode), "—"],
       ["Cultures", ...saisons.map((x) => { const l = x.produits || []; return l.length ? `${l.slice(0, 3).join(", ")}${l.length > 3 ? ` + ${l.length - 3} autre(s)` : ""}` : "—"; }), "—"],
       ...(estCoop ? [["Membres participants", ...saisons.map((x) => fmt(x.participants)), "—"]] : []),
-      ["Livraisons", ...saisons.map((x) => fmt(x.nombre)), tot("nombre")],
-      ["Quantité livrée (kg)", ...saisons.map((x) => fmt(x.quantite)), tot("quantite")],
-      ["Prix moyen (CDF/kg)", ...saisons.map((x) => (x.prix_moyen_cdf != null ? fmt(x.prix_moyen_cdf) : "—")), "—"],
-      ["Valeur (CDF)", ...saisons.map((x) => (x.valeur_cdf != null ? fmt(x.valeur_cdf) : "—")), tot("valeur_cdf")],
-      ["Valeur (USD)", ...saisons.map((x) => (x.valeur_cdf != null && n(taux) ? fmt(n(x.valeur_cdf) / n(taux)) : "—")), n(taux) ? fmt(saisons.reduce((a, x) => a + n(x.valeur_cdf), 0) / n(taux)) : "—"],
+      ["Livraisons", ...saisons.map((x) => fmt(x.livraisons)), fmt(saisons.reduce((a, x) => a + n(x.livraisons), 0))],
+      ["Quantité livrée (kg)", ...saisons.map((x) => fmt(x.quantite)), fmt(saisons.reduce((a, x) => a + n(x.quantite), 0))],
+      ["Valeur livrée brute (CDF)", ...saisons.map((x) => (x.valeur_brute_cdf != null ? fmt(x.valeur_brute_cdf) : "—")), fmt(saisons.reduce((a, x) => a + n(x.valeur_brute_cdf), 0))],
+      ["Revenu retenu (CDF)", ...saisons.map((x) => (x.source === "aucun" ? "0 (aucune activité)" : `${fmt(x.revenu_retenu_cdf)} (${SRC[x.source] || "—"})`)), fmt(tf.revenu_cdf)],
+      ["Dépenses déclarées (CDF)", ...saisons.map((x) => (x.depenses_cdf ? fmt(x.depenses_cdf) : x.source === "aucun" ? "—" : "non déclarées")), fmt(tf.depenses_cdf)],
+      ["Cash flow net (CDF)", ...saisons.map((x) => fmt(x.cash_flow_net_cdf)), fmt(tf.cash_flow_net_cdf)],
+      ["Cash flow net (USD)", ...saisons.map((x) => (n(taux) ? fmt(n(x.cash_flow_net_cdf) / n(taux)) : "—")), n(taux) ? fmt(n(tf.cash_flow_net_cdf) / n(taux)) : "—"],
+      ["Marge nette (%)", ...saisons.map((x) => (x.marge_pct != null ? `${fmt(x.marge_pct, 1)} %` : "—")), tf.marge_pct != null ? `${fmt(tf.marge_pct, 1)} %` : "—"],
     ];
-    const cols: any = {}; for (let k = 1; k <= saisons.length + 1; k++) cols[k] = { halign: "right" };
-    cols[saisons.length + 1] = { halign: "right", cellWidth: 25, fontStyle: "bold" };
-    tableau(["Indicateur", ...saisons.map((x) => x.saison), "Total"], lignes, { columnStyles: { 0: { fontStyle: "bold", cellWidth: 40 }, ...cols } });
+    // Colonnes de saison de même largeur (sinon une longue liste de cultures écrase les autres).
+    const largSaison = (LARG - 42 - 26) / saisons.length;
+    const cols: any = {}; for (let k = 1; k <= saisons.length; k++) cols[k] = { halign: "right", cellWidth: largSaison };
+    cols[saisons.length + 1] = { halign: "right", cellWidth: 26, fontStyle: "bold" };
+    tableau(["Indicateur", ...saisons.map((x) => x.saison), "Total"], lignes, {
+      columnStyles: { 0: { fontStyle: "bold", cellWidth: 42 }, ...cols },
+      didParseCell: (h: any) => {
+        if (h.section !== "body" || h.column.index === 0) return;
+        const lib = String(h.row.raw?.[0] || "");
+        if (lib.startsWith("Dépenses") && String(h.cell.raw).includes("non déclarées")) { h.cell.styles.textColor = ORANGE; h.cell.styles.fontStyle = "bold"; }
+        if (lib.startsWith("Cash flow net (CDF)")) { h.cell.styles.fontStyle = "bold"; if (String(h.cell.raw).startsWith("-")) h.cell.styles.textColor = ROUGE; }
+      },
+    });
 
-    // Graphiques : valeur par saison et saisonnalité mensuelle
-    besoin(62);
-    const graphique = (x0: number, w: number, titre: string, barres: { label: string; v: number }[]) => {
-      doc.setDrawColor(...LIGNE); doc.setLineWidth(0.3); doc.roundedRect(x0, y, w, 56, 2, 2, "S");
+    // Dépenses par poste et par saison
+    const postes = new Map<string, { libelle: string; v: Record<string, number> }>();
+    for (const x of saisons) for (const pp of x.depenses_par_poste || []) {
+      const e = postes.get(pp.poste) || { libelle: pp.libelle, v: {} as Record<string, number> };
+      e.v[x.cle] = (e.v[x.cle] || 0) + n(pp.montant_cdf); postes.set(pp.poste, e);
+    }
+    titreSection("Dépenses de production par poste et par saison");
+    if (postes.size) {
+      tableau(["Poste", ...saisons.map((x) => x.saison), "Total"], [
+        ...Array.from(postes.values()).map((e) => [e.libelle, ...saisons.map((x) => (e.v[x.cle] ? fmt(e.v[x.cle]) : "—")), fmt(Object.values(e.v).reduce((a, b) => a + b, 0))]),
+        ["Total des dépenses", ...saisons.map((x) => fmt(x.depenses_cdf)), fmt(tf.depenses_cdf)],
+      ], { columnStyles: { 0: { fontStyle: "bold", cellWidth: 52 }, ...cols }, didParseCell: (h: any) => { if (h.section === "body" && h.row.index === postes.size) { h.cell.styles.fillColor = FOND_ORANGE; h.cell.styles.fontStyle = "bold"; } } });
+    }
+    else paragraphe(`Aucune dépense de production déclarée sur ${saisons.length > 1 ? "ces saisons" : "cette saison"} (semences, engrais, main-d’œuvre, transport…) : ${estCoop ? "la coopérative doit" : "le membre ou sa coopérative doit"} les saisir saison par saison pour un cash flow fiable.`, 8, ORANGE);
+    if (estCoop && !saisons.some((x) => n(x.revenu_retenu_cdf)) && saisons.some((x) => n(x.valeur_brute_cdf))) paragraphe("Taux de commission de la coopérative non renseigné : son revenu propre sur les livraisons de ses membres ne peut pas être estimé (la valeur brute livrée appartient aux membres).", 8, ORANGE);
+    if (postes.size && ts.saisons_sans_depenses?.length) paragraphe(`Aucune dépense déclarée pour ${ts.saisons_sans_depenses.join(", ")} : le cash flow de ces saisons est surestimé. Les semences, engrais, main-d’œuvre et transport doivent être saisis saison par saison pour un calcul fiable.`, 8, ORANGE);
+
+    // Graphiques : revenu / dépenses / cash flow par saison et saisonnalité mensuelle
+    besoin(56);
+    const graphique = (x0: number, w: number, titre: string, etiquettes: string[], series: { nom: string; couleur: RGB; v: number[] }[]) => {
+      doc.setDrawColor(...LIGNE); doc.setLineWidth(0.3); doc.roundedRect(x0, y, w, 50, 2, 2, "S");
       police(8.5, "bold", ENCRE); doc.text(t(titre), x0 + 4, y + 6);
-      const gx = x0 + 11, gy = y + 12, gw = w - 15, gh = 34;
-      const max = Math.max(1, ...barres.map((b) => b.v));
-      const pas = Math.pow(10, Math.floor(Math.log10(max))); const haut = Math.ceil(max / pas) * pas;
-      const unite = max >= 1e6 ? 1e6 : max >= 1e3 ? 1e3 : 1;
-      const val = (v: number) => fmt(v / unite, unite === 1 ? 0 : v / unite < 10 ? 1 : 0);
-      for (let k = 0; k <= 4; k++) {
-        const yy = gy + gh - (gh * k) / 4;
-        doc.setDrawColor(235, 238, 242); doc.setLineWidth(0.15); doc.line(gx, yy, gx + gw, yy);
-        police(5.8, "normal", GRIS); doc.text(val((haut * k) / 4), gx - 1.5, yy + 1, { align: "right" });
+      if (series.length > 1) {
+        let lx = x0 + 4;
+        for (const se of series) { doc.setFillColor(...se.couleur); doc.rect(lx, y + 8.6, 2.4, 2.4, "F"); police(6.2, "normal", ENCRE); doc.text(t(se.nom), lx + 3.4, y + 10.6); lx += doc.getTextWidth(t(se.nom)) + 8; }
       }
-      const bwid = gw / barres.length;
-      barres.forEach((b, k) => {
-        const h = (b.v / haut) * gh;
-        if (b.v > 0) {
-          doc.setFillColor(...VERT_MOYEN); doc.rect(gx + k * bwid + bwid * 0.18, gy + gh - Math.max(h, 0.4), bwid * 0.64, Math.max(h, 0.4), "F");
-          police(barres.length > 6 ? 5 : 5.8, "bold", ENCRE); doc.text(val(b.v), gx + k * bwid + bwid / 2, gy + gh - Math.max(h, 0.4) - 1.2, { align: "center" });
-        }
-        police(5.8, "normal", GRIS); doc.text(t(b.label), gx + k * bwid + bwid / 2, gy + gh + 4, { align: "center" });
+      const gx = x0 + 11, gy = y + 14, gw = w - 15, gh = 25;
+      const toutesV = series.flatMap((se) => se.v);
+      const max = Math.max(1, ...toutesV), min = Math.min(0, ...toutesV);
+      const pas = Math.pow(10, Math.floor(Math.log10(Math.max(max, -min))));
+      const haut = Math.ceil(max / pas) * pas, bas = min < 0 ? -Math.ceil(-min / pas) * pas : 0;
+      const echelle = (v: number) => gy + gh - ((v - bas) / (haut - bas)) * gh;
+      const unite = Math.max(max, -min) >= 1e6 ? 1e6 : Math.max(max, -min) >= 1e3 ? 1e3 : 1;
+      const val = (v: number) => fmt(v / unite, unite === 1 ? 0 : Math.abs(v / unite) < 10 ? 1 : 0);
+      for (let k = 0; k <= 4; k++) {
+        const v = bas + ((haut - bas) * k) / 4, yy = echelle(v);
+        doc.setDrawColor(235, 238, 242); doc.setLineWidth(0.15); doc.line(gx, yy, gx + gw, yy);
+        police(5.6, "normal", GRIS); doc.text(val(v), gx - 1.5, yy + 1, { align: "right" });
+      }
+      const groupe = gw / etiquettes.length, bw = (groupe * 0.7) / series.length;
+      etiquettes.forEach((lab, k) => {
+        series.forEach((se, j) => {
+          const v = se.v[k] || 0; if (!v) return;
+          const x = gx + k * groupe + groupe * 0.15 + j * bw, y0 = echelle(0), y1 = echelle(v);
+          doc.setFillColor(...(v < 0 ? ROUGE : se.couleur)); doc.rect(x, Math.min(y0, y1), bw * 0.9, Math.max(Math.abs(y1 - y0), 0.4), "F");
+          police(etiquettes.length * series.length > 9 ? 4.8 : 5.6, "bold", ENCRE); doc.text(val(v), x + bw * 0.45, v < 0 ? y1 + 2.6 : y1 - 1, { align: "center" });
+        });
+        police(5.8, "normal", GRIS); doc.text(t(lab), gx + k * groupe + groupe / 2, gy + gh + 4, { align: "center" });
       });
-      police(5.8, "normal", GRIS); doc.text(t(unite === 1e6 ? "Valeurs en millions de CDF" : unite === 1e3 ? "Valeurs en milliers de CDF" : "Valeurs en CDF"), x0 + 4, y + 53);
+      police(5.6, "normal", GRIS); doc.text(t(unite === 1e6 ? "Valeurs en millions de CDF" : unite === 1e3 ? "Valeurs en milliers de CDF" : "Valeurs en CDF"), x0 + 4, y + 47.5);
     };
     const wg = (LARG - 4) / 2;
-    graphique(M, wg, "Valeur livrée par saison", saisons.map((x) => ({ label: x.saison.replace("Saison ", ""), v: n(x.valeur_cdf) })));
-    graphique(M + wg + 4, wg, "Saisonnalité : valeur livrée par mois", parMois.map((x) => ({ label: MOIS[x.mois - 1], v: n(x.valeur_cdf) })));
-    y += 60;
+    const etiq = saisons.map((x) => x.saison.replace("Saison ", ""));
+    if (saisons.some((x) => n(x.revenu_retenu_cdf) || n(x.depenses_cdf)))
+      graphique(M, wg, "Revenu, dépenses et cash flow par saison", etiq, [
+        { nom: "Revenu", couleur: VERT_MOYEN, v: saisons.map((x) => n(x.revenu_retenu_cdf)) },
+        { nom: "Dépenses", couleur: ORANGE, v: saisons.map((x) => n(x.depenses_cdf)) },
+        { nom: "Cash flow net", couleur: VERT, v: saisons.map((x) => n(x.cash_flow_net_cdf)) },
+      ]);
+    else graphique(M, wg, "Valeur livrée brute par saison", etiq, [{ nom: "Valeur", couleur: VERT_MOYEN, v: saisons.map((x) => n(x.valeur_brute_cdf)) }]);
+    graphique(M + wg + 4, wg, "Saisonnalité : valeur livrée par mois", parMois.map((x) => MOIS[x.mois - 1]), [{ nom: "Valeur", couleur: VERT_MOYEN, v: parMois.map((x) => n(x.valeur_cdf)) }]);
+    y += 54;
     const vides = parMois.filter((x) => !x.valeur_cdf).map((x) => MOIS_LONGS[x.mois - 1]);
-    if (parMois.some((x) => x.valeur_cdf)) paragraphe(`Lecture : ${vides.length ? `aucune livraison en ${vides.join(", ")} : ce sont les périodes de trésorerie tendue, à éviter pour les échéances.` : "des livraisons ont lieu tous les mois de l’année."}`, 7.8, GRIS);
-  } else paragraphe("Aucune livraison enregistrée sur la plateforme.", 8.3, GRIS);
+    if (parMois.some((x) => x.valeur_cdf)) paragraphe(`Lecture : ${vides.length ? `aucune livraison en ${vides.join(", ")} : périodes de trésorerie tendue, à éviter pour les échéances.` : "des livraisons ont lieu tous les mois de l’année."}`, 7.8, GRIS);
+  } else paragraphe("Aucune livraison ni dépense enregistrée sur la plateforme.", 8.3, GRIS);
 
   if (!estCoop) {
     titreSection("Exploitation : parcelles cultivées");
@@ -391,23 +480,33 @@ export async function exporterDossierPDF({ detail, banque }: { detail: any; banq
       ["Produits en stock", fmt(detail.stock?.produits), `${fmt(detail.stock?.en_ligne)} en ligne sur le marché`],
       ["Valeur du stock", `${fmt(detail.stock?.valeur_cdf)} CDF`, "au prix de vente de la coopérative"],
       ["Commandes reçues", fmt(detail.ventes?.commandes), (detail.ventes?.par_etat || []).map((x: any) => `${x.libelle} : ${x.nombre}`).join(" · ")],
-      ["Ventes encaissées", `${fmt(detail.ventes?.montant_encaisse_cdf)} CDF`, `${fmt(detail.ventes?.encaissees)} commande(s) payée(s) ou livrée(s)`],
+      ["Ventes encaissées (brut)", `${fmt(detail.ventes?.montant_encaisse_cdf)} CDF`, `${fmt(detail.ventes?.encaissees)} commande(s) payée(s) ou livrée(s)`],
     ], { columnStyles: { 0: { fontStyle: "bold" }, 1: { halign: "right" } } });
   }
 
+  besoin(80); // titre, tableau et lecture sur la même page
   titreSection("Cash flow et capacité de remboursement");
   const cf = detail.cashflow_bancable || {};
-  const di = detail.dscr_indicatif;
-  const dep = detail.depenses;
-  tableau(["Poste", "CDF", "Lecture"], [
-    ["Encaissements réels enregistrés", fmt(cf.total_encaissements_cdf), "montants réellement payés sur la plateforme"],
-    ["Cash flow net cumulé", fmt(cf.cash_flow_net_cumule_cdf), `${(cf.par_saison || []).length} saison(s) avec mouvements`],
-    ["Cash flow net moyen par saison", fmt(cf.cash_flow_net_moyen_par_saison_cdf), detail.cashflow_source === "demande" ? "figé au moment de la demande" : "calculé à la date du dossier"],
-    ...(di ? [["Revenu moyen par saison (indicatif)", fmt(di.revenu_moyen_saison_cdf), di.base || "valeur des livraisons au prix de vente"]] : []),
-    ...(di ? [["Échéance par saison", fmt(di.echeance_par_saison_cdf), `${c.periode_remboursement} mois de remboursement`]] : []),
-    ...(!estCoop ? [["Dépenses de production déclarées", dep?.nombre ? fmt(dep.total_cdf) : "—", dep?.nombre ? `${dep.nombre} ligne(s)` : "non déclarées : cash flow peut-être surestimé"]] : []),
-    ["Capacité de remboursement (DSCR)", dscr != null ? `${fmt(dscr, 2)} ×` : "—", dscr != null ? `${s.dscr_source === "indicatif" ? "indicative" : "réelle"} · seuil indicatif >= 1,25` : "non calculable"],
-  ], { columnStyles: { 0: { fontStyle: "bold" }, 1: { halign: "right", cellWidth: 32 } } });
+  const nbF = saisons.length || 1;
+  const tfc = ts.totaux_fenetre || {};
+  const besoinSaison = n(ts.echeance_nouvelle_saison_cdf) + n(ts.service_dette_existante_saison_cdf);
+  tableau(["Poste (moyenne par saison, fenêtre de décision)", "CDF", "USD"], [
+    ["Revenu retenu", fmt(n(tfc.revenu_cdf) / nbF), n(taux) ? fmt(n(tfc.revenu_cdf) / nbF / n(taux)) : "—"],
+    ["– Dépenses de production déclarées", `– ${fmt(n(tfc.depenses_cdf) / nbF)}`, n(taux) ? `– ${fmt(n(tfc.depenses_cdf) / nbF / n(taux))}` : "—"],
+    ["= Cash flow net disponible", fmt(ts.cash_flow_moyen_saison_cdf), n(taux) ? fmt(n(ts.cash_flow_moyen_saison_cdf) / n(taux)) : "—"],
+    ["Échéance du crédit demandé", fmt(ts.echeance_nouvelle_saison_cdf), n(taux) ? fmt(n(ts.echeance_nouvelle_saison_cdf) / n(taux)) : "—"],
+    [`+ Crédits déjà en cours (${ts.credits_en_cours || 0})`, fmt(ts.service_dette_existante_saison_cdf), n(taux) ? fmt(n(ts.service_dette_existante_saison_cdf) / n(taux)) : "—"],
+    ["= Service total de la dette", fmt(besoinSaison), n(taux) ? fmt(besoinSaison / n(taux)) : "—"],
+    ["Capacité de remboursement (DSCR = cash flow / service)", ts.dscr != null ? `${fmt(ts.dscr, 2)} ×` : "non calculable", "seuil 1,25"],
+  ], {
+    columnStyles: { 0: { fontStyle: "bold" }, 1: { halign: "right", cellWidth: 34 }, 2: { halign: "right", cellWidth: 30 } },
+    didParseCell: (h: any) => { if (h.section === "body" && (h.row.index === 2 || h.row.index === 6)) { h.cell.styles.fillColor = FOND_VERT; h.cell.styles.fontStyle = "bold"; } },
+  });
+  const reste = n(ts.cash_flow_moyen_saison_cdf) - besoinSaison;
+  if (ts.dscr != null) paragraphe(`Lecture : capacité ${ts.dscr >= 1.5 ? "confortable" : ts.dscr >= 1.25 ? "suffisante" : ts.dscr >= 1 ? "suffisante mais serrée" : "insuffisante"}. ${reste >= 0 ? `Après remboursement, il reste environ ${fmt(reste)} CDF par saison${n(taux) ? ` (env. ${fmt(reste / n(taux))} USD)` : ""}.` : `Il manque environ ${fmt(-reste)} CDF par saison${n(taux) ? ` (env. ${fmt(-reste / n(taux))} USD)` : ""} pour couvrir les échéances.`} Échéance par saison = capital / (durée en mois / 4), hors intérêts.`, 7.8, GRIS);
+  paragraphe(detail.cashflow_source === "demande"
+    ? `Instantané pris au dépôt de la demande (paiements réels uniquement) : encaissements ${fmt(cf.total_encaissements_cdf)} CDF, cash flow net cumulé ${fmt(cf.cash_flow_net_cumule_cdf)} CDF. Les tableaux ci-dessus utilisent les données à jour au ${dateFr(new Date().toISOString())}.`
+    : `Paiements réels enregistrés : encaissements ${fmt(cf.total_encaissements_cdf)} CDF, cash flow net cumulé ${fmt(cf.cash_flow_net_cumule_cdf)} CDF sur ${(cf.par_saison || []).length} saison(s).`, 7.5, GRIS);
 
   // ---------- Historique, garanties, risques, score ----------
   titreSection("Historique de crédit");
@@ -438,6 +537,9 @@ export async function exporterDossierPDF({ detail, banque }: { detail: any; banq
     columnStyles: { 0: { fontStyle: "bold", cellWidth: 62 }, 1: { cellWidth: 22 } },
     didParseCell: (h: any) => { if (h.section === "body" && h.column.index === 1) { h.cell.styles.textColor = NIV[String(h.cell.raw)] || ENCRE; h.cell.styles.fontStyle = "bold"; } },
   });
+  // Points de vigilance non repris dans la lecture rapide (limitée aux 3 premiers).
+  const autresPoints: string[] = (s.points_attention || []).slice(3);
+  if (autresPoints.length) paragraphe(`Autres points de vigilance : ${autresPoints.map((x) => x.replace(/\.$/, "")).join(" ; ")}.`, 8, ORANGE);
 
   titreSection("Détail du score (modèle v1.0, indicatif)");
   for (const k of s.detail_score || []) {
@@ -458,7 +560,12 @@ export async function exporterDossierPDF({ detail, banque }: { detail: any; banq
 
   const manquants: string[] = [
     ...(s.donnees_manquantes || []),
-    ...((detail.confiance?.manquants || []).length ? [`Non renseigné sur la plateforme : ${detail.confiance.manquants.map((x: string) => x.toLowerCase()).join(", ")}.`] : []),
+    // Sans répéter ce que la liste ci-dessus dit déjà (même sujet, autre formulation).
+    ...(() => {
+      const deja = (s.donnees_manquantes || []).join(" ").toLowerCase();
+      const reste = (detail.confiance?.manquants || []).filter((x: string) => !deja.includes(x.toLowerCase().replace(/\(.*?\)/g, "").split(" ").slice(0, 2).join(" ").trim()));
+      return reste.length ? [`Également non renseigné : ${reste.map((x: string) => x.toLowerCase()).join(", ")}.`] : [];
+    })(),
   ];
   if (manquants.length) {
     police(8.4, "normal", ENCRE);
@@ -486,13 +593,20 @@ export async function exporterDossierPDF({ detail, banque }: { detail: any; banq
     ? `La coopérative a adressé ce dossier à ${banque || "l’institution financière"} via la plateforme le ${dateFr(dateCredit(c))}.`
     : `${d.nom} ${d.kyc?.consentement ? "a consenti au partage de ses données (identité, activité agricole, livraisons)" : "n’a pas encore enregistré son consentement au partage de ses données"} avec ${banque || "l’institution financière"}.`;
   police(7.6, "normal", ENCRE);
-  const lc = doc.splitTextToSize(t(`${consent} Les chiffres « réels » proviennent des paiements enregistrés sur la plateforme ; les valeurs « indicatives » sont estimées au prix de vente de la coopérative.`), 78);
+  const lc = doc.splitTextToSize(t(`${consent} Les chiffres « réels » proviennent des paiements enregistrés sur la plateforme ; les valeurs « estimées » au prix de vente de la coopérative.${emission ? ` Le QR code renvoie à la page de vérification de ce dossier (réf. ${emission.reference}).` : ""}`), 72);
   doc.text(lc, 86, yP + 5);
-  doc.setDrawColor(...VERT); doc.setLineWidth(0.4); doc.roundedRect(L - M - 24, yP - 3, 24, 20, 1.5, 1.5, "S");
-  police(5.8, "normal", GRIS); doc.text(t("Référence de vérification"), L - M - 12, yP + 1.5, { align: "center" });
-  police(9, "bold", VERT); doc.text(ref, L - M - 12, yP + 8, { align: "center" });
-  police(6, "normal", GRIS); doc.text(t(emis), L - M - 12, yP + 12.5, { align: "center" });
-  y = Math.max(yp, yP + 5 + lc.length * 3.3, yP + 20) + 6;
+  const tailleQr = 26, xq = L - M - tailleQr;
+  if (emission) {
+    dessinerQr(doc, emission.url, xq, yP - 3, tailleQr);
+    police(5.6, "normal", GRIS); doc.text(t("Scanner pour vérifier"), xq + tailleQr / 2, yP + tailleQr + 0.5, { align: "center" });
+    police(5.4, "bold", ENCRE); doc.text(t(emission.reference), xq + tailleQr / 2, yP + tailleQr + 3.3, { align: "center" });
+  } else {
+    doc.setDrawColor(...VERT); doc.setLineWidth(0.4); doc.roundedRect(xq, yP - 3, tailleQr, 20, 1.5, 1.5, "S");
+    police(5.8, "normal", GRIS); doc.text(t("Référence"), xq + tailleQr / 2, yP + 1.5, { align: "center" });
+    police(9, "bold", VERT); doc.text(ref, xq + tailleQr / 2, yP + 8, { align: "center" });
+    police(5.4, "normal", GRIS); doc.text(t("vérification hors ligne"), xq + tailleQr / 2, yP + 12.5, { align: "center" });
+  }
+  y = Math.max(yp, yP + 5 + lc.length * 3.3, yP + tailleQr + 4) + 6;
   police(8.2, "normal", ENCRE);
   doc.text(t(`Décision de la banque :   [  ] Validée    [  ] En examen    [  ] Rejetée          Statut actuel : ${STATUTS[c.status]?.label || "—"}`), M, y);
   y += 18;
@@ -510,7 +624,7 @@ export async function exporterDossierPDF({ detail, banque }: { detail: any; banq
   for (let k = 1; k <= total; k++) {
     doc.setPage(k);
     doc.setDrawColor(...LIGNE); doc.setLineWidth(0.25); doc.line(M, 279, L - M, 279);
-    police(6.8, "normal", GRIS); doc.text(t(`Dossier généré par la plateforme HewAgri Kivugreen · Réf. ${ref}`), M, 282.5);
+    police(6.8, "normal", GRIS); doc.text(t(`Dossier généré par la plateforme HewAgri Kivugreen · Réf. ${ref}${emission ? ` · Vérification ${emission.reference}` : ""}`), M, 282.5);
     police(7, "bold", ENCRE); doc.text(`Page ${k} / ${total}`, L - M, 282.5, { align: "right" });
     police(6, "normal", GRIS);
     doc.text(t(`Taux indicatif : 1 USD = ${fmt(taux)} CDF (à actualiser à la date de décision) · Score indicatif : la décision de crédit appartient à l’institution financière.`), M, 286);

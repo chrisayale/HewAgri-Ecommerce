@@ -1,6 +1,6 @@
 "use client";
 
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { CheckCircleIcon, ExclamationTriangleIcon, InformationCircleIcon, ShieldCheckIcon } from "@heroicons/react/24/outline";
 import { montant, nombre, dateFr, PastilleDscr } from "./ui";
 
@@ -162,7 +162,7 @@ export function ProfilCooperative({ d }: { d: any }) {
           <Ligne label="N° enregistrement">{d.num_enregistrement}</Ligne>
           <Ligne label="Statut juridique">{[d.formelle ? "Formelle" : "Informelle", d.forme_juridique].filter(Boolean).join(" · ")}</Ligne>
           <Ligne label="Statut plateforme">{d.statut}</Ligne>
-          <Ligne label="Création · ancienneté">{[dateFr(d.date_creation), d.anciennete_mois != null ? `${d.anciennete_mois} mois` : null].filter(Boolean).join(" · ")}</Ligne>
+          <Ligne label="Création · ancienneté">{[d.date_creation ? dateFr(d.date_creation) : "création non renseignée", d.debut_activite && !d.date_creation ? `activité depuis ${dateFr(d.debut_activite)}` : null, d.anciennete_mois != null ? `${d.anciennete_mois} mois` : null].filter(Boolean).join(" · ")}</Ligne>
           <Ligne label="Adresse">{[d.adresse, d.localisation].filter(Boolean).join(" · ")}</Ligne>
           <Ligne label="Responsable">{d.responsable ? `${d.responsable.nom}${d.responsable.phone ? ` · ${d.responsable.phone}` : ""}` : ""}</Ligne>
           <Ligne label="Contact">{[d.phone, d.email].filter(Boolean).join(" · ")}</Ligne>
@@ -293,11 +293,12 @@ export function DscrIndicatif({ dscr }: { dscr: any }) {
   return (
     <div className="mt-3 rounded-lg border border-dashed border-amber-300 bg-amber-50/50 p-3 text-[12.5px] text-slate-700">
       <div className="flex flex-wrap items-center gap-2">
-        <span className="font-semibold">DSCR indicatif</span>
+        <span className="font-semibold">DSCR retenu ({dscr.source === "reel" ? "montants réels" : dscr.source === "mixte" ? "réel et estimé" : "estimé"})</span>
         <PastilleDscr valeur={dscr.valeur} />
       </div>
       <p className="mt-1 text-[12px] text-slate-600">
-        Revenu moyen estimé : <b className="notranslate">{montant(dscr.revenu_moyen_saison_cdf)}</b> par saison ({dscr.base || "valeur des livraisons au prix de vente de la coopérative"}), pour une échéance de <b className="notranslate">{montant(dscr.echeance_par_saison_cdf)}</b> par saison. Estimation : les livraisons n’ont pas de prix réel enregistré et les dépenses ne sont pas déduites.
+        Cash flow net moyen <b className="notranslate">{montant(dscr.cash_flow_moyen_saison_cdf)}</b> par saison sur {dscr.fenetre?.join(", ") || "les dernières saisons"} (revenu {montant(dscr.revenu_moyen_saison_cdf)} moins les dépenses déclarées ; base : {dscr.base}),
+        pour une échéance de <b className="notranslate">{montant(dscr.echeance_par_saison_cdf)}</b> par saison{dscr.service_dette_existante_saison_cdf ? <> plus <b className="notranslate">{montant(dscr.service_dette_existante_saison_cdf)}</b> de crédits en cours</> : null}.
       </p>
     </div>
   );
@@ -401,50 +402,6 @@ export function Formalisation({ f }: { f: any }) {
   );
 }
 
-// ---------- Performance par saison et saisonnalité ----------
-export function PerformanceSaisons({ p, cooperative }: { p: any; cooperative?: boolean }) {
-  const saisons: any[] = p?.par_saison || [];
-  if (!saisons.length) return null;
-  const mois: any[] = p.par_mois || [];
-  const maxMois = Math.max(1, ...mois.map((m) => m.valeur_cdf || 0));
-  const cellule = "px-3 py-2 text-right tabular-nums";
-  const ligne = (label: string, f: (s: any) => ReactNode, total?: ReactNode) => (
-    <tr className="border-t border-slate-100"><th className="px-3 py-2 text-left font-semibold text-slate-700">{label}</th>{saisons.map((s) => <td key={s.saison} className={cellule}>{f(s)}</td>)}<td className={`${cellule} font-semibold`}>{total ?? "—"}</td></tr>
-  );
-  return (
-    <Bloc titre="Performance par saison culturale" sousTitre="Saison A : septembre à janvier · B : février à juin · C : juillet à août. Valeurs estimées au prix de vente de la coopérative quand le prix réel manque.">
-      <div className="overflow-x-auto">
-        <table className="w-full min-w-[560px] text-[12.5px]">
-          <thead><tr className="bg-[#14281d] text-white"><th className="px-3 py-2 text-left">Indicateur</th>{saisons.map((s) => <th key={s.saison} className="px-3 py-2 text-right">{s.saison}</th>)}<th className="px-3 py-2 text-right">Total</th></tr></thead>
-          <tbody>
-            {ligne("Période", (s) => s.periode)}
-            {ligne("Cultures", (s) => s.produits?.join(", ") || "—")}
-            {cooperative ? ligne("Membres participants", (s) => nombre(s.participants)) : null}
-            {ligne("Livraisons", (s) => nombre(s.nombre), nombre(p.nombre))}
-            {ligne("Quantité livrée (kg)", (s) => nombre(s.quantite), nombre(p.quantite_totale))}
-            {ligne("Prix moyen (CDF/kg)", (s) => (s.prix_moyen_cdf != null ? nombre(s.prix_moyen_cdf) : "—"))}
-            {ligne("Valeur (CDF)", (s) => (s.valeur_cdf != null ? nombre(s.valeur_cdf) : "—"), p.valeur_indicative_cdf != null ? nombre(p.valeur_indicative_cdf) : "—")}
-          </tbody>
-        </table>
-      </div>
-      {mois.some((m) => m.valeur_cdf) ? (
-        <figure className="mt-4">
-          <figcaption className="mb-2 text-[12px] font-semibold text-slate-600">Saisonnalité : valeur livrée par mois (toutes années)</figcaption>
-          <div className="flex h-36 items-end gap-1.5 border-b border-slate-200">
-            {mois.map((m) => (
-              <div key={m.mois} className="group relative flex h-full flex-1 flex-col justify-end" title={`${m.libelle} : ${m.valeur_cdf ? montant(m.valeur_cdf) : "aucune livraison"} · ${nombre(m.quantite)} kg`}>
-                <div className="rounded-t bg-emerald-700 transition group-hover:bg-emerald-600" style={{ height: `${((m.valeur_cdf || 0) / maxMois) * 100}%` }} />
-              </div>
-            ))}
-          </div>
-          <div className="mt-1 flex gap-1.5">{mois.map((m) => <span key={m.mois} className="flex-1 text-center text-[10.5px] text-slate-500">{m.libelle}</span>)}</div>
-          <p className="mt-2 text-[12px] text-slate-500">Les mois sans livraison correspondent aux périodes de trésorerie tendue : les échéances gagnent à être placées après les récoltes.</p>
-        </figure>
-      ) : null}
-    </Bloc>
-  );
-}
-
 // ---------- Parcelles ----------
 export function Parcelles({ parcelles }: { parcelles: any }) {
   const l: any[] = parcelles?.liste || [];
@@ -508,5 +465,141 @@ export function Echeancier({ e, debut }: { e: any[]; debut?: string }) {
       </div>
       <p className="mt-1 text-[11.5px] text-slate-500">Hors intérêts et frais : le taux est fixé par la banque.</p>
     </div>
+  );
+}
+
+// ---------- Analyse par saison (revenus, dépenses, cash flow) ----------
+const SOURCE: Record<string, { label: string; classe: string }> = {
+  reel: { label: "réel", classe: "bg-emerald-50 text-emerald-700" },
+  mixte: { label: "réel + estimé", classe: "bg-sky-50 text-sky-700" },
+  indicatif: { label: "estimé", classe: "bg-amber-50 text-amber-700" },
+  aucun: { label: "—", classe: "bg-slate-50 text-slate-500" },
+};
+
+export function AnalyseSaisons({ t, mois, cooperative }: { t: any; mois?: any[]; cooperative?: boolean }) {
+  const [choix, setChoix] = useState<string | null>(null);
+  const saisons: any[] = t?.saisons || [];
+  if (!saisons.length) return <Bloc id="saisons" titre="Analyse par saison"><p className="text-[12.5px] text-slate-500">Aucune livraison ni dépense enregistrée.</p></Bloc>;
+  const sel = saisons.find((x) => x.cle === choix) || null;
+  const tf = t.totaux_fenetre || {};
+  const maxCf = Math.max(1, ...saisons.map((x) => Math.abs(x.cash_flow_net_cdf)));
+  const maxMois = Math.max(1, ...(mois || []).map((m) => m.valeur_cdf || 0));
+  const puce = (actif: boolean) => `rounded-full px-3 py-1 text-[12px] font-medium ring-1 ring-inset ${actif ? "bg-[#14281d] text-white ring-[#14281d]" : "bg-white text-slate-600 ring-slate-200 hover:ring-primary-green"}`;
+  const cel = "px-2.5 py-1.5 text-right tabular-nums";
+  const livs: any[] = sel ? t.livraisons?.[sel.cle] || [] : [];
+  return (
+    <Bloc id="saisons" titre="Analyse par saison : revenus, dépenses et cash flow" sousTitre={`Décision calculée sur ${t.fenetre?.join(", ") || "—"} (environ 12 mois jusqu’à la dernière saison d’activité ; une saison sans livraison compte pour zéro). Revenu retenu : ${t.base_revenu}.`}>
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+        <Mini label="Revenu (fenêtre)" valeur={montant(tf.revenu_cdf)} />
+        <Mini label="Dépenses déclarées" valeur={montant(tf.depenses_cdf)} ton={tf.depenses_cdf ? undefined : "ambre"} detail={tf.depenses_cdf ? undefined : "aucune déclarée"} />
+        <Mini label="Cash flow net" valeur={montant(tf.cash_flow_net_cdf)} ton={tf.cash_flow_net_cdf < 0 ? "rouge" : "vert"} />
+        <Mini label="Marge nette" valeur={tf.marge_pct != null ? `${nombre(tf.marge_pct, 1)} %` : "—"} detail={tf.marge_pct == null ? "dépenses manquantes" : undefined} />
+        <Mini label="Cash flow moyen / saison" valeur={t.cash_flow_moyen_saison_cdf != null ? montant(t.cash_flow_moyen_saison_cdf) : "—"} />
+        <Mini label="Échéance / saison" valeur={t.echeance_nouvelle_saison_cdf != null ? montant(t.echeance_nouvelle_saison_cdf) : "—"} detail="crédit demandé" />
+        <Mini label="Crédits en cours / saison" valeur={montant(t.service_dette_existante_saison_cdf)} detail={`${t.credits_en_cours || 0} crédit(s) déduit(s)`} />
+        <Mini label="DSCR" valeur={t.dscr != null ? `${nombre(t.dscr, 2)} ×` : "—"} ton={t.dscr == null ? undefined : t.dscr >= 1.5 ? "vert" : t.dscr >= 1.1 ? "ambre" : "rouge"} detail={t.dscr_source ? SOURCE[t.dscr_source]?.label : "non calculable"} />
+      </div>
+      {t.saisons_sans_depenses?.length ? (
+        <p className="mt-3 flex gap-2 rounded-lg bg-amber-50 px-3 py-2 text-[12.5px] text-amber-800"><ExclamationTriangleIcon className="h-4 w-4 shrink-0" />Aucune dépense déclarée pour {t.saisons_sans_depenses.join(", ")} : le cash flow de ces saisons est surestimé.</p>
+      ) : null}
+
+      <div className="mt-4 flex flex-wrap gap-1.5" role="tablist" aria-label="Choisir une saison">
+        <button role="tab" aria-selected={!sel} onClick={() => setChoix(null)} className={puce(!sel)}>Toutes les saisons</button>
+        {saisons.map((x) => (
+          <button key={x.cle} role="tab" aria-selected={sel?.cle === x.cle} onClick={() => setChoix(x.cle)} className={puce(sel?.cle === x.cle)}>
+            {x.saison}{x.dans_fenetre ? <span className="ml-1 text-amber-500" title="Saison retenue pour la décision">•</span> : null}
+          </button>
+        ))}
+      </div>
+
+      {!sel ? (
+        <>
+          <div className="mt-3 overflow-x-auto">
+            <table className="w-full min-w-[620px] text-[12.5px]">
+              <thead><tr className="bg-[#14281d] text-white"><th className="px-2.5 py-1.5 text-left">Saison</th><th className="px-2.5 py-1.5 text-left">Période</th><th className="px-2.5 py-1.5 text-right">Livraisons</th><th className="px-2.5 py-1.5 text-right">Revenu</th><th className="px-2.5 py-1.5 text-right">Dépenses</th><th className="px-2.5 py-1.5 text-right">Cash flow net</th><th className="px-2.5 py-1.5 text-right">Marge</th></tr></thead>
+              <tbody>
+                {saisons.map((x) => (
+                  <tr key={x.cle} onClick={() => setChoix(x.cle)} className={`cursor-pointer border-t border-slate-100 hover:bg-slate-50 ${x.dans_fenetre ? "" : "text-slate-400"}`}>
+                    <td className="px-2.5 py-1.5 font-semibold">{x.saison}</td>
+                    <td className="px-2.5 py-1.5">{x.periode}</td>
+                    <td className={cel}>{nombre(x.livraisons)} · {nombre(x.quantite)} kg</td>
+                    <td className={cel}>{montant(x.revenu_retenu_cdf)} <span className={`ml-1 rounded px-1 py-0.5 text-[10.5px] ${SOURCE[x.source]?.classe}`}>{SOURCE[x.source]?.label}</span></td>
+                    <td className={cel}>{x.depenses_cdf ? montant(x.depenses_cdf) : <span className="text-amber-700">non déclarées</span>}</td>
+                    <td className={`${cel} font-semibold ${x.cash_flow_net_cdf < 0 ? "text-rose-700" : ""}`}>{montant(x.cash_flow_net_cdf)}</td>
+                    <td className={cel}>{x.marge_pct != null ? `${nombre(x.marge_pct, 1)} %` : "—"}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            <p className="mt-1 text-[11.5px] text-slate-500">• saison retenue pour la décision. Cliquez sur une saison pour voir ses livraisons et ses dépenses par poste.</p>
+          </div>
+          <figure className="mt-4">
+            <figcaption className="mb-2 text-[12px] font-semibold text-slate-600">Cash flow net par saison</figcaption>
+            <div className="space-y-1.5">
+              {saisons.map((x) => (
+                <div key={x.cle} className="grid grid-cols-[110px_1fr_1fr_110px] items-center gap-2 text-[11.5px]" title={`${x.saison} : ${montant(x.cash_flow_net_cdf)}`}>
+                  <span className="text-slate-600">{x.saison}</span>
+                  <div className="flex justify-end">{x.cash_flow_net_cdf < 0 ? <div className="h-3 rounded-l bg-rose-500" style={{ width: `${(Math.abs(x.cash_flow_net_cdf) / maxCf) * 100}%` }} /> : null}</div>
+                  <div className="border-l border-slate-300">{x.cash_flow_net_cdf > 0 ? <div className="h-3 rounded-r bg-emerald-700" style={{ width: `${(x.cash_flow_net_cdf / maxCf) * 100}%` }} /> : null}</div>
+                  <span className="text-right tabular-nums text-slate-700">{montant(x.cash_flow_net_cdf)}</span>
+                </div>
+              ))}
+            </div>
+          </figure>
+        </>
+      ) : (
+        <div className="mt-3 space-y-3 rounded-xl bg-slate-50 p-3">
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <p className="text-[14px] font-bold text-slate-900">{sel.saison} <span className="font-normal text-slate-500">· {sel.periode}</span></p>
+            <p className="text-[12px] text-slate-500">{sel.dans_fenetre ? "Retenue pour la décision" : "Hors fenêtre de décision (plus ancienne)"}</p>
+          </div>
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+            <Mini label="Revenu" valeur={montant(sel.revenu_retenu_cdf)} detail={`${SOURCE[sel.source]?.label}${sel.revenu_reel_cdf && sel.revenu_indicatif_cdf ? ` (${montant(sel.revenu_reel_cdf)} réel)` : ""}`} />
+            <Mini label="Dépenses" valeur={montant(sel.depenses_cdf)} ton={sel.depenses_cdf ? undefined : "ambre"} detail={sel.depenses_cdf ? `${sel.depenses_par_poste.length} poste(s)` : "non déclarées"} />
+            <Mini label="Cash flow net" valeur={montant(sel.cash_flow_net_cdf)} ton={sel.cash_flow_net_cdf < 0 ? "rouge" : "vert"} />
+            <Mini label="Marge" valeur={sel.marge_pct != null ? `${nombre(sel.marge_pct, 1)} %` : "—"} detail={`${nombre(sel.livraisons)} livraison(s) · ${nombre(sel.quantite)} kg${cooperative && sel.participants ? ` · ${sel.participants} membre(s)` : ""}`} />
+          </div>
+          <div>
+            <p className="mb-1 text-[12px] font-semibold text-slate-600">Dépenses par poste</p>
+            {sel.depenses_par_poste.length ? (
+              <ul className="space-y-1">
+                {sel.depenses_par_poste.map((p: any) => (
+                  <li key={p.poste} className="grid grid-cols-[1fr_120px_110px] items-center gap-2 text-[12.5px]">
+                    <span>{p.libelle}</span>
+                    <div className="h-2 rounded-full bg-white"><div className="h-2 rounded-full bg-orange-500" style={{ width: `${(p.montant_cdf / Math.max(1, sel.depenses_cdf)) * 100}%` }} /></div>
+                    <span className="text-right tabular-nums font-medium">{montant(p.montant_cdf)}</span>
+                  </li>
+                ))}
+              </ul>
+            ) : <p className="text-[12.5px] text-amber-800">Aucune dépense déclarée pour cette saison : semences, engrais, main-d’œuvre, transport… sont à saisir par {cooperative ? "la coopérative" : "le membre ou sa coopérative"} pour un cash flow fiable.</p>}
+          </div>
+          <div>
+            <p className="mb-1 text-[12px] font-semibold text-slate-600">Livraisons de la saison ({livs.length}{livs.length >= 40 ? "+" : ""})</p>
+            {livs.length ? (
+              <div className="max-h-64 overflow-y-auto rounded-lg bg-white ring-1 ring-inset ring-slate-200">
+                <table className="w-full text-[12px]">
+                  <thead className="sticky top-0 bg-white"><tr className="text-left text-slate-500"><th className="px-2.5 py-1.5">Date</th>{cooperative ? <th className="px-2.5">Membre</th> : null}<th className="px-2.5">Produit</th><th className="px-2.5 text-right">Quantité</th><th className="px-2.5 text-right">Montant</th></tr></thead>
+                  <tbody>{livs.map((l, i) => <tr key={i} className="border-t border-slate-100"><td className="px-2.5 py-1">{dateFr(l.date)}</td>{cooperative ? <td className="px-2.5">{l.membre || "—"}</td> : null}<td className="px-2.5">{l.produit || "—"}</td><td className="px-2.5 text-right tabular-nums">{nombre(l.quantite)} {l.unite || ""}</td><td className="px-2.5 text-right tabular-nums">{l.montant_cdf != null ? montant(l.montant_cdf) : l.valeur_indicative_cdf != null ? <span className="text-slate-500">≈ {montant(l.valeur_indicative_cdf)}</span> : "—"}</td></tr>)}</tbody>
+                </table>
+              </div>
+            ) : <p className="text-[12.5px] text-slate-500">Aucune livraison sur cette saison.</p>}
+          </div>
+        </div>
+      )}
+
+      {(mois || []).some((m) => m.valeur_cdf) ? (
+        <figure className="mt-4">
+          <figcaption className="mb-2 text-[12px] font-semibold text-slate-600">Saisonnalité : valeur livrée par mois (toutes années)</figcaption>
+          <div className="flex h-28 items-end gap-1.5 border-b border-slate-200">
+            {(mois || []).map((m) => (
+              <div key={m.mois} className="group flex h-full flex-1 flex-col justify-end" title={`${m.libelle} : ${m.valeur_cdf ? montant(m.valeur_cdf) : "aucune livraison"}`}>
+                <div className="rounded-t bg-emerald-700 group-hover:bg-emerald-600" style={{ height: `${((m.valeur_cdf || 0) / maxMois) * 100}%` }} />
+              </div>
+            ))}
+          </div>
+          <div className="mt-1 flex gap-1.5">{(mois || []).map((m) => <span key={m.mois} className="flex-1 text-center text-[10.5px] text-slate-500">{m.libelle}</span>)}</div>
+        </figure>
+      ) : null}
+    </Bloc>
   );
 }
