@@ -312,6 +312,8 @@ jobs:
         env:
           NEXT_PUBLIC_API_URL: https://api.kivugreen.cd
           NEXT_PUBLIC_BASE_URL: https://api.kivugreen.cd
+          # Point de vente affiché dans /cooperative (sinon repli sur http://localhost:8081).
+          NEXT_PUBLIC_POS_URL: https://pos.kivugreen.cd
         run: npm run build
 
       - name: List Frontend Build Artifacts
