@@ -1,4 +1,5 @@
 "use client";
+import { urlImage } from "@/lib/utils";
 import useAuth from "@/controller/hooks/useAuth";
 import {
   _emballagesAdmin,
@@ -117,7 +118,7 @@ const EmballagesPage = () => {
           },
           {
             title: "Photo",
-            render: (_, e: Emballage) => (e.image ? <img src={`${baseURL}/${e.image}`} alt={e.nom} className="h-10 w-10 rounded object-cover" /> : <span className="text-gray-300">—</span>),
+            render: (_, e: Emballage) => (e.image ? <img src={`${urlImage(e.image, baseURL)}`} alt={e.nom} className="h-10 w-10 rounded object-cover" /> : <span className="text-gray-300">—</span>),
           },
           {
             title: "",

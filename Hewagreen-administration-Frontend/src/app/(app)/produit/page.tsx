@@ -1,4 +1,5 @@
 "use client";
+import { urlImage } from "@/lib/utils";
 import useAuth from "@/controller/hooks/useAuth";
 import LayoutCompWithTable from "@/view/model/LayoutCompWithTable";
 import React, { useEffect, useState } from "react";
@@ -960,7 +961,7 @@ const Home = () => {
                         <>
                           <List.Item.Meta
                             className=" flex items-center gap-4"
-                            avatar={<Avatar src={`${baseURL}/${item?.image}`} />}
+                            avatar={<Avatar src={`${urlImage(item?.image, baseURL)}`} />}
                             title={
                               <strong>
                                 {`${item?.produit}`}
@@ -1118,7 +1119,7 @@ const Home = () => {
                                   <div className=" w-full py-6 px-2 flex flex-col gap-8">
                                     <div className=" w-full flex justify-center">
                                       <Avatar
-                                        src={`${baseURL}/${item?.image}`}
+                                        src={`${urlImage(item?.image, baseURL)}`}
                                         className=" w-20 h-20"
                                       />
                                     </div>

@@ -1,4 +1,5 @@
 "use client";
+import { urlImage } from "@/lib/utils";
 import { baseURL } from "@/controller/api/config/baseUrl";
 import useAuth from "@/controller/hooks/useAuth";
 import { _commandes } from "@/controller/tanstack/commande/getCommande.service";
@@ -290,7 +291,7 @@ const ToutleCommannde = () => {
                                       <div className=" w-full py-6 px-2 flex flex-col gap-8">
                                         <div className=" w-full flex justify-center">
                                           <Avatar
-                                            src={`${baseURL}/${item?.__tbl_ecom_produit?.image}`}
+                                            src={`${urlImage(item?.__tbl_ecom_produit?.image, baseURL)}`}
                                             className=" w-20 h-20"
                                           />
                                         </div>
@@ -472,7 +473,7 @@ const ToutleCommannde = () => {
                     key: "produit",
                     render: (produit, record) => (
                       <div style={{ display: 'flex', alignItems: 'center' }}>
-                        <Avatar src={`${baseURL}/${record.commandes[0].__tbl_ecom_produit.image}`} />
+                        <Avatar src={`${urlImage(record.commandes[0].__tbl_ecom_produit.image, baseURL)}`} />
                         <strong style={{ marginLeft: 10 }}>{produit}</strong>
                       </div>
                     ),

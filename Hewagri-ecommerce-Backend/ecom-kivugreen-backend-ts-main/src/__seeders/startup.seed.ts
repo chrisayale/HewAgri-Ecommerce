@@ -16,12 +16,15 @@ import { Hasproducts } from '../__models/model.hasproducts';
 import { Historiquesmembersstocks } from '../__models/model.histories';
 import { Typelivraisons } from '../__models/model.typelivraison';
 import { Credits } from '../__models/model.credits';
+import { Configs } from '../__models/model.configs';
+import { Pays } from '../__models/model.pays';
+import { Emballages } from '../__models/model.emballages';
+import { ZonesLivraison } from '../__models/model.zoneslivraison';
+import { CATALOGUE, SAC_BANDE_ROUGE, caracteristiquesCatalogue, prixOffre } from './seed.catalogue';
 import { seedCreditsCooperatives } from './seed.creditscooperatives';
 import { seedDepensesMembres } from './seed.depensesmembres';
 import { seedValorisationLivraisons } from './seed.valorisationlivraisons';
 import { seedLivraisonsRecentes } from './seed.livraisonsrecentes';
-import { Configs } from '../__models/model.configs';
-import { Pays } from '../__models/model.pays';
 import { hashPWD } from '../__helpers/helper.passwords';
 import { fillphone } from '../__helpers/helper.fillphone';
 import { randomLongNumber } from '../__helpers/helper.random';
@@ -364,7 +367,9 @@ export async function runStartupSeed(): Promise<void> {
         await seedProductSousCategories();
 
         // 14. Seed Agricultural Products with Images
+        await seedEmballages();
         await seedProducts();
+        await seedZonesLivraison();
 
         // 15. Seed 10 Members per Cooperative (110 members total for 11 cooperatives)
         await seedCooperativeMembers();
@@ -387,6 +392,9 @@ export async function runStartupSeed(): Promise<void> {
 
         // 18 bis. Demandes de crédit agricole des coopératives (dossier complet).
         await seedCreditsCooperatives(logSeed);
+
+        // 19. Offres publiées sur le marché au prix du catalogue (idempotent).
+        await seedPublicationCatalogue();
 
         logSeed('✅ Startup seed routine completed successfully');
     } catch (error) {
@@ -860,7 +868,7 @@ async function seedCooperatives(): Promise<void> {
 async function seedEcommerceCustomers(): Promise<void> {
     logSeed('Seeding 10 e-commerce customer accounts...');
 
-    const clientPassword = 'ClientEcom2024!';
+    const clientPassword = process.env.SEED_CLIENTS_PASSWORD || 'ClientEcom2024!';
     const hashedPassword = await hashPWD({ plaintext: clientPassword });
 
     // isvalidated states: 0=unverified/pending, 1=verified/active, 2=suspended, 3=blocked
@@ -963,7 +971,7 @@ async function seedEcommerceCustomers(): Promise<void> {
 async function seedDeliveryDrivers(): Promise<void> {
     logSeed('Seeding 10 delivery driver (livreur) accounts...');
 
-    const driverPassword = 'Livreur2024!';
+    const driverPassword = process.env.SEED_LIVREURS_PASSWORD || 'Livreur2024!';
     const hashedPassword = await hashPWD({ plaintext: driverPassword });
 
     // isvalidated states for drivers: 0=pending, 1=active/available, 2=busy/on-delivery, 3=suspended, 4=inactive/offline
@@ -1964,11 +1972,43 @@ async function seedProducts(): Promise<void> {
         },
     ];
 
-    for (const prodData of products) {
+    const sacRouge = await Emballages.findOne({ where: { nom: SAC_BANDE_ROUGE.nom } });
+    const conditionnement = (fiche: any) => fiche?.sac_kg && sacRouge
+        ? { id_emballage: sacRouge.id, unite_mesure: sacRouge.nom, equivalence_kg: fiche.sac_kg, qte_min_commande: fiche.qte_min_commande || 1 }
+        : {};
+    // Le changement d'unité d'un produit DÉJÀ en stock change le sens des quantités
+    // (règle de controller.produits.ts) : on ne le force que sur demande explicite.
+    const forcerConditionnement = process.env.SEED_FORCER_CONDITIONNEMENT === 'true';
+
+    for (const base of products) {
+        const fiche = CATALOGUE[base.produit];
+        const prodData: any = {
+            ...base,
+            ...(fiche?.image ? { image: fiche.image } : {}),
+            ...(fiche ? { caracteristiques: caracteristiquesCatalogue(fiche) } : {}),
+            ...conditionnement(fiche),
+            actif_marketplace: true,
+        };
         const [product, created] = await Produits.findOrCreate({
             where: { produit: prodData.produit },
             defaults: prodData,
         });
+
+        if (!created && fiche) {
+            const maj: any = {};
+            // Anciennes URL Unsplash du seed (souvent inexistantes) -> photo du catalogue.
+            if (fiche.image && (!product.image || String(product.image).startsWith(imageBaseUrl))) maj.image = fiche.image;
+            if (!(product as any).caracteristiques) maj.caracteristiques = prodData.caracteristiques;
+            else if (fiche.credit_image && maj.image) maj.caracteristiques = { ...(product as any).caracteristiques, ...caracteristiquesCatalogue(fiche) };
+            if (fiche.sac_kg && sacRouge && !(product as any).id_emballage) {
+                const enStock = Number(await Hasproducts.sum('qte', { where: { TblEcomProduitId: product.id } })) || 0;
+                if (enStock === 0 || forcerConditionnement) Object.assign(maj, conditionnement(fiche));
+            }
+            if (Object.keys(maj).length) {
+                await product.update(maj);
+                logSeed(`Catalogue appliqué : ${product.produit} (${Object.keys(maj).join(', ')})`);
+            }
+        }
 
         if (created) {
             logSeed(`Created product: ${product.produit} (cat: ${product.id_category}, unit: ${product.id_unity})`);
@@ -2047,7 +2087,7 @@ async function seedCooperativeMembers(): Promise<void> {
     }
 
     // Member password (same for all seeded members)
-    const memberPassword = 'Membre2024!';
+    const memberPassword = process.env.SEED_MEMBRES_PASSWORD || 'Membre2024!';
     const hashedPassword = await hashPWD({ plaintext: memberPassword });
 
     // Congolese names pool for generating varied members
@@ -2381,14 +2421,19 @@ async function seedSuppliesProductions(isDevelopment: boolean = false): Promise<
                     // Deterministic status
                     const status = config.statuses[(memberIdx + prodIdx + supplyIdx) % config.statuses.length];
 
-                    // Deterministic quantity (50-500 kg/pieces)
-                    const baseQty = 50 + ((memberIdx * 37 + prodIdx * 13 + supplyIdx * 7) % 450);
+                    // Quantité déterministe dans l'unité de vente du produit :
+                    // 5 à 44 sacs pour un produit vendu au sac, sinon 50 à 499 kg/unités.
+                    const fiche = CATALOGUE[product.produit];
+                    const auSac = Boolean((product as any).id_emballage);
+                    const baseQty = auSac
+                        ? 5 + ((memberIdx * 37 + prodIdx * 13 + supplyIdx * 7) % 40)
+                        : 50 + ((memberIdx * 37 + prodIdx * 13 + supplyIdx * 7) % 450);
                     const quantity = baseQty;
 
-                    // Deterministic unit price (base price with variation since Produits doesn't have prix_unitaire)
-                    const basePrice = 1000; // Default base price in CDF
-                    const priceVariation = 0.8 + ((memberIdx * 11 + prodIdx * 17 + supplyIdx * 5) % 40) / 100; // 0.8 to 1.19
-                    const unitPrice = Math.round(basePrice * priceVariation);
+                    // Prix producteur du catalogue (par sac ou par kg), ±10 %.
+                    const unitPrice = fiche
+                        ? prixOffre({ ...fiche, sac_kg: auSac ? Number((product as any).equivalence_kg) || fiche.sac_kg : undefined }, memberIdx * 11 + prodIdx * 17 + supplyIdx * 5)
+                        : Math.round(1000 * (0.8 + ((memberIdx * 11 + prodIdx * 17 + supplyIdx * 5) % 40) / 100));
 
                     // Commission (5-15%)
                     const commissionRate = 0.05 + ((memberIdx * 7 + prodIdx * 3 + supplyIdx * 2) % 10) / 100;
@@ -2456,6 +2501,9 @@ async function seedSuppliesProductions(isDevelopment: boolean = false): Promise<
                             qte: quantity,
                             prix_unitaire: unitPrice,
                             prix_plus_commission: priceWithCommission,
+                            cout_approvisionnement: unitPrice,
+                            est_en_ligne: true,
+                            qte_en_ligne: quantity,
                             currency,
                             date_production: supplyDateStr,
                             tva: product.tva ?? 0.16,
@@ -2486,6 +2534,9 @@ async function seedSuppliesProductions(isDevelopment: boolean = false): Promise<
                         defaults: {
                             ...historyKey,
                             qte: quantity,
+                            qte_restante: quantity,
+                            prix_unitaire: unitPrice,
+                            currency,
                         },
                     });
 
@@ -2582,7 +2633,7 @@ async function seedSales(): Promise<void> {
 
     // Fetch related data separately
     const products = await Produits.findAll({
-        attributes: ['id', 'produit', 'id_category', 'id_unity'],
+        attributes: ['id', 'produit', 'id_category', 'id_unity', 'id_emballage', 'equivalence_kg'],
     });
     const units = await Unites.findAll({
         attributes: ['id', 'unity'],
@@ -3207,3 +3258,62 @@ async function seedCredits(): Promise<void> {
 }
 
 export { seedCredits };
+
+/**
+ * Catalogue des emballages : seul le sac bande rouge a une contenance de
+ * référence connue (170 kg de pommes de terre) ; les autres sacs se créent
+ * dans l'admin avec leurs vraies mesures.
+ */
+async function seedEmballages(): Promise<void> {
+    const [sac, cree] = await Emballages.findOrCreate({ where: { nom: SAC_BANDE_ROUGE.nom }, defaults: SAC_BANDE_ROUGE as any });
+    logSeed(`${cree ? 'Created' : 'Exists'} emballage: ${sac.nom} (${sac.capacite_kg} kg)`);
+}
+
+/**
+ * Zones de livraison de DÉMONSTRATION (tarifs fictifs, entrepôts marqués TEST).
+ * Créées seulement si aucune zone n'existe : on ne touche jamais aux vraies zones.
+ */
+async function seedZonesLivraison(): Promise<void> {
+    if (await ZonesLivraison.count() > 0) { logSeed('Zones de livraison déjà présentes : ignoré'); return; }
+    const sac = await Emballages.findOne({ where: { nom: SAC_BANDE_ROUGE.nom } });
+    const tarifs = (cdf: number) => (sac ? { [String(sac.id)]: cdf } : null);
+    const zones: any[] = [
+        { ville: 'Goma', province: 'Nord-Kivu', est_entrepot: true, nom_entrepot: 'Entrepôt Goma (TEST)', prix_kg: 150, forfait_entrepot: 0, forfait_proximite: 5000, forfait_domicile: 10000, delai_min_jours: 1, delai_max_jours: 2, tarifs_emballage: tarifs(25000), ordre: 1, actif: true },
+        { ville: 'Bukavu', province: 'Sud-Kivu', est_entrepot: true, nom_entrepot: 'Entrepôt Bukavu (TEST)', prix_kg: 250, forfait_entrepot: 0, forfait_proximite: 7000, forfait_domicile: 12000, delai_min_jours: 2, delai_max_jours: 4, tarifs_emballage: tarifs(40000), ordre: 2, actif: true },
+        { ville: 'Beni', province: 'Nord-Kivu', est_entrepot: false, prix_kg: 400, forfait_proximite: 10000, forfait_domicile: 15000, delai_min_jours: 3, delai_max_jours: 6, tarifs_emballage: tarifs(65000), ordre: 3, actif: true },
+    ];
+    for (const z of zones) await ZonesLivraison.create(z);
+    logSeed(`Created ${zones.length} zones de livraison de démonstration`);
+}
+
+/**
+ * Met en ligne les offres jamais publiées, au prix du catalogue, et active les
+ * produits correspondants sur le marché. Les offres déjà publiées (prix fixés
+ * dans l'admin) ne sont pas touchées, sauf SEED_RECALCULER_PRIX=true (offres
+ * uniquement : les livraisons gardent le prix auquel elles ont été payées).
+ */
+async function seedPublicationCatalogue(): Promise<void> {
+    const recalculer = process.env.SEED_RECALCULER_PRIX === 'true';
+    const produits = new Map((await Produits.findAll({ attributes: ['id', 'produit', 'id_emballage', 'equivalence_kg'] })).map((p: any) => [p.id, p]));
+    const offres = await Hasproducts.findAll({ where: recalculer ? {} : { est_en_ligne: false } });
+    let publiees = 0;
+    for (const hp of offres as any[]) {
+        const p: any = produits.get(hp.TblEcomProduitId);
+        const fiche = p ? CATALOGUE[p.produit] : undefined;
+        if (!fiche || !(Number(hp.qte) > 0)) continue;
+        const prix = prixOffre({ ...fiche, sac_kg: p.id_emballage ? Number(p.equivalence_kg) || fiche.sac_kg : undefined }, hp.id);
+        await hp.update({
+            prix_unitaire: prix,
+            cout_approvisionnement: prix,
+            prix_plus_commission: Math.round((prix * 1.1) / 10) * 10,
+            est_en_ligne: true,
+            qte_en_ligne: hp.qte,
+        });
+        // Jamais de réécriture du prix des livraisons déjà enregistrées : leur
+        // montant (montant_cdf, commissions) a été calculé avec ce prix.
+        publiees++;
+    }
+    const ids = [...new Set((await Hasproducts.findAll({ attributes: ['TblEcomProduitId'], where: { est_en_ligne: true } })).map((h: any) => h.TblEcomProduitId))];
+    if (ids.length) await Produits.update({ actif_marketplace: true } as any, { where: { id: ids, actif_marketplace: false } as any });
+    logSeed(`Offres publiées/recalculées au prix du catalogue : ${publiees}`);
+}

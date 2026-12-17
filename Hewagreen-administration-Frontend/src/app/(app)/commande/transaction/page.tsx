@@ -1,4 +1,5 @@
 "use client";
+import { urlImage } from "@/lib/utils";
 import useAuth from '@/controller/hooks/useAuth';
 import { _commandesParIdTrans, _commandesParTransaction } from '@/controller/tanstack/commande/getCommande.service';
 import React, { useEffect, useState } from 'react'
@@ -123,7 +124,7 @@ const CommaParTransaction = () => {
                                                         <>
                                                             <List.Item.Meta
                                                                 className=" flex items-center gap-4"
-                                                                avatar={<Avatar src={`${baseURL}/${item?.__tbl_ecom_produit?.image}`} />}
+                                                                avatar={<Avatar src={`${urlImage(item?.__tbl_ecom_produit?.image, baseURL)}`} />}
                                                                 title={
                                                                     <strong>
                                                                         {`${item?.__tbl_ecom_produit?.produit}`}
@@ -187,7 +188,7 @@ const CommaParTransaction = () => {
                                                                             <div className=" w-full py-6 px-2 flex flex-col gap-8">
                                                                                 <div className=" w-full flex justify-center">
                                                                                     <Avatar
-                                                                                        src={`${baseURL}/${item?.__tbl_ecom_produit?.image}`}
+                                                                                        src={`${urlImage(item?.__tbl_ecom_produit?.image, baseURL)}`}
                                                                                         className=" w-20 h-20"
                                                                                     />
                                                                                 </div>

@@ -1,4 +1,5 @@
 "use client";
+import { urlImage } from "@/lib/utils";
 import { baseURL } from "@/controller/api/config/baseUrl";
 import useAuth from "@/controller/hooks/useAuth";
 import { _commandes } from "@/controller/tanstack/commande/getCommande.service";
@@ -152,7 +153,7 @@ const CmdReference: React.FC = () => {
                                                     key: "produit",
                                                     render: (record) => (
                                                         <div style={{ display: 'flex', alignItems: 'center' }}>
-                                                            <Avatar src={`${baseURL}/${record.__tbl_ecom_produit.image}`} />
+                                                            <Avatar src={`${urlImage(record.__tbl_ecom_produit.image, baseURL)}`} />
                                                             <strong style={{ marginLeft: 10 }}>{record.__tbl_ecom_produit.produit}</strong>
                                                         </div>
                                                     ),
@@ -400,7 +401,7 @@ const CmdReference: React.FC = () => {
                                                                                                                 key: "produit",
                                                                                                                 render: (commande) => (
                                                                                                                     <div style={{ display: 'flex', alignItems: 'center' }}>
-                                                                                                                        <Avatar src={`${baseURL}/${commande.__tbl_ecom_produit.image}`} />
+                                                                                                                        <Avatar src={`${urlImage(commande.__tbl_ecom_produit.image, baseURL)}`} />
                                                                                                                         <strong style={{ marginLeft: 10 }}>{commande.__tbl_ecom_produit.produit}</strong>
                                                                                                                     </div>
                                                                                                                 ),

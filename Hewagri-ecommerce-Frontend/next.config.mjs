@@ -42,6 +42,13 @@ const nextConfig = {
         pathname: "**",
       },
       {
+        // Photos libres du catalogue produits (seed.catalogue.ts), créditées dans la fiche technique.
+        protocol: "https",
+        hostname: "upload.wikimedia.org",
+        port: "",
+        pathname: "/wikipedia/commons/**",
+      },
+      {
         protocol: "http",
         hostname: "localhost",
         port: "3002",

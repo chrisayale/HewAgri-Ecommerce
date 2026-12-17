@@ -1,4 +1,5 @@
 "use client";
+import { urlImage } from "@/lib/utils";
 import useAuth from '@/controller/hooks/useAuth';
 import React, { useState } from 'react'
 import { useQuery } from 'react-query';
@@ -290,7 +291,7 @@ const CommandeAnnuler = () => {
                                                                                     <div className=" w-full py-6 px-2 flex flex-col gap-8">
                                                                                         <div className=" w-full flex justify-center">
                                                                                             <Avatar
-                                                                                                src={`${baseURL}/${item?.__tbl_ecom_produit?.image}`}
+                                                                                                src={`${urlImage(item?.__tbl_ecom_produit?.image, baseURL)}`}
                                                                                                 className=" w-20 h-20"
                                                                                             />
                                                                                         </div>
@@ -478,7 +479,7 @@ const CommandeAnnuler = () => {
                                                 key: "produit",
                                                 render: (produit, record) => (
                                                     <div style={{ display: 'flex', alignItems: 'center' }}>
-                                                        <Avatar src={`${baseURL}/${record.commandes[0].__tbl_ecom_produit.image}`} />
+                                                        <Avatar src={`${urlImage(record.commandes[0].__tbl_ecom_produit.image, baseURL)}`} />
                                                         <strong style={{ marginLeft: 10 }}>{produit}</strong>
                                                     </div>
                                                 ),
