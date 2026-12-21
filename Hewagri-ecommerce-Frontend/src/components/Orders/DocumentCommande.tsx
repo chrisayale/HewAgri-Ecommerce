@@ -4,6 +4,7 @@ import { DocumentCommande as Doc, dateHeure, dateLongue, LIBELLE_STATUT_LIVRAISO
 import React, { forwardRef } from "react";
 import { kgTexte, quantiteTexte } from "../Produit/Emballage";
 import QRCode from "react-qr-code";
+import { CONTACT } from "@/constants/contact";
 
 export type TypeDocument = "facture" | "bon-livraison";
 
@@ -48,7 +49,7 @@ const DocumentCommande = forwardRef<HTMLDivElement, { doc: Doc; type: TypeDocume
             <img src="/images/logos/logo.png" alt="HewAgri" style={{ height: 52, objectFit: "contain" }} crossOrigin="anonymous" />
             <div style={{ fontSize: 10, color: "#4b5563", marginTop: 6, lineHeight: 1.5 }}>
               HewAgri · KivuGreen — Smart Agriculture<br />
-              Service client : +243 853 628 926
+              Service client : {CONTACT.telephoneAffiche} · {CONTACT.email}
             </div>
           </div>
           <div style={{ textAlign: "right" }}>

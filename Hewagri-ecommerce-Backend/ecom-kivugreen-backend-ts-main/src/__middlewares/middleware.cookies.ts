@@ -155,6 +155,9 @@ export const isOptionalAuthRoute = ({ route }: { route: string }) => {
         // rédaction, sous /blog/admin/..., reste protégée par JWT.
         /^\/blog\/?$/,
         /^\/blog\/article\/[^/]+$/,
+        // Formulaire « Nous contacter » (envoi seulement ; la boîte de
+        // réception, sous /contact/admin/..., reste protégée par JWT).
+        /^\/contact\/message$/,
     ];
 
     return regexPatterns.some(pattern => pattern.test(route));

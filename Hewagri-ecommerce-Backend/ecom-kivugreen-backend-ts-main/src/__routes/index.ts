@@ -28,6 +28,7 @@ import { __routesFraisTransfert } from "./routes.fraistransfert";
 import { __routesZonesLivraison } from "./routes.zoneslivraison";
 import { __routesEmballages } from "./routes.emballages";
 import { __routesBlog } from "./routes.blog";
+import { __routesContact } from "./routes.contact";
 import { __routesCredits } from "./routes.credits";
 import { __routesCategcoope } from "./routes.categcooperatives";
 import { __routesMembers } from "./routes.memebers";
@@ -73,6 +74,7 @@ routes.use('/fraistransfert', __routesFraisTransfert)
 routes.use('/zoneslivraison', __routesZonesLivraison)
 routes.use('/emballages', __routesEmballages)
 routes.use('/blog', __routesBlog)
+routes.use('/contact', __routesContact)
 routes.use('/credits', __routesCredits)
 routes.use('/coopeccategs', __routesCategcoope)
 routes.use('/members', __routesMembers)

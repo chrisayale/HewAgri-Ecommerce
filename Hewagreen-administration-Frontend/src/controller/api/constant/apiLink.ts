@@ -244,3 +244,10 @@ export const blog = {
   modifier: (id: number) => `api/blog/admin/article/${id}`,
   supprimer: (id: number) => `api/blog/admin/article/${id}`,
 }
+
+// Messages du formulaire « Nous contacter » de l'e-commerce
+export const messagesContact = {
+  lister: `api/contact/admin/list`,
+  statut: (id: number) => `api/contact/admin/message/${id}`,
+  supprimer: (id: number) => `api/contact/admin/message/${id}`,
+}

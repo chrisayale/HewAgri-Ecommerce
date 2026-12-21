@@ -33,3 +33,4 @@ migrate-membre-localisation-kyc.js
 migrate-zones-livraison.js
 migrate-emballages.js
 migrate-blog.js
+migrate-messages-contact.js

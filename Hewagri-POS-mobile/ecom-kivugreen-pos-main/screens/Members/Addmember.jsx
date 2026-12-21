@@ -1658,7 +1658,7 @@ export const AddmemberScreen = ({ route, navigation }) => {
                   color: '#4B5563',
                   lineHeight: 21,
                 }}>
-                  Vous pouvez à tout moment exercer vos droits : accès à vos données, rectification, limitation du traitement, portabilité, opposition, et retrait du consentement (sous réserve des obligations légales). Pour exercer ces droits, contactez le délégué à la protection des données via l'application ou à l'adresse : privacy@kivugreen.cd.
+                  Vous pouvez à tout moment exercer vos droits : accès à vos données, rectification, limitation du traitement, portabilité, opposition, et retrait du consentement (sous réserve des obligations légales). Pour exercer ces droits, contactez le délégué à la protection des données via l'application ou à l'adresse : kivugreencorp@gmail.com.
                 </Text>
               </View>
 
@@ -1719,7 +1719,7 @@ export const AddmemberScreen = ({ route, navigation }) => {
                   marginBottom: 2,
                   lineHeight: 21,
                 }}>
-                  Email : contact@kivugreen.cd
+                  Email : kivugreencorp@gmail.com
                 </Text>
                 <Text style={{
                   fontFamily: Typography.fontFamily.regular,
@@ -1727,7 +1727,7 @@ export const AddmemberScreen = ({ route, navigation }) => {
                   color: '#4B5563',
                   lineHeight: 21,
                 }}>
-                  Délégué à la protection des données : privacy@kivugreen.cd
+                  Délégué à la protection des données : kivugreencorp@gmail.com
                 </Text>
               </View>
             </View>

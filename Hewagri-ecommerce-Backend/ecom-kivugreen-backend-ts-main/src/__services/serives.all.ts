@@ -1390,7 +1390,7 @@ export const Services = {
                                                                                     style="color:#ffffff;direction:ltr;font-family:Inter, sans-serif;font-size:16px;font-weight:400;letter-spacing:0px;line-height:120%;text-align:right;mso-line-height-alt:19.2px;">
                                                                                     <p
                                                                                         style="margin: 0;"><a
-                                                                                            href="mailto:mukulima.app@gmail.com"
+                                                                                            href="mailto:kivugreencorp@gmail.com"
                                                                                             target="_blank"
                                                                                             style="text-decoration: underline; color: #ffffff;"
                                                                                             rel="noopener"><u>Nous
@@ -2126,7 +2126,7 @@ export const Services = {
                                                                                     style="color:#ffffff;direction:ltr;font-family:Inter, sans-serif;font-size:16px;font-weight:400;letter-spacing:0px;line-height:120%;text-align:right;mso-line-height-alt:19.2px;">
                                                                                     <p
                                                                                         style="margin: 0;"><a
-                                                                                            href="mailto:mukulima.app@gmail.com"
+                                                                                            href="mailto:kivugreencorp@gmail.com"
                                                                                             target="_blank"
                                                                                             style="text-decoration: underline; color: #ffffff;"
                                                                                             rel="noopener"><u>Nous

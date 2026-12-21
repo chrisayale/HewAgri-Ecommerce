@@ -23,6 +23,7 @@ import { AdjustmentsHorizontalIcon } from "@heroicons/react/24/solid";
 import Filter from "../Home/Filter";
 import CurrencySwitcher from "./CurrencySwitcher";
 import { fetchRate } from "@/lib/redux/slices/currencySlice";
+import { CONTACT } from "@/constants/contact";
 
 const navigation = [
   { name: "Home", href: "/", current: true, class: "notranslate" },
@@ -123,7 +124,7 @@ export default function Navbar() {
           )}
           <div className="flex flex-row items-center justify-end space-x-5">
             <Link
-              href="tel:+243853628926"
+              href={`tel:${CONTACT.telephone}`}
               target="_blank"
               className="flex flex-row items-center justify-center space-x-2"
             >
@@ -136,7 +137,7 @@ export default function Navbar() {
               <div className="hidden md:flex flex-col items-start justify-center space-y-1">
                 <span className="text-white text-[11px]">service client</span>
                 <span className="text-yellow-200 text-[14px] font-semibold notranslate">
-                  {formatPhoneNumber("+243853628926")}
+                  {formatPhoneNumber(CONTACT.telephone)}
                 </span>
               </div>
             </Link>
