@@ -25,6 +25,8 @@ import {
   Select,
 } from "antd";
 import { useQuery } from "react-query";
+import ListeUtilisateurs from "@/components/utilisateurs/ListeUtilisateurs";
+import FicheUtilisateur from "@/components/utilisateurs/FicheUtilisateur";
 import { EditIcon, ListCollapse, Trash2, Camera, Image as ImageIcon, X, Plus, MapPin, FileText, User, CreditCard, Settings } from "lucide-react";
 import {
   Sheet,
@@ -475,9 +477,10 @@ const Home = () => {
   const [searchedText, setSearchedText] = useState<string>("");
   const filteredData = dataIdentification?.data?.rows?.filter(
     (item: any): boolean => {
-      return Object.keys(item).some((key: string) =>
-        item[key]?.toString().toLowerCase().includes(searchedText.toLowerCase())
-      );
+      const q = searchedText.trim().toLowerCase();
+      if (!q) return true;
+      return [item?.nom, item?.postnom, item?.prenom, item?.phone, item?.email, ...(item?.__tbl_ecom_roles || []).map((r: any) => r?.role)]
+        .some((v) => v && String(v).toLowerCase().includes(q));
     }
   );
 
@@ -760,15 +763,31 @@ const Home = () => {
   };
 
 
+  // Fiche détaillée (panneau latéral), ouverte depuis la liste.
+  const renderDetail = (u: any) => (
+    <Sheet>
+      <SheetTrigger className="inline-flex h-8 items-center gap-1 rounded-lg px-2.5 text-[12px] font-semibold text-slate-600 ring-1 ring-slate-200 hover:bg-white" aria-label="Voir la fiche">
+        <ListCollapse size={14} />Fiche
+      </SheetTrigger>
+      <SheetContent className="w-full overflow-y-auto p-0 sm:max-w-xl">
+        <SheetHeader className="sr-only">
+          <SheetTitle>Fiche de {[u?.nom, u?.prenom].filter(Boolean).join(" ")}</SheetTitle>
+          <SheetDescription>Rôles, état du compte, identité et localisation.</SheetDescription>
+        </SheetHeader>
+        <FicheUtilisateur u={u} />
+      </SheetContent>
+    </Sheet>
+  );
+
   return (
     <div>
       <LayoutCompWithTable
-        title="Listes des utilisateurs"
+        title="Utilisateurs"
         btn={
           <>
-            <div className="w-full md:w-auto md:mr-4 flex gap-4 items-center">
+            <div className="w-full md:w-auto flex flex-wrap gap-3 items-center">
               <Input.Search
-                placeholder="Rechercher un utilisateur"
+                placeholder="Nom, téléphone, e-mail, rôle…"
                 className="placeholder:!text-xs"
                 onSearch={(v) => setSearchedText(v)}
                 onChange={(e) => setSearchedText(e.target.value)}
@@ -1600,225 +1619,7 @@ const Home = () => {
               dataIdentificationLoad ? (
                 <SpinLoader />
               ) : (
-                <Table
-                  dataSource={filteredData}
-                  loading={dataIdentificationLoad}
-                  rowKey="id"
-                  className=" h-[70vh] overflow-auto"
-                  columns={[
-                    {
-                      title: "N°",
-                      dataIndex: "index",
-                      key: "index",
-                      render: (_, __, index) => index + 1,
-                      width: "3rem",
-                    },
-                    {
-                      title: "Nom complet",
-                      dataIndex: "name",
-                      key: "name",
-                      render: (_, item, _index) => (
-                        <>
-                          <List.Item.Meta
-                            className=" flex items-center gap-4"
-                            avatar={<Avatar src={`${baseURL}/${item?.avatar}`} />}
-                            title={
-                              <strong>
-                                {`${item?.nom} ${item?.postnom} ${item?.prenom}`}
-                              </strong>
-                            }
-                            description={item?.email}
-                          />
-                        </>
-                      ),
-                    },
-                    {
-                      title: "Tel",
-                      dataIndex: "tel",
-                      key: "tel",
-                      render: (_, item, _index) => <a>{item?.phone}</a>,
-                    },
-                    {
-                      title: "Date de création",
-                      dataIndex: "date",
-                      key: "date",
-
-                      render: (_, item, _index) => (
-                        <a>{frenchFormattedDate(item?.createdAt)}</a>
-                      ),
-                    },
-                    {
-                      title: "Modifier",
-                      key: "update",
-                      dataIndex: "update",
-                      align: "center",
-                      render: (_, item, _index) => (
-                        <>
-                          <Tag onClick={() => showDrawerUpdate(item)} color="green" className="cursor-pointer p-2">
-                            <EditIcon size={16} />
-                          </Tag>
-                        </>
-                      ),
-                    },
-                    {
-                      title: "Supprimer",
-                      key: "delete",
-                      align: "center",
-                      render: (_, item, _index) => (
-                        <>
-                          <Popconfirm
-                            placement="bottom"
-                            title="Suppression utilisateur"
-                            description="Voulez-vous vraiment supprimer cet utilisateur"
-                            okText="Supprimer"
-                            cancelText="NON"
-                            onConfirm={() => handleDelete(item?.id)}
-                          >
-                            <Tag color="volcano" className=" p-2">
-                              <Trash2 size={16} />
-                            </Tag>
-                          </Popconfirm>
-                        </>
-                      ),
-                    },
-                    {
-                      title: "Détail",
-                      key: "datail",
-                      align: "center",
-                      render: (_, item, _index) => (
-                        <>
-                          <Sheet>
-                            <SheetTrigger>
-                              <Tag color="green" className=" p-2">
-                                <ListCollapse size={16} />
-                              </Tag>
-                            </SheetTrigger>
-                            <SheetContent className="w-[900px] md:w-full md:max-w-2xl lg:max-w-3xl">
-                              <SheetHeader className=" w-full">
-                                <SheetTitle>Détail utilisateur</SheetTitle>
-                                <SheetDescription asChild>
-                                  <div className=" w-full py-6 px-2 flex flex-col gap-8">
-                                    <div className=" w-full flex justify-center">
-                                      <Avatar
-                                        src={`${baseURL}/${item?.avatar}`}
-                                        className=" w-20 h-20"
-                                      />
-                                    </div>
-                                    <div>
-                                      <div className="h-[60vh] overflow-auto">
-                                        <div className="border-t border-gray-200  py-5 sm:p-0">
-                                          <dl className="sm:divide-y sm:divide-gray-200">
-                                            <div className="py-3 sm:py-2 sm:grid sm:grid-cols-3 sm:gap-4 ">
-                                              <dt className="text-sm font-medium text-gray-500">
-                                                Nom
-                                              </dt>
-                                              <dd className="mt-1 text-sm text-gray-900 sm:mt-0 sm:col-span-2">
-                                                <strong>
-                                                  {`${item?.nom} ${item?.postnom} ${item?.prenom}`}
-                                                </strong>
-                                              </dd>
-                                            </div>
-                                            <div className="py-3 sm:py-2 sm:grid sm:grid-cols-3 sm:gap-4 ">
-                                              <dt className="text-sm font-medium text-gray-500">
-                                                Email
-                                              </dt>
-                                              <dd className="mt-1 text-sm text-gray-900 sm:mt-0 sm:col-span-2">
-                                                {item?.email}
-                                              </dd>
-                                            </div>
-                                            <div className="py-3 sm:py-2 sm:grid sm:grid-cols-3 sm:gap-4 ">
-                                              <dt className="text-sm font-medium text-gray-500">
-                                                Tel
-                                              </dt>
-                                              <dd className="mt-1 text-sm text-gray-900 sm:mt-0 sm:col-span-2">
-                                                {item?.phone}
-                                              </dd>
-                                            </div>
-                                            <div className="py-3 sm:py-2 sm:grid sm:grid-cols-3 sm:gap-4 ">
-                                              <dt className="text-sm font-medium text-gray-500">
-                                                Date de Naissance
-                                              </dt>
-                                              <dd className="mt-1 text-sm text-gray-900 sm:mt-0 sm:col-span-2">
-                                                {frenchFormattedDate(
-                                                  item?.date_naiss
-                                                )}
-                                              </dd>
-                                            </div>
-                                            <div className="py-3 sm:py-2 sm:grid sm:grid-cols-3 sm:gap-4 ">
-                                              <dt className="text-sm font-medium text-gray-500">
-                                                Genre
-                                              </dt>
-                                              <dd className="mt-1 text-sm text-gray-900 sm:mt-0 sm:col-span-2">
-                                                {item?.sexe}
-                                              </dd>
-                                            </div>
-                                            <div className="py-3 sm:py-2 sm:grid sm:grid-cols-3 sm:gap-4 ">
-                                              <dt className="text-sm font-medium text-gray-500">
-                                                Province
-                                              </dt>
-                                              <dd className="mt-1 text-sm text-gray-900 sm:mt-0 sm:col-span-2">
-                                                {item?.__tbl_ecom_province?.province}
-                                              </dd>
-                                            </div>
-                                            <div className="py-3 sm:py-2 sm:grid sm:grid-cols-3 sm:gap-4 ">
-                                              <dt className="text-sm font-medium text-gray-500">
-                                                Territoire
-                                              </dt>
-                                              <dd className="mt-1 text-sm text-gray-900 sm:mt-0 sm:col-span-2">
-                                                {
-                                                  item?.__tbl_ecom_territoire
-                                                    ?.territoire
-                                                }
-                                              </dd>
-                                            </div>
-
-                                            <div className="py-3 sm:py-5 sm:grid sm:grid-cols-3 sm:gap-4 ">
-                                              <dt className="text-sm font-medium text-gray-500">
-                                                Village
-                                              </dt>
-                                              <dd className="mt-1 text-sm text-gray-900 sm:mt-0 sm:col-span-2">
-                                                {item?.__tbl_ecom_village?.Village}
-                                              </dd>
-                                            </div>
-                                            <div className="py-3 sm:py-2 sm:grid sm:grid-cols-3 sm:gap-4 ">
-                                              <dt className="text-sm font-medium text-gray-500">
-                                                Roles
-                                              </dt>
-
-                                              <dd className="mt-1 text-sm text-red-400 sm:mt-0 sm:col-span-2">
-                                                <div className=" flex gap-2  ">
-                                                  {item?.__tbl_ecom_roles?.map(
-                                                    (role: any, i: number) => (
-                                                      <>
-                                                        <h5 key={i}>{role.role}</h5>
-                                                      </>
-                                                    )
-                                                  )}
-                                                </div>
-                                              </dd>
-                                            </div>
-                                            <div className="py-3 sm:py-2 sm:grid sm:grid-cols-3 sm:gap-4 ">
-                                              <dt className="text-sm font-medium text-gray-500">
-                                                Date Enregistrement
-                                              </dt>
-                                              <dd className="mt-1 text-sm text-gray-900 sm:mt-0 sm:col-span-2">
-                                                {frenchFormattedDate(item?.createdAt)}
-                                              </dd>
-                                            </div>
-                                          </dl>
-                                        </div>
-                                      </div>
-                                    </div>
-                                  </div>
-                                </SheetDescription>
-                              </SheetHeader>
-                            </SheetContent>
-                          </Sheet>
-                        </>
-                      ),
-                    },
-                  ]}
-                />
+                <ListeUtilisateurs lignes={filteredData || []} onModifier={(u) => showDrawerUpdate(u)} onSupprimer={(id) => handleDelete(id)} detail={renderDetail} />
               )
             }
           </div>

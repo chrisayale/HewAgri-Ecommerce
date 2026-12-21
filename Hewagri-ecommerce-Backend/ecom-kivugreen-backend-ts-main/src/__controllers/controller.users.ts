@@ -1670,7 +1670,7 @@ export const __controllerUsers = {
                     ]
                 },
                 attributes: {
-                    exclude: ['password', 'isvalidated', 'idprovince', 'idterritoire', 'idvillage']
+                    exclude: ['password', 'pin_hash', 'isvalidated', 'idprovince', 'idterritoire', 'idvillage']
                 },
                 include: [
                     {
@@ -1758,7 +1758,7 @@ export const __controllerUsers = {
                     ]
                 },
                 attributes: {
-                    exclude: ['password', 'isvalidated', 'idprovince', 'idterritoire', 'idvillage']
+                    exclude: ['password', 'pin_hash', 'isvalidated', 'idprovince', 'idterritoire', 'idvillage']
                 },
                 include: [
                     {
@@ -1843,7 +1843,8 @@ export const __controllerUsers = {
                     // isvalidated: 1
                 },
                 attributes: {
-                    exclude: ['password', 'isvalidated', 'idprovince', 'idterritoire', 'idvillage']
+                    // Jamais de mot de passe ni d'empreinte de PIN ; isvalidated affiché par l'admin.
+                    exclude: ['password', 'pin_hash', 'idprovince', 'idterritoire', 'idvillage']
                 },
                 include: [
                     {
@@ -1943,7 +1944,7 @@ export const __controllerUsers = {
                     isvalidated: 1
                 },
                 attributes: {
-                    exclude: ['password', 'isvalidated', 'idprovince', 'idterritoire', 'idvillage']
+                    exclude: ['password', 'pin_hash', 'isvalidated', 'idprovince', 'idterritoire', 'idvillage']
                 },
                 include: [
                     {
@@ -2003,7 +2004,7 @@ export const __controllerUsers = {
                     isvalidated: 1
                 },
                 attributes: {
-                    exclude: ['password', 'isvalidated', 'idprovince', 'idterritoire', 'idvillage']
+                    exclude: ['password', 'pin_hash', 'isvalidated', 'idprovince', 'idterritoire', 'idvillage']
                 },
                 include: [
                     {
