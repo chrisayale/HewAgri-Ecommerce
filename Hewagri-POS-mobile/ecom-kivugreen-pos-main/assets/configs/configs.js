@@ -37,8 +37,11 @@ const getApiEndpoint = () => {
 
   // 4. Build-time environment variable for BACKEND URL (EXPO_PUBLIC_BACKEND_URL takes precedence)
   // This allows setting a dedicated backend ngrok URL different from frontend ngrok
-  if (typeof process !== 'undefined' && process.env?.EXPO_PUBLIC_BACKEND_URL) {
-    const backendUrl = process.env.EXPO_PUBLIC_BACKEND_URL;
+  // Expo n'inscrit la valeur à la compilation que sous la forme exacte
+  // process.env.EXPO_PUBLIC_… : un test « process.env?.… » reste vide dans le
+  // navigateur et faisait retomber le POS web sur localhost:8082.
+  const backendUrl = process.env.EXPO_PUBLIC_BACKEND_URL;
+  if (backendUrl) {
     // Only use if it's not the local dev default (avoids baking localhost into production)
     if (backendUrl !== "http://localhost:8082" && backendUrl !== "http://127.0.0.1:8082") {
       console.log('[Config] Using EXPO_PUBLIC_BACKEND_URL (build-time):', backendUrl);
@@ -47,8 +50,8 @@ const getApiEndpoint = () => {
   }
 
   // 5. Build-time environment variable (Expo/React Native) - EXPO_PUBLIC_API_ENDPOINT as fallback
-  if (typeof process !== 'undefined' && process.env?.EXPO_PUBLIC_API_ENDPOINT) {
-    const buildTimeEndpoint = process.env.EXPO_PUBLIC_API_ENDPOINT;
+  const buildTimeEndpoint = process.env.EXPO_PUBLIC_API_ENDPOINT;
+  if (buildTimeEndpoint) {
     // Use if it's a public URL (ngrok, production domain) or explicitly not localhost
     // Check for ngrok domains, or any non-localhost/non-private-IP URL
     const isLocalDev = buildTimeEndpoint === "http://localhost:8082"
