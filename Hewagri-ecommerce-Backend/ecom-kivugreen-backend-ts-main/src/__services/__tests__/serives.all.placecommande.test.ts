@@ -371,7 +371,7 @@ describe('Services.placecommande - lancement du paiement FlexPay', () => {
     expect(tr.rollback).toHaveBeenCalled();
     expect(tr.commit).not.toHaveBeenCalled();
     expect(invitations).toHaveLength(0);
-    expect(res.status).toHaveBeenCalledWith(502);
+    expect(res.status).toHaveBeenCalledWith(424);
     expect(JSON.stringify((res.json as jest.Mock).mock.calls[0][0])).toMatch(/rien n'a été débité/);
   });
 });

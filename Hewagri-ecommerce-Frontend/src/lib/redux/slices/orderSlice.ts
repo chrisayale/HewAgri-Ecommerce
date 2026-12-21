@@ -52,7 +52,8 @@ export const createOrder = createAsyncThunk(
         const d = err.response.data;
         return rejectWithValue(typeof d.data === "string" && d.data ? d.data : d.message);
       }
-      return rejectWithValue(err.message);
+      // Pas de réponse lisible (réseau coupé, passerelle en erreur) : message clair plutôt que « Network Error ».
+      return rejectWithValue("Le serveur est momentanément injoignable. Votre commande n'a pas été validée et rien n'a été débité : réessayez dans quelques minutes.");
     }
   }
 );

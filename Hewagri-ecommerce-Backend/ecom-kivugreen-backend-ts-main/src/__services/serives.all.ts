@@ -417,7 +417,9 @@ export const Services = {
                                 .catch(async (err: any) => {
                                     log('Paiement non lancé, commande annulée ==> ', transaction, err?.message || err?.code || err)
                                     await Promise.resolve(tr_.rollback()).catch(() => { })
-                                    return Responder(res, HttpStatusCode.BadGateway, "Le paiement mobile money n'a pas pu être lancé (service de paiement momentanément indisponible). Votre commande n'a pas été enregistrée et rien n'a été débité : réessayez dans quelques minutes.")
+                                    // 424 et non 502 : Cloudflare remplace les 502 de l'origine par sa propre
+                                    // page (sans en-têtes CORS), le navigateur n'aurait vu qu'une « erreur CORS ».
+                                    return Responder(res, HttpStatusCode.FailedDependency, "Le paiement mobile money n'a pas pu être lancé (service de paiement momentanément indisponible). Votre commande n'a pas été enregistrée et rien n'a été débité : réessayez dans quelques minutes.")
                                 })
                         }
 
