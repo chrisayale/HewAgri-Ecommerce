@@ -304,8 +304,9 @@ export const __controllerCommandes = {
                         attributes: ['id', 'unity']
                     },
                     {
+                        // Une commande sans client rattaché reste listée.
                         model: Users,
-                        required: true,
+                        required: false,
                         attributes: ['id', 'nom', 'postnom', 'phone']
                     }
                 ],
