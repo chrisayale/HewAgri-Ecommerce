@@ -251,3 +251,9 @@ export const messagesContact = {
   statut: (id: number) => `api/contact/admin/message/${id}`,
   supprimer: (id: number) => `api/contact/admin/message/${id}`,
 }
+
+// Abonnés à la newsletter (pied de page de l'e-commerce)
+export const abonnesNewsletter = {
+  lister: `api/services/newsletters/admin/list`,
+  supprimer: (id: number) => `api/services/newsletters/admin/${id}`,
+}

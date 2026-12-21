@@ -1,4 +1,4 @@
-import { courrielNotification, normaliserMessage } from '../helper.contact';
+import { courrielNotification, normaliserAbonnement, normaliserMessage } from '../helper.contact';
 
 describe('helper.contact', () => {
     const base = { nom: '  Amani   Kahindo ', email: 'Amani@Exemple.CD ', telephone: '+243 82 539 1607', sujet: 'commande', message: 'Bonjour, où en est ma commande ?' };
@@ -32,5 +32,12 @@ describe('helper.contact', () => {
             expect(c.subject).toBe('[HewAgri] Commande ou livraison — Amani Kahindo');
             expect(c.text).toContain('Message n° 12');
         });
+    });
+
+    describe('normaliserAbonnement', () => {
+        it('nettoie l\'adresse', () => expect(normaliserAbonnement({ email: '  Amani@Exemple.CD ' })).toEqual({ email: 'amani@exemple.cd', robot: false }));
+        it('refuse une adresse invalide', () => expect(normaliserAbonnement({ email: 'amani@exemple' }).erreur).toMatch(/valide/));
+        it('refuse une adresse vide', () => expect(normaliserAbonnement({}).erreur).toMatch(/valide/));
+        it('repère le robot', () => expect(normaliserAbonnement({ email: 'a@b.cd', site_web: 'x' }).robot).toBe(true));
     });
 });

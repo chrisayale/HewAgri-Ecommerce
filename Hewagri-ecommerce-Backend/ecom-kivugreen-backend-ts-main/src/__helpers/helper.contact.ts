@@ -75,3 +75,16 @@ export const courrielNotification = (m: MessageSaisi, id: number) => {
 </div></div>`,
     }
 }
+
+/**
+ * Inscription à la newsletter (pied de page de kivugreen.cd) : adresse
+ * nettoyée (minuscules, sans espaces) pour qu'une même personne ne soit pas
+ * inscrite deux fois ; `site_web` est le champ piège anti-robots.
+ */
+export const normaliserAbonnement = (body: any): { email: string, robot: boolean, erreur?: undefined } | { email?: undefined, robot?: undefined, erreur: string } => {
+    const email = String(body?.email ?? '').trim().toLowerCase()
+    if (!email || email.length > LIMITES_CONTACT.email || !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email))
+        return { erreur: 'Indiquez une adresse email valide.' }
+    return { email, robot: String(body?.site_web ?? '').trim() !== '' }
+}
+

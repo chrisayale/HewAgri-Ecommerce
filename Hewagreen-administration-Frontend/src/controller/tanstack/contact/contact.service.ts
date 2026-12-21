@@ -1,5 +1,5 @@
 import apiRequest from "@/controller/api/config/config";
-import { messagesContact } from "@/controller/api/constant/apiLink";
+import { abonnesNewsletter, messagesContact } from "@/controller/api/constant/apiLink";
 import axios from "axios";
 
 export interface MessageContact {
@@ -53,5 +53,30 @@ export const _supprimerMessage = async (id: number, token: string) => {
     return r?.data;
   } catch (e) {
     erreur(e, "Erreur lors de la suppression du message.");
+  }
+};
+
+export interface AbonneNewsletter {
+  id: number;
+  email: string;
+  description?: string | null;
+  createdAt: string;
+}
+
+export const _abonnesNewsletter = async (token: string): Promise<AbonneNewsletter[]> => {
+  try {
+    const r = await apiRequest<any>({ method: "GET", endpoint: abonnesNewsletter.lister, token });
+    return r?.data?.data?.rows ?? [];
+  } catch (e) {
+    erreur(e, "Erreur lors du chargement des abonnés.");
+  }
+};
+
+export const _supprimerAbonne = async (id: number, token: string) => {
+  try {
+    const r = await apiRequest<any>({ method: "DELETE", endpoint: abonnesNewsletter.supprimer(id), token });
+    return r?.data;
+  } catch (e) {
+    erreur(e, "Erreur lors de la suppression de l'abonné.");
   }
 };

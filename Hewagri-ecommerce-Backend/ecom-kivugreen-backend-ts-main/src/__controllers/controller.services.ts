@@ -8,6 +8,7 @@ import { log } from 'console';
 import { ServiceImage } from '../__services/services.images';
 import { Carousels } from '../__models/model.carousel';
 import { date } from '../__helpers/helper.moment';
+import { normaliserAbonnement } from '../__helpers/helper.contact';
 
 export const __controllerServices = {
     deletecarousel: async (req: Request, res: Response, next: NextFunction) => {
@@ -150,26 +151,50 @@ export const __controllerServices = {
             return Responder(res, HttpStatusCode.InternalServerError, error)
         }
     },
+    /**
+     * Inscription publique à la newsletter (pied de page de kivugreen.cd).
+     * Une adresse déjà inscrite reçoit la même réponse positive : on ne
+     * révèle pas qui est abonné, et le visiteur n'est pas mis en échec.
+     */
     subscribetonewsletter: async (req: Request, res: Response, next: NextFunction) => {
-        const { email, description } = req.body;
-        if (!email) return Responder(res, HttpStatusCode.NotAcceptable, "this request must have at least email !")
+        const MERCI = "Merci ! Votre inscription est confirmée : vous recevrez nos prochaines nouvelles par email."
+        const r = normaliserAbonnement(req.body)
+        if (r.erreur) return Responder(res, HttpStatusCode.NotAcceptable, r.erreur)
+        if (r.robot) return Responder(res, HttpStatusCode.Ok, MERCI)
         try {
-            Newsletters.create({
-                email,
-                description
-            })
-                .then(news => {
-                    if (news instanceof Newsletters) {
-                        return Responder(res, HttpStatusCode.Ok, news)
-                    } else {
-                        return Responder(res, HttpStatusCode.InternalServerError, news)
-                    }
-                })
-                .catch(err => {
-                    return Responder(res, HttpStatusCode.InternalServerError, err.toString())
-                })
+            const existe = await Newsletters.findOne({ where: { email: r.email } })
+            if (!existe) {
+                const source = String(req.body?.source ?? '').slice(0, 60)
+                await Newsletters.create({ email: r.email, description: source || 'site', createdAt: new Date() } as any)
+            }
+            return Responder(res, HttpStatusCode.Ok, MERCI)
+        } catch (error: any) {
+            // Double clic : la contrainte UNIQUE a déjà enregistré l'adresse.
+            if (error?.name === 'SequelizeUniqueConstraintError') return Responder(res, HttpStatusCode.Ok, MERCI)
+            log(error)
+            return Responder(res, HttpStatusCode.InternalServerError, "L'inscription n'a pas pu être enregistrée. Réessayez dans un instant.")
+        }
+    },
+    /** Liste des abonnés (admin plateforme). */
+    listenewsletter: async (req: Request, res: Response) => {
+        try {
+            const rows = await Newsletters.findAll({ attributes: ['id', 'email', 'description', 'createdAt'], order: [['id', 'DESC']], limit: 5000 })
+            return Responder(res, HttpStatusCode.Ok, { count: rows.length, rows })
         } catch (error) {
-            return Responder(res, HttpStatusCode.InternalServerError, error)
+            log(error)
+            return Responder(res, HttpStatusCode.InternalServerError, "Erreur lors du chargement des abonnés.")
+        }
+    },
+    /** Désinscription d'une adresse (admin plateforme, à la demande de l'abonné). */
+    supprimernewsletter: async (req: Request, res: Response) => {
+        const id = Number(req.params.id)
+        if (!Number.isInteger(id) || id <= 0) return Responder(res, HttpStatusCode.NotAcceptable, "Identifiant invalide.")
+        try {
+            const n = await Newsletters.destroy({ where: { id }, force: true })
+            return n ? Responder(res, HttpStatusCode.Ok, "Abonné retiré.") : Responder(res, HttpStatusCode.NotFound, "Abonné introuvable.")
+        } catch (error) {
+            log(error)
+            return Responder(res, HttpStatusCode.InternalServerError, "Erreur lors de la suppression.")
         }
     }
 }
