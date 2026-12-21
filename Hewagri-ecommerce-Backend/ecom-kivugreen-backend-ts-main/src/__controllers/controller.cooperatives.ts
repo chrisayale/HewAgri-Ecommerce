@@ -293,8 +293,10 @@ export const __controllerCooperatives = {
                 // liste des membres (téléphones, emails, contacts d'urgence),
                 // ni comptes bancaires, documents ou données de paiement.
                 if (!(req as any).currentuser) {
-                    const { id, cooperative, sigle, adresse, description, logo, cultures_cultivees, nombre_membres_declares, isformel, forme_juridique, statut } = coop
-                    return Responder(res, HttpStatusCode.Ok, { id, cooperative, sigle, adresse, description, logo, cultures_cultivees, nombre_membres_declares, isformel, forme_juridique, statut, ...indicateurs })
+                    const { id, cooperative, sigle, adresse, description, logo, cultures_cultivees, nombre_membres_declares, isformel, forme_juridique, statut, date_creation, createdAt, centre_collecte_ville } = coop
+                    // Localisation et ancienneté : aperçu public (survol d'une coopérative sur la boutique).
+                    const localisation = { province: coop.__tbl_ecom_province?.province || null, territoire: coop.__tbl_ecom_territoire?.territoire || null, ville: centre_collecte_ville || null }
+                    return Responder(res, HttpStatusCode.Ok, { id, cooperative, sigle, adresse, description, logo, cultures_cultivees, nombre_membres_declares, isformel, forme_juridique, statut, date_creation, inscrite_le: createdAt, localisation, ...indicateurs })
                 }
 
                 // Centre choisi dans la liste de l'administrateur (POS, carte « Centre de collecte »).

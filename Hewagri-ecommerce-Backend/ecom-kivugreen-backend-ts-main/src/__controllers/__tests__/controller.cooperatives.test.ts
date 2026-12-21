@@ -908,6 +908,21 @@ describe('controller.cooperatives.getonebyid (taux_digitalisation_membres)', () 
     }));
   });
 
+  it("vue publique : localisation et ancienneté pour l'aperçu, jamais les membres", async () => {
+    membres([{ id: 1 }]);
+    (Cooperatives as any).findOne.mockResolvedValue(fakeCoop({
+      date_creation: '2015-03-01', createdAt: '2024-01-10T00:00:00Z', centre_collecte_ville: 'Beni',
+      __tbl_ecom_province: { province: 'Nord-Kivu' }, __tbl_ecom_territoire: { territoire: 'Beni' }, phone: '+243800000000',
+    }));
+    const res = mockRes();
+    await __controllerCooperatives.getonebyid({ params: { idcooperative: '1' } } as unknown as Request, res, (() => {}) as any);
+    await new Promise(process.nextTick);
+    const data = (res.json as jest.Mock).mock.calls[0][0].data;
+    expect(data).toMatchObject({ date_creation: '2015-03-01', inscrite_le: '2024-01-10T00:00:00Z', localisation: { province: 'Nord-Kivu', territoire: 'Beni', ville: 'Beni' } });
+    expect(data.phone).toBeUndefined();
+    expect(data.__tbl_ecom_users).toBeUndefined();
+  });
+
   it('expose statistiques_telephone (membres avec/sans téléphone personnel)', async () => {
     membres([{ id: 1, a_telephone: true }, { id: 2, a_telephone: false }]);
     (Cooperatives as any).findOne.mockResolvedValue(fakeCoop({ nombre_membres_declares: 2 }));
