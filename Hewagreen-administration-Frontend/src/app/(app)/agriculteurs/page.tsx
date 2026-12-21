@@ -26,6 +26,7 @@ import { FiPrinter } from "react-icons/fi";
 import { generateAgriculteurPdf } from "@/components/docs/agriculteurpdf";
 import SpinLoader from "@/components/global/lazy/SpinLoader";
 import ListeAgriculteurs from "@/components/agriculteurs/ListeAgriculteurs";
+import FicheAgriculteur from "@/components/agriculteurs/FicheAgriculteur";
 const { Option } = Select;
 
 const Home = () => {
@@ -118,117 +119,18 @@ const Home = () => {
 
   // Fiche détaillée (panneau latéral), ouverte depuis la liste.
   const renderDetail = (item: any) => (
-                          <Sheet>
-                            <SheetTrigger className="inline-flex h-8 items-center gap-1 rounded-lg px-2.5 text-[12px] font-semibold text-slate-600 ring-1 ring-slate-200 hover:bg-white" aria-label="Voir la fiche">
-                              <ListCollapse size={14} />Fiche
-                            </SheetTrigger>
-                            <SheetContent className="w-[900px] md:w-full md:max-w-2xl lg:max-w-3xl">
-                              <SheetHeader>
-                                <SheetTitle>Détail Agriculteur</SheetTitle>
-                                <SheetDescription asChild>
-                                  <div className=" w-full py-6 px-2 flex flex-col gap-8">
-                                    <div className=" w-full flex justify-center">
-                                      <Avatar
-                                        // src={`${baseURL}/${item?.avatar}`}
-                                        className=" w-20 h-20"
-                                      />
-                                    </div>
-                                    <div>
-                                      <div className="h-[60vh] overflow-auto">
-                                        <div className=" border-t border-gray-200  py-5 sm:p-0">
-                                          <dl className="sm:divide-y sm:divide-gray-200">
-                                            <div className="py-3 sm:py-2 sm:grid sm:grid-cols-3 sm:gap-4 ">
-                                              <dt className="text-sm font-medium text-gray-500">
-                                                Membre
-                                              </dt>
-                                              <dd className="mt-1 text-sm text-gray-900 sm:mt-0 sm:col-span-2">
-                                                <strong>
-                                                  {`${item?.__tbl_ecom_user?.nom} ${item?.__tbl_ecom_user?.postnom} ${item?.__tbl_ecom_user?.prenom}`}
-                                                </strong>
-                                              </dd>
-                                            </div>
-                                            <div className="py-3 sm:py-2 sm:grid sm:grid-cols-3 sm:gap-4 ">
-                                              <dt className="text-sm font-medium text-gray-500">
-                                                Email
-                                              </dt>
-                                              <dd className="mt-1 text-sm text-gray-900 sm:mt-0 sm:col-span-2">
-                                                {item?.__tbl_ecom_user?.email}
-                                              </dd>
-                                            </div>
-                                            <div className="py-3 sm:py-2 sm:grid sm:grid-cols-3 sm:gap-4 ">
-                                              <dt className="text-sm font-medium text-gray-500">
-                                                Téléphone
-                                              </dt>
-                                              <dd className="mt-1 text-sm text-gray-900 sm:mt-0 sm:col-span-2">
-                                                {item?.__tbl_ecom_user?.phone}
-                                              </dd>
-                                            </div>
-                                            <div className="py-3 sm:py-2 sm:grid sm:grid-cols-3 sm:gap-4 ">
-                                              <dt className="text-sm font-medium text-gray-500">
-                                                Date Création
-                                              </dt>
-                                              <dd className="mt-1 text-sm text-gray-900 sm:mt-0 sm:col-span-2">
-                                                {frenchFormattedDate(item?.createdAt)}
-                                              </dd>
-                                            </div>
-                                            <div className="py-3 sm:py-2 sm:grid sm:grid-cols-3 sm:gap-4 ">
-                                              <dt className="text-sm font-medium text-gray-500">
-                                                Coopérative
-                                              </dt>
-                                              <dd className="mt-1 text-sm text-gray-900 sm:mt-0 sm:col-span-2">
-                                                {`${item?.__tbl_ecom_cooperative?.cooperative}`}
-                                              </dd>
-                                            </div>
-                                            <div className="py-3 sm:py-2 sm:grid sm:grid-cols-3 sm:gap-4 ">
-                                              <dt className="text-sm font-medium text-gray-500">
-                                                Email
-                                              </dt>
-                                              <dd className="mt-1 text-sm text-gray-900 sm:mt-0 sm:col-span-2">
-                                                {item?.__tbl_ecom_cooperative?.email}
-                                              </dd>
-                                            </div>
-                                            <div className="py-3 sm:py-2 sm:grid sm:grid-cols-3 sm:gap-4 ">
-                                              <dt className="text-sm font-medium text-gray-500">
-                                                Téléphone
-                                              </dt>
-                                              <dd className="mt-1 text-sm text-gray-900 sm:mt-0 sm:col-span-2">
-                                                {item?.__tbl_ecom_cooperative?.phone}
-                                              </dd>
-                                            </div>
-
-                                            <div className="py-3 sm:py-5 sm:grid sm:grid-cols-3 sm:gap-4 ">
-                                              <dt className="text-sm font-medium text-gray-500">
-                                                Adresse
-                                              </dt>
-                                              <dd className="mt-1 text-sm text-gray-900 sm:mt-0 sm:col-span-2">
-                                                {item?.__tbl_ecom_cooperative?.adresse}
-                                              </dd>
-                                            </div>
-                                            <div className="py-3 sm:py-2 sm:grid sm:grid-cols-3 sm:gap-4 ">
-                                              <dt className="text-sm font-medium text-gray-500">
-                                                Formalisation
-                                              </dt>
-                                              <dd className="mt-1 text-sm text-gray-900 sm:mt-0 sm:col-span-2">
-                                                {item?.__tbl_ecom_cooperative?.isformel == 1 ? "Formel" : "Nom Formel"}
-                                              </dd>
-                                            </div>
-                                            <div className="py-3 sm:py-2 sm:grid sm:grid-cols-3 sm:gap-4 ">
-                                              <dt className="text-sm font-medium text-gray-500">
-                                                Description
-                                              </dt>
-                                              <dd className="mt-1 text-sm text-gray-900 sm:mt-0 sm:col-span-2">
-                                                {item?.__tbl_ecom_cooperative?.description}
-                                              </dd>
-                                            </div>
-                                          </dl>
-                                        </div>
-                                      </div>
-                                    </div>
-                                  </div>
-                                </SheetDescription>
-                              </SheetHeader>
-                            </SheetContent>
-                          </Sheet>
+    <Sheet>
+      <SheetTrigger className="inline-flex h-8 items-center gap-1 rounded-lg px-2.5 text-[12px] font-semibold text-slate-600 ring-1 ring-slate-200 hover:bg-white" aria-label="Voir la fiche">
+        <ListCollapse size={14} />Fiche
+      </SheetTrigger>
+      <SheetContent className="w-full overflow-y-auto p-0 sm:max-w-xl lg:max-w-2xl">
+        <SheetHeader className="sr-only">
+          <SheetTitle>Fiche de {[item?.__tbl_ecom_user?.nom, item?.__tbl_ecom_user?.prenom].filter(Boolean).join(" ")}</SheetTitle>
+          <SheetDescription>Profil, exploitation, production et coopérative de l&apos;agriculteur.</SheetDescription>
+        </SheetHeader>
+        <FicheAgriculteur item={item} />
+      </SheetContent>
+    </Sheet>
   );
 
   return <div>

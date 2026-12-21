@@ -89,6 +89,15 @@ export default function ListeAgriculteurs({ lignes, detail }: Props) {
   const [page, setPage] = useState(1);
   const parPage = 15;
 
+  // « Secondaire » seulement si le membre a vraiment une autre adhésion :
+  // des adhésions uniques sans drapeau est_principale ne sont pas secondaires.
+  const multi = useMemo(() => {
+    const n = new Map<number, number>();
+    lignes.forEach((r) => n.set(Number(r?.TblEcomUserId), (n.get(Number(r?.TblEcomUserId)) || 0) + 1));
+    return n;
+  }, [lignes]);
+  const secondaire = (r: any) => r?.est_principale === false && (multi.get(Number(r?.TblEcomUserId)) || 0) > 1;
+
   const cooperatives = useMemo(() => {
     const m = new Map<string, { nom: string; n: number }>();
     lignes.forEach((r) => { const c = r?.__tbl_ecom_cooperative; if (!c) return; const k = String(c.id); const e = m.get(k) || { nom: c.sigle || c.cooperative, n: 0 }; e.n += 1; m.set(k, e); });
@@ -231,7 +240,7 @@ export default function ListeAgriculteurs({ lignes, detail }: Props) {
                     <p className="flex items-center gap-1.5 text-[13px] font-semibold text-slate-800"><Building2 size={14} className="shrink-0 text-slate-400" /><span className="truncate" title={c.cooperative}>{c.cooperative || "—"}</span></p>
                     <div className="mt-1 flex flex-wrap gap-1">
                       {c.sigle && <Puce>{c.sigle}</Puce>}
-                      {r?.est_principale === false && <Puce ton="ambre" titre="Membre rattaché à une autre coopérative principale">Secondaire</Puce>}
+                      {secondaire(r) && <Puce ton="ambre" titre="Membre rattaché à une autre coopérative principale">Secondaire</Puce>}
                       <Puce Icone={CreditCard} ton={carte.ton} titre={r?.date_expiration_carte ? `Expire le ${new Date(r.date_expiration_carte).toLocaleDateString("fr-FR")}` : undefined}>{carte.libelle}</Puce>
                     </div>
                     <p className="mt-1 text-[11.5px] text-slate-400">Membre depuis {new Date(r?.date_adhesion || r?.createdAt).toLocaleDateString("fr-FR", { month: "short", year: "numeric" })}</p>
@@ -261,7 +270,7 @@ export default function ListeAgriculteurs({ lignes, detail }: Props) {
                     )}
                   </div>
 
-                  <div className="flex justify-end sm:col-span-2 xl:col-span-1">{detail(r)}</div>
+                  <div className="flex justify-end sm:col-span-2 xl:col-span-1">{detail({ ...r, adhesion_secondaire: secondaire(r) })}</div>
                 </li>
               );
             })}

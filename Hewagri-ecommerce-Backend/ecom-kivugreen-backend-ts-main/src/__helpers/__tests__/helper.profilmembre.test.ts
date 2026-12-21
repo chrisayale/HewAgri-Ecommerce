@@ -15,6 +15,13 @@ it('agrège les apports par membre : kg seulement pour kg / tonne, produits les 
         { user: 8, qte: 0, unite: 'kg', produit: 'Riz' },
         { user: null, qte: 5, unite: 'kg', produit: 'Riz' },
     ])
-    expect(r[7]).toEqual({ apports: 3, production_kg: 2100, dernier_apport: '2026-12-10T00:00:00.000Z', produits: ['Maïs', 'Café'] })
+    expect(r[7]).toEqual({
+        apports: 3, production_kg: 2100, premier_apport: '2026-12-01T00:00:00.000Z', dernier_apport: '2026-12-10T00:00:00.000Z', produits: ['Maïs', 'Café'],
+        par_produit: [
+            { produit: 'Maïs', unite: 'kg', quantite: 100, apports: 1 },
+            { produit: 'Café', unite: 'sac', quantite: 3, apports: 1 },
+            { produit: 'Maïs', unite: 'Tonne', quantite: 2, apports: 1 },
+        ],
+    })
     expect(r[8]).toBeUndefined()
 })

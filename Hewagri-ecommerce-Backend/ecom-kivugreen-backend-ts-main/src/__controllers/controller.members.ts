@@ -146,7 +146,7 @@ export const __controllerMembers = {
                         required: true,
                         // Profil affiché dans la liste admin : jamais de pièce d'identité,
                         // de PIN ni de numéro mobile money (seulement l'opérateur).
-                        attributes: ['id', 'nom', 'postnom', 'prenom', 'phone', 'email', 'avatar', 'sexe', 'date_naiss', 'a_telephone', 'hectare_cultive', 'culturesPhares', 'typeAgriculture', 'taille_menage', 'etat_civil', 'operateur_mobile_money', 'statut_verification', 'kyc_completion', 'idprovince', 'idterritoire', 'createdAt']
+                        attributes: ['id', 'nom', 'postnom', 'prenom', 'phone', 'email', 'avatar', 'sexe', 'date_naiss', 'a_telephone', 'hectare_cultive', 'culturesPhares', 'typeAgriculture', 'taille_menage', 'etat_civil', 'operateur_mobile_money', 'statut_verification', 'kyc_completion', 'idprovince', 'idterritoire', 'annee_adhesion', 'consent_kyc', 'createdAt']
                     },
                     {
                         model: Cooperatives,
@@ -186,7 +186,7 @@ export const __controllerMembers = {
                                     province: province.get(Number(u.idprovince)) || null,
                                     territoire: territoire.get(Number(u.idterritoire)) || null,
                                 },
-                                activite: activite[Number(r.TblEcomUserId)] || { apports: 0, production_kg: 0, dernier_apport: null, produits: [] },
+                                activite: activite[Number(r.TblEcomUserId)] || { apports: 0, production_kg: 0, premier_apport: null, dernier_apport: null, produits: [], par_produit: [] },
                             }
                         })
                     } catch (e) {
