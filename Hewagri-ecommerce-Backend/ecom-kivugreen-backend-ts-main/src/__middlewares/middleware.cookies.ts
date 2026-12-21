@@ -151,6 +151,10 @@ export const isOptionalAuthRoute = ({ route }: { route: string }) => {
         // POS, avant toute connexion) - toujours statut 'en_attente', à valider
         // par le super_admin ; demande_par renseigné si un jeton est fourni.
         /^\/cooperatives\/cooperative\/demande$/,
+        // Blog de l'e-commerce (lecture seule des articles publiés) - la
+        // rédaction, sous /blog/admin/..., reste protégée par JWT.
+        /^\/blog\/?$/,
+        /^\/blog\/article\/[^/]+$/,
     ];
 
     return regexPatterns.some(pattern => pattern.test(route));

@@ -28,6 +28,8 @@ const navigation = [
   { name: "Home", href: "/", current: true, class: "notranslate" },
   { name: "Market", href: "/shop", current: true, class: "" },
   { name: "Services", href: "/services", current: false, class: "" },
+  // Conseils agricoles, actualités et guides (voir app/blog, rédigés dans l'admin).
+  { name: "Blog", href: "/blog", current: false, class: "" },
   { name: "Nous Contacter", href: "/contact", current: false, class: "" },
   // Point de vente des coopératives, intégré au site (voir app/cooperative).
   { name: "Coopérative", href: "/cooperative", current: false, class: "", badge: "POS" },

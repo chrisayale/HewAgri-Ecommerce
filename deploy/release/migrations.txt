@@ -32,3 +32,4 @@ migrate-credit-motifs-garanties.js
 migrate-membre-localisation-kyc.js
 migrate-zones-livraison.js
 migrate-emballages.js
+migrate-blog.js

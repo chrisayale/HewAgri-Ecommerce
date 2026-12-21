@@ -148,6 +148,10 @@ export const menuAdmin = [
         ),
       },
       {
+        key: "/parameters/blog",
+        label: <Link href="/parameters/blog">Blog</Link>,
+      },
+      {
         key: "/parameters/localities",
         icon: <EnvironmentOutlined />,
         label: <Link href="/parameters/localities">Localités & GPS</Link>,

@@ -236,3 +236,11 @@ export const emballages = {
   modifier: (id: number) => `api/emballages/emballage/${id}`,
   supprimer: (id: number) => `api/emballages/emballage/${id}`,
 }
+
+// Blog de l'e-commerce (kivugreen.cd/blog) : rédaction par l'admin plateforme
+export const blog = {
+  lister: `api/blog/admin/list`,
+  ajouter: `api/blog/admin/article`,
+  modifier: (id: number) => `api/blog/admin/article/${id}`,
+  supprimer: (id: number) => `api/blog/admin/article/${id}`,
+}
