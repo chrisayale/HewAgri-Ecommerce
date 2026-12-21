@@ -65,6 +65,11 @@ export const exludedRoutes: string[] = [
     // Connexion rapide par scan de carte membre + code PIN - voir
     // controller.users.ts loginparcarte().
     "/users/user/loginparcarte",
+    // Connexion par numéro + code PIN, et création du PIN par code SMS -
+    // controller.users.ts signinpin()/demandercodepin()/definirpinparcode().
+    "/users/user/signinpin",
+    "/users/user/pin/demandercode",
+    "/users/user/pin/definir",
     // Connexion POS coopérative par code PIN - controller.users.ts authcooperative().
     "/users/user/auth/cooperative",
     // API prefixed routes
@@ -100,6 +105,9 @@ export const exludedRoutes: string[] = [
     "/api/partenaires/partenaire/demande",
     "/api/transporteurs/transporteur/demande",
     "/api/users/user/loginparcarte",
+    "/api/users/user/signinpin",
+    "/api/users/user/pin/demandercode",
+    "/api/users/user/pin/definir",
     "/api/users/user/auth/cooperative"
 ];
 

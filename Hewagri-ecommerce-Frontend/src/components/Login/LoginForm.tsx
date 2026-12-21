@@ -14,8 +14,10 @@ import { useEffect, useState } from "react";
 import { useModal } from "../layout/Modal";
 import { CheckBadgeIcon } from "@heroicons/react/24/solid";
 import {
+  ArrowLeftIcon,
   ArrowRightIcon,
   CreditCardIcon,
+  DevicePhoneMobileIcon,
   ExclamationCircleIcon,
   EyeIcon,
   EyeSlashIcon,
@@ -25,6 +27,7 @@ import {
 import { FaWhatsapp } from "react-icons/fa6";
 import { DialogTitle } from "@headlessui/react";
 import CardPinLogin from "./CardPinLogin";
+import ConnexionTelephonePin from "./ConnexionTelephonePin";
 import { CustomImage } from "../shared";
 import { images } from "@/data";
 import { lienWhatsApp } from "@/constants/contact";
@@ -40,7 +43,10 @@ export default function LoginForm() {
   const { loading, status, message, data, error } = useAppSelector(
     (state) => state.auth
   );
-  const [mode, setMode] = useState<"password" | "carte">("password");
+  // Clients, agriculteurs et transporteurs : téléphone + code PIN (par défaut)
+  // ou carte membre + PIN. Le mot de passe reste pour les banques partenaires
+  // et l'équipe HewAgri.
+  const [mode, setMode] = useState<"pin" | "carte" | "password">("pin");
   const [voirMotDePasse, setVoirMotDePasse] = useState(false);
 
   const [credentials, setCredentials] = useState({
@@ -90,7 +96,8 @@ export default function LoginForm() {
       router.push("/validation");
       notify("Please verify your account", "info");
       dispatch(setStatus(null));
-    } else if (status && status !== 200 && !loading) {
+    } else if (status && status !== 200 && !loading && mode !== "pin") {
+      // Le mode PIN affiche ses propres messages (essais restants, blocage…).
       notify(message || "Connexion impossible", "error");
       dispatch(setStatus(null));
     }
@@ -124,11 +131,11 @@ export default function LoginForm() {
       </div>
 
       <h2 className="text-[28px] font-bold leading-tight text-slate-900">Connexion</h2>
-      <p className="mt-1.5 text-[15px] text-slate-500">Heureux de vous revoir. Connectez-vous à votre compte HewAgri.</p>
+      <p className="mt-1.5 text-[15px] text-slate-500">Heureux de vous revoir. Connectez-vous avec votre numéro et votre code PIN à 4 chiffres.</p>
 
       <div className="mt-8 flex gap-1 rounded-xl bg-slate-100 p-1" role="tablist" aria-label="Mode de connexion">
-        <button type="button" role="tab" aria-selected={mode === "password"} onClick={() => setMode("password")} className={onglet(mode === "password")}>
-          <UserIcon className="h-4 w-4 shrink-0" /> <span className="whitespace-nowrap">Téléphone<span className="hidden sm:inline"> ou email</span></span>
+        <button type="button" role="tab" aria-selected={mode !== "carte"} onClick={() => setMode("pin")} className={onglet(mode !== "carte")}>
+          <DevicePhoneMobileIcon className="h-4 w-4 shrink-0" /> <span className="whitespace-nowrap">Téléphone</span>
         </button>
         <button type="button" role="tab" aria-selected={mode === "carte"} onClick={() => setMode("carte")} className={onglet(mode === "carte")}>
           <CreditCardIcon className="h-4 w-4 shrink-0" /> <span className="whitespace-nowrap">Carte membre</span>
@@ -136,13 +143,27 @@ export default function LoginForm() {
       </div>
 
       <div className="mt-6">
-        {mode === "carte" ? (
+        {mode === "pin" ? (
+          <ConnexionTelephonePin
+            onCompteNonValide={(phone) => {
+              localStorage.setItem("phone", phone);
+              notify("Veuillez vérifier votre compte", "info");
+              router.push("/validation");
+            }}
+          />
+        ) : mode === "carte" ? (
           <>
             <p className="mb-4 text-[13.5px] text-slate-500">Agriculteurs membres : scannez ou saisissez le numéro de votre carte, puis votre code PIN.</p>
             <CardPinLogin onSubmit={handleCardLogin} loading={loading} />
           </>
         ) : (
           <form onSubmit={handleSubmit} className="space-y-5">
+            <div className="flex items-center justify-between gap-3 rounded-xl bg-slate-50 px-4 py-3 ring-1 ring-slate-200">
+              <p className="text-[13px] text-slate-600">Connexion par mot de passe : banques partenaires et équipe HewAgri.</p>
+              <button type="button" onClick={() => setMode("pin")} className="inline-flex shrink-0 items-center gap-1 text-[13px] font-semibold text-primary-green hover:underline">
+                <ArrowLeftIcon className="h-3.5 w-3.5" /> Code PIN
+              </button>
+            </div>
             {error && status !== 406 && !loading ? (
               <div className="flex items-center gap-2 rounded-xl bg-red-50 px-4 py-3 text-[14px] font-medium text-red-700 ring-1 ring-red-200" role="alert">
                 <ExclamationCircleIcon className="h-5 w-5 shrink-0" />
@@ -224,7 +245,16 @@ export default function LoginForm() {
         )}
       </div>
 
-      <div className="mt-8 border-t border-slate-100 pt-6 text-center">
+      {mode !== "password" && (
+        <p className="mt-5 text-center text-[12.5px] text-slate-400">
+          Banque partenaire ou équipe HewAgri ?{" "}
+          <button type="button" onClick={() => setMode("password")} className="font-medium text-slate-500 underline-offset-2 hover:text-primary-green hover:underline">
+            Connexion avec mot de passe
+          </button>
+        </p>
+      )}
+
+      <div className="mt-6 border-t border-slate-100 pt-6 text-center">
         <p className="text-[14.5px] text-slate-600">
           Vous n&apos;avez pas de compte ?{" "}
           <Link href="/register" className="font-semibold text-primary-green hover:underline">

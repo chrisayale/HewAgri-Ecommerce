@@ -25,6 +25,7 @@ import { now } from '../__helpers/helper.moment';
 import { Banks } from '../__models/model.banks';
 import { Transporteurs } from '../__models/model.transporteurs';
 import { Parcelles } from '../__models/model.parcelles';
+import { verrouPin, messageBlocage, messageEchecPin, genererCodeChiffres, pinTropSimple, MESSAGE_PIN_TROP_SIMPLE, masquerTelephone } from '../__helpers/helper.verroupin';
 import { validerDeclarationTelephone, construireEmailKivugreenCandidat, construireMessageCreationCompte, estVrai, decoderChampsJSON, validerPhotoKyc } from '../__helpers/helper.enrolementmembre';
 
 dotenv.config()
@@ -40,6 +41,44 @@ const PIN_HASH_FACTICE = '$2b$10$QJF9o981T/2jgCtuzNMyqOA3NrPjKy7JUBkzKobLwjgqZfU
 // role outranks their own (e.g. an admin acting on a super_admin).
 // Infinity when a user has no roles at all, so they're never "superior".
 const highestPrivilegeLevel = (roles: number[]): number => roles.length ? Math.min(...roles) : Infinity;
+
+/* ------------------------------------------------------------------ */
+/*  Connexion par numéro + code PIN à 4 chiffres                       */
+/*  (clients, agriculteurs, transporteurs - voir signinpin())          */
+/* ------------------------------------------------------------------ */
+
+/** Compte + rôles + espaces (banque, transporteur), comme signin(). */
+const chargerCompteConnexion = (identifiant: string) => Users.findOne({
+    where: {
+        [Op.or]: [
+            { email: identifiant },
+            { phone: fillphone({ phone: identifiant }) }
+        ]
+    },
+    include: [
+        { model: Roles, required: true, attributes: ['id', 'role'] },
+        { model: Provinces, as: 'province', required: false, attributes: ['id', 'province'] },
+        { model: Territoires, as: 'territoire', required: false, attributes: ['id', 'territoire'] },
+        { model: Villages, as: 'village', required: false, attributes: ['id', 'village'] },
+        { model: Banks, as: 'bank', required: false, attributes: ['id', 'bank', 'statut'] },
+        { model: Transporteurs, as: 'transporteur', required: false, attributes: ['id', 'nom', 'statut'] },
+    ]
+})
+
+/** Le compte renvoyé au navigateur, sans aucun secret (mot de passe, PIN). */
+const compteSansSecrets = (user: any) => {
+    const { password, pin_hash, isvalidated, ...reste } = (user?.toJSON ? user.toJSON() : user) as any
+    return reste
+}
+
+const emettreJeton = (user: any, roles: number[]): Promise<string | null> => new Promise(resolve => {
+    Middleware.onSignin({
+        expiresIn: APP_EXIPRES_IN_ALL || '45d',
+        data: { phone: user.phone, uuid: user.uuid, __id: user.id, roles }
+    }, (_reject: string, token: string) => resolve(token || null))
+})
+
+const lireIdentifiant = (valeur: unknown): string => typeof valeur === 'string' ? valeur.trim() : ''
 
 export const __controllerUsers = {
     otp: async (req: Request, res: Response, next: NextFunction) => {
@@ -395,6 +434,154 @@ export const __controllerUsers = {
     },
 
     /**
+     * Connexion par numéro de téléphone (ou email) + code PIN à 4 chiffres -
+     * le mode de connexion des clients, agriculteurs et transporteurs sur le
+     * site. Public (whitelisté dans middleware.cookies.ts) + limiterSignin
+     * par IP + verrouPin par compte (5 essais ratés = 15 min de blocage).
+     * Réponses (data.code) : PIN_ABSENT (428) si le compte n'a pas encore de
+     * PIN -> le site propose de le créer par SMS (demandercodepin puis
+     * definirpinparcode) ; PIN_INCORRECT (403) ; PIN_BLOQUE (429) ;
+     * COMPTE_NON_VALIDE (406, comme signin).
+     */
+    signinpin: async (req: Request, res: Response) => {
+        const identifiant = lireIdentifiant((req.body as any)?.phone)
+        const { pin } = req.body as any
+        if (!identifiant || !isValidPin4(pin))
+            return Responder(res, HttpStatusCode.BadRequest, { message: "Saisissez votre numéro de téléphone et votre code PIN à 4 chiffres." })
+        try {
+            const user = await chargerCompteConnexion(identifiant)
+            if (!(user instanceof Users)) {
+                // Même temps de réponse qu'un vrai compte : ne révèle pas si le numéro existe.
+                await comparePWD({ hashedtext: PIN_HASH_FACTICE, plaintext: pin }).catch(() => false)
+                return Responder(res, HttpStatusCode.Forbidden, { code: 'PIN_INCORRECT', message: "Numéro ou code PIN incorrect." })
+            }
+            const cle = `user:${(user as any).id}`
+            const bloque = verrouPin.minutesRestantes(cle)
+            if (bloque) return Responder(res, HttpStatusCode.TooManyRequests, { code: 'PIN_BLOQUE', message: messageBlocage(bloque) })
+
+            const { pin_hash, isvalidated, __tbl_ecom_roles } = user.toJSON() as any
+            if (!pin_hash)
+                return Responder(res, HttpStatusCode.PreconditionRequired, { code: 'PIN_ABSENT', message: "Ce compte n'a pas encore de code PIN. Créez-le en quelques secondes avec un code reçu par SMS." })
+
+            const correct = await comparePWD({ hashedtext: pin_hash, plaintext: pin }).catch(() => false)
+            if (!correct) {
+                const restants = verrouPin.echec(cle)
+                return Responder(res, restants ? HttpStatusCode.Forbidden : HttpStatusCode.TooManyRequests, {
+                    code: restants ? 'PIN_INCORRECT' : 'PIN_BLOQUE',
+                    message: messageEchecPin(restants, verrouPin.minutesRestantes(cle)),
+                    essais_restants: restants,
+                })
+            }
+            verrouPin.reussite(cle)
+
+            if (isvalidated !== 1)
+                return Responder(res, HttpStatusCode.NotAcceptable, { code: 'COMPTE_NON_VALIDE', message: "Votre compte n'est pas encore vérifié." })
+
+            const roles = (__tbl_ecom_roles || []).map((role: any) => role['id'])
+            const token = await emettreJeton(user, roles)
+            if (!token) return Responder(res, HttpStatusCode.InternalServerError, { message: "Connexion impossible pour le moment, réessayez." })
+            return Responder(res, HttpStatusCode.Ok, { token, user: compteSansSecrets(user) })
+        } catch (error) {
+            log(error)
+            return Responder(res, HttpStatusCode.InternalServerError, { message: "Connexion impossible pour le moment, réessayez." })
+        }
+    },
+
+    /**
+     * Envoie par SMS un code à 6 chiffres pour créer ou réinitialiser son
+     * code PIN (comptes existants sans PIN, ou PIN oublié). Le code est
+     * rangé dans Extras.verification, comme pour la validation du compte.
+     */
+    demandercodepin: async (req: Request, res: Response) => {
+        const identifiant = lireIdentifiant((req.body as any)?.phone)
+        if (!identifiant) return Responder(res, HttpStatusCode.BadRequest, { message: "Saisissez votre numéro de téléphone." })
+        try {
+            const user = await Users.findOne({
+                where: { [Op.or]: [{ email: identifiant }, { phone: fillphone({ phone: identifiant }) }] }
+            })
+            if (!(user instanceof Users))
+                return Responder(res, HttpStatusCode.NotFound, { message: "Aucun compte HewAgri n'utilise ce numéro. Vérifiez-le ou créez un compte." })
+
+            const { id, phone } = user.toJSON() as any
+            if (!phone) return Responder(res, HttpStatusCode.NotAcceptable, { message: "Ce compte n'a pas de numéro de téléphone pour recevoir le code." })
+            const code = genererCodeChiffres(6)
+            const extras = await Extras.findOne({ where: { id_user: id } })
+            if (extras instanceof Extras) await extras.update({ verification: code })
+            else await Extras.create({ id_user: id, verification: code })
+
+            await Services.onSendSMS({
+                is_flash: false,
+                to: phone,
+                content: `${code} est votre code HewAgri pour créer votre code PIN. Ne le communiquez à personne.`,
+            })
+            return Responder(res, HttpStatusCode.Ok, {
+                message: `Code envoyé par SMS au ${masquerTelephone(phone)}.`,
+                telephone_masque: masquerTelephone(phone),
+            })
+        } catch (error) {
+            log(error)
+            return Responder(res, HttpStatusCode.InternalServerError, { message: "Le SMS n'a pas pu être envoyé. Réessayez dans un instant." })
+        }
+    },
+
+    /**
+     * Crée ou remplace le code PIN avec le code SMS de demandercodepin(),
+     * puis connecte directement. Le code SMS est à usage unique ; les essais
+     * ratés comptent dans le même verrou que la connexion. Le code reçu par
+     * SMS prouve la possession du numéro : le compte est aussi validé.
+     */
+    definirpinparcode: async (req: Request, res: Response) => {
+        const identifiant = lireIdentifiant((req.body as any)?.phone)
+        const { code, pin } = req.body as any
+        const codeSaisi = typeof code === 'string' ? code.trim() : ''
+        if (!identifiant || !/^\d{6}$/.test(codeSaisi) || !isValidPin4(pin))
+            return Responder(res, HttpStatusCode.BadRequest, { message: "Saisissez le code à 6 chiffres reçu par SMS et un code PIN à 4 chiffres." })
+        if (pinTropSimple(pin)) return Responder(res, HttpStatusCode.NotAcceptable, { code: 'PIN_TROP_SIMPLE', message: MESSAGE_PIN_TROP_SIMPLE })
+        try {
+            const user = await chargerCompteConnexion(identifiant)
+            if (!(user instanceof Users))
+                return Responder(res, HttpStatusCode.NotFound, { message: "Aucun compte HewAgri n'utilise ce numéro." })
+            const cle = `user:${(user as any).id}`
+            const bloque = verrouPin.minutesRestantes(cle)
+            if (bloque) return Responder(res, HttpStatusCode.TooManyRequests, { code: 'PIN_BLOQUE', message: messageBlocage(bloque) })
+
+            const extras = await Extras.findOne({ where: { id_user: (user as any).id } })
+            const attendu = extras instanceof Extras ? String((extras.toJSON() as any).verification || '') : ''
+            if (!attendu || attendu !== codeSaisi) {
+                const restants = verrouPin.echec(cle)
+                return Responder(res, restants ? HttpStatusCode.Forbidden : HttpStatusCode.TooManyRequests, {
+                    code: restants ? 'CODE_INCORRECT' : 'PIN_BLOQUE',
+                    message: restants
+                        ? `Code SMS incorrect. Il vous reste ${restants} essai${restants > 1 ? 's' : ''}.`
+                        : messageBlocage(verrouPin.minutesRestantes(cle)),
+                    essais_restants: restants,
+                })
+            }
+            verrouPin.reussite(cle)
+
+            // Code à usage unique : remplacé aussitôt par une valeur inconnue.
+            await (extras as any).update({ verification: genererCodeChiffres(6) })
+            const pin_hash = await hashPWD({ plaintext: pin })
+            await user.update({ pin_hash, isvalidated: 1 })
+
+            const { phone, __tbl_ecom_roles } = user.toJSON() as any
+            Services.onSendSMS({
+                is_flash: false,
+                to: phone,
+                content: "Votre code PIN HewAgri vient d'être enregistré. Si ce n'est pas vous, contactez-nous au +243825391607.",
+            }).then(() => { }).catch((err: any) => log(err))
+
+            const roles = (__tbl_ecom_roles || []).map((role: any) => role['id'])
+            const token = await emettreJeton(user, roles)
+            if (!token) return Responder(res, HttpStatusCode.Ok, { message: "Code PIN enregistré. Connectez-vous avec votre numéro et ce code." })
+            return Responder(res, HttpStatusCode.Ok, { token, user: compteSansSecrets(user), message: "Code PIN enregistré." })
+        } catch (error) {
+            log(error)
+            return Responder(res, HttpStatusCode.InternalServerError, { message: "Le code PIN n'a pas pu être enregistré. Réessayez." })
+        }
+    },
+
+    /**
      * Connexion POS d'une coopérative par son code PIN (Cooperatives.pin_hash,
      * défini à la création/validation - voir controller.cooperatives.ts).
      * Identifiant : n° d'enregistrement, téléphone ou e-mail de la coopérative.
@@ -623,7 +810,6 @@ export const __controllerUsers = {
                 }
             })
             const pwd = await hashPWD({ plaintext: password })
-            log(password, pwd)
 
             if (user instanceof Users) {
                 const { id, email, phone: asphone, nom } = user.toJSON()
@@ -688,9 +874,17 @@ export const __controllerUsers = {
         }
     },
     signup: async (req: Request, res: Response, next: NextFunction) => {
-        const { nom, postnom, prenom, email, phone, adresse, idprovince, idterritoire, idvillage, date_naiss, genre, password, avatar } = req.body;
-        if (!nom || !postnom || !phone || !password)
+        const { nom, postnom, prenom, email, phone, adresse, idprovince, idterritoire, idvillage, date_naiss, genre, password, pin, avatar } = req.body;
+        // Le site envoie désormais un code PIN à 4 chiffres (pin) ; « password »
+        // reste accepté pour les anciens clients (applications non mises à jour).
+        const avecPin = pin !== undefined && pin !== null && pin !== ''
+        const secret = avecPin ? pin : password
+        if (!nom || !postnom || !phone || !secret)
             return Responder(res, HttpStatusCode.NotAcceptable, "This request must have at least ==> nom & postnom & phone & password")
+        if (avecPin && !isValidPin4(pin))
+            return Responder(res, HttpStatusCode.NotAcceptable, "Le code PIN doit comporter exactement 4 chiffres.")
+        if (avecPin && pinTropSimple(pin))
+            return Responder(res, HttpStatusCode.NotAcceptable, MESSAGE_PIN_TROP_SIMPLE)
         if (!validatePhoneNumber({ phoneNumber: completeCodeCountryToPhoneNumber({ phone, withoutplus: false }) }))
             return Responder(res, HttpStatusCode.NotAcceptable, "Please provide a valide phone number !")
 
@@ -707,7 +901,7 @@ export const __controllerUsers = {
         const transaction = await connect.transaction();
 
         try {
-            const pwd = await hashPWD({ plaintext: password })
+            const pwd = await hashPWD({ plaintext: secret })
             const uuid = uuidv4();
 
             Users.create({
@@ -722,13 +916,15 @@ export const __controllerUsers = {
                 idvillage,
                 date_naiss,
                 sexe: genre,
-                password: pwd
+                password: pwd,
+                ...(avecPin ? { pin_hash: pwd } : {})
             }, { transaction })
                 .then(async user => {
                     if (user instanceof Users) {
 
                         user = user?.toJSON();
                         delete user['password'];
+                        delete user['pin_hash'];
                         delete user['idprovince'];
                         delete user['idterritoire'];
                         delete user['idvillage'];

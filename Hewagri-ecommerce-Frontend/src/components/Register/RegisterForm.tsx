@@ -11,6 +11,8 @@ import { fetchProvinces } from "@/lib/redux/slices/provincesSlice";
 import { fetchTerritoires } from "@/lib/redux/slices/territoireSlice";
 import { fetchVillages } from "@/lib/redux/slices/villagesSlice";
 import Link from "next/link";
+import PinInput from "../shared/PinInput";
+import { erreurNouveauPin } from "@/lib/codePin";
 
 interface FormData {
   nom: string;
@@ -25,8 +27,8 @@ interface FormData {
   idvillage: string;
   date_naiss: string;
   genre: string;
-  password: string;
-  confirmPassword: string;
+  pin: string;
+  confirmPin: string;
 }
 
 const RegisterForm = () => {
@@ -61,8 +63,8 @@ const RegisterForm = () => {
     idvillage: "",
     date_naiss: "",
     genre: "",
-    password: "",
-    confirmPassword: "",
+    pin: "",
+    confirmPin: "",
   } as FormData);
   const [errors, setErrors] = useState({});
 
@@ -109,13 +111,15 @@ const RegisterForm = () => {
           (stepErrors.date_naiss = "Vous devez avoir au moins 16 ans");
         break;
       case 2:
-        if (!formData.password)
-          stepErrors.password = "Le mot de passe est requis";
-        if (formData.password && formData.password.length < 6)
-          stepErrors.password =
-            "Le mot de passe est trop court, minimum 6 caractères";
-        if (formData.password !== formData.confirmPassword)
-          stepErrors.confirmPassword = "Passwords do not match";
+        {
+          // Connexion par code PIN à 4 chiffres (même règle que le serveur).
+          const probleme = erreurNouveauPin(formData.pin, formData.confirmPin);
+          if (probleme) {
+            if (formData.pin.length === 4 && formData.pin !== formData.confirmPin)
+              stepErrors.confirmPin = probleme;
+            else stepErrors.pin = probleme;
+          }
+        }
         break;
       default:
         break;
@@ -141,7 +145,9 @@ const RegisterForm = () => {
       setErrors(validationErrors);
     } else {
       try {
-        dispatch(registerUser(formData));
+        // Le code PIN est envoyé tel quel ; la confirmation reste dans le navigateur.
+        const { confirmPin, ...donnees } = formData;
+        dispatch(registerUser(donnees));
       } catch (error) {
         notify("Invalid email or password", "error");
       }
@@ -169,8 +175,8 @@ const RegisterForm = () => {
         idvillage: "",
         date_naiss: "",
         genre: "",
-        password: "",
-        confirmPassword: "",
+        pin: "",
+        confirmPin: "",
       });
       dispatch(setStatus(null));
     } else if (status === 500 && !loading) {
@@ -233,7 +239,10 @@ const RegisterForm = () => {
         <Step2
           formData={formData}
           errors={errors}
-          handleChange={handleChange}
+          setPin={(name: "pin" | "confirmPin", value: string) => {
+            setFormData((f) => ({ ...f, [name]: value }));
+            setErrors((e) => ({ ...e, [name]: "" }));
+          }}
         />
       )}
 
@@ -244,7 +253,7 @@ const RegisterForm = () => {
             className="bg-gray-300 hover:bg-gray-400 text-gray-800 py-2 px-4 rounded"
             onClick={prevStep}
           >
-            Previous
+            Précédent
           </button>
         )}
         {step < 2 && (
@@ -253,7 +262,7 @@ const RegisterForm = () => {
             className="bg-secondary-green/90 hover:bg-secondary-green text-white py-2 px-4 rounded"
             onClick={nextStep}
           >
-            Next
+            Suivant
           </button>
         )}
         {step === 2 && (
@@ -262,7 +271,7 @@ const RegisterForm = () => {
             onClick={handleSubmit}
             className="bg-green-500 hover:bg-green-600 text-white py-2 px-4 rounded"
           >
-            {loading ? "Chargement ..." : "Soumettre"}
+            {loading ? "Création du compte…" : "Créer mon compte"}
           </button>
         )}
       </div>
@@ -341,35 +350,37 @@ const Step1 = ({ formData, errors, handleChange, genres }: any) => (
   </div>
 );
 
-const Step2 = ({ formData, errors, handleChange }: any) => (
-  <div className="space-y-5">
-    <h2 className="text-[20px] font-semibold mb-4 text-dark">
-      Étape 2 : Informations de Securité
-    </h2>
+const Step2 = ({ formData, errors, setPin }: any) => (
+  <div className="space-y-6">
+    <div>
+      <h2 className="text-[20px] font-semibold text-dark">Étape 2 : votre code PIN</h2>
+      <p className="mt-1 text-[14px] text-slate-500">
+        Vous vous connecterez avec votre numéro de téléphone et ce code à 4 chiffres. Ne le communiquez à personne.
+      </p>
+    </div>
 
-    <TextInput
-      type="password"
-      error={errors.password}
-      name="password"
-      id="password"
-      value={formData.password}
-      onChange={handleChange}
-      label="Créer un mot de passe"
-      placeholder="********"
-      required={true}
-    />
+    <div>
+      <PinInput
+        id="pin"
+        label="Créez votre code PIN"
+        value={formData.pin}
+        onChange={(v) => setPin("pin", v)}
+        invalide={!!errors.pin}
+        aide="4 chiffres, ni identiques ni qui se suivent (pas 0000 ni 1234)."
+      />
+      {errors.pin && <p className="mt-1.5 text-[13px] font-medium text-red-600">{errors.pin}</p>}
+    </div>
 
-    <TextInput
-      type="password"
-      error={errors.confirmPassword}
-      name="confirmPassword"
-      id="confirmPassword"
-      value={formData.confirmPassword}
-      onChange={handleChange}
-      label="Confirmer le mot de passe"
-      placeholder="********"
-      required={true}
-    />
+    <div>
+      <PinInput
+        id="confirmPin"
+        label="Confirmez le code PIN"
+        value={formData.confirmPin}
+        onChange={(v) => setPin("confirmPin", v)}
+        invalide={!!errors.confirmPin}
+      />
+      {errors.confirmPin && <p className="mt-1.5 text-[13px] font-medium text-red-600">{errors.confirmPin}</p>}
+    </div>
   </div>
 );
 

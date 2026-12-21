@@ -6,9 +6,9 @@ import { Transporteurs } from "../__models/model.transporteurs";
 import { PreparationsCommande } from "../__models/model.preparationscommande";
 import { Request, Response } from "express";
 import { hashPWD } from "../__helpers/helper.passwords";
-import { randomLongNumber } from "../__helpers/helper.random";
 import { Services } from "../__services/serives.all";
-import { peutTraiterDemande, construireMessageCompteCree, normaliserDemandeTransporteur } from "../__helpers/helper.partenaires";
+import { peutTraiterDemande, construireMessageCompteTransporteur, normaliserDemandeTransporteur } from "../__helpers/helper.partenaires";
+import { genererCodeChiffres, pinTropSimple } from "../__helpers/helper.verroupin";
 import { v4 as uuidv4 } from 'uuid';
 import { log } from "console";
 
@@ -126,7 +126,11 @@ export const __controllerTransporteurs = {
         }
     },
 
-    /** Création du compte de connexion (super_admin) - PIN généré + SMS identifiant/PIN, voir controller.banks.ts creerCompte(). */
+    /**
+     * Création du compte de connexion (super_admin) : code PIN à 4 chiffres
+     * généré + SMS identifiant/PIN. Le transporteur se connecte sur le site
+     * par numéro + PIN (controller.users.ts signinpin()).
+     */
     creerCompte: async (req: Request, res: Response) => {
         const { idtransporteur } = req.params as any
         const { nom, postnom } = req.body as any
@@ -138,7 +142,8 @@ export const __controllerTransporteurs = {
             if (statut === 'rejetee') return Responder(res, HttpStatusCode.NotAcceptable, "Cette demande a été rejetée, impossible de créer un compte.")
             if (!phone) return Responder(res, HttpStatusCode.NotAcceptable, "Ce transporteur n'a aucun numéro de téléphone pour recevoir le PIN par SMS.")
 
-            const pin = randomLongNumber({ length: 6 })
+            let pin = genererCodeChiffres(4)
+            while (pinTropSimple(pin)) pin = genererCodeChiffres(4)
             const pwd = await hashPWD({ plaintext: pin })
             const user = await Users.create({
                 uuid: uuidv4(),
@@ -147,6 +152,7 @@ export const __controllerTransporteurs = {
                 phone: fillphone({ phone }),
                 email,
                 password: pwd,
+                pin_hash: pwd,
                 isvalidated: 1,
             })
             await Services.addRoleToUser({
@@ -159,7 +165,7 @@ export const __controllerTransporteurs = {
             Services.onSendSMS({
                 is_flash: false,
                 to: phone,
-                content: construireMessageCompteCree({ identifiant: fillphone({ phone }), pin, nom: nomTransporteur }),
+                content: construireMessageCompteTransporteur({ identifiant: fillphone({ phone }), pin, nom: nomTransporteur }),
             }).then(() => { }).catch((err: any) => log(err))
 
             return Responder(res, HttpStatusCode.Ok, { message: `Compte créé, PIN envoyé par SMS au ${phone}.`, transporteur })

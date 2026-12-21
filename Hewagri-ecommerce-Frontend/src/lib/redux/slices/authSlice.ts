@@ -167,6 +167,72 @@ export const loginByCard = createAsyncThunk(
   }
 );
 
+// Connexion par numéro + code PIN à 4 chiffres (clients, agriculteurs,
+// transporteurs) - voir controller.users.ts signinpin(). Le serveur range son
+// message en français et un code (PIN_ABSENT, PIN_INCORRECT, PIN_BLOQUE,
+// COMPTE_NON_VALIDE) dans « data ».
+const enregistrerSession = (token: string, user: any, expires_in?: number) => {
+  const expirationTime = Date.now() + (expires_in || 0) * 1000;
+  localStorage.setItem("token", token);
+  localStorage.setItem("tokenExpiration", expirationTime.toString());
+  localStorage.setItem("user", JSON.stringify(user));
+  axios.defaults.headers.common["x-ecommerce-kgreen-api"] = `Bearer ${token}`;
+  return expirationTime;
+};
+
+const erreurPin = (error: any) => {
+  const corps = error?.response?.data;
+  return {
+    status: corps?.status || error?.response?.status || 500,
+    message:
+      corps?.data?.message ||
+      (error?.response ? "Connexion impossible pour le moment." : "Serveur injoignable. Vérifiez votre connexion internet."),
+    code: corps?.data?.code || null,
+  };
+};
+
+export const loginByPin = createAsyncThunk(
+  "auth/loginByPin",
+  async (credentials: { phone: string; pin: string }, { rejectWithValue }) => {
+    try {
+      const response = await axios.post(`${baseUrl}/api/users/user/signinpin`, credentials);
+      const { status, data } = response.data;
+      const { token, expires_in, user } = data;
+      const tokenExpiration = enregistrerSession(token, user, expires_in);
+      return { status, message: null, user, token, tokenExpiration };
+    } catch (error: any) {
+      return rejectWithValue(erreurPin(error));
+    }
+  }
+);
+
+// Crée ou remplace le code PIN avec le code reçu par SMS, puis connecte
+// (controller.users.ts demandercodepin() / definirpinparcode()).
+export const demanderCodePin = async (phone: string): Promise<{ ok: boolean; message: string }> => {
+  try {
+    const response = await axios.post(`${baseUrl}/api/users/user/pin/demandercode`, { phone });
+    return { ok: true, message: response.data?.data?.message || "Code envoyé par SMS." };
+  } catch (error: any) {
+    return { ok: false, message: erreurPin(error).message };
+  }
+};
+
+export const definirPinParCode = createAsyncThunk(
+  "auth/definirPinParCode",
+  async (valeurs: { phone: string; code: string; pin: string }, { rejectWithValue }) => {
+    try {
+      const response = await axios.post(`${baseUrl}/api/users/user/pin/definir`, valeurs);
+      const { status, data } = response.data;
+      const { token, expires_in, user } = data;
+      if (!token) return rejectWithValue({ status: 200, message: data?.message, code: "PIN_ENREGISTRE" });
+      const tokenExpiration = enregistrerSession(token, user, expires_in);
+      return { status, message: null, user, token, tokenExpiration };
+    } catch (error: any) {
+      return rejectWithValue(erreurPin(error));
+    }
+  }
+);
+
 // Verify User
 
 export const verifyUser = createAsyncThunk(
@@ -429,6 +495,50 @@ const authSlice = createSlice({
         state.error = action.payload?.message || action.error.message;
         state.status = action.payload?.status || 500;
         state.message = action.payload?.message || "An error occurred";
+      })
+
+      // Connexion par numéro + code PIN, et création du PIN par code SMS
+      .addCase(loginByPin.pending, (state) => {
+        state.loading = true;
+        state.error = null;
+        state.data = null;
+      })
+      .addCase(loginByPin.fulfilled, (state, action: any) => {
+        state.loading = false;
+        state.user = action.payload.user;
+        state.token = action.payload.token;
+        state.tokenExpiration = action.payload.tokenExpiration;
+        state.isAuthenticated = true;
+        state.status = action.payload.status;
+        state.message = null;
+      })
+      .addCase(loginByPin.rejected, (state, action: any) => {
+        state.loading = false;
+        state.error = action.payload?.message || "Connexion impossible.";
+        state.status = action.payload?.status || 500;
+        state.message = action.payload?.message || "Connexion impossible.";
+        state.data = { code: action.payload?.code || null };
+      })
+      .addCase(definirPinParCode.pending, (state) => {
+        state.loading = true;
+        state.error = null;
+        state.data = null;
+      })
+      .addCase(definirPinParCode.fulfilled, (state, action: any) => {
+        state.loading = false;
+        state.user = action.payload.user;
+        state.token = action.payload.token;
+        state.tokenExpiration = action.payload.tokenExpiration;
+        state.isAuthenticated = true;
+        state.status = action.payload.status;
+        state.message = null;
+      })
+      .addCase(definirPinParCode.rejected, (state, action: any) => {
+        state.loading = false;
+        state.error = action.payload?.message || "Le code PIN n'a pas pu être enregistré.";
+        state.status = null;
+        state.message = null;
+        state.data = { code: action.payload?.code || null };
       })
 
       // Verification

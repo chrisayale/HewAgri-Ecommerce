@@ -2,6 +2,8 @@
 
 import { useEffect, useRef, useState } from "react";
 import { QrCodeIcon } from "@heroicons/react/24/solid";
+import { CreditCardIcon } from "@heroicons/react/24/outline";
+import PinInput from "../shared/PinInput";
 
 /**
  * Connexion agriculteur par scan de carte (QR Hasmembers.carte) + code PIN -
@@ -56,73 +58,48 @@ export default function CardPinLogin({
   };
 
   return (
-    <form onSubmit={handleSubmit} className="space-y-6">
+    <form onSubmit={handleSubmit} className="space-y-5">
       <div>
-        <label
-          htmlFor="carte"
-          className="block text-[14px] font-medium leading-6 text-dark"
-        >
+        <label htmlFor="carte" className="mb-1.5 block text-[14px] font-semibold text-slate-800">
           Code de la carte
         </label>
-        <div className="mt-2 flex gap-2">
-          <input
-            id="carte"
-            name="carte"
-            type="text"
-            required
-            placeholder="Saisir le code de la carte"
-            value={carte}
-            onChange={(e) => setCarte(e.target.value)}
-            className="outline-none block w-full rounded-md border-0 py-1.5 text-dark shadow-sm ring-1 ring-inset ring-gray-300 placeholder:text-gray-400 focus:ring-2 focus:ring-inset focus:ring-primary-green text-[14px] px-4"
-          />
+        <div className="flex gap-2">
+          <div className="relative min-w-0 flex-1">
+            <CreditCardIcon className="pointer-events-none absolute left-4 top-1/2 h-5 w-5 -translate-y-1/2 text-slate-400" />
+            <input
+              id="carte"
+              name="carte"
+              type="text"
+              required
+              autoComplete="off"
+              placeholder="Code inscrit sur la carte"
+              value={carte}
+              onChange={(e) => setCarte(e.target.value)}
+              className="block w-full rounded-xl border border-slate-300 bg-white py-3 pl-11 pr-3 text-[15px] text-slate-900 outline-none transition placeholder:text-slate-400 focus:border-primary-green focus:ring-4 focus:ring-emerald-100"
+            />
+          </div>
           <button
             type="button"
             onClick={() => setScanning((s) => !s)}
-            className="shrink-0 flex items-center gap-1 rounded-md bg-secondary-green px-3 py-1.5 text-white text-[13px] font-semibold hover:bg-primary-green"
+            className="inline-flex shrink-0 items-center gap-1.5 rounded-xl px-3.5 text-[14px] font-semibold text-primary-green ring-1 ring-inset ring-primary-green/40 transition hover:bg-emerald-50"
           >
-            <QrCodeIcon className="w-5 h-5" />
+            <QrCodeIcon className="h-5 w-5" />
             {scanning ? "Arrêter" : "Scanner"}
           </button>
         </div>
-        <p className="mt-1 text-[12px] text-black/50">
-          Pas de caméra ? Saisissez le code inscrit sur la carte.
-        </p>
+        <p className="mt-1.5 text-[12.5px] text-slate-500">Pas de caméra ? Saisissez le code inscrit sur la carte.</p>
       </div>
 
-      {scanning && (
-        <div id="carte-qr-reader" className="w-full rounded-md overflow-hidden" />
-      )}
+      {scanning && <div id="carte-qr-reader" className="w-full overflow-hidden rounded-xl ring-1 ring-slate-200" />}
 
-      <div>
-        <label
-          htmlFor="pin"
-          className="block text-[14px] font-medium leading-6 text-dark"
-        >
-          Code PIN
-        </label>
-        <div className="mt-2">
-          <input
-            id="pin"
-            name="pin"
-            type="password"
-            inputMode="numeric"
-            required
-            minLength={4}
-            maxLength={4}
-            placeholder="****"
-            value={pin}
-            onChange={(e) => setPin(e.target.value.replace(/\D/g, "").slice(0, 4))}
-            className="outline-none block w-full rounded-md border-0 py-1.5 text-dark shadow-sm ring-1 ring-inset ring-gray-300 placeholder:text-gray-400 focus:ring-2 focus:ring-inset focus:ring-primary-green text-[14px] px-4"
-          />
-        </div>
-      </div>
+      <PinInput id="pin-carte" label="Code PIN" value={pin} onChange={setPin} />
 
       <button
         type="submit"
-        disabled={!carte.trim() || pin.length !== 4}
-        className="flex w-full justify-center rounded-md bg-primary-green px-3 py-1.5 text-[14px] font-semibold text-white shadow-sm hover:bg-secondary-green disabled:opacity-50"
+        disabled={loading || !carte.trim() || pin.length !== 4}
+        className="flex w-full items-center justify-center gap-2 rounded-xl bg-primary-green px-4 py-3.5 text-[15px] font-semibold text-white shadow-sm transition hover:opacity-90 disabled:opacity-50"
       >
-        {loading ? "Chargement ..." : "Se connecter avec ma carte"}
+        {loading ? "Connexion…" : "Se connecter avec ma carte"}
       </button>
     </form>
   );

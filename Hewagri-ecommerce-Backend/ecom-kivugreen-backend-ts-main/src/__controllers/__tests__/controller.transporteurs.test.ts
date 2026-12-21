@@ -44,7 +44,13 @@ beforeEach(() => jest.clearAllMocks());
 describe('controller.transporteurs.demande (POST public "Devenir transporteur")', () => {
   it("crée une ligne 'en_attente'", async () => {
     (Transporteurs.create as jest.Mock).mockResolvedValue(row({ id: 1, statut: 'en_attente' }));
-    const req = { body: { nom: 'Transco SARL', phone: '0810000000' } } as unknown as Request;
+    // Pas de demande existante pour ce numéro ; une demande complète exige
+    // un contact et au moins un trajet avec prix et délai (helper.partenaires).
+    (Transporteurs.findOne as jest.Mock).mockResolvedValue(null);
+    const req = { body: {
+      nom: 'Transco SARL', contact_nom: 'Jean Mumbere', phone: '+243825391607',
+      trajets: [{ depart: 'Goma', arrivee: 'Bukavu', prix: 15, unite: 'sac', devise: 'USD', delai: 2, delai_unite: 'jour' }],
+    } } as unknown as Request;
     const res = mockRes();
 
     await __controllerTransporteurs.demande(req, res);
@@ -76,6 +82,9 @@ describe('controller.transporteurs.creerCompte (super_admin : PIN + SMS)', () =>
     expect(Services.addRoleToUser).toHaveBeenCalledWith(expect.objectContaining({ inputs: { idroles: [8], iduser: 70 } }));
     expect(transporteur.update).toHaveBeenCalledWith(expect.objectContaining({ id_responsable: 70, statut: 'active' }));
     expect(Services.onSendSMS).toHaveBeenCalled();
+    // Code PIN à 4 chiffres (connexion du site), enregistré comme PIN du compte.
+    expect(Users.create).toHaveBeenCalledWith(expect.objectContaining({ pin_hash: 'hashed-pin', password: 'hashed-pin' }));
+    expect((Services.onSendSMS as jest.Mock).mock.calls.at(-1)[0].content).toMatch(/code PIN \d{4}\./);
   });
 
   it("refuse si le transporteur n'a aucun téléphone", async () => {

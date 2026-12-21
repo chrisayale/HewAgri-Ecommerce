@@ -22,6 +22,11 @@ __routesUsers.post("/user/signin", limiterSignin as any, onValidate(userModelOnS
 // loginparcarte()) - même protection anti-bruteforce que signin().
 __routesUsers.post("/user/loginparcarte", limiterSignin as any, __controllerUsers.loginparcarte)
 __routesUsers.put("/user/definirpin", __controllerUsers.definirpin)
+// Connexion du site par numéro + code PIN à 4 chiffres, et création/réinitialisation
+// du PIN par code SMS - voir controller.users.ts signinpin()/demandercodepin()/definirpinparcode().
+__routesUsers.post("/user/signinpin", limiterSignin as any, __controllerUsers.signinpin)
+__routesUsers.post("/user/pin/demandercode", limiterResend as any, __controllerUsers.demandercodepin)
+__routesUsers.post("/user/pin/definir", limiterVerify as any, __controllerUsers.definirpinparcode)
 __routesUsers.post("/user/signup", limiterSignup as any, __controllerUsers.signup) //
 // Multipart accepté (photos KYC de l'enrôlement POS) ; un corps JSON
 // (admin, identification) passe inchangé.

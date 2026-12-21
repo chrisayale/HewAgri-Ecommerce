@@ -22,6 +22,11 @@ export function construireMessageCompteCree({ identifiant, pin, nom }: { identif
     return `Bonjour ${nom}, votre compte partenaire KivuGreen-HewAgri a été créé. Identifiant : ${identifiant}, code PIN : ${pin}. Connectez-vous puis changez votre mot de passe dès que possible.`
 }
 
+/** SMS d'ouverture d'un compte transporteur : connexion par numéro + code PIN à 4 chiffres. */
+export function construireMessageCompteTransporteur({ identifiant, pin, nom }: { identifiant: string, pin: string, nom: string }): string {
+    return `Bonjour ${nom}, votre compte transporteur HewAgri est activé. Connectez-vous sur kivugreen.cd avec votre numéro ${identifiant} et votre code PIN ${pin}. Ne le communiquez à personne.`
+}
+
 /* ------------------------------------------------------------------ */
 /*  Demande « Devenir transporteur » : trajets et tarifs               */
 /* ------------------------------------------------------------------ */

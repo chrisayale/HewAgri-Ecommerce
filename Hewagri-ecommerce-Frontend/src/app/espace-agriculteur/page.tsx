@@ -1,9 +1,10 @@
 "use client";
 
 import { useAppDispatch, useAppSelector } from "@/lib/hook";
-import { loginByCard, loginUser, logout, resetAuthStatus, setStatus } from "@/lib/redux/slices/authSlice";
+import { loginByCard, logout, resetAuthStatus, setStatus } from "@/lib/redux/slices/authSlice";
 import { espaceDuCompte, ESPACES, type EspaceCompte } from "@/lib/espaceCompte";
 import CardPinLogin from "@/components/Login/CardPinLogin";
+import ConnexionTelephonePin from "@/components/Login/ConnexionTelephonePin";
 import { baseUrl } from "@/constants";
 import { resolveImageUrl } from "@/utils";
 import axios from "axios";
@@ -11,7 +12,7 @@ import Link from "next/link";
 import React, { useEffect, useState } from "react";
 import {
   BanknotesIcon, BuildingStorefrontIcon, ChevronRightIcon, CreditCardIcon, DevicePhoneMobileIcon,
-  IdentificationIcon, LockClosedIcon, MapPinIcon, ReceiptPercentIcon, UserIcon,
+  IdentificationIcon, MapPinIcon, ReceiptPercentIcon, UserIcon,
 } from "@heroicons/react/24/outline";
 
 interface Adhesion {
@@ -21,16 +22,13 @@ interface Adhesion {
   __tbl_ecom_cooperative?: { id: number; cooperative: string; sigle?: string; logo?: string; adresse?: string };
 }
 
-const champ = "mt-1 w-full rounded-lg border-0 px-3 py-2.5 text-[14px] ring-1 ring-inset ring-black/15 focus:ring-2 focus:ring-primary-green";
 const STATUTS_CREDIT: Record<number, string> = { 0: "En attente", 1: "Validé", 2: "En examen", 3: "Rejeté" };
 
-/** Connexion du membre agriculteur : carte + PIN (scan ou saisie) ou téléphone + mot de passe. */
+/** Connexion du membre agriculteur : carte + PIN (scan ou saisie) ou téléphone + code PIN. */
 function ConnexionAgriculteur() {
   const dispatch = useAppDispatch();
   const { loading, status } = useAppSelector((s) => s.auth);
   const [mode, setMode] = useState<"carte" | "telephone">("carte");
-  const [phone, setPhone] = useState("");
-  const [password, setPassword] = useState("");
   const [erreur, setErreur] = useState("");
 
   useEffect(() => {
@@ -65,10 +63,10 @@ function ConnexionAgriculteur() {
 
       <div className="rounded-3xl border border-black/10 bg-white p-6 shadow-sm sm:p-8">
         <h2 className="text-lg font-semibold text-dark">Connexion</h2>
-        <p className="mt-1 text-[13px] text-black/55">Avec la carte de membre remise par votre coopérative, ou votre téléphone.</p>
+        <p className="mt-1 text-[13px] text-black/55">Avec la carte de membre remise par votre coopérative, ou votre numéro de téléphone, et votre code PIN à 4 chiffres.</p>
 
         <div className="mt-5 grid grid-cols-2 gap-1 rounded-xl bg-black/5 p-1 text-[13px] font-semibold">
-          {([["carte", CreditCardIcon, "Carte + PIN"], ["telephone", DevicePhoneMobileIcon, "Téléphone"]] as const).map(([m, Icone, l]) => (
+          {([["carte", CreditCardIcon, "Carte + PIN"], ["telephone", DevicePhoneMobileIcon, "Téléphone + PIN"]] as const).map(([m, Icone, l]) => (
             <button key={m} type="button" onClick={() => { setMode(m); setErreur(""); }}
               className={`inline-flex items-center justify-center gap-1.5 rounded-lg py-2 transition ${mode === m ? "bg-white text-primary-green shadow-sm" : "text-black/55 hover:text-dark"}`}>
               <Icone className="h-4 w-4" />{l}
@@ -82,17 +80,7 @@ function ConnexionAgriculteur() {
           {mode === "carte" ? (
             <CardPinLogin loading={!!loading} onSubmit={(v) => tenter(loginByCard(v))} />
           ) : (
-            <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); tenter(loginUser({ phone: phone.trim(), password })); }}>
-              <label className="block text-[13px] font-medium text-black/70">Téléphone ou e-mail
-                <input className={champ} value={phone} onChange={(e) => setPhone(e.target.value)} autoComplete="username" placeholder="0810000000" />
-              </label>
-              <label className="block text-[13px] font-medium text-black/70">Mot de passe
-                <input className={champ} type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" />
-              </label>
-              <button disabled={!!loading || !phone.trim() || !password} className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-primary-green py-2.5 text-[14px] font-semibold text-white hover:bg-secondary-green disabled:opacity-50">
-                <LockClosedIcon className="h-4 w-4" />{loading ? "Connexion…" : "Se connecter"}
-              </button>
-            </form>
+            <ConnexionTelephonePin />
           )}
         </div>
 

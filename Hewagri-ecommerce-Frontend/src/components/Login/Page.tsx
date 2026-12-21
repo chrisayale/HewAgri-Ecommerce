@@ -36,7 +36,7 @@ const Page = () => {
       </div>
 
       <div className="section-container px-5 py-6 md:px-10 md:py-8 lg:px-20">
-        <div className="grid w-full overflow-hidden rounded-3xl bg-white shadow-xl shadow-slate-200/60 ring-1 ring-slate-200 lg:grid-cols-2">
+        <div className="grid w-full grid-cols-1 overflow-hidden rounded-3xl bg-white shadow-xl shadow-slate-200/60 ring-1 ring-slate-200 lg:grid-cols-2">
           {/* Présentation (grand écran) */}
           <div className="relative hidden overflow-hidden bg-primary-green p-12 text-white lg:flex lg:flex-col lg:justify-between">
             <div className="pointer-events-none absolute -right-24 -top-24 h-80 w-80 rounded-full bg-white/5" />

@@ -31,6 +31,7 @@ jest.mock('../../__models/model.extras', () => {
   class Extras { }
   (Extras as any).destroy = jest.fn();
   (Extras as any).create = jest.fn();
+  (Extras as any).findOne = jest.fn();
   return { Extras };
 });
 jest.mock('../../__helpers/helper.passwords', () => ({
@@ -720,5 +721,205 @@ describe('controller.users.register - enrôlement membre POS', () => {
     expect(res.status).toHaveBeenCalledWith(406);
     expect((Users as any).create).not.toHaveBeenCalled();
     expect((Services as any).uploadfile).not.toHaveBeenCalled();
+  });
+});
+
+describe('controller.users.signinpin (POST /user/signinpin - connexion numéro + code PIN)', () => {
+  let prochainId = 1000;
+  /** Un id différent par compte : le verrou anti-devinette est partagé par toute l'API. */
+  function compte(champs: Record<string, any>) {
+    const user: any = new (Users as any)();
+    user.id = ++prochainId;
+    user.phone = '+243810000000';
+    user.uuid = 'uuid-pin';
+    user.toJSON = () => ({ id: user.id, nom: 'Jean', password: 'hash-mdp', isvalidated: 1, __tbl_ecom_roles: [{ id: 5 }], ...champs });
+    return user;
+  }
+  const corps = (res: Response) => (res.json as jest.Mock).mock.calls[0][0].data;
+
+  beforeEach(() => {
+    ((Users as any).findOne as jest.Mock).mockReset();
+    (comparePWD as jest.Mock).mockReset();
+    (Middleware.onSignin as jest.Mock).mockReset().mockImplementation((opts: any, cb: Function) => cb(null, 'jeton.pin'));
+  });
+
+  it('400 si le PIN ne fait pas exactement 4 chiffres, sans chercher le compte', async () => {
+    const res = mockRes();
+    await __controllerUsers.signinpin({ body: { phone: '0810000000', pin: '12a4' } } as unknown as Request, res);
+    expect(res.status).toHaveBeenCalledWith(400);
+    expect((Users as any).findOne).not.toHaveBeenCalled();
+  });
+
+  it('numéro inconnu : 403 avec le même message qu\'un mauvais PIN (ne révèle pas le compte)', async () => {
+    ((Users as any).findOne as jest.Mock).mockResolvedValue(null);
+    (comparePWD as jest.Mock).mockResolvedValue(false);
+    const res = mockRes();
+    await __controllerUsers.signinpin({ body: { phone: '0819999999', pin: '2580' } } as unknown as Request, res);
+    expect(res.status).toHaveBeenCalledWith(403);
+    expect(corps(res).message).toBe('Numéro ou code PIN incorrect.');
+    expect(comparePWD).toHaveBeenCalled();
+    expect(Middleware.onSignin).not.toHaveBeenCalled();
+  });
+
+  it('428 PIN_ABSENT si le compte n\'a pas encore de code PIN', async () => {
+    ((Users as any).findOne as jest.Mock).mockResolvedValue(compte({ pin_hash: null }));
+    const res = mockRes();
+    await __controllerUsers.signinpin({ body: { phone: '0810000000', pin: '2580' } } as unknown as Request, res);
+    expect(res.status).toHaveBeenCalledWith(428);
+    expect(corps(res).code).toBe('PIN_ABSENT');
+  });
+
+  it('PIN incorrect : décompte les essais puis bloque le compte, même avec le bon PIN ensuite', async () => {
+    const user = compte({ pin_hash: 'hash-pin' });
+    ((Users as any).findOne as jest.Mock).mockResolvedValue(user);
+    (comparePWD as jest.Mock).mockResolvedValue(false);
+    const statuts: number[] = [];
+    for (let i = 0; i < 5; i++) {
+      const res = mockRes();
+      await __controllerUsers.signinpin({ body: { phone: '0810000000', pin: '1111' } } as unknown as Request, res);
+      statuts.push((res.status as jest.Mock).mock.calls[0][0]);
+      if (i === 0) expect(corps(res).essais_restants).toBe(4);
+    }
+    expect(statuts).toEqual([403, 403, 403, 403, 429]);
+
+    (comparePWD as jest.Mock).mockResolvedValue(true);
+    const res = mockRes();
+    await __controllerUsers.signinpin({ body: { phone: '0810000000', pin: '2580' } } as unknown as Request, res);
+    expect(res.status).toHaveBeenCalledWith(429);
+    expect(corps(res).code).toBe('PIN_BLOQUE');
+    expect(Middleware.onSignin).not.toHaveBeenCalled();
+  });
+
+  it('406 COMPTE_NON_VALIDE si le compte n\'est pas vérifié (le site redirige vers la validation)', async () => {
+    ((Users as any).findOne as jest.Mock).mockResolvedValue(compte({ pin_hash: 'hash-pin', isvalidated: 0 }));
+    (comparePWD as jest.Mock).mockResolvedValue(true);
+    const res = mockRes();
+    await __controllerUsers.signinpin({ body: { phone: '0810000000', pin: '2580' } } as unknown as Request, res);
+    expect(res.status).toHaveBeenCalledWith(406);
+    expect(Middleware.onSignin).not.toHaveBeenCalled();
+  });
+
+  it('bon PIN : jeton émis, et le compte renvoyé ne contient ni mot de passe ni PIN', async () => {
+    ((Users as any).findOne as jest.Mock).mockResolvedValue(compte({ pin_hash: 'hash-pin', __tbl_ecom_roles: [{ id: 8 }] }));
+    (comparePWD as jest.Mock).mockResolvedValue(true);
+    const res = mockRes();
+    await __controllerUsers.signinpin({ body: { phone: '0810000000', pin: '2580' } } as unknown as Request, res);
+    expect(res.status).toHaveBeenCalledWith(200);
+    expect(corps(res).token).toBe('jeton.pin');
+    expect(corps(res).user).not.toHaveProperty('password');
+    expect(corps(res).user).not.toHaveProperty('pin_hash');
+    expect((Middleware.onSignin as jest.Mock).mock.calls[0][0].data.roles).toEqual([8]);
+  });
+});
+
+describe('controller.users.demandercodepin / definirpinparcode (création du PIN par code SMS)', () => {
+  let prochainId = 2000;
+  function compte(champs: Record<string, any> = {}) {
+    const user: any = new (Users as any)();
+    user.id = ++prochainId;
+    user.phone = '+243825391607';
+    user.uuid = 'uuid-sms';
+    user.update = jest.fn().mockResolvedValue(true);
+    user.toJSON = () => ({ id: user.id, phone: '+243825391607', isvalidated: 0, __tbl_ecom_roles: [{ id: 5 }], ...champs });
+    return user;
+  }
+  function extras(code: string) {
+    const e: any = new (Extras as any)();
+    e.update = jest.fn().mockResolvedValue(true);
+    e.toJSON = () => ({ verification: code });
+    return e;
+  }
+  const corps = (res: Response) => (res.json as jest.Mock).mock.calls[0][0].data;
+
+  beforeEach(() => {
+    ((Users as any).findOne as jest.Mock).mockReset();
+    ((Extras as any).findOne as jest.Mock).mockReset();
+    ((Extras as any).create as jest.Mock).mockReset();
+    (hashPWD as jest.Mock).mockReset().mockResolvedValue('hash-nouveau-pin');
+    (Services.onSendSMS as jest.Mock).mockReset().mockResolvedValue({ code: 200 });
+    (Middleware.onSignin as jest.Mock).mockReset().mockImplementation((opts: any, cb: Function) => cb(null, 'jeton.sms'));
+  });
+
+  it('demandercodepin : numéro inconnu -> 404, aucun SMS', async () => {
+    ((Users as any).findOne as jest.Mock).mockResolvedValue(null);
+    const res = mockRes();
+    await __controllerUsers.demandercodepin({ body: { phone: '0819999999' } } as unknown as Request, res);
+    expect(res.status).toHaveBeenCalledWith(404);
+    expect(Services.onSendSMS).not.toHaveBeenCalled();
+  });
+
+  it('demandercodepin : enregistre un code à 6 chiffres et l\'envoie par SMS au numéro du compte', async () => {
+    ((Users as any).findOne as jest.Mock).mockResolvedValue(compte());
+    const e = extras('000000');
+    ((Extras as any).findOne as jest.Mock).mockResolvedValue(e);
+    const res = mockRes();
+    await __controllerUsers.demandercodepin({ body: { phone: '0825391607' } } as unknown as Request, res);
+    expect(res.status).toHaveBeenCalledWith(200);
+    const code = e.update.mock.calls[0][0].verification;
+    expect(code).toMatch(/^\d{6}$/);
+    const sms = (Services.onSendSMS as jest.Mock).mock.calls[0][0];
+    expect(sms.to).toBe('+243825391607');
+    expect(sms.content).toContain(code);
+    expect(corps(res).telephone_masque).toBe('+243 ••• ••• 607');
+  });
+
+  it('definirpinparcode : refuse un PIN trop simple', async () => {
+    const res = mockRes();
+    await __controllerUsers.definirpinparcode({ body: { phone: '0825391607', code: '482913', pin: '1234' } } as unknown as Request, res);
+    expect(res.status).toHaveBeenCalledWith(406);
+    expect((Users as any).findOne).not.toHaveBeenCalled();
+  });
+
+  it('definirpinparcode : mauvais code SMS -> 403, PIN inchangé', async () => {
+    const user = compte();
+    ((Users as any).findOne as jest.Mock).mockResolvedValue(user);
+    ((Extras as any).findOne as jest.Mock).mockResolvedValue(extras('482913'));
+    const res = mockRes();
+    await __controllerUsers.definirpinparcode({ body: { phone: '0825391607', code: '111222', pin: '2580' } } as unknown as Request, res);
+    expect(res.status).toHaveBeenCalledWith(403);
+    expect(corps(res).code).toBe('CODE_INCORRECT');
+    expect(user.update).not.toHaveBeenCalled();
+  });
+
+  it('definirpinparcode : bon code -> PIN enregistré, compte validé, code SMS invalidé, connexion directe', async () => {
+    const user = compte();
+    const e = extras('482913');
+    ((Users as any).findOne as jest.Mock).mockResolvedValue(user);
+    ((Extras as any).findOne as jest.Mock).mockResolvedValue(e);
+    const res = mockRes();
+    await __controllerUsers.definirpinparcode({ body: { phone: '0825391607', code: '482913', pin: '2580' } } as unknown as Request, res);
+    expect(res.status).toHaveBeenCalledWith(200);
+    expect(user.update).toHaveBeenCalledWith({ pin_hash: 'hash-nouveau-pin', isvalidated: 1 });
+    expect(e.update.mock.calls[0][0].verification).not.toBe('482913');
+    expect(corps(res).token).toBe('jeton.sms');
+    expect(corps(res).user).not.toHaveProperty('pin_hash');
+  });
+});
+
+describe('controller.users.signup avec code PIN (le site n\'envoie plus de mot de passe)', () => {
+  const corpsPin = { nom: 'Jean', postnom: 'Kalala', phone: '0810000000', pin: '2580' };
+
+  beforeEach(() => {
+    ((Users as any).findOne as jest.Mock).mockReset().mockResolvedValue(null);
+    ((Users as any).create as jest.Mock).mockReset();
+    (hashPWD as jest.Mock).mockReset().mockResolvedValue('hash-pin');
+  });
+
+  it('refuse un PIN trop simple ou qui ne fait pas 4 chiffres', async () => {
+    for (const pin of ['1234', '0000', '12345', 'abcd']) {
+      const res = mockRes();
+      await __controllerUsers.signup({ body: { ...corpsPin, pin } } as unknown as Request, res, jest.fn());
+      expect(res.status).toHaveBeenCalledWith(406);
+    }
+    expect((Users as any).create).not.toHaveBeenCalled();
+  });
+
+  it('enregistre le PIN (pin_hash) à la création du compte', async () => {
+    ((Users as any).create as jest.Mock).mockReturnValue(new Promise(() => { }));
+    const res = mockRes();
+    await __controllerUsers.signup({ body: corpsPin } as unknown as Request, res, jest.fn());
+    await new Promise(process.nextTick);
+    expect(hashPWD).toHaveBeenCalledWith({ plaintext: '2580' });
+    expect((Users as any).create).toHaveBeenCalledWith(expect.objectContaining({ pin_hash: 'hash-pin', password: 'hash-pin' }), expect.anything());
   });
 });
