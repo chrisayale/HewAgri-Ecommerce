@@ -293,8 +293,9 @@ export const __controllerCommandes = {
                         attributes: ['id', 'tva', 'produit', 'image']
                     },
                     {
+                        // Une commande sans type de livraison reste listée.
                         model: Typelivraisons,
-                        required: true,
+                        required: false,
                         attributes: ['id', 'type', 'description', 'lieux']
                     },
                     {
