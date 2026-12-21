@@ -25,6 +25,8 @@ import { MessagesContact } from "../__models/model.messagescontact";
 import { DemandesAchat } from "../__models/model.demandesachat";
 import { Newsletters } from "../__models/model.newsletters";
 import { calculerPilotage } from "../__helpers/helper.pilotage";
+import { calculerIndicateursCooperatives } from "../__helpers/helper.indicateurscooperatives";
+import { Stocks } from "../__models/model.stocks";
 import { Op } from "sequelize";
 
 export const __controlerStatistics = {
@@ -79,6 +81,32 @@ export const __controlerStatistics = {
         } catch (error) {
             log('Pilotage ==> ', error)
             return Responder(res, HttpStatusCode.InternalServerError, "Le tableau de bord n'a pas pu être calculé.")
+        }
+    },
+    indicateursCooperatives: async (req: Request, res: Response) => {
+        const sur = async <T>(p: Promise<T>, defaut: T): Promise<T> => { try { return await p } catch (e) { log('Indicateurs coopératives, source ignorée ==> ', e); return defaut } }
+        const brut = (r: any) => (r?.toJSON ? r.toJSON() : r)
+        try {
+            const [config, commandes, membres, apports, unites, stocks] = await Promise.all([
+                sur(Configs.findOne({ attributes: ['taux_change'] }), null as any),
+                sur(Commandes.findAll({ attributes: ['transaction', 'state', 'prix_total', 'currency', 'id_cooperative', 'createdby', 'createdAt'] }), [] as any[]),
+                sur(Hasmembers.findAll({ attributes: ['TblEcomCooperativeId', 'createdAt'] }), [] as any[]),
+                sur(Historiquesmembersstocks.findAll({ attributes: ['TblEcomCooperativeId', 'qte', 'TblEcomUnitesmesureId', 'createdAt'] }), [] as any[]),
+                sur(Unites.findAll({ attributes: ['id', 'unity'] }), [] as any[]),
+                sur(Stocks.findAll({ attributes: ['id_cooperative'] }), [] as any[]),
+            ])
+            const unite = new Map((unites as any[]).map(brut).map((u: any) => [Number(u.id), u.unity]))
+            return Responder(res, HttpStatusCode.Ok, calculerIndicateursCooperatives({
+                maintenant: new Date(),
+                taux: Number(brut(config)?.taux_change) || 0,
+                commandes: (commandes as any[]).map(brut),
+                membres: (membres as any[]).map(brut),
+                apports: (apports as any[]).map(brut).map((a: any) => ({ coop: a.TblEcomCooperativeId, qte: a.qte, unite: unite.get(Number(a.TblEcomUnitesmesureId)) || null, createdAt: a.createdAt })),
+                stocks: (stocks as any[]).map(brut),
+            }))
+        } catch (error) {
+            log('Indicateurs coopératives ==> ', error)
+            return Responder(res, HttpStatusCode.InternalServerError, "Les indicateurs n'ont pas pu être calculés.")
         }
     },
     dashboard: async (req: Request, res: Response, next: NextFunction) => {

@@ -56,3 +56,31 @@ export const usePilotage = (actif = true) => {
     retry: (n, e: any) => e?.response?.status !== 401 && e?.response?.status !== 403 && n < 2,
   });
 };
+
+/** Réponse de GET /api/statistiques/stat/cooperatives : indicateurs par id de coopérative. */
+export interface IndicateursCooperative {
+  membres: number;
+  membres_30j: number;
+  ventes_cdf: number;
+  ventes_30j_cdf: number;
+  commandes_payees: number;
+  commandes_a_livrer: number;
+  clients: number;
+  production_kg: number;
+  apports: number;
+  stocks: number;
+  derniere_vente: string | null;
+  derniere_activite: string | null;
+}
+
+export const useIndicateursCooperatives = () => {
+  const { token } = useAuth();
+  return useQuery(["indicateurs-cooperatives"], async () => {
+    const r = await apiRequest<{ data: Record<string, IndicateursCooperative> }>({ method: "GET", endpoint: `${auth.getIndicateursCooperatives}`, token: token! });
+    return r?.data?.data || {};
+  }, {
+    enabled: Boolean(token),
+    staleTime: 60_000,
+    retry: (n, e: any) => e?.response?.status !== 401 && e?.response?.status !== 403 && n < 2,
+  });
+};

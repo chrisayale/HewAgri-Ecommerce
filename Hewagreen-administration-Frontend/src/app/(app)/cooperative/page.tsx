@@ -38,6 +38,8 @@ import axios from "axios";
 import { toast, useToast } from "@/components/ui/use-toast";
 import { cooperative } from "@/controller/api/constant/apiLink";
 import FileModal from "@/components/ui/filemodal";
+import ListeCooperatives, { type StatutCoop } from "@/components/cooperatives/ListeCooperatives";
+import { useIndicateursCooperatives } from "@/controller/tanstack/pilotage/pilotage.service";
 import { useForm } from 'antd/lib/form/Form';
 import { generateCooperativePdf } from "@/components/docs/cooperativepdf";
 import { FiPrinter } from "react-icons/fi";
@@ -879,6 +881,198 @@ const Home = () => {
     setOpen(false);
   };
 
+  // Fiche détaillée (panneau latéral), ouverte depuis la liste.
+  const renderDetail = (item: any) => (
+                            <Sheet >
+                              <SheetTrigger className="inline-flex h-8 items-center gap-1 rounded-lg px-2.5 text-[12px] font-semibold text-slate-600 ring-1 ring-slate-200 hover:bg-slate-50" aria-label="Voir la fiche">
+                                <ListCollapse size={14} />Fiche
+                              </SheetTrigger>
+                              <SheetContent className="w-[900px] md:w-full md:max-w-2xl lg:max-w-3xl"
+                              >
+                                <SheetHeader>
+                                  <SheetTitle>Détail du coopérative</SheetTitle>
+                                  <SheetDescription asChild>
+                                    <div className=" w-full py-6 px-2 flex flex-col gap-8  ">
+                                      <div className=" w-full flex justify-center">
+                                        <Avatar
+                                          src={`${baseURL}/${item?.logo}`}
+                                          className=" w-20 h-20"
+                                        />
+                                      </div>
+
+                                      <div>
+                                        <div className="">
+                                          <div className="h-[60vh] overflow-auto border-t border-gray-200  py-5 sm:p-0">
+                                            <dl className="sm:divide-y sm:divide-gray-200">
+                                              <div className="py-3 sm:py-2 sm:grid sm:grid-cols-3 sm:gap-4 ">
+                                                <dt className="text-sm font-medium text-gray-500">
+                                                  Cooperative
+                                                </dt>
+                                                <dd className="mt-1 text-sm text-gray-900 sm:mt-0 sm:col-span-2">
+                                                  <strong>
+                                                    {`${item?.cooperative}`}
+                                                  </strong>
+                                                  <small className="pl-2">{`${item?.sigle}`}</small>
+                                                </dd>
+                                              </div>
+                                              <div className="py-3 sm:py-2 sm:grid sm:grid-cols-3 sm:gap-4 ">
+                                                <dt className="text-sm font-medium text-gray-500">
+                                                  Email
+                                                </dt>
+                                                <dd className="mt-1 text-sm text-gray-900 sm:mt-0 sm:col-span-2">
+                                                  {item?.email}
+                                                </dd>
+                                              </div>
+                                              <div className="py-3 sm:py-2 sm:grid sm:grid-cols-3 sm:gap-4 ">
+                                                <dt className="text-sm font-medium text-gray-500">
+                                                  Tel
+                                                </dt>
+                                                <dd className="mt-1 text-sm text-gray-900 sm:mt-0 sm:col-span-2">
+                                                  {item?.phone}
+                                                </dd>
+                                              </div>
+                                              <div className="py-3 sm:py-2 sm:grid sm:grid-cols-3 sm:gap-4 ">
+                                                <dt className="text-sm font-medium text-gray-500 whitespace-nowrap">
+                                                  Nuremo d&apos;enreg
+                                                </dt>
+                                                <dd className="mt-1 text-sm text-gray-900 sm:mt-0 sm:col-span-2">
+                                                  {item?.num_enregistrement}
+                                                </dd>
+                                              </div>
+
+                                              <div className="py-3 sm:py-2 sm:grid sm:grid-cols-3 sm:gap-4 ">
+                                                <dt className="text-sm font-medium text-gray-500">
+                                                  Formalisation
+                                                </dt>
+                                                <dd className="mt-1 text-sm text-gray-900 sm:mt-0 sm:col-span-2">
+                                                  {item?.isformel == 1
+                                                    ? "Formel"
+                                                    : "Nom Formel"}
+                                                </dd>
+                                              </div>
+
+                                              <div className="py-3 sm:py-2 sm:grid sm:grid-cols-3 sm:gap-4 ">
+                                                <dt className="text-sm font-medium text-gray-500">
+                                                  Membres
+                                                </dt>
+                                                <dd className="mt-1 text-sm text-gray-900 sm:mt-0 sm:col-span-2">
+                                                  {item?.__tbl_ecom_users?.length}
+                                                </dd>
+                                              </div>
+
+                                              <div className="py-3 sm:py-2 sm:grid sm:grid-cols-3 sm:gap-4 ">
+                                                <dt className="text-sm font-medium text-gray-500">
+                                                  Province
+                                                </dt>
+                                                <dd className="mt-1 text-sm text-gray-900 sm:mt-0 sm:col-span-2">
+                                                  {
+                                                    dataProvince?.data?.rows?.find(
+                                                      (el) => (el.id = item.id_province)
+                                                    )?.province
+                                                  }
+                                                </dd>
+                                              </div>
+                                              <div className="py-3 sm:py-2 sm:grid sm:grid-cols-3 sm:gap-4 ">
+                                                <dt className="text-sm font-medium text-gray-500">
+                                                  Territoire
+                                                </dt>
+                                                <dd className="mt-1 text-sm text-gray-900 sm:mt-0 sm:col-span-2">
+                                                  {
+                                                    dataTerritoire?.data?.rows?.find(
+                                                      (el) =>
+                                                        (el.id = item.id_territoire)
+                                                    )?.territoire
+                                                  }
+                                                </dd>
+                                              </div>
+
+                                              <div className="py-3 sm:py-2 sm:grid sm:grid-cols-3 sm:gap-4 ">
+                                                <dt className="text-sm font-medium text-gray-500">
+                                                  Responsable
+                                                </dt>
+                                                <dd className="mt-1 text-sm text-gray-900 sm:mt-0 sm:col-span-2">
+                                                  {
+                                                    rows?.find(
+                                                      (el) =>
+                                                        (el.id = item?.id_responsable)
+                                                    )?.nom
+                                                  }
+                                                  <br />
+                                                  {
+                                                    rows?.find(
+                                                      (el) =>
+                                                        (el.id = item?.id_responsable)
+                                                    )?.phone
+                                                  }
+                                                </dd>
+                                              </div>
+                                              <div className="py-3 sm:py-2 sm:grid sm:grid-cols-3 sm:gap-4 ">
+                                                <dt className="text-sm font-medium text-gray-500">
+                                                  Adjoint
+                                                </dt>
+                                                <dd className="mt-1 text-sm text-gray-900 sm:mt-0 sm:col-span-2">
+                                                  {
+                                                    rows?.find(
+                                                      (el) => el.id === item?.id_adjoint
+                                                    )?.nom
+                                                  }
+                                                  <br />
+                                                  {
+                                                    rows?.find(
+                                                      (el) => el.id === item?.id_adjoint
+                                                    )?.phone
+                                                  }
+                                                </dd>
+                                              </div>
+
+                                              <div className="py-3 sm:py-2 sm:grid sm:grid-cols-3 sm:gap-4 ">
+                                                <dt className="text-sm font-medium text-gray-500">
+                                                  Catégorie
+                                                </dt>
+                                                <dd className="mt-1 text-sm text-gray-900 sm:mt-0 sm:col-span-2">
+                                                  {
+                                                    dataCategCooperative?.data?.rows?.find(
+                                                      (el) =>
+                                                        (el.id = item?.id_category)
+                                                    )?.category
+                                                  }
+                                                </dd>
+                                              </div>
+
+                                              <div className="py-3 sm:py-2 sm:grid sm:grid-cols-3 sm:gap-4 ">
+                                                <dt className="text-sm font-medium text-gray-500">
+                                                  Document
+                                                </dt>
+                                                <dd onClick={() => handleOpenFile(item.file, item?.cooperative)} className="mt-1 text-sm text-gray-900 sm:mt-0 sm:col-span-2 cursor-pointer">
+                                                  <Tag color="green" className=" p-1 w-[50%] flex justify-center">
+                                                    Fichier PDF
+                                                  </Tag>
+                                                </dd>
+                                              </div>
+
+                                              <div className="py-3 sm:py-2 sm:grid sm:grid-cols-3 sm:gap-4 ">
+                                                <dt className="text-sm font-medium text-gray-500">
+                                                  Membre
+                                                </dt>
+                                                <dd onClick={() => showDialog(item)} className="mt-1 text-sm text-gray-900 sm:mt-0 sm:col-span-2 cursor-pointer">
+                                                  <Tag color="cyan" className=" p-1 w-[50%] flex justify-center">
+                                                    Liste des membres
+                                                  </Tag>
+                                                </dd>
+                                              </div>
+
+                                            </dl>
+                                          </div>
+                                        </div>
+                                      </div>
+                                    </div>
+                                  </SheetDescription>
+                                </SheetHeader>
+                              </SheetContent>
+                            </Sheet>
+  );
+  const { data: indicateursCoop, isLoading: chargementIndicateurs } = useIndicateursCooperatives();
+
   return (
     <div>
       <LayoutCompWithTable
@@ -887,24 +1081,12 @@ const Home = () => {
           <>
             <>
 
-              <div className="w-full md:w-auto md:mr-4 flex gap-4 items-center">
+              <div className="w-full md:w-auto flex flex-wrap gap-3 items-center">
                 <Input.Search
                   placeholder="Rechercher une cooperative"
                   className="placeholder:!text-xs"
                   onSearch={(v) => setSearchedText(v)}
                   onChange={(e) => setSearchedText(e.target.value)}
-                />
-                <Select
-                  value={statutFilter}
-                  onChange={(v) => setStatutFilter(v)}
-                  style={{ width: 200 }}
-                  options={[
-                    { value: "toutes", label: "Toutes les coopératives" },
-                    { value: "en_attente", label: `Demandes en attente${nbEnAttente ? ` (${nbEnAttente})` : ""}` },
-                    { value: "active", label: "Actives" },
-                    { value: "inactive", label: "Inactives" },
-                    { value: "rejetee", label: "Rejetées" },
-                  ]}
                 />
                 {/* Création directe réservée au super_admin - les autres
                     rôles passent par le cycle demande/validation (voir
@@ -1564,390 +1746,24 @@ const Home = () => {
                 <SpinLoader />
               ) : (
                 <>
-                  <Table
-                    dataSource={filteredData}
-                    loading={dataCooperativeLoad}
-                    rowKey="id"
-                    className=" h-[70vh] overflow-auto"
-                    // Clic sur la ligne -> mini-dashboard (super_admin
-                    // uniquement, voir /cooperative/[id]/page.tsx). Les
-                    // colonnes d'actions stoppent la propagation (voir
-                    // onClick={(e)=>e.stopPropagation()} sur chacune)
-                    // pour ne pas déclencher la navigation.
-                    onRow={(record: any) => ({
-                      onClick: () => { if (isSuperAdmin) router.push(`/cooperative/${record.id}`); },
-                      style: isSuperAdmin ? { cursor: 'pointer' } : undefined,
-                    })}
-                    columns={[
-                      {
-                        title: "N°",
-                        dataIndex: "index",
-                        key: "index",
-                        render: (_, __, index) => index + 1,
-                        width: "3rem",
-                      },
-                      {
-                        title: "Nom complet",
-                        dataIndex: "name",
-                        key: "name",
-                        render: (_, item, _index) => (
-                          <>
-                            <List.Item.Meta
-                              className=" flex items-center gap-4"
-                              avatar={<Avatar src={`${baseURL}/${item?.logo}`} />}
-                              title={<strong>{`${item?.cooperative}`}</strong>}
-                              description={item?.sigle}
-                            />
-                          </>
-                        ),
-                      },
-                      {
-                        title: "Tel",
-                        dataIndex: "tel",
-                        key: "tel",
-                        render: (_, item, _index) => <a>{item?.phone}</a>,
-                      },
-                      {
-                        title: "Description",
-                        dataIndex: "descrip",
-                        key: "descrip",
-
-                        render: (_, item, _index) => <a>{item.description}</a>,
-                      },
-                      {
-                        title: "Statut",
-                        key: "statut",
-                        dataIndex: "statut",
-                        align: "center",
-                        render: (_, item: any, _index) => {
-                          const statut = item?.statut || "active";
-                          const color = statut === "active" ? "green" : statut === "rejetee" ? "red" : statut === "inactive" ? "default" : "orange";
-                          const label = statut === "active" ? "Active" : statut === "rejetee" ? "Rejetée" : statut === "inactive" ? "Inactive" : "En attente";
-                          return <Tag color={color}>{label}</Tag>;
-                        },
-                      },
-                      // Transitions de statut réservées au super_admin -
-                      // en_attente -> Valider/Rejeter ; active -> Désactiver ;
-                      // inactive/rejetee -> Activer (valider() est générique,
-                      // il réactive depuis n'importe quel statut non-active).
-                      ...(isSuperAdmin
-                        ? [{
-                          title: "Statut : actions",
-                          key: "validation",
-                          align: "center" as const,
-                          onCell: () => ({ onClick: (e: any) => e.stopPropagation() }),
-                          render: (_: any, item: any, _index: number) => {
-                            const statut = item?.statut || "active";
-                            if (statut === "en_attente") {
-                              return (
-                                <div className="flex gap-2 justify-center">
-                                  <Popconfirm
-                                    placement="bottom"
-                                    title="Valider cette coopérative"
-                                    description="Elle deviendra active immédiatement."
-                                    okText="Valider"
-                                    cancelText="Non"
-                                    onConfirm={() => handleValider(item?.id)}
-                                  >
-                                    <Tag color="green" className="p-2 cursor-pointer">Valider</Tag>
-                                  </Popconfirm>
-                                  <Tag color="red" className="p-2 cursor-pointer" onClick={() => setRejectTarget(item?.id)}>
-                                    Rejeter
-                                  </Tag>
-                                </div>
-                              );
-                            }
-                            if (statut === "active") {
-                              return (
-                                <Popconfirm
-                                  placement="bottom"
-                                  title="Désactiver cette coopérative"
-                                  description="Elle ne sera plus active (peut être réactivée ensuite)."
-                                  okText="Désactiver"
-                                  cancelText="Non"
-                                  onConfirm={() => handleDesactiver(item?.id)}
-                                >
-                                  <Tag color="default" className="p-2 cursor-pointer">Désactiver</Tag>
-                                </Popconfirm>
-                              );
-                            }
-                            // inactive ou rejetee : réactivation
-                            return (
-                              <Popconfirm
-                                placement="bottom"
-                                title="Activer cette coopérative"
-                                okText="Activer"
-                                cancelText="Non"
-                                onConfirm={() => handleValider(item?.id)}
-                              >
-                                <Tag color="green" className="p-2 cursor-pointer">Activer</Tag>
-                              </Popconfirm>
-                            );
-                          },
-                        }]
-                        : []),
-                      // "Se connecter" : accès direct POS mobile, super_admin
-                      // uniquement, et uniquement sur une coopérative active -
-                      // voir controller.cooperatives.ts posAccess() (backend
-                      // réapplique les deux contrôles, ceci n'est qu'un
-                      // confort d'affichage).
-                      ...(isSuperAdmin
-                        ? [{
-                          title: "POS mobile",
-                          key: "pos-access",
-                          align: "center" as const,
-                          onCell: () => ({ onClick: (e: any) => e.stopPropagation() }),
-                          render: (_: any, item: any, _index: number) => {
-                            if ((item?.statut || "active") !== "active") return null;
-                            return (
-                              <Tag color="blue" className="p-2 cursor-pointer" onClick={() => handlePosAccess(item?.id)}>
-                                Se connecter
-                              </Tag>
-                            );
-                          },
-                        }]
-                        : []),
-                      // Modifier/Supprimer réservés au super_admin (superAdminOnly
-                      // côté backend sur ces deux routes) - voir useAuth.isSuperAdmin.
-                      ...(isSuperAdmin
-                        ? [{
-                          title: "Modifier",
-                          key: "update",
-                          dataIndex: "update",
-                          align: "center" as const,
-                          onCell: () => ({ onClick: (e: any) => e.stopPropagation() }),
-                          render: (_: any, item: any, _index: number) => (
-                            <>
-                              <Tag onClick={() => showDrawerModif(item)} color="green" className=" p-2 cursor-pointer">
-                                <EditIcon size={16} />
-                              </Tag>
-
-                            </>
-                          ),
-                        },
-                        {
-                          title: "Supprimer",
-                          key: "delete",
-                          align: "center" as const,
-                          onCell: () => ({ onClick: (e: any) => e.stopPropagation() }),
-                          render: (_: any, item: any, _index: number) => (
-                            <>
-                              <Popconfirm
-                                placement="bottom"
-                                title="Suppression utilisateur"
-                                description="Voulez-vous vraiment supprimer cette coopérative"
-                                okText="Supprimer"
-                                cancelText="NON"
-                                onConfirm={() => handleDelete(item?.id)}
-                              >
-                                <Tag color="volcano" className=" p-2 cursor-pointer">
-                                  <Trash2 size={16} />
-                                </Tag>
-                              </Popconfirm>
-                            </>
-                          ),
-                        }]
-                        : []),
-                      {
-                        title: "Détail",
-                        key: "datail",
-                        align: "center",
-                        onCell: () => ({ onClick: (e: any) => e.stopPropagation() }),
-                        render: (_, item, _index) => (
-                          <>
-                            <Sheet >
-                              <SheetTrigger>
-                                <Tag color="green" className=" p-2 cursor-pointer">
-                                  <ListCollapse size={16} />
-                                </Tag>
-                              </SheetTrigger>
-                              <SheetContent className="w-[900px] md:w-full md:max-w-2xl lg:max-w-3xl"
-                              >
-                                <SheetHeader>
-                                  <SheetTitle>Détail du coopérative</SheetTitle>
-                                  <SheetDescription asChild>
-                                    <div className=" w-full py-6 px-2 flex flex-col gap-8  ">
-                                      <div className=" w-full flex justify-center">
-                                        <Avatar
-                                          src={`${baseURL}/${item?.logo}`}
-                                          className=" w-20 h-20"
-                                        />
-                                      </div>
-
-                                      <div>
-                                        <div className="">
-                                          <div className="h-[60vh] overflow-auto border-t border-gray-200  py-5 sm:p-0">
-                                            <dl className="sm:divide-y sm:divide-gray-200">
-                                              <div className="py-3 sm:py-2 sm:grid sm:grid-cols-3 sm:gap-4 ">
-                                                <dt className="text-sm font-medium text-gray-500">
-                                                  Cooperative
-                                                </dt>
-                                                <dd className="mt-1 text-sm text-gray-900 sm:mt-0 sm:col-span-2">
-                                                  <strong>
-                                                    {`${item?.cooperative}`}
-                                                  </strong>
-                                                  <small className="pl-2">{`${item?.sigle}`}</small>
-                                                </dd>
-                                              </div>
-                                              <div className="py-3 sm:py-2 sm:grid sm:grid-cols-3 sm:gap-4 ">
-                                                <dt className="text-sm font-medium text-gray-500">
-                                                  Email
-                                                </dt>
-                                                <dd className="mt-1 text-sm text-gray-900 sm:mt-0 sm:col-span-2">
-                                                  {item?.email}
-                                                </dd>
-                                              </div>
-                                              <div className="py-3 sm:py-2 sm:grid sm:grid-cols-3 sm:gap-4 ">
-                                                <dt className="text-sm font-medium text-gray-500">
-                                                  Tel
-                                                </dt>
-                                                <dd className="mt-1 text-sm text-gray-900 sm:mt-0 sm:col-span-2">
-                                                  {item?.phone}
-                                                </dd>
-                                              </div>
-                                              <div className="py-3 sm:py-2 sm:grid sm:grid-cols-3 sm:gap-4 ">
-                                                <dt className="text-sm font-medium text-gray-500 whitespace-nowrap">
-                                                  Nuremo d&apos;enreg
-                                                </dt>
-                                                <dd className="mt-1 text-sm text-gray-900 sm:mt-0 sm:col-span-2">
-                                                  {item?.num_enregistrement}
-                                                </dd>
-                                              </div>
-
-                                              <div className="py-3 sm:py-2 sm:grid sm:grid-cols-3 sm:gap-4 ">
-                                                <dt className="text-sm font-medium text-gray-500">
-                                                  Formalisation
-                                                </dt>
-                                                <dd className="mt-1 text-sm text-gray-900 sm:mt-0 sm:col-span-2">
-                                                  {item?.isformel == 1
-                                                    ? "Formel"
-                                                    : "Nom Formel"}
-                                                </dd>
-                                              </div>
-
-                                              <div className="py-3 sm:py-2 sm:grid sm:grid-cols-3 sm:gap-4 ">
-                                                <dt className="text-sm font-medium text-gray-500">
-                                                  Membres
-                                                </dt>
-                                                <dd className="mt-1 text-sm text-gray-900 sm:mt-0 sm:col-span-2">
-                                                  {item?.__tbl_ecom_users?.length}
-                                                </dd>
-                                              </div>
-
-                                              <div className="py-3 sm:py-2 sm:grid sm:grid-cols-3 sm:gap-4 ">
-                                                <dt className="text-sm font-medium text-gray-500">
-                                                  Province
-                                                </dt>
-                                                <dd className="mt-1 text-sm text-gray-900 sm:mt-0 sm:col-span-2">
-                                                  {
-                                                    dataProvince?.data?.rows?.find(
-                                                      (el) => (el.id = item.id_province)
-                                                    )?.province
-                                                  }
-                                                </dd>
-                                              </div>
-                                              <div className="py-3 sm:py-2 sm:grid sm:grid-cols-3 sm:gap-4 ">
-                                                <dt className="text-sm font-medium text-gray-500">
-                                                  Territoire
-                                                </dt>
-                                                <dd className="mt-1 text-sm text-gray-900 sm:mt-0 sm:col-span-2">
-                                                  {
-                                                    dataTerritoire?.data?.rows?.find(
-                                                      (el) =>
-                                                        (el.id = item.id_territoire)
-                                                    )?.territoire
-                                                  }
-                                                </dd>
-                                              </div>
-
-                                              <div className="py-3 sm:py-2 sm:grid sm:grid-cols-3 sm:gap-4 ">
-                                                <dt className="text-sm font-medium text-gray-500">
-                                                  Responsable
-                                                </dt>
-                                                <dd className="mt-1 text-sm text-gray-900 sm:mt-0 sm:col-span-2">
-                                                  {
-                                                    rows?.find(
-                                                      (el) =>
-                                                        (el.id = item?.id_responsable)
-                                                    )?.nom
-                                                  }
-                                                  <br />
-                                                  {
-                                                    rows?.find(
-                                                      (el) =>
-                                                        (el.id = item?.id_responsable)
-                                                    )?.phone
-                                                  }
-                                                </dd>
-                                              </div>
-                                              <div className="py-3 sm:py-2 sm:grid sm:grid-cols-3 sm:gap-4 ">
-                                                <dt className="text-sm font-medium text-gray-500">
-                                                  Adjoint
-                                                </dt>
-                                                <dd className="mt-1 text-sm text-gray-900 sm:mt-0 sm:col-span-2">
-                                                  {
-                                                    rows?.find(
-                                                      (el) => el.id === item?.id_adjoint
-                                                    )?.nom
-                                                  }
-                                                  <br />
-                                                  {
-                                                    rows?.find(
-                                                      (el) => el.id === item?.id_adjoint
-                                                    )?.phone
-                                                  }
-                                                </dd>
-                                              </div>
-
-                                              <div className="py-3 sm:py-2 sm:grid sm:grid-cols-3 sm:gap-4 ">
-                                                <dt className="text-sm font-medium text-gray-500">
-                                                  Catégorie
-                                                </dt>
-                                                <dd className="mt-1 text-sm text-gray-900 sm:mt-0 sm:col-span-2">
-                                                  {
-                                                    dataCategCooperative?.data?.rows?.find(
-                                                      (el) =>
-                                                        (el.id = item?.id_category)
-                                                    )?.category
-                                                  }
-                                                </dd>
-                                              </div>
-
-                                              <div className="py-3 sm:py-2 sm:grid sm:grid-cols-3 sm:gap-4 ">
-                                                <dt className="text-sm font-medium text-gray-500">
-                                                  Document
-                                                </dt>
-                                                <dd onClick={() => handleOpenFile(item.file, item?.cooperative)} className="mt-1 text-sm text-gray-900 sm:mt-0 sm:col-span-2 cursor-pointer">
-                                                  <Tag color="green" className=" p-1 w-[50%] flex justify-center">
-                                                    Fichier PDF
-                                                  </Tag>
-                                                </dd>
-                                              </div>
-
-                                              <div className="py-3 sm:py-2 sm:grid sm:grid-cols-3 sm:gap-4 ">
-                                                <dt className="text-sm font-medium text-gray-500">
-                                                  Membre
-                                                </dt>
-                                                <dd onClick={() => showDialog(item)} className="mt-1 text-sm text-gray-900 sm:mt-0 sm:col-span-2 cursor-pointer">
-                                                  <Tag color="cyan" className=" p-1 w-[50%] flex justify-center">
-                                                    Liste des membres
-                                                  </Tag>
-                                                </dd>
-                                              </div>
-
-                                            </dl>
-                                          </div>
-                                        </div>
-                                      </div>
-                                    </div>
-                                  </SheetDescription>
-                                </SheetHeader>
-                              </SheetContent>
-                            </Sheet>
-                          </>
-                        ),
-                      },
-                    ]}
+                  <ListeCooperatives
+                    lignes={filteredData || []}
+                    toutes={dataCooperative?.data?.rows || []}
+                    indicateurs={indicateursCoop}
+                    chargementIndicateurs={chargementIndicateurs}
+                    statut={statutFilter as StatutCoop}
+                    onStatut={(v) => setStatutFilter(v)}
+                    isSuperAdmin={Boolean(isSuperAdmin)}
+                    // Clic sur la carte -> mini-dashboard (super_admin uniquement,
+                    // voir /cooperative/[id]/page.tsx) ; les boutons stoppent la propagation.
+                    onOuvrir={(item) => { if (isSuperAdmin) router.push(`/cooperative/${item.id}`); }}
+                    onValider={(id) => handleValider(id)}
+                    onRejeter={(id) => setRejectTarget(id)}
+                    onDesactiver={(id) => handleDesactiver(id)}
+                    onPos={(id) => handlePosAccess(id)}
+                    onModifier={(item) => showDrawerModif(item)}
+                    onSupprimer={(id) => handleDelete(id)}
+                    detail={renderDetail}
                   />
                 </>
               )

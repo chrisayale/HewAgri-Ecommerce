@@ -15,6 +15,7 @@ export const __routesStatistiques = express.Router()
 __routesStatistiques.get("/stat/dashboard", cooperativeIsolation.platformAdminOnly, __controlerStatistics.dashboard)
 // Pilotage complet (ventes, commandes, clients, production, tâches) - admin plateforme.
 __routesStatistiques.get("/stat/pilotage", cooperativeIsolation.platformAdminOnly, __controlerStatistics.pilotage)
+__routesStatistiques.get("/stat/cooperatives", cooperativeIsolation.platformAdminOnly, __controlerStatistics.indicateursCooperatives)
 __routesStatistiques.get("/ventes/bycooperative/:idcooperative", cooperativeIsolation.requireManagementRole, cooperativeIsolation.ownCooperativeParam('idcooperative'), __controlerStatistics.historiquevalidatedcommandes)
 __routesStatistiques.get("/ventes/bymember/:id_member", cooperativeIsolation.financialMemberAccess('id_member'), __controlerStatistics.historiquevalidatedcommandesformember)
 __routesStatistiques.get("/approvionnements/bymember/:id_member", cooperativeIsolation.financialMemberAccess('id_member'), __controlerStatistics.historiqueapprovisonnementmember)

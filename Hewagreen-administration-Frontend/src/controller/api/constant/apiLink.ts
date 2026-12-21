@@ -54,7 +54,8 @@ export const auth = {
 
   getDashboard: `api/statistiques/stat/dashboard`,
   // Pilotage complet (ventes, commandes, clients, production, tâches à traiter).
-  getPilotage: `api/statistiques/stat/pilotage`
+  getPilotage: `api/statistiques/stat/pilotage`,
+  getIndicateursCooperatives: `api/statistiques/stat/cooperatives`
 
 };
 
