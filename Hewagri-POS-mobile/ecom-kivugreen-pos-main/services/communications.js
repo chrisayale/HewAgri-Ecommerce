@@ -212,7 +212,10 @@ export const onRunExternalRQST = async ({ url, data, method, params }, cb) => {
                 structuredError.baseURL = err?.config?.baseURL;
                 structuredError.method = err?.config?.method;
                 structuredError.code = err?.code;
-                structuredError.isNetworkError = isNetworkError;
+                structuredError.isNetworkError = isNetworkErrorVal;
+                // Réponse du serveur conservée : l'écran distingue un refus (PIN faux,
+                // compte bloqué, trop de tentatives) d'une vraie coupure réseau.
+                structuredError.response = err?.response;
                 structuredError.isBackendError = isBackendError;
                 structuredError.isAuthError = isAuthError;
                 return cb(structuredError, undefined);
@@ -231,6 +234,7 @@ export const onRunExternalRQST = async ({ url, data, method, params }, cb) => {
         structuredError.data = error?.response?.data;
         structuredError.url = error?.config?.url;
         structuredError.isNetworkError = isNetworkError(error);
+        structuredError.response = error?.response;
         structuredError.isBackendError = error?.response?.status >= 500;
         structuredError.isAuthError = error?.response?.status === 401 || error?.response?.status === 403;
         return cb(structuredError, undefined);

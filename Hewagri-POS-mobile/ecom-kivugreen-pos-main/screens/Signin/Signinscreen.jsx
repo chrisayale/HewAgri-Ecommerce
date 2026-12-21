@@ -357,17 +357,20 @@ export const SigninScreen = ({ navigation, route }) => {
             } else {
               setisloading(false)
               // Extract detailed error from the axios error response
-              const errData = err?.response?.data;
-              const errStatus = err?.response?.status;
-              const errUrl = err?.config?.url;
-              const isNetError = err?.isNetworkError || !err?.response;
-              // Provide user-friendly message for network errors
+              const errData = err?.response?.data ?? err?.data;
+              const errStatus = err?.response?.status ?? err?.status;
+              const errUrl = err?.config?.url ?? err?.url;
+              // « Serveur injoignable » seulement sans aucune réponse du serveur ;
+              // un refus (403 PIN faux, 429 trop de tentatives…) affiche son motif.
+              const isNetError = err?.isNetworkError === true || (!errStatus && !errData);
               const errMsg = isNetError
-                ? "Serveur injoignable, vérifiez que le backend est démarré"
-                : (errData?.message
-                  || errData?.error
-                  || err?.message
-                  || "Erreur de connexion au serveur. Vérifiez votre connexion internet.");
+                ? "Serveur injoignable : vérifiez votre connexion internet puis réessayez."
+                : errStatus === 429
+                  ? "Trop de tentatives de connexion. Patientez quelques minutes puis réessayez."
+                  : messageErreur(errData, errData?.message,
+                    errStatus === 401 || errStatus === 403 || errStatus === 404
+                      ? "Identifiant ou code PIN incorrect."
+                      : "Erreur du serveur, réessayez dans un instant.");
               console.error('[SigninScreen] Auth error details:', {
                 status: errStatus,
                 data: errData,
