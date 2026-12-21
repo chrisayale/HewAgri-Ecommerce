@@ -387,36 +387,38 @@ export const Services = {
                         const amount_tobe_payed = c_treated.map(t => t.amount).concat([0, 0]).reduce((p, n) => parseFloat(p) + parseFloat(n));
                         const product_tobe_payed = c_treated.map(t => String(t.produit).concat(` ( ${t.qte}${t.unity},${t.amount}${t.currency} )`));
 
+                        // La commande n'est validée (stock retiré) qu'une fois la demande de
+                        // paiement acceptée par FlexPay ; le client n'est invité à valider
+                        // sur son téléphone qu'à ce moment-là. Si FlexPay est injoignable
+                        // ou refuse, tout est annulé : rien n'est débité, le panier reste.
                         const ________ = () => {
-                            Services.onSendSMS({
-                                is_flash: false,
-                                to: fillphone({ phone }),
-                                content: `Bonjour ${nom} nous avons reçu votre commande de ${product_tobe_payed}, veuillez acceptez le paiement sur votre téléphone, montant à payer ${amount_tobe_payed}${currency_payement ? currency_payement : default_currency}, transID: ${transaction}`
-                            })
-                                .then(sms => { })
-                                .catch((err: any) => { })
-
+                            const total = somme.reduce((p, c) => p + c)
                             Payements.pay({
-                                amount: somme.reduce((p, c) => p + c),
+                                amount: total,
                                 currency: currency_payement || default_currency,
                                 phone: payament_phone || phone,
                                 createdby: __id,
                                 reference: transaction,
                                 customer_phone: phone
                             })
-                                .then(({ code, data, message }) => {
-                                    if (code === 200) {
-                                        Scheduler.checkPayement({ munites: 1, secondes: 45 })
-                                        return Responder(res, HttpStatusCode.Ok, { id_transaction: transaction, prix_totale: somme.reduce((p, c) => p + c), currency: "CDF", c_treated, c_nottreated })
-                                    } else {
-                                        tr_.rollback()
-                                        return Responder(res, HttpStatusCode.InternalServerError, { prix_totale: somme.reduce((p, c) => p + c), currency: "CDF", c_treated, c_nottreated })
-                                    }
+                                .then(async ({ code }) => {
+                                    if (code !== 200) throw { code, message: 'Paiement refusé par FlexPay' }
+                                    await tr_.commit()
+                                    Services.onSendSMS({
+                                        is_flash: false,
+                                        to: fillphone({ phone }),
+                                        content: `Bonjour ${nom} nous avons reçu votre commande de ${product_tobe_payed}, veuillez acceptez le paiement sur votre téléphone, montant à payer ${amount_tobe_payed}${currency_payement ? currency_payement : default_currency}, transID: ${transaction}`
+                                    })
+                                        .then(sms => { })
+                                        .catch((err: any) => { })
+                                    Scheduler.checkPayement({ munites: 1, secondes: 45 })
+                                    return Responder(res, HttpStatusCode.Ok, { id_transaction: transaction, prix_totale: total, currency: "CDF", c_treated, c_nottreated })
                                 })
-                                .catch(err => {
-                                    return Responder(res, HttpStatusCode.Ok, { prix_totale: somme.reduce((p, c) => p + c), somme, c_treated, c_nottreated })
+                                .catch(async (err: any) => {
+                                    log('Paiement non lancé, commande annulée ==> ', transaction, err?.message || err?.code || err)
+                                    await Promise.resolve(tr_.rollback()).catch(() => { })
+                                    return Responder(res, HttpStatusCode.BadGateway, "Le paiement mobile money n'a pas pu être lancé (service de paiement momentanément indisponible). Votre commande n'a pas été enregistrée et rien n'a été débité : réessayez dans quelques minutes.")
                                 })
-                            tr_.commit()
                         }
 
                         switch (currency_payement) {

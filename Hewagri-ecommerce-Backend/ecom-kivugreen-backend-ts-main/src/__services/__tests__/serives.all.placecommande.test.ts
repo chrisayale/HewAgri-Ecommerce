@@ -342,3 +342,36 @@ describe('Services.placecommande - achat avec un compte existant (tout rôle)', 
     expect(payload.description).toBeUndefined();
   });
 });
+
+describe('Services.placecommande - lancement du paiement FlexPay', () => {
+  const lancer = async () => {
+    const tr = { commit: jest.fn().mockResolvedValue(undefined), rollback: jest.fn().mockResolvedValue(undefined) };
+    (connect.transaction as jest.Mock).mockResolvedValue(tr);
+    const sms = jest.spyOn(Services, 'onSendSMS').mockResolvedValue({ code: 200, message: 'ok' } as any);
+    const req = { body: { ...baseBody, guest_nom: 'Alice Mbuyi', guest_phone: '0810000001' } } as unknown as Request;
+    const res = mockRes();
+    await Services.placecommande({ req, res, next: jest.fn() as any, id_transaction: undefined });
+    for (let i = 0; i < 5; i++) await new Promise(process.nextTick);
+    const invitations = sms.mock.calls.filter(([a]: any) => /acceptez le paiement/.test(a.content));
+    sms.mockRestore();
+    return { tr, res, invitations };
+  };
+
+  it('FlexPay accepte : commande validée, puis invitation à valider sur le téléphone', async () => {
+    const { tr, res, invitations } = await lancer();
+    expect(tr.commit).toHaveBeenCalled();
+    expect(tr.rollback).not.toHaveBeenCalled();
+    expect(invitations).toHaveLength(1);
+    expect(res.status).toHaveBeenCalledWith(200);
+  });
+
+  it("FlexPay injoignable : commande annulée (stock rendu), aucune invitation, erreur claire au client", async () => {
+    (Payements.pay as jest.Mock).mockRejectedValue({ code: 500, message: 'getaddrinfo ENOTFOUND backend.flexpay.cd' });
+    const { tr, res, invitations } = await lancer();
+    expect(tr.rollback).toHaveBeenCalled();
+    expect(tr.commit).not.toHaveBeenCalled();
+    expect(invitations).toHaveLength(0);
+    expect(res.status).toHaveBeenCalledWith(502);
+    expect(JSON.stringify((res.json as jest.Mock).mock.calls[0][0])).toMatch(/rien n'a été débité/);
+  });
+});
