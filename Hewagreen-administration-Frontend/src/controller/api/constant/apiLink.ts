@@ -228,6 +228,13 @@ export const zonesLivraison = {
   supprimer: (id: number) => `api/zoneslivraison/zone/${id}`,
 }
 
+// Réseau logistique : centres (collecte, récupération, déchargement) et trajets centre → ville
+export const centresReseau = {
+  lister: `api/centres/admin/list`,
+  centre: (id?: number) => (id ? `api/centres/centre/${id}` : `api/centres/centre`),
+  trajet: (id?: number) => (id ? `api/centres/trajet/${id}` : `api/centres/trajet`),
+}
+
 // Catalogue des emballages de vente en gros (sacs à bande, caisses…)
 export const emballages = {
   public: `api/emballages`,

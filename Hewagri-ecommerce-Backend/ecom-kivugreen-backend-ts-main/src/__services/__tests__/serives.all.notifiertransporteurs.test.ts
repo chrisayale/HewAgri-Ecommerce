@@ -46,7 +46,7 @@ describe('Services.notifierTransporteursCommande', () => {
     expect({ nature, contexte, reference }).toEqual({ nature: 'notification', contexte: 'transporteur_commande', reference: 'TRX-1' });
     expect(content).toContain('Beni → Goma, 100 kg');
     expect(content).toContain('Prix convenu : 8 000 CDF');
-    expect(content).toContain('Remise : Entrepôt Goma, Av. du Lac (tél. 0825391607)');
+    expect(content).toContain('Déchargement : Entrepôt Goma, Av. du Lac (tél. 0825391607)');
     expect(l.detail_frais.trajets[0].transporteur_prevenu_le).toEqual(expect.any(String));
     expect(l.detail_frais.trajets[1].transporteur_prevenu_le).toBeUndefined();
     // Pré-attribution : la commande apparaît dans l'espace du transporteur, sans écraser un choix existant.

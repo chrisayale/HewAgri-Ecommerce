@@ -11,6 +11,8 @@ function mockModel(methods: Record<string, any> = {}) {
 }
 
 jest.mock('../../__models/model.transporteurs', () => ({ Transporteurs: mockModel() }));
+// Trajets de l'admin : le transporteur choisit et fixe seulement son prix.
+jest.mock('../controller.centres', () => ({ chargerReseau: jest.fn().mockResolvedValue([{ id: 5, depart: 'Centre de Goma', arrivee: 'Bukavu', delai: 2, delai_unite: 'jour', actif: true }]) }));
 jest.mock('../../__models/model.preparationscommande', () => ({ PreparationsCommande: mockModel() }));
 jest.mock('../../__models', () => ({ Users: mockModel() }));
 jest.mock('../../__helpers/helper.passwords', () => ({ hashPWD: jest.fn().mockResolvedValue('hashed-pin') }));
@@ -49,7 +51,7 @@ describe('controller.transporteurs.demande (POST public "Devenir transporteur")'
     (Transporteurs.findOne as jest.Mock).mockResolvedValue(null);
     const req = { body: {
       nom: 'Transco SARL', contact_nom: 'Jean Mumbere', phone: '+243825391607',
-      trajets: [{ depart: 'Goma', arrivee: 'Bukavu', prix: 15, unite: 'sac', devise: 'USD', delai: 2, delai_unite: 'jour' }],
+      trajets: [{ id_trajet: 5, prix: 15, unite: 'sac', devise: 'USD' }],
     } } as unknown as Request;
     const res = mockRes();
 

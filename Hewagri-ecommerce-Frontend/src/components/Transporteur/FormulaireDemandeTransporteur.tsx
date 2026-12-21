@@ -5,8 +5,10 @@ import axios from "axios";
 import {
   ArrowRightIcon,
   CheckCircleIcon,
+  ClockIcon,
   ExclamationTriangleIcon,
   LockClosedIcon,
+  MapPinIcon,
   PlusIcon,
   TrashIcon,
 } from "@heroicons/react/24/outline";
@@ -15,7 +17,20 @@ import { baseUrl } from "@/constants";
 type Unite = "kg" | "sac";
 type Devise = "USD" | "CDF";
 type UniteDelai = "heure" | "jour" | "semaine" | "mois";
-interface Trajet { depart: string; arrivee: string; prix: string; unite: Unite; devise: Devise; delai: string; delai_unite: UniteDelai }
+/** Prix du transporteur sur un trajet défini par HewAgri (départ, arrivée et délai fixés par l'admin). */
+interface Trajet { id_trajet: string; prix: string; unite: Unite; devise: Devise }
+/** Trajet ouvert par HewAgri (GET /api/centres/trajets). */
+export interface TrajetDisponible {
+  id: number;
+  depart: string;
+  adresse_depart: string;
+  arrivee: string;
+  lieu_arrivee: string;
+  adresse_arrivee: string | null;
+  delai: number;
+  delai_unite: UniteDelai;
+  delai_libelle: string;
+}
 
 export const UNITES_DELAI: [UniteDelai, string, string][] = [
   ["heure", "heure", "heures"],
@@ -31,10 +46,7 @@ export const libelleDelai = (t: any) => {
 };
 
 const MAX_TRAJETS = 20;
-const trajetVide = (modele?: Trajet): Trajet => ({
-  depart: "", arrivee: "", prix: "", delai: "",
-  unite: modele?.unite ?? "sac", devise: modele?.devise ?? "USD", delai_unite: modele?.delai_unite ?? "jour",
-});
+const trajetVide = (modele?: Trajet): Trajet => ({ id_trajet: "", prix: "", unite: modele?.unite ?? "sac", devise: modele?.devise ?? "USD" });
 const VIDE = { nom: "", contact_nom: "", phone: "", email: "", description: "", site_web: "" };
 type Champs = typeof VIDE;
 
@@ -48,15 +60,16 @@ const verifier = (f: Champs, trajets: Trajet[]): string | null => {
   if (f.nom.trim().length < 2) return "Indiquez le nom du transporteur ou de l'entreprise.";
   if (!/^\+?\d{9,15}$/.test(f.phone.replace(/[^\d+]/g, ""))) return "Indiquez un numéro de téléphone valide (9 à 15 chiffres).";
   if (f.email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(f.email.trim())) return "L'adresse email n'est pas valide.";
-  if (!trajets.length) return "Ajoutez au moins un trajet avec son prix.";
+  if (!trajets.length) return "Choisissez au moins un trajet et indiquez votre prix.";
+  const vus = new Set<string>();
   for (let i = 0; i < trajets.length; i++) {
     const t = trajets[i];
-    if (t.depart.trim().length < 2 || t.arrivee.trim().length < 2) return `Trajet ${i + 1} : indiquez le lieu de départ et d'arrivée.`;
-    if (t.depart.trim().toLowerCase() === t.arrivee.trim().toLowerCase()) return `Trajet ${i + 1} : le départ et l'arrivée doivent être différents.`;
+    if (!t.id_trajet) return `Trajet ${i + 1} : choisissez un trajet dans la liste.`;
     const prix = Number(t.prix.replace(",", "."));
     if (!Number.isFinite(prix) || prix <= 0) return `Trajet ${i + 1} : indiquez un prix valide.`;
-    const delai = Number(t.delai);
-    if (!Number.isInteger(delai) || delai < 1 || delai > 999) return `Trajet ${i + 1} : indiquez le délai de livraison (nombre entier).`;
+    const cle = `${t.id_trajet}|${t.unite}`;
+    if (vus.has(cle)) return `Trajet ${i + 1} : ce trajet est déjà dans la liste avec un prix ${t.unite === "kg" ? "au kg" : "au sac"}.`;
+    vus.add(cle);
   }
   return null;
 };
@@ -67,13 +80,12 @@ const depuisProfil = (p: any): { form: Champs; trajets: Trajet[] } => ({
     nom: p?.nom ?? "", contact_nom: p?.contact_nom ?? "", phone: p?.phone ?? "",
     email: p?.email ?? "", description: p?.description ?? "", site_web: "",
   },
+  // Les anciens trajets saisis à la main (sans id_trajet) sont à rechoisir dans la liste de HewAgri.
   trajets: (Array.isArray(p?.trajets) && p.trajets.length ? p.trajets : [null]).map((t: any) =>
     t
       ? {
-          depart: t.depart ?? "", arrivee: t.arrivee ?? "", prix: t.prix != null ? String(t.prix) : "",
+          id_trajet: t.id_trajet ? String(t.id_trajet) : "", prix: t.prix != null ? String(t.prix) : "",
           unite: t.unite === "kg" ? "kg" : "sac", devise: t.devise === "CDF" ? "CDF" : "USD",
-          delai: t.delai != null ? String(t.delai) : "",
-          delai_unite: (UNITES_DELAI.some(([v]) => v === t.delai_unite) ? t.delai_unite : "jour") as UniteDelai,
         }
       : trajetVide()
   ),
@@ -101,13 +113,14 @@ const FormulaireDemandeTransporteur = ({ mode = "demande", profil, onEnregistre,
   const [envoi, setEnvoi] = useState(false);
   const [reussite, setReussite] = useState<string | null>(null);
   const [echec, setEchec] = useState<string | null>(null);
-  // Lieux connus (villes de livraison, centres de collecte des coopératives,
-  // autres trajets) : mêmes noms des deux côtés, pour que le panier propose
-  // ce transporteur quand un acheteur commande sur ce trajet.
-  const [lieux, setLieux] = useState<string[]>([]);
+  // Trajets ouverts par HewAgri (centre de collecte → entrepôt) : le
+  // transporteur en choisit et fixe seulement son prix.
+  const [disponibles, setDisponibles] = useState<TrajetDisponible[] | null>(null);
   useEffect(() => {
-    axios.get(`${baseUrl}/api/zoneslivraison/lieux`).then((r) => setLieux(r.data?.data?.lieux ?? [])).catch(() => setLieux([]));
+    axios.get(`${baseUrl}/api/centres/trajets`).then((r) => setDisponibles(r.data?.data?.rows ?? [])).catch(() => setDisponibles([]));
   }, []);
+  const trajetDe = (id: string) => disponibles?.find((d) => String(d.id) === id);
+  const anciens = modifier ? (Array.isArray(profil?.trajets) ? profil.trajets.filter((t: any) => !t?.id_trajet) : []) : [];
 
   const maj = (k: keyof Champs, v: string) => { setForm((f) => ({ ...f, [k]: v })); setEchec(null); };
   const majTrajet = (i: number, k: keyof Trajet, v: string) => {
@@ -122,7 +135,7 @@ const FormulaireDemandeTransporteur = ({ mode = "demande", profil, onEnregistre,
     if (err) { setEchec(err); return; }
     setEnvoi(true);
     setEchec(null);
-    const corps = { ...form, trajets: trajets.map((t) => ({ ...t, prix: t.prix.replace(",", "."), delai: Number(t.delai) })) };
+    const corps = { ...form, trajets: trajets.map((t) => ({ ...t, id_trajet: Number(t.id_trajet), prix: t.prix.replace(",", ".") })) };
     try {
       if (modifier) {
         const r = await axios.put(`${baseUrl}/api/transporteurs/transporteur/moncompte`, corps, { timeout: 20000 });
@@ -201,9 +214,22 @@ const FormulaireDemandeTransporteur = ({ mode = "demande", profil, onEnregistre,
       <fieldset>
         <legend className="flex items-center gap-2 text-[17px] font-bold text-slate-900">
           <span className="flex h-7 w-7 items-center justify-center rounded-full bg-primary-green text-[13px] text-white">2</span>
-          {modifier ? "Mes trajets, prix et délais" : "Vos trajets, vos prix et vos délais"}
+          {modifier ? "Mes trajets et mes prix" : "Vos trajets et vos prix"}
         </legend>
-        <p className="mt-1 text-[14px] text-slate-500">Pour chaque trajet : le prix par kilo ou par sac, et le délai de livraison.</p>
+        <p className="mt-1 text-[14px] text-slate-500">
+          Choisissez les trajets ouverts par HewAgri (du centre de collecte à l&apos;entrepôt) et indiquez votre prix par kilo ou par sac. Le délai est fixé par HewAgri.
+        </p>
+        {disponibles !== null && disponibles.length === 0 && (
+          <div className="mt-4 flex gap-3 rounded-xl bg-amber-50 p-4 text-[14px] text-amber-900 ring-1 ring-amber-200" role="status">
+            <ExclamationTriangleIcon className="h-5 w-5 shrink-0" />
+            <p>Aucun trajet n&apos;est encore ouvert par HewAgri. Revenez bientôt, ou contactez-nous pour proposer un trajet.</p>
+          </div>
+        )}
+        {anciens.length > 0 && (
+          <div className="mt-4 rounded-xl bg-sky-50 p-4 text-[13.5px] text-sky-900 ring-1 ring-sky-200">
+            Vos anciens trajets ({anciens.map((t: any) => `${t.depart} → ${t.arrivee}`).join(", ")}) ne sont plus proposés aux clients : choisissez maintenant les trajets correspondants dans la liste de HewAgri.
+          </div>
+        )}
 
         <div className="mt-4 space-y-3">
           {trajets.map((t, i) => (
@@ -216,22 +242,24 @@ const FormulaireDemandeTransporteur = ({ mode = "demande", profil, onEnregistre,
                   </button>
                 )}
               </div>
-              <div className="grid gap-3 md:grid-cols-2">
-                <div>
-                  <label htmlFor={`t-dep-${i}`} className={petiteEtiquette}>Départ *</label>
-                  <input id={`t-dep-${i}`} list="lieux-trajets" autoComplete="off" value={t.depart} onChange={(e) => majTrajet(i, "depart", e.target.value)} maxLength={80} className={champ} placeholder="Ex. Beni (lieu de collecte)" />
-                </div>
-                <div>
-                  <label htmlFor={`t-arr-${i}`} className={petiteEtiquette}>Arrivée *</label>
-                  <input id={`t-arr-${i}`} list="lieux-trajets" autoComplete="off" value={t.arrivee} onChange={(e) => majTrajet(i, "arrivee", e.target.value)} maxLength={80} className={champ} placeholder="Ex. Goma (ville de livraison)" />
-                </div>
-              </div>
-              {i === 0 && (
-                <datalist id="lieux-trajets">
-                  {lieux.map((l) => <option key={l} value={l} />)}
-                </datalist>
-              )}
-              <div className="mt-3 grid gap-3 md:grid-cols-3">
+              <label htmlFor={`t-trajet-${i}`} className={petiteEtiquette}>Trajet *</label>
+              <select id={`t-trajet-${i}`} value={t.id_trajet} onChange={(e) => majTrajet(i, "id_trajet", e.target.value)} className={champ} disabled={!disponibles?.length}>
+                <option value="">{disponibles === null ? "Chargement des trajets…" : "Choisir un trajet"}</option>
+                {(disponibles ?? []).map((d) => (
+                  <option key={d.id} value={String(d.id)}>{d.depart} → {d.arrivee} · {d.delai_libelle}</option>
+                ))}
+              </select>
+              {trajetDe(t.id_trajet) && (() => {
+                const d = trajetDe(t.id_trajet)!;
+                return (
+                  <div className="mt-2 grid gap-1.5 rounded-lg bg-white p-3 text-[13px] text-slate-600 ring-1 ring-slate-200 sm:grid-cols-3">
+                    <span className="flex gap-1.5"><MapPinIcon className="h-4 w-4 shrink-0 text-primary-green" /><span><strong className="text-slate-800">Enlèvement :</strong> {d.adresse_depart}</span></span>
+                    <span className="flex gap-1.5"><MapPinIcon className="h-4 w-4 shrink-0 text-slate-400" /><span><strong className="text-slate-800">Déchargement :</strong> {[d.lieu_arrivee, d.adresse_arrivee].filter(Boolean).join(", ")}</span></span>
+                    <span className="flex gap-1.5"><ClockIcon className="h-4 w-4 shrink-0 text-slate-400" /><span><strong className="text-slate-800">Délai :</strong> {d.delai_libelle}</span></span>
+                  </div>
+                );
+              })()}
+              <div className="mt-3 grid gap-3 md:grid-cols-2">
                 <div>
                   <label htmlFor={`t-prix-${i}`} className={petiteEtiquette}>Prix *</label>
                   <div className="flex">
@@ -251,15 +279,6 @@ const FormulaireDemandeTransporteur = ({ mode = "demande", profil, onEnregistre,
                         par {u}
                       </button>
                     ))}
-                  </div>
-                </div>
-                <div>
-                  <label htmlFor={`t-delai-${i}`} className={petiteEtiquette}>Délai de livraison *</label>
-                  <div className="flex">
-                    <input id={`t-delai-${i}`} inputMode="numeric" value={t.delai} onChange={(e) => majTrajet(i, "delai", e.target.value.replace(/\D/g, "").slice(0, 3))} className={`${champ} rounded-r-none`} placeholder="Ex. 2" />
-                    <select aria-label={`Unité du délai du trajet ${i + 1}`} value={t.delai_unite} onChange={(e) => majTrajet(i, "delai_unite", e.target.value)} className="rounded-r-xl border border-l-0 border-slate-300 bg-white px-2 text-[14px] font-semibold text-slate-700 outline-none focus:border-primary-green">
-                      {UNITES_DELAI.map(([v, , pluriel]) => <option key={v} value={v}>{pluriel}</option>)}
-                    </select>
                   </div>
                 </div>
               </div>

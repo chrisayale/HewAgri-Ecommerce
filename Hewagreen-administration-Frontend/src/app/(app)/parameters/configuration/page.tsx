@@ -8,6 +8,7 @@ import HomeTypeLivraison from "./typelivraison/page";
 import HomeTaux from "./taux/page";
 import ZonesLivraisonPage from "./zoneslivraison/page";
 import EmballagesPage from "./emballages/page";
+import CentresTrajetsPage from "./centres/page";
 
 
 const Home = () => {
@@ -36,6 +37,11 @@ const Home = () => {
       key: "cmd-zones",
       label: "Zones de livraison",
       children: <ZonesLivraisonPage />,
+    },
+    {
+      key: "cmd-centres",
+      label: "Centres & trajets",
+      children: <CentresTrajetsPage />,
     },
     {
       key: "cmd-taux",

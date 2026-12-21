@@ -267,35 +267,39 @@ export const AboutcoopScreen = ({ navigation }) => {
         }
     }
 
-    // Centre de collecte / d'embarquement : lieu de départ des produits vers
-    // les acheteurs. Le panier e-commerce propose les transporteurs dont un
-    // trajet part de ce lieu (backend helper.trajets.ts) - même liste de lieux
-    // que celle des transporteurs (GET /zoneslivraison/lieux).
+    // Centre de la coopérative : CHOISI dans la liste définie par
+    // l'administrateur (nom, ville ou cité, adresse exacte - GET /centres).
+    // Le panier e-commerce propose les transporteurs qui ont fixé un prix sur
+    // les trajets de HewAgri partant de ce centre (backend helper.trajets.ts).
+    const TYPES_CENTRE = { collecte: 'Collecte', recuperation: 'Récupération', dechargement: 'Déchargement' }
     const [showCollecte, setShowCollecte] = React.useState(false)
-    const [collecteVille, setCollecteVille] = React.useState('')
-    const [collecteAdresse, setCollecteAdresse] = React.useState('')
-    const [lieuxConnus, setLieuxConnus] = React.useState([])
+    const [centres, setCentres] = React.useState(null)
+    const [centreChoisi, setCentreChoisi] = React.useState(null)
+    const [rechercheCentre, setRechercheCentre] = React.useState('')
     const [isSavingCollecte, setIsSavingCollecte] = React.useState(false)
 
     const __onOuvrirCollecte = () => {
-        setCollecteVille(profil.centre_collecte_ville || '')
-        setCollecteAdresse(profil.centre_collecte_adresse || '')
+        setCentreChoisi(profil.id_centre_collecte || null)
+        setRechercheCentre('')
+        setCentres(null)
         setShowCollecte(true)
-        onRunExternalRQST({ method: 'GET', url: `/zoneslivraison/lieux` }, (err, done) => {
-            if (done && done.status === 200) setLieuxConnus(done.data?.lieux || [])
+        onRunExternalRQST({ method: 'GET', url: `/centres` }, (err, done) => {
+            const rows = done && done.status === 200 ? (done.data?.rows || []) : []
+            // Les centres de déchargement sont des points d'arrivée, pas de départ.
+            setCentres(rows.filter((c) => c.type !== 'dechargement'))
         })
     }
 
     const __onEnregistrerCollecte = () => {
-        if (collecteVille.trim().length < 2) {
-            Snackbar.show({ text: 'Indiquez la ville ou la localité du centre de collecte.', duration: Snackbar.LENGTH_LONG, backgroundColor: Colors.dangerColor })
+        if (!centreChoisi) {
+            Snackbar.show({ text: 'Choisissez votre centre dans la liste.', duration: Snackbar.LENGTH_LONG, backgroundColor: Colors.dangerColor })
             return
         }
         setIsSavingCollecte(true)
         onRunExternalRQST({
             method: 'PUT',
             url: `/cooperatives/cooperative/${idcooperative}/centrecollecte`,
-            data: { centre_collecte_ville: collecteVille.trim(), centre_collecte_adresse: collecteAdresse.trim() },
+            data: { id_centre: centreChoisi },
         }, (err, done) => {
             setIsSavingCollecte(false)
             if (done && done.status === 200) {
@@ -308,10 +312,10 @@ export const AboutcoopScreen = ({ navigation }) => {
         })
     }
 
-    const suggestionsLieux = lieuxConnus
-        .filter((l) => !collecteVille.trim() || l.toLowerCase().includes(collecteVille.trim().toLowerCase()))
-        .filter((l) => l.toLowerCase() !== collecteVille.trim().toLowerCase())
-        .slice(0, 8)
+    const centresFiltres = (centres || []).filter((c) => {
+        const q = rechercheCentre.trim().toLowerCase()
+        return !q || `${c.nom} ${c.ville} ${c.province || ''} ${c.adresse}`.toLowerCase().includes(q)
+    })
 
     const [isUploadingLogo, setIsUploadingLogo] = React.useState(false)
 
@@ -395,14 +399,15 @@ export const AboutcoopScreen = ({ navigation }) => {
     const blocCollecte = (
         <Carte icone="cube-outline" titre="Centre de collecte" sousTitre="Lieu d’où partent vos produits vers les acheteurs" droite={
             <Pressable onPress={__onOuvrirCollecte} style={{ paddingHorizontal: 10, paddingVertical: 6, borderRadius: 10, borderWidth: 1, borderColor: UI.vert }}>
-                <Text style={{ fontFamily: F.m, fontSize: 12, color: UI.vert }}>{profil.centre_collecte_ville ? 'Modifier' : 'Renseigner'}</Text>
+                <Text style={{ fontFamily: F.m, fontSize: 12, color: UI.vert }}>{profil.id_centre_collecte ? 'Changer' : 'Choisir'}</Text>
             </Pressable>
         }>
-            <Ligne icone="location-outline" label="Ville / localité" valeur={profil.centre_collecte_ville || 'Non renseigné'} vide={!profil.centre_collecte_ville} />
-            <Ligne icone="home-outline" label="Adresse" valeur={profil.centre_collecte_adresse || '—'} vide={!profil.centre_collecte_adresse} />
-            {!profil.centre_collecte_ville ? (
+            {profil.centre?.nom ? <Ligne icone="business-outline" label="Centre" valeur={profil.centre.nom} /> : null}
+            <Ligne icone="location-outline" label="Ville / cité" valeur={(profil.id_centre_collecte && profil.centre_collecte_ville) || 'Non choisi'} vide={!profil.id_centre_collecte} />
+            <Ligne icone="home-outline" label="Adresse" valeur={(profil.id_centre_collecte && profil.centre_collecte_adresse) || '—'} vide={!profil.id_centre_collecte} />
+            {!profil.id_centre_collecte ? (
                 <Text style={{ fontFamily: F.r, fontSize: 12, color: UI.muted, marginTop: 4 }}>
-                    Sans centre de collecte, les acheteurs ne voient pas les transporteurs de votre trajet : le tarif KivuGreen s’applique.
+                    Choisissez votre centre dans la liste de HewAgri. Sans centre, les acheteurs ne voient pas les transporteurs : le tarif KivuGreen s’applique.
                 </Text>
             ) : null}
         </Carte>
@@ -652,34 +657,42 @@ export const AboutcoopScreen = ({ navigation }) => {
                     <View style={{ backgroundColor: Colors.whiteColor, borderRadius: 16, padding: Spacing.lg, width: '92%', maxWidth: 420 }}>
                         <Text style={{ fontFamily: F.b, fontSize: 16, color: UI.ink }}>Centre de collecte</Text>
                         <Text style={{ fontFamily: F.r, fontSize: 12.5, color: UI.muted, marginTop: 4 }}>
-                            Lieu où vos produits sont rassemblés et embarqués. Les transporteurs qui partent de ce lieu sont proposés aux acheteurs avec leur prix.
+                            Choisissez le centre où vos produits sont rassemblés et embarqués. Les centres sont définis par HewAgri ; les transporteurs de ses trajets sont proposés aux acheteurs avec leur prix.
                         </Text>
-                        <Text style={{ fontFamily: F.m, fontSize: 12.5, color: UI.ink, marginTop: 14 }}>Ville ou localité *</Text>
-                        <TextInput
-                            value={collecteVille}
-                            onChangeText={setCollecteVille}
-                            placeholder="Ex. Beni, Butembo, Rutshuru…"
-                            maxLength={120}
-                            style={{ borderWidth: 1, borderColor: '#D5DDD8', borderRadius: 10, paddingHorizontal: 12, paddingVertical: 10, marginTop: 6, fontFamily: F.r, fontSize: 14, color: UI.ink }}
-                        />
-                        {suggestionsLieux.length > 0 ? (
-                            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 8 }}>
-                                {suggestionsLieux.map((l) => (
-                                    <Pressable key={l} onPress={() => setCollecteVille(l)} style={{ paddingHorizontal: 10, paddingVertical: 5, borderRadius: 14, backgroundColor: '#EEF5F0' }}>
-                                        <Text style={{ fontFamily: F.m, fontSize: 12, color: UI.vert }}>{l}</Text>
-                                    </Pressable>
-                                ))}
-                            </View>
+                        {(centres || []).length > 5 ? (
+                            <TextInput
+                                value={rechercheCentre}
+                                onChangeText={setRechercheCentre}
+                                placeholder="Rechercher un centre, une ville…"
+                                style={{ borderWidth: 1, borderColor: '#D5DDD8', borderRadius: 10, paddingHorizontal: 12, paddingVertical: 9, marginTop: 12, fontFamily: F.r, fontSize: 14, color: UI.ink }}
+                            />
                         ) : null}
-                        <Text style={{ fontFamily: F.m, fontSize: 12.5, color: UI.ink, marginTop: 14 }}>Adresse (facultatif)</Text>
-                        <TextInput
-                            value={collecteAdresse}
-                            onChangeText={setCollecteAdresse}
-                            placeholder="Quartier, avenue, point de repère"
-                            maxLength={255}
-                            style={{ borderWidth: 1, borderColor: '#D5DDD8', borderRadius: 10, paddingHorizontal: 12, paddingVertical: 10, marginTop: 6, fontFamily: F.r, fontSize: 14, color: UI.ink }}
-                        />
-                        <TouchableOpacity onPress={__onEnregistrerCollecte} disabled={isSavingCollecte} style={[btnPrimaryLg, { marginTop: Spacing.lg, width: '100%' }]}>
+                        {centres === null ? (
+                            <ActivityIndicator color={UI.vert} style={{ marginVertical: 24 }} />
+                        ) : centres.length === 0 ? (
+                            <Text style={{ fontFamily: F.r, fontSize: 13, color: UI.muted, marginTop: 14, padding: 12, borderRadius: 10, backgroundColor: '#FFF7E6' }}>
+                                Aucun centre n’est encore défini par HewAgri. Contactez l’équipe HewAgri pour faire ajouter le vôtre.
+                            </Text>
+                        ) : (
+                            <ScrollView style={{ maxHeight: 340, marginTop: 12 }} contentContainerStyle={{ gap: 8 }}>
+                                {centresFiltres.map((c) => {
+                                    const actif = Number(centreChoisi) === Number(c.id)
+                                    return (
+                                        <Pressable key={c.id} onPress={() => setCentreChoisi(c.id)} accessibilityRole="radio" accessibilityState={{ checked: actif }}
+                                            style={{ flexDirection: 'row', gap: 10, padding: 12, borderRadius: 12, borderWidth: actif ? 2 : 1, borderColor: actif ? UI.vert : '#D5DDD8', backgroundColor: actif ? '#EEF5F0' : Colors.whiteColor }}>
+                                            <SafeIcon IconComponent={Ionicons} name={actif ? 'radio-button-on' : 'radio-button-off'} size={20} color={actif ? UI.vert : '#9AA5A0'} />
+                                            <View style={{ flex: 1 }}>
+                                                <Text style={{ fontFamily: F.b, fontSize: 14, color: UI.ink }}>{c.nom}</Text>
+                                                <Text style={{ fontFamily: F.m, fontSize: 12.5, color: UI.vert, marginTop: 2 }}>{c.ville}{c.province ? ` · ${c.province}` : ''} · {TYPES_CENTRE[c.type] || c.type}</Text>
+                                                <Text style={{ fontFamily: F.r, fontSize: 12.5, color: UI.muted, marginTop: 2 }}>{c.adresse}</Text>
+                                            </View>
+                                        </Pressable>
+                                    )
+                                })}
+                                {centresFiltres.length === 0 ? <Text style={{ fontFamily: F.r, fontSize: 13, color: UI.muted }}>Aucun centre ne correspond.</Text> : null}
+                            </ScrollView>
+                        )}
+                        <TouchableOpacity onPress={__onEnregistrerCollecte} disabled={isSavingCollecte || !centreChoisi} style={[btnPrimaryLg, { marginTop: Spacing.lg, width: '100%', opacity: centreChoisi ? 1 : 0.5 }]}>
                             {isSavingCollecte ? <ActivityIndicator color={Colors.whiteColor} /> : <Text style={{ fontFamily: 'mons-b', color: Colors.whiteColor }}>Enregistrer</Text>}
                         </TouchableOpacity>
                         <TouchableOpacity onPress={() => setShowCollecte(false)} style={{ marginTop: Spacing.sm, alignItems: 'center' }}>

@@ -26,6 +26,7 @@ import { __routesControleQualite } from "./routes.controlequalite";
 import { __routesLivraisons } from "./routes.livraisons";
 import { __routesFraisTransfert } from "./routes.fraistransfert";
 import { __routesZonesLivraison } from "./routes.zoneslivraison";
+import { __routesCentres } from "./routes.centres";
 import { __routesEmballages } from "./routes.emballages";
 import { __routesBlog } from "./routes.blog";
 import { __routesContact } from "./routes.contact";
@@ -72,6 +73,7 @@ routes.use('/controlequalite', __routesControleQualite)
 routes.use('/livraisons', __routesLivraisons)
 routes.use('/fraistransfert', __routesFraisTransfert)
 routes.use('/zoneslivraison', __routesZonesLivraison)
+routes.use('/centres', __routesCentres)
 routes.use('/emballages', __routesEmballages)
 routes.use('/blog', __routesBlog)
 routes.use('/contact', __routesContact)

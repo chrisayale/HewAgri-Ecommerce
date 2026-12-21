@@ -142,6 +142,7 @@ export const isOptionalAuthRoute = ({ route }: { route: string }) => {
         /^\/zoneslivraison\/?$/,
         // Lieux connus (centres de collecte, trajets) : aide à la saisie.
         /^\/zoneslivraison\/lieux$/,
+        /^\/centres(\/trajets)?\/?$/,
         /^\/emballages\/?$/,
         // Facture / bon de livraison d'une commande (accès par référence, comme bytransaction).
         /^\/commandes\/document\/[^/]+$/,

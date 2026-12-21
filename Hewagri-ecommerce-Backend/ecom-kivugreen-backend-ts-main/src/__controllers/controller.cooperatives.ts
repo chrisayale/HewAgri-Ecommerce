@@ -1,5 +1,7 @@
 import { Cooperatives } from "../__models/model.cooperatives"
-import { normaliserLieu } from "../__helpers/helper.trajets"
+import { libelleCentre } from "../__helpers/helper.centres"
+import { Centres } from "../__models/model.centres"
+const brutCentre = (r: any) => (r?.toJSON ? r.toJSON() : r)
 import { HttpStatusCode } from "../__enums/enum.httpsstatuscode"
 import { Responder } from "../__helpers/helper.responseserver"
 import { NextFunction, Request, Response } from "express"
@@ -295,8 +297,13 @@ export const __controllerCooperatives = {
                     return Responder(res, HttpStatusCode.Ok, { id, cooperative, sigle, adresse, description, logo, cultures_cultivees, nombre_membres_declares, isformel, forme_juridique, statut, ...indicateurs })
                 }
 
+                // Centre choisi dans la liste de l'administrateur (POS, carte « Centre de collecte »).
+                const centreRow = coop.id_centre_collecte ? brutCentre(await Centres.findOne({ where: { id: coop.id_centre_collecte } }).catch(() => null)) : null
+                const centre = centreRow ? { id: centreRow.id, nom: centreRow.nom, type: centreRow.type, ville: centreRow.ville, adresse: centreRow.adresse, libelle: libelleCentre(centreRow) } : null
+
                 return Responder(res, HttpStatusCode.Ok, {
                     ...coop,
+                    centre,
                     exploitation,
                     membres_digitalises: composition.membres_actifs,
                     composition_genre: composition,
@@ -788,26 +795,35 @@ export const __controllerCooperatives = {
      * sensibles (num_enregistrement, taux de commission, etc.).
      */
     /**
-     * Centre de collecte / d'embarquement de la coopérative (POS, gestionnaire
-     * de la coopérative) : lieu de départ de ses produits, comparé aux trajets
-     * des transporteurs pour proposer un transport au client (helper.trajets.ts).
+     * Centre de la coopérative (POS, gestionnaire de la coopérative) : elle le
+     * CHOISIT parmi les centres de l'administrateur (model.centres.ts) - lieu
+     * de départ de ses produits, relié aux villes par les trajets de l'admin
+     * sur lesquels les transporteurs fixent leur prix (helper.trajets.ts).
+     * id_centre null : retire le centre.
      */
     updateCentreCollecte: async (req: Request, res: Response) => {
         const { idcooperative } = req.params as any
-        const ville = normaliserLieu(req.body?.centre_collecte_ville)
-        const adresse = String(req.body?.centre_collecte_adresse ?? '').replace(/\s+/g, ' ').trim().slice(0, 255)
-        if (ville.length < 2) return Responder(res, HttpStatusCode.NotAcceptable, { message: "Indiquez la ville ou la localité du centre de collecte." })
+        const brutId = req.body?.id_centre
+        const idCentre = brutId === null || brutId === '' || brutId === undefined ? null : Number(brutId)
+        if (idCentre !== null && (!Number.isInteger(idCentre) || idCentre <= 0)) return Responder(res, HttpStatusCode.NotAcceptable, { message: "Choisissez un centre dans la liste." })
         try {
             const coop = await Cooperatives.findOne({ where: { id: idcooperative } })
             if (!(coop instanceof Cooperatives)) return Responder(res, HttpStatusCode.NotFound, { message: "Coopérative introuvable." })
-            const avant = { centre_collecte_ville: (coop as any).centre_collecte_ville ?? null, centre_collecte_adresse: (coop as any).centre_collecte_adresse ?? null }
-            await coop.update({ centre_collecte_ville: ville, centre_collecte_adresse: adresse || null } as any)
+            let centre: any = null
+            if (idCentre !== null) {
+                centre = brutCentre(await Centres.findOne({ where: { id: idCentre, actif: true } }))
+                if (!centre) return Responder(res, HttpStatusCode.NotAcceptable, { message: "Ce centre n'existe pas ou n'est plus actif." })
+            }
+            const c: any = coop
+            const avant = { id_centre_collecte: c.id_centre_collecte ?? null, centre_collecte_ville: c.centre_collecte_ville ?? null, centre_collecte_adresse: c.centre_collecte_adresse ?? null }
+            const apres = { id_centre_collecte: centre ? Number(centre.id) : null, centre_collecte_ville: centre?.ville ?? null, centre_collecte_adresse: centre?.adresse ?? null }
+            await coop.update(apres as any)
             const { currentuser } = req as any
             Services.enregistrerAudit({
                 entite: 'Cooperatives', id_entite: Number(idcooperative), action: 'centre_collecte', acteur_id: currentuser?.__id,
-                avant, apres: { centre_collecte_ville: ville, centre_collecte_adresse: adresse || null }, contexte: 'POS - profil coopérative',
+                avant, apres, contexte: 'POS - profil coopérative',
             })
-            return Responder(res, HttpStatusCode.Ok, { centre_collecte_ville: ville, centre_collecte_adresse: adresse || null })
+            return Responder(res, HttpStatusCode.Ok, { ...apres, centre: centre ? { id: centre.id, nom: centre.nom, type: centre.type, ville: centre.ville, adresse: centre.adresse, libelle: libelleCentre(centre) } : null })
         } catch (error) {
             return Responder(res, HttpStatusCode.InternalServerError, error)
         }

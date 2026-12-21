@@ -32,6 +32,7 @@ jest.mock('../../__models/model.livraisons', () => ({ Livraisons: mockModel() })
 jest.mock('../../__models/model.typelivraison', () => ({ Typelivraisons: mockModel() }));
 jest.mock('../../__models/model.zoneslivraison', () => ({ ZonesLivraison: mockModel() }));
 jest.mock('../../__models/model.transporteurs', () => ({ Transporteurs: mockModel({ findAll: jest.fn().mockResolvedValue([]) }) }));
+jest.mock('../../__models/model.centres', () => ({ Centres: mockModel({ findAll: jest.fn().mockResolvedValue([]) }), TrajetsReseau: mockModel({ findAll: jest.fn().mockResolvedValue([]) }) }));
 jest.mock('../../__models/model.fraistransferts', () => ({ FraisTransferts: mockModel() }));
 jest.mock('../../__models/model.smslogs', () => ({ SmsLogs: mockModel() }));
 jest.mock('../../__models/model.auditlogs', () => ({ AuditLogs: mockModel() }));
@@ -52,6 +53,7 @@ import { FraisTransferts } from '../../__models/model.fraistransferts';
 import { Typelivraisons } from '../../__models/model.typelivraison';
 import { ZonesLivraison } from '../../__models/model.zoneslivraison';
 import { Transporteurs } from '../../__models/model.transporteurs';
+import { Centres, TrajetsReseau } from '../../__models/model.centres';
 import { Payements } from '../services.payements';
 import { connect } from '../../__databases/connecte';
 
@@ -228,20 +230,24 @@ describe('Services.placecommande - mode invité (sans compte)', () => {
     expect(Payements.pay).toHaveBeenCalledWith(expect.objectContaining({ amount: 18000 }));
   });
 
-  it('transport par trajet : applique le transporteur choisi depuis le lieu de collecte, services facultatifs, et fige le trajet', async () => {
+  it('transport par trajet : applique le transporteur choisi sur le trajet de l\'admin depuis le centre de la coopérative, et fige le trajet', async () => {
     (Configs.findOne as jest.Mock).mockReset().mockResolvedValue({ toJSON: () => ({ commission_price: 0.05, taux_change: 2800 }) });
     (ZonesLivraison.findOne as jest.Mock).mockResolvedValueOnce({ toJSON: () => ({
       id: 7, ville: 'Goma', est_entrepot: true, prix_kg: 50, forfait_entrepot: 0, forfait_proximite: 2000, forfait_domicile: 5000, delai_min_jours: 1, delai_max_jours: 2, actif: true,
     }) });
+    // Réseau de l'admin : centre de Mutwanga (Beni) → Goma, 2 jours.
+    (Centres.findAll as jest.Mock).mockResolvedValueOnce([{ id: 3, nom: 'Centre de Mutwanga', type: 'collecte', ville: 'Beni', adresse: 'Av. Mutwanga 3', actif: true }]);
+    (TrajetsReseau.findAll as jest.Mock).mockResolvedValueOnce([{ id: 9, id_centre_depart: 3, id_zone_arrivee: 7, id_centre_arrivee: null, delai: 2, delai_unite: 'jour', actif: true }]);
+    // Les transporteurs ont seulement fixé leur prix sur ce trajet.
     (Transporteurs.findAll as jest.Mock).mockResolvedValueOnce([
-      { id: 21, nom: 'Kivu Trans', phone: '0810000009', trajets: [{ depart: 'Beni', arrivee: 'Goma', prix: 80, unite: 'kg', devise: 'CDF', delai: 2, delai_unite: 'jour' }] },
-      { id: 22, nom: 'Lac Express', phone: null, trajets: [{ depart: 'Béni', arrivee: 'Goma', prix: 60, unite: 'kg', devise: 'CDF', delai: 4, delai_unite: 'jour' }] },
+      { id: 21, nom: 'Kivu Trans', phone: '0810000009', trajets: [{ id_trajet: 9, prix: 80, unite: 'kg', devise: 'CDF' }] },
+      { id: 22, nom: 'Lac Express', phone: null, trajets: [{ id_trajet: 9, prix: 60, unite: 'kg', devise: 'CDF' }] },
     ]);
-    // La coopérative du produit embarque à Beni (réglé dans le POS).
-    (Hasproducts.findOne as jest.Mock).mockResolvedValue(fakeHasproduct({ id: 4, cooperative: 'Coop A', centre_collecte_ville: 'Beni' }));
+    // La coopérative du produit a choisi ce centre dans le POS.
+    (Hasproducts.findOne as jest.Mock).mockResolvedValue(fakeHasproduct({ id: 4, cooperative: 'Coop A', centre_collecte_ville: 'Beni', id_centre_collecte: 3 }));
 
     const req = {
-      body: { ...baseBody, guest_nom: 'Alice Mbuyi', guest_phone: '0810000001', mode_livraison: 'entrepot', id_zone: 7, type_livraison: undefined, choix_transporteurs: { Beni: 21 } },
+      body: { ...baseBody, guest_nom: 'Alice Mbuyi', guest_phone: '0810000001', mode_livraison: 'entrepot', id_zone: 7, type_livraison: undefined, choix_transporteurs: { c3: 21 } },
     } as unknown as Request;
     const res = mockRes();
     await Services.placecommande({ req, res, next: jest.fn() as any, id_transaction: undefined });
@@ -253,8 +259,8 @@ describe('Services.placecommande - mode invité (sans compte)', () => {
     expect(livraison.prix_livraison).toBe(800);
     expect(livraison.service_livraison).toBeNull();
     expect(livraison.detail_frais.trajets).toEqual([expect.objectContaining({
-      origine: 'Beni', destination: 'Goma', mode: 'transporteur', id_transporteur: 21, transporteur: 'Kivu Trans', montant_cdf: 800, delai_libelle: '2 jours',
-      ids_cooperatives: [4],
+      origine: 'Centre de Mutwanga (Beni)', destination: 'Goma', mode: 'transporteur', id_transporteur: 21, transporteur: 'Kivu Trans', montant_cdf: 800, delai_libelle: '2 jours',
+      ids_cooperatives: [4], id_trajet: 9, adresse_depart: 'Av. Mutwanga 3', remise: 'Entrepôt KivuGreen de Goma',
     })]);
   });
 

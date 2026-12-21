@@ -3,33 +3,46 @@
  * à l'identique par le devis du panier et par la commande (serives.all.ts).
  *
  * Une commande peut réunir des produits de plusieurs coopératives situées
- * dans des provinces différentes. Chaque coopérative déclare son centre de
- * collecte / d'embarquement (Cooperatives.centre_collecte_ville, réglé dans
- * le POS). Les produits sont regroupés par lieu de départ ; pour chaque
- * groupe on propose les transporteurs validés dont un trajet relie ce lieu
- * à la ville de livraison (Transporteurs.trajets : départ, arrivée, prix au
- * kg ou au sac, délai), le moins cher présélectionné ; le client peut en
- * choisir un autre et son prix s'applique.
+ * dans des provinces différentes. L'administrateur définit les centres
+ * (collecte, récupération, déchargement) et les trajets d'un centre vers une
+ * ville de livraison (model.centres.ts) ; chaque coopérative choisit son
+ * centre dans le POS (Cooperatives.id_centre_collecte). Les produits sont
+ * regroupés par centre de départ ; pour chaque groupe on propose les
+ * transporteurs validés qui ont fixé un prix (au kg ou au sac) sur le trajet
+ * de l'admin reliant ce centre à la ville de livraison, le moins cher
+ * présélectionné ; le client peut en choisir un autre et son prix s'applique.
  *
  * Aucun transporteur sur le trajet (ou coopérative sans lieu de collecte) :
  * le tarif KivuGreen de la ville (prix au kg / par sac de la zone) s'applique.
  * Départ = arrivée : les produits sont déjà sur place, pas de trajet.
  */
 import { libelleDelai, TrajetTarif } from './helper.partenaires'
+import type { TrajetResolu } from './helper.centres'
 import { Colis, LigneTransport, lignesAcheminement, ZoneTarif } from './helper.transport'
 
 /** Contenance retenue pour facturer « au sac » un produit vendu au kg. */
 export const POIDS_SAC_KG = 100
 
+/** Tarif d'un transporteur rattaché au trajet de l'admin (voir tarifsSurReseau). */
+export type TarifTrajet = TrajetTarif & {
+    id_centre_depart?: number, id_zone_arrivee?: number,
+    /** Adresse exacte d'enlèvement et lieu de déchargement fixés par l'admin. */
+    adresse_depart?: string, remise?: string,
+}
+
 export interface TransporteurTrajets {
     id: number
     nom: string
     phone?: string | null
-    trajets: TrajetTarif[]
+    trajets: TarifTrajet[]
 }
 
-/** Produits d'une commande qui partent d'un même lieu de collecte. */
+/** Produits d'une commande qui partent d'un même centre. */
 export interface GroupeDepart {
+    /** Centre de départ choisi par la coopérative (null : non renseigné). */
+    id_centre: number | null
+    /** Ville ou cité du centre (produits déjà sur place si c'est la ville de livraison). */
+    ville: string | null
     origine: string | null
     cooperatives: string[]
     ids_lignes: number[]
@@ -38,6 +51,10 @@ export interface GroupeDepart {
 
 export interface OptionTransporteur {
     id_transporteur: number
+    /** Trajet de l'admin sur lequel le transporteur a fixé ce prix. */
+    id_trajet?: number | null
+    adresse_depart?: string | null
+    remise?: string | null
     transporteur: string
     phone: string | null
     prix_cdf: number
@@ -115,19 +132,40 @@ export function prixTrajetCdf({ trajet, colis, taux }: { trajet: Partial<TrajetT
     return { prix_cdf: arrondi(versCdf(kg * prix)), calcul: `${fmt(kg)} kg × ${fmt(prix)} ${usd ? 'USD' : 'CDF'}/kg` }
 }
 
-/** Transporteurs (validés) qui relient `origine` à `destination`, du moins cher au plus cher. */
-export function optionsTransport({ origine, destination, transporteurs, colis, taux }: {
-    origine: string, destination: string, transporteurs: TransporteurTrajets[], colis: Colis[], taux: number,
+/**
+ * Rattache les prix des transporteurs aux trajets ACTUELS de l'admin : départ,
+ * arrivée et délai viennent du trajet ; un prix sur un trajet supprimé ou
+ * désactivé n'est plus proposé.
+ */
+export function tarifsSurReseau(transporteurs: { id: number, nom: string, phone?: string | null, trajets?: TrajetTarif[] | null }[], reseau: TrajetResolu[]): TransporteurTrajets[] {
+    const actifs = new Map(reseau.filter((t) => t.actif).map((t) => [t.id, t]))
+    return transporteurs.map((t) => ({
+        id: Number(t.id), nom: t.nom, phone: t.phone ?? null,
+        trajets: (Array.isArray(t.trajets) ? t.trajets : []).flatMap((tarif) => {
+            const ref = actifs.get(Number(tarif?.id_trajet))
+            return ref ? [{
+                ...tarif, id_trajet: ref.id, depart: ref.depart, arrivee: ref.arrivee, delai: ref.delai, delai_unite: ref.delai_unite,
+                id_centre_depart: ref.id_centre_depart, id_zone_arrivee: ref.id_zone_arrivee,
+                adresse_depart: ref.adresse_depart, remise: [ref.lieu_arrivee, ref.adresse_arrivee].filter(Boolean).join(', '),
+            }] : []
+        }),
+    }))
+}
+
+/** Transporteurs (validés) qui relient le centre `id_centre` à la ville `id_zone`, du moins cher au plus cher. */
+export function optionsTransport({ id_centre, id_zone, transporteurs, colis, taux }: {
+    id_centre: number, id_zone: number, transporteurs: TransporteurTrajets[], colis: Colis[], taux: number,
 }): OptionTransporteur[] {
     const options: OptionTransporteur[] = []
     for (const t of transporteurs) {
         // Un transporteur peut déclarer plusieurs fois le même trajet (au kg et au sac) : on garde le moins cher.
         let meilleur: OptionTransporteur | null = null
         for (const trajet of Array.isArray(t.trajets) ? t.trajets : []) {
-            if (!memeLieu(trajet?.depart, origine) || !memeLieu(trajet?.arrivee, destination) || !positif(trajet?.prix)) continue
+            if (Number(trajet?.id_centre_depart) !== Number(id_centre) || Number(trajet?.id_zone_arrivee) !== Number(id_zone) || !positif(trajet?.prix)) continue
             const { prix_cdf, calcul } = prixTrajetCdf({ trajet, colis, taux })
             const option: OptionTransporteur = {
                 id_transporteur: Number(t.id), transporteur: t.nom, phone: t.phone ?? null, prix_cdf, calcul,
+                id_trajet: trajet.id_trajet ?? null, adresse_depart: trajet.adresse_depart ?? null, remise: trajet.remise || null,
                 delai_jours: delaiEnJours(trajet), delai_libelle: libelleDelai(trajet),
             }
             if (!meilleur || option.prix_cdf < meilleur.prix_cdf) meilleur = option
@@ -137,12 +175,18 @@ export function optionsTransport({ origine, destination, transporteurs, colis, t
     return options.sort((a, b) => a.prix_cdf - b.prix_cdf || a.delai_jours - b.delai_jours || a.transporteur.localeCompare(b.transporteur))
 }
 
-/** Regroupe les lignes d'une commande par lieu de collecte de leur coopérative. */
-export function grouperParDepart(lignes: { id: number, origine?: string | null, cooperative?: string | null, colis: Colis }[]): GroupeDepart[] {
+/** Clé d'un centre de départ (aussi clé du choix de transporteur envoyé par le panier). */
+export const cleCentre = (id: unknown) => (Number(id) > 0 ? `c${Number(id)}` : '')
+
+/** Regroupe les lignes d'une commande par centre de départ de leur coopérative. */
+export function grouperParDepart(lignes: { id: number, id_centre?: number | null, ville?: string | null, origine?: string | null, cooperative?: string | null, colis: Colis }[]): GroupeDepart[] {
     const groupes = new Map<string, GroupeDepart>()
     for (const l of lignes) {
-        const cle = cleLieu(l.origine)
-        const g = groupes.get(cle) || { origine: cle ? String(l.origine).trim() : null, cooperatives: [], ids_lignes: [], colis: [] }
+        const cle = cleCentre(l.id_centre)
+        const g = groupes.get(cle) || {
+            id_centre: cle ? Number(l.id_centre) : null, ville: cle ? l.ville ?? null : null,
+            origine: cle ? String(l.origine || l.ville || '').trim() || null : null, cooperatives: [], ids_lignes: [], colis: [],
+        }
         if (l.cooperative && !g.cooperatives.includes(l.cooperative)) g.cooperatives.push(l.cooperative)
         g.ids_lignes.push(l.id)
         g.colis.push(l.colis)
@@ -165,14 +209,14 @@ export function chiffrerTrajets({ zone, groupes, transporteurs, choix, taux }: {
 }): SegmentTrajet[] {
     const destination = zone.ville
     return groupes.map((g) => {
-        const cle = cleLieu(g.origine)
+        const cle = cleCentre(g.id_centre)
         const base = { cle, origine: g.origine, destination, cooperatives: g.cooperatives, ids_lignes: g.ids_lignes, poids_kg: poidsColis(g.colis) }
 
-        if (cle && memeLieu(g.origine, destination)) {
+        if (cle && memeLieu(g.ville, destination)) {
             return { ...base, mode: 'sur_place' as ModeTrajet, motif: null, options: [], choisi: null, lignes: [], montant_cdf: 0, delai: { min: 0, max: 0 }, delai_libelle: 'Déjà sur place' }
         }
 
-        const options = cle ? optionsTransport({ origine: g.origine as string, destination, transporteurs, colis: g.colis, taux }) : []
+        const options = cle ? optionsTransport({ id_centre: Number(g.id_centre), id_zone: Number(zone.id), transporteurs, colis: g.colis, taux }) : []
         if (options.length) {
             const voulu = Number(choix?.[cle])
             const choisi = options.find((o) => o.id_transporteur === voulu) || options[0]
@@ -194,7 +238,7 @@ export function chiffrerTrajets({ zone, groupes, transporteurs, choix, taux }: {
         const max = Math.max(min, Number(zone.delai_max_jours) || min)
         return {
             ...base, mode: 'kivugreen' as ModeTrajet,
-            motif: cle ? `Aucun transporteur partenaire sur le trajet ${g.origine} → ${destination} : tarif KivuGreen.` : `Lieu de collecte non renseigné${g.cooperatives.length ? ` (${g.cooperatives.join(', ')})` : ''} : tarif KivuGreen.`,
+            motif: cle ? `Aucun transporteur partenaire sur le trajet ${g.origine} → ${destination} : tarif KivuGreen.` : `Centre de collecte non choisi${g.cooperatives.length ? ` (${g.cooperatives.join(', ')})` : ''} : tarif KivuGreen.`,
             options: [], choisi: null, lignes,
             montant_cdf: arrondi(lignes.reduce((s, l) => s + l.montant_cdf, 0)),
             delai: { min, max }, delai_libelle: libelleJours(min, max),
@@ -207,7 +251,7 @@ export function delaiCommande(segments: SegmentTrajet[]): { min: number, max: nu
     return segments.reduce((d, s) => ({ min: Math.max(d.min, s.delai.min), max: Math.max(d.max, s.delai.max) }), { min: 0, max: 0 })
 }
 
-/** Nettoie les choix du client (corps de requête) : { clé de lieu: id transporteur }, 30 trajets au plus. */
+/** Nettoie les choix du client (corps de requête) : { clé du centre: id transporteur }, 30 trajets au plus. */
 export function lireChoixTransporteurs(v: unknown): Record<string, number> {
     const r: Record<string, number> = {}
     if (!v || typeof v !== 'object' || Array.isArray(v)) return r
@@ -258,6 +302,10 @@ export interface TrajetFige {
     calcul?: string | null
     delai_libelle?: string
     poids_kg?: number
+    id_trajet?: number | null
+    /** Adresse exacte du centre de départ et lieu de déchargement (trajet de l'admin). */
+    adresse_depart?: string | null
+    remise?: string | null
     /** Date ISO du message envoyé au transporteur (jamais renvoyé ensuite). */
     transporteur_prevenu_le?: string | null
 }
@@ -284,9 +332,9 @@ export function messageTransporteur({ trajet, transaction, remise }: { trajet: T
     return [
         `HewAgri : nouvelle commande à transporter (réf. ${transaction}).`,
         `Trajet : ${trajet.origine} → ${trajet.destination}${trajet.poids_kg ? `, ${fmtN(trajet.poids_kg)} kg` : ''}.`,
-        coops.length ? `Enlèvement : ${coops.join(', ')} (centre de collecte de ${trajet.origine}).` : '',
+        `Enlèvement : ${trajet.origine}${trajet.adresse_depart ? `, ${trajet.adresse_depart}` : ''}${coops.length ? ` (${coops.join(', ')})` : ''}.`,
         `Prix convenu : ${fmtN(Number(trajet.montant_cdf) || 0)} CDF${trajet.calcul ? ` (${trajet.calcul})` : ''}${trajet.delai_libelle ? `, délai ${trajet.delai_libelle}` : ''}.`,
-        `Remise : ${remise}.`,
+        `Déchargement : ${trajet.remise || remise}.`,
         `Détails dans votre espace transporteur sur kivugreen.cd.`,
     ].filter(Boolean).join(' ')
 }

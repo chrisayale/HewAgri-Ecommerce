@@ -11,6 +11,7 @@ import { peutTraiterDemande, construireMessageCompteTransporteur, normaliserDema
 import { genererCodeChiffres, pinTropSimple } from "../__helpers/helper.verroupin";
 import { v4 as uuidv4 } from 'uuid';
 import { log } from "console";
+import { chargerReseau } from "./controller.centres";
 
 // Voir startup.seed.ts seedRoles - identificatoire, même philosophie que
 // ROLE_BANQUE_PARTENAIRE (controller.banks.ts).
@@ -82,7 +83,7 @@ export const __controllerTransporteurs = {
      */
     demande: async (req: Request, res: Response) => {
         const { currentuser } = req as any
-        const r = normaliserDemandeTransporteur(req.body)
+        const r = normaliserDemandeTransporteur(req.body, await chargerReseau({ actifs: true }).catch(() => []))
         if (r.erreur) return Responder(res, HttpStatusCode.NotAcceptable, r.erreur)
         const MERCI = "Merci ! Votre demande est enregistrée. L'équipe HewAgri l'examine et vous recevrez votre code de connexion par SMS dès sa validation."
         if (r.robot) return Responder(res, HttpStatusCode.Created, MERCI)
@@ -215,7 +216,7 @@ export const __controllerTransporteurs = {
             const transporteur = await Transporteurs.findOne({ where: { id_responsable: currentuser.__id } })
             if (!(transporteur instanceof Transporteurs)) return Responder(res, HttpStatusCode.NotFound, "Aucun transporteur associé à votre compte.")
             const actuel = transporteur.toJSON() as any
-            const r = normaliserDemandeTransporteur({ ...req.body, phone: actuel.phone, site_web: '' })
+            const r = normaliserDemandeTransporteur({ ...req.body, phone: actuel.phone, site_web: '' }, await chargerReseau({ actifs: true }))
             if (r.erreur) return Responder(res, HttpStatusCode.NotAcceptable, r.erreur)
             const { nom, contact_nom, email, description, trajets } = r.demande!
             await transporteur.update({ nom, contact_nom, email, description, trajets } as any)

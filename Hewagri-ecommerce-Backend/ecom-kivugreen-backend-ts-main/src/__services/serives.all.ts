@@ -74,7 +74,9 @@ import { Typelivraisons } from '../__models/model.typelivraison';
 import { ZonesLivraison } from '../__models/model.zoneslivraison';
 import { calculerTransport, poidsLigneKg, LigneTransport, Modalite, Colis } from '../__helpers/helper.transport';
 import { Transporteurs } from '../__models/model.transporteurs';
-import { chiffrerTrajets, grouperParDepart, lireChoixTransporteurs, lireIdsServices, messageTransporteur, SegmentTrajet, trajetsANotifier, trajetsFiges } from '../__helpers/helper.trajets';
+import { chiffrerTrajets, grouperParDepart, lireChoixTransporteurs, lireIdsServices, messageTransporteur, SegmentTrajet, tarifsSurReseau, trajetsANotifier, trajetsFiges } from '../__helpers/helper.trajets';
+import { libelleCentre, resoudreTrajets } from '../__helpers/helper.centres';
+import { Centres, TrajetsReseau } from '../__models/model.centres';
 import { generateIdentifier } from '../__helpers/helper.random';
 
 dotenv.config()
@@ -191,7 +193,7 @@ export const Services = {
                             {
                                 model: Cooperatives,
                                 required: true,
-                                attributes: ['id', 'coordonnees_gps', 'phone', 'num_enregistrement', 'cooperative', 'sigle', 'centre_collecte_ville']
+                                attributes: ['id', 'coordonnees_gps', 'phone', 'num_enregistrement', 'cooperative', 'sigle', 'centre_collecte_ville', 'id_centre_collecte']
                             }
                         ],
                         where: {
@@ -326,7 +328,7 @@ export const Services = {
                         // Transport par trajet : lieu de collecte de chaque coopérative →
                         // ville de livraison, transporteur choisi au panier (helper.trajets.ts).
                         const lignesTrajet = treated.map((t: any, i: number) => ({
-                            id: Number(t.id), origine: t.__tbl_ecom_cooperative?.centre_collecte_ville || null,
+                            id: Number(t.id), id_centre: t.__tbl_ecom_cooperative?.id_centre_collecte ?? null,
                             cooperative: t.__tbl_ecom_cooperative?.cooperative || t.__tbl_ecom_cooperative?.sigle || null, colis: colis[i],
                         }))
                         const transport = await Services.resoudreTransport({
@@ -373,6 +375,7 @@ export const Services = {
                                         origine: sg.origine, destination: sg.destination, mode: sg.mode, cooperatives: sg.cooperatives, ids_produits: sg.ids_lignes,
                                         ids_cooperatives: Array.from(new Set(treated.filter((t: any) => sg.ids_lignes.includes(Number(t.id))).map((t: any) => Number(t.__tbl_ecom_cooperative?.id)).filter(Boolean))),
                                         id_transporteur: sg.choisi?.id_transporteur ?? null, transporteur: sg.choisi?.transporteur ?? null, telephone_transporteur: sg.choisi?.phone ?? null,
+                                        id_trajet: sg.choisi?.id_trajet ?? null, adresse_depart: sg.choisi?.adresse_depart ?? null, remise: sg.choisi?.remise ?? null,
                                         montant_cdf: sg.montant_cdf, calcul: sg.choisi?.calcul ?? null, delai: sg.delai, delai_libelle: sg.delai_libelle, poids_kg: sg.poids_kg,
                                     })),
                                 },
@@ -469,9 +472,9 @@ export const Services = {
         id_zone?: number | string | null, type_livraison?: number | string | null, modalite: Modalite, poids_kg: number, colis?: Colis[],
         /** Services facultatifs cochés (chargement, déchargement…). */
         services?: (number | string)[] | null,
-        /** Lignes avec le lieu de collecte de leur coopérative : transport par trajet (helper.trajets.ts). */
-        lignes?: { id: number, origine?: string | null, cooperative?: string | null, colis: Colis }[] | null,
-        /** { [clé du lieu de départ]: id du transporteur choisi par le client } */
+        /** Lignes avec le centre choisi par leur coopérative : transport par trajet (helper.trajets.ts). */
+        lignes?: { id: number, id_centre?: number | null, cooperative?: string | null, colis: Colis }[] | null,
+        /** { [clé du centre de départ, ex. « c12 »]: id du transporteur choisi par le client } */
         choix_transporteurs?: Record<string, number | string | null | undefined> | null,
         taux?: number,
         config: { prix_livraison_entrepot?: number, prix_livraison_proximite?: number, prix_livraison_domicile?: number }, transaction?: any,
@@ -485,9 +488,21 @@ export const Services = {
             const zone = (zoneRow?.toJSON() as any) || null
             let segments: SegmentTrajet[] | null = null
             if (zone && lignes && lignes.length) {
-                const transporteurs = ((await Transporteurs.findAll({ where: { statut: 'active' }, attributes: ['id', 'nom', 'phone', 'trajets'], transaction })) || [])
-                    .map((t: any) => ({ id: t.id, nom: t.nom, phone: t.phone, trajets: t.trajets || [] }))
-                segments = chiffrerTrajets({ zone, groupes: grouperParDepart(lignes), transporteurs, choix: choix_transporteurs, taux: Number(taux) || 0 })
+                // Réseau de l'admin : centres et trajets vers CETTE ville ; prix fixés par les transporteurs.
+                const [centresRows, trajetsRows, transporteursRows] = await Promise.all([
+                    Centres.findAll({ transaction }),
+                    TrajetsReseau.findAll({ where: { actif: true, id_zone_arrivee: zone.id }, transaction }),
+                    Transporteurs.findAll({ where: { statut: 'active' }, attributes: ['id', 'nom', 'phone', 'trajets'], transaction }),
+                ])
+                const centres = (centresRows || []).map((c: any) => (c.toJSON ? c.toJSON() : c))
+                const reseau = resoudreTrajets({ trajets: (trajetsRows || []).map((t: any) => (t.toJSON ? t.toJSON() : t)), centres, zones: [zone] })
+                const transporteurs = tarifsSurReseau((transporteursRows || []).map((t: any) => ({ id: t.id, nom: t.nom, phone: t.phone, trajets: t.trajets || [] })), reseau)
+                const parId = new Map(centres.map((c: any) => [Number(c.id), c]))
+                const lignesCentre = lignes.map((l) => {
+                    const c: any = l.id_centre ? parId.get(Number(l.id_centre)) : null
+                    return { ...l, id_centre: c ? Number(c.id) : null, ville: c?.ville ?? null, origine: c ? libelleCentre(c) : null }
+                })
+                segments = chiffrerTrajets({ zone, groupes: grouperParDepart(lignesCentre), transporteurs, choix: choix_transporteurs, taux: Number(taux) || 0 })
             }
             return { zone, service, services, segments, resultat: calculerTransport({ zone, modalite, services, poids_kg, colis, segments }) }
         }
@@ -533,7 +548,7 @@ export const Services = {
                 include: [
                     { model: Produits, required: true, attributes: ['id', 'produit', 'image', 'qte_min_commande', 'id_emballage', 'unite_mesure', 'equivalence_kg'] },
                     { model: Unites, required: true, attributes: ['id', 'unity', 'equival_kgs'] },
-                    { model: Cooperatives, required: true, attributes: ['id', 'cooperative', 'sigle', 'centre_collecte_ville'] },
+                    { model: Cooperatives, required: true, attributes: ['id', 'cooperative', 'sigle', 'centre_collecte_ville', 'id_centre_collecte'] },
                 ],
                 where: { id: item?.id_produit },
             })
@@ -571,6 +586,7 @@ export const Services = {
                 poids_kg: poidsLigneKg({ qte, equivalence_kg: h.__tbl_ecom_produit?.equivalence_kg || h.__tbl_ecom_unitesmesure?.equival_kgs }),
                 id_emballage: h.__tbl_ecom_produit?.id_emballage ?? null,
                 origine: h.__tbl_ecom_cooperative?.centre_collecte_ville || null,
+                id_centre: h.__tbl_ecom_cooperative?.id_centre_collecte ?? null,
             })
         }
         for (const r of rejets) {
@@ -584,7 +600,7 @@ export const Services = {
         const colisDe = (l: any): Colis => ({ id_emballage: l.id_emballage, emballage: l.id_emballage ? l.unite : null, qte: l.qte, poids_kg: l.poids_kg })
         const transport = (type_livraison || id_zone) ? await Services.resoudreTransport({
             id_zone, type_livraison, services, choix_transporteurs, taux, modalite: modeFinal as Modalite, poids_kg,
-            lignes: lignes.map((l: any) => ({ id: Number(l.id_produit), origine: l.origine, cooperative: l.cooperative, colis: colisDe(l) })),
+            lignes: lignes.map((l: any) => ({ id: Number(l.id_produit), id_centre: l.id_centre, cooperative: l.cooperative, colis: colisDe(l) })),
             colis: lignes.map(colisDe),
             config: { prix_livraison_entrepot: config.prix_livraison_entrepot, prix_livraison_proximite: config.prix_livraison_proximite, prix_livraison_domicile: config.prix_livraison_domicile },
         }) : null

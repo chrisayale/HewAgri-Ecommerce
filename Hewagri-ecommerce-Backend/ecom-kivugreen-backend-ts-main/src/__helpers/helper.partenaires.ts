@@ -45,6 +45,8 @@ export const UNITES_DELAI: Record<string, [string, string]> = {
 export const MAX_DELAI = 999
 
 export interface TrajetTarif {
+    /** Trajet défini par l'administrateur (helper.centres.ts) ; départ, arrivée et délai en sont recopiés. */
+    id_trajet?: number,
     depart: string,
     arrivee: string,
     prix: number,
@@ -53,6 +55,16 @@ export interface TrajetTarif {
     /** Délai de livraison : `delai` unités de `delai_unite`. */
     delai: number,
     delai_unite: 'heure' | 'jour' | 'semaine' | 'mois',
+}
+
+/** Trajet de l'administrateur proposé au transporteur (voir helper.centres.ts TrajetResolu). */
+export interface TrajetDisponible {
+    id: number,
+    depart: string,
+    arrivee: string,
+    delai: number,
+    delai_unite: TrajetTarif['delai_unite'],
+    actif: boolean,
 }
 
 export interface DemandeTransporteur {
@@ -72,7 +84,7 @@ const propre = (v: any, max: number) => String(v ?? '').replace(/\s+/g, ' ').tri
  * ce que l'administrateur examine avant de valider le transporteur.
  * `site_web` est le champ piège anti-robots.
  */
-export function normaliserDemandeTransporteur(body: any): { demande: DemandeTransporteur, robot: boolean, erreur?: undefined } | { demande?: undefined, robot?: undefined, erreur: string } {
+export function normaliserDemandeTransporteur(body: any, reseau: TrajetDisponible[] = []): { demande: DemandeTransporteur, robot: boolean, erreur?: undefined } | { demande?: undefined, robot?: undefined, erreur: string } {
     const nom = propre(body?.nom, 120)
     if (nom.length < 2) return { erreur: "Indiquez le nom du transporteur ou de l'entreprise." }
     const phone = String(body?.phone ?? '').replace(/[^\d+]/g, '')
@@ -81,36 +93,34 @@ export function normaliserDemandeTransporteur(body: any): { demande: DemandeTran
     if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) return { erreur: "L'adresse email n'est pas valide." }
 
     const brut = Array.isArray(body?.trajets) ? body.trajets : []
-    if (!brut.length) return { erreur: 'Ajoutez au moins un trajet avec son prix.' }
+    if (!brut.length) return { erreur: 'Choisissez au moins un trajet et indiquez votre prix.' }
     if (brut.length > MAX_TRAJETS) return { erreur: `${MAX_TRAJETS} trajets au maximum par demande.` }
+    // Le transporteur ne crée pas de trajet : il choisit parmi ceux définis par
+    // l'administrateur et fixe seulement son prix (départ, arrivée et délai recopiés).
+    const disponibles = new Map((reseau || []).filter((t) => t.actif).map((t) => [Number(t.id), t]))
     const trajets: TrajetTarif[] = []
     const vus = new Set<string>()
     for (let i = 0; i < brut.length; i++) {
         const t = brut[i] ?? {}
         const n = `Trajet ${i + 1}`
-        const depart = propre(t.depart, 80)
-        const arrivee = propre(t.arrivee, 80)
-        if (depart.length < 2 || arrivee.length < 2) return { erreur: `${n} : indiquez le lieu de départ et d'arrivée.` }
-        if (depart.toLowerCase() === arrivee.toLowerCase()) return { erreur: `${n} : le départ et l'arrivée doivent être différents.` }
+        const ref = disponibles.get(Number(t.id_trajet))
+        if (!ref) return { erreur: `${n} : choisissez un trajet dans la liste (celui-ci n'est plus proposé).` }
         const prix = Math.round(Number(String(t.prix ?? '').replace(',', '.')) * 100) / 100
         if (!Number.isFinite(prix) || prix <= 0 || prix > 10_000_000) return { erreur: `${n} : indiquez un prix valide.` }
         const unite = String(t.unite ?? '')
         if (!UNITES_TARIF[unite]) return { erreur: `${n} : choisissez un prix par kg ou par sac.` }
         const devise = String(t.devise ?? 'USD').toUpperCase()
         if (!DEVISES_TARIF.includes(devise)) return { erreur: `${n} : devise non prise en charge.` }
-        const delai = Number(t.delai)
-        if (!Number.isInteger(delai) || delai < 1 || delai > MAX_DELAI) return { erreur: `${n} : indiquez le délai de livraison (nombre entier).` }
-        const delai_unite = String(t.delai_unite ?? '')
-        if (!UNITES_DELAI[delai_unite]) return { erreur: `${n} : choisissez un délai en heures, jours, semaines ou mois.` }
-        const cle = `${depart.toLowerCase()}|${arrivee.toLowerCase()}|${unite}`
-        if (vus.has(cle)) return { erreur: `${n} : ce trajet est déjà dans la liste.` }
+        const cle = `${ref.id}|${unite}`
+        if (vus.has(cle)) return { erreur: `${n} : ce trajet est déjà dans la liste avec un prix ${unite === 'kg' ? 'au kg' : 'au sac'}.` }
         vus.add(cle)
         trajets.push({
-            depart, arrivee, prix,
+            id_trajet: Number(ref.id),
+            depart: ref.depart, arrivee: ref.arrivee, prix,
             unite: unite as TrajetTarif['unite'],
             devise: devise as TrajetTarif['devise'],
-            delai,
-            delai_unite: delai_unite as TrajetTarif['delai_unite'],
+            delai: ref.delai,
+            delai_unite: ref.delai_unite,
         })
     }
 

@@ -156,6 +156,12 @@ export const Cooperatives = connect.define<Coopec>('__tbl_ecom_cooperatives', {
         type: DataTypes.STRING(255),
         allowNull: true,
     },
+    // Centre choisi dans la liste de l'administrateur (model.centres.ts) ;
+    // ville et adresse ci-dessus en sont une copie, pour l'affichage.
+    id_centre_collecte: {
+        type: DataTypes.INTEGER,
+        allowNull: true,
+    },
     compte_mobile_money_business: {
         type: DataTypes.BOOLEAN,
         defaultValue: false,
