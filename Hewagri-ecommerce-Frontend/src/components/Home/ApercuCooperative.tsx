@@ -32,6 +32,8 @@ export interface Apercu {
   forme_juridique: string | null;
   lieu: string | null;
   depuis: Date | null;
+  /** true : date de création de la coopérative ; false : date d'inscription sur HewAgri. */
+  date_creation_connue: boolean;
   membres: number;
   membres_declares: number | null;
   hectares: number | null;
@@ -48,9 +50,11 @@ const lieuDe = (d: any): string | null => {
   const province = l.province || d.__tbl_ecom_province?.province || d.exploitation?.zones?.province?.[0]?.nom || null;
   const territoire = l.territoire || d.__tbl_ecom_territoire?.territoire || d.exploitation?.zones?.territoire?.[0]?.nom || null;
   const ville = l.ville || d.centre?.ville || d.centre_collecte_ville || null;
-  const parties = [ville, territoire, province].filter(Boolean) as string[];
+  // L'adresse complète ce qui manque (souvent « Ville, Province » saisi à l'inscription).
+  const adresse = String(d.adresse || "").split(",").map((x) => x.trim()).filter(Boolean);
+  const parties = [ville, territoire, province, ...(province ? [] : adresse)].filter(Boolean) as string[];
   const uniques = parties.filter((p, i) => parties.findIndex((q) => q.toLowerCase() === p.toLowerCase()) === i);
-  return uniques.length ? uniques.join(", ") : d.adresse || null;
+  return uniques.length ? uniques.slice(0, 3).join(", ") : null;
 };
 
 const versApercu = (d: any): Apercu => {
@@ -73,6 +77,7 @@ const versApercu = (d: any): Apercu => {
     forme_juridique: d.forme_juridique || null,
     lieu: lieuDe(d),
     depuis: date && !isNaN(new Date(date).getTime()) ? new Date(date) : null,
+    date_creation_connue: !!d.date_creation && !isNaN(new Date(d.date_creation).getTime()),
     membres: Number(ex.membres_total ?? d.membres_digitalises ?? 0) || 0,
     membres_declares: num(d.nombre_membres_declares),
     hectares: num(ex.surface?.hectares_total),
@@ -189,7 +194,10 @@ export default function ApercuCooperative({ id, nom, logo, selectionnee, onFiltr
             <Chiffre Icone={UserGroupIcon} label="Membres" valeur={a.membres ? nombre(a.membres) : a.membres_declares ? `${nombre(a.membres_declares)} décl.` : "—"} />
             <Chiffre Icone={Squares2X2Icon} label="Superficie" valeur={a.hectares ? `${nombre(a.hectares, 1)} ha` : "—"} />
             <Chiffre Icone={SparklesIcon} label="Cultures" valeur={a.cultures.length ? nombre(a.cultures.length) : "—"} />
-            <Chiffre Icone={ClockIcon} label="Ancienneté" valeur={a.depuis ? anciennete(a.depuis) : "—"} />
+            {/* Sans date de création, on n'invente pas d'ancienneté : on affiche la date d'arrivée sur HewAgri. */}
+            {a.date_creation_connue || !a.depuis
+              ? <Chiffre Icone={ClockIcon} label="Ancienneté" valeur={a.depuis ? anciennete(a.depuis) : "—"} />
+              : <Chiffre Icone={ClockIcon} label="Sur HewAgri depuis" valeur={a.depuis.toLocaleDateString("fr-FR", { month: "short", year: "numeric" })} />}
           </div>
 
           <div className="space-y-3">
