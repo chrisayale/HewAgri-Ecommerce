@@ -150,7 +150,7 @@ export const Initiales = ({ nom, logo, taille = "h-9 w-9" }: { nom: string; logo
 };
 
 /** Contenu de l'aperçu (charge les données au premier affichage). */
-export default function ApercuCooperative({ id, nom, logo, selectionnee, onFiltrer }: { id: number; nom: string; logo?: string | null; selectionnee: boolean; onFiltrer: () => void }) {
+export default function ApercuCooperative({ id, nom, logo, selectionnee, onFiltrer, onNaviguer }: { id: number; nom: string; logo?: string | null; selectionnee: boolean; onFiltrer: () => void; onNaviguer?: () => void }) {
   const [a, setA] = useState<Apercu | null>(null);
   const [erreur, setErreur] = useState(false);
 
@@ -229,7 +229,7 @@ export default function ApercuCooperative({ id, nom, logo, selectionnee, onFiltr
           className={`flex flex-1 items-center justify-center gap-1.5 rounded-xl px-3 py-2.5 text-[13px] font-bold transition ${selectionnee ? "bg-slate-100 text-slate-700 hover:bg-slate-200" : "bg-primary-green text-white hover:bg-emerald-700"}`}>
           <BuildingStorefrontIcon className="h-4 w-4" /> {selectionnee ? "Retirer" : "Ses produits"}
         </button>
-        <Link href={`/cooperatives/${id}`} className="flex flex-1 items-center justify-center gap-1.5 rounded-xl px-3 py-2.5 text-[13px] font-bold text-primary-green ring-1 ring-emerald-200 transition hover:bg-emerald-50">
+        <Link href={`/cooperatives/${id}`} onClick={onNaviguer} className="flex flex-1 items-center justify-center gap-1.5 rounded-xl px-3 py-2.5 text-[13px] font-bold text-primary-green ring-1 ring-emerald-200 transition hover:bg-emerald-50">
           Profil complet <ArrowRightIcon className="h-3.5 w-3.5" />
         </Link>
       </div>

@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { usePathname } from "next/navigation";
 import { CheckBadgeIcon, InformationCircleIcon, MagnifyingGlassIcon, XMarkIcon } from "@heroicons/react/24/outline";
 import { useAppDispatch, useAppSelector } from "@/lib/hook";
 import { fetchCooperatives } from "@/lib/redux/slices/cooperativesSlice";
@@ -83,6 +84,16 @@ const CooperativesFilter = () => {
   };
 
   const fermer = useCallback(() => { annulerFermeture(); setSurvol(null); }, []);
+  // Le filtre mobile reste monté d'une page à l'autre (menu) : la fiche se ferme au changement de page.
+  const chemin = usePathname();
+  useEffect(() => { fermer(); }, [chemin, fermer]);
+  // Fiche mobile ouverte : la page derrière ne défile pas.
+  useEffect(() => {
+    if (!survol || survol.mode !== "fiche" || window.innerWidth >= 768) return;
+    const avant = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => { document.body.style.overflow = avant; };
+  }, [survol]);
   useEffect(() => {
     if (!survol) return;
     const echap = (e: KeyboardEvent) => e.key === "Escape" && fermer();
@@ -149,9 +160,13 @@ const CooperativesFilter = () => {
           <div className="fixed inset-0 z-[60] flex items-end bg-slate-900/40" onClick={fermer}>
             <div role="dialog" aria-modal="true" aria-label={`Profil de ${survol.nom}`} onClick={(e) => e.stopPropagation()}
               className="max-h-[88vh] w-full overflow-y-auto rounded-t-3xl bg-white shadow-2xl">
-              <div className="sticky top-0 flex justify-center bg-white pt-2.5"><span className="h-1.5 w-10 rounded-full bg-slate-200" /></div>
-              <button type="button" onClick={fermer} aria-label="Fermer" className="absolute right-3 top-3 rounded-full p-1.5 text-slate-400 hover:bg-slate-100"><XMarkIcon className="h-5 w-5" /></button>
-              <ApercuCooperative id={survol.id} nom={survol.nom} logo={survol.logo} selectionnee={cooperativeIds.includes(survol.id)} onFiltrer={() => { basculer(survol.id); fermer(); }} />
+              {/* En-tête collant : poignée et bouton Fermer toujours visibles, même après défilement. */}
+              <div className="sticky top-0 z-10 flex items-center justify-between bg-white px-3 pb-1 pt-2.5">
+                <span className="w-9" />
+                <span className="h-1.5 w-10 rounded-full bg-slate-200" />
+                <button type="button" onClick={fermer} aria-label="Fermer" className="flex h-9 w-9 items-center justify-center rounded-full bg-slate-100 text-slate-600 active:bg-slate-200"><XMarkIcon className="h-5 w-5" /></button>
+              </div>
+              <ApercuCooperative id={survol.id} nom={survol.nom} logo={survol.logo} selectionnee={cooperativeIds.includes(survol.id)} onFiltrer={() => { basculer(survol.id); fermer(); }} onNaviguer={fermer} />
             </div>
           </div>
         ) : (
@@ -159,7 +174,7 @@ const CooperativesFilter = () => {
             style={{ top: survol.top, left: survol.left, width: LARGEUR }}
             className="fixed z-[60] max-h-[calc(100vh-16px)] overflow-y-auto rounded-2xl bg-white shadow-[0_20px_50px_-12px_rgba(15,40,28,0.35)] ring-1 ring-slate-200 animate-[apparaitre_.16s_ease-out]">
             {survol.mode === "fiche" && <button type="button" onClick={fermer} aria-label="Fermer" className="absolute right-2.5 top-2.5 z-10 rounded-full p-1 text-slate-400 hover:bg-slate-100"><XMarkIcon className="h-4 w-4" /></button>}
-            <ApercuCooperative id={survol.id} nom={survol.nom} logo={survol.logo} selectionnee={cooperativeIds.includes(survol.id)} onFiltrer={() => { basculer(survol.id); fermer(); }} />
+            <ApercuCooperative id={survol.id} nom={survol.nom} logo={survol.logo} selectionnee={cooperativeIds.includes(survol.id)} onFiltrer={() => { basculer(survol.id); fermer(); }} onNaviguer={fermer} />
           </div>
         ),
         document.body

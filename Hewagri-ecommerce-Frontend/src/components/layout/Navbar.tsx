@@ -63,6 +63,9 @@ export default function Navbar() {
     setIsClient(true);
   }, [dispatch, isClient]);
 
+  // Changement de page : le panneau de filtres mobile se referme.
+  useEffect(() => { setIsFilterOpen(false); }, [pathName]);
+
   return (
     <Disclosure as="nav" className={`relative w-full mx-auto text-[14px]`}>
       <div className="relative bg-primary-green flex flex-col space-y-5 w-full">
