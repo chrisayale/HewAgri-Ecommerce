@@ -25,6 +25,7 @@ import Loader from "@/components/global/loader/Loader";
 import { FiPrinter } from "react-icons/fi";
 import { generateAgriculteurPdf } from "@/components/docs/agriculteurpdf";
 import SpinLoader from "@/components/global/lazy/SpinLoader";
+import ListeAgriculteurs from "@/components/agriculteurs/ListeAgriculteurs";
 const { Option } = Select;
 
 const Home = () => {
@@ -105,255 +106,21 @@ const Home = () => {
 
   const filteredData = dataAgriculteur?.data?.rows?.filter(
     (item: any): boolean => {
-      return item?.__tbl_ecom_user && Object.keys(item?.__tbl_ecom_user).some((key: string) =>
-        item?.__tbl_ecom_user[key]?.toString().toLowerCase().includes(searchedText.toLowerCase())
-      );
+      const q = searchedText.trim().toLowerCase();
+      if (!item?.__tbl_ecom_user) return false;
+      if (!q) return true;
+      const u = item.__tbl_ecom_user;
+      return [u.nom, u.postnom, u.prenom, u.phone, u.email, item?.__tbl_ecom_cooperative?.cooperative, item?.__tbl_ecom_cooperative?.sigle,
+        ...(item?.profil?.cultures || []), item?.profil?.territoire, item?.profil?.province, ...(item?.activite?.produits || [])]
+        .some((v) => v && String(v).toLowerCase().includes(q));
     }
   );
 
-  return <div>
-    <LayoutCompWithTable
-      title="Listes des agriculteurs"
-      btn={
-        <>
-
-          <div className="w-full md:w-auto md:mr-4 flex gap-4 items-center">
-            <Input.Search
-              placeholder="Rechercher un agriculteur"
-              className="placeholder:!text-xs"
-              onSearch={(v) => setSearchedText(v)}
-              onChange={(e) => setSearchedText(e.target.value)}
-            />
-            <Button onClick={showDrawer}>Ajouter un Agriculteur </Button>
-            <Button onClick={() => generateAgriculteurPdf('Liste des agriculteurs', filteredData)}><FiPrinter />Imprimer</Button>
-          </div>
-          <Drawer
-            title="Ajouter Un Agriculteur"
-            width={720}
-            onClose={onClose}
-            open={open}
-            styles={{
-              body: {
-                paddingBottom: 80,
-              },
-            }}
-            extra={
-              <Space>
-                {/* <Button onClick={onClose}>Cancel</Button> */}
-                <Button onClick={handleSubmit}>
-                  {loadAddAgri ? (
-                    <Loader />
-                  ) : (
-                    "Enregistrer"
-                  )}
-                </Button>
-              </Space>
-            }
-          >
-            <Form layout="vertical" hideRequiredMark>
-              <Row gutter={16}>
-                <Col span={24}>
-                  <Form.Item
-                    name="cooperative"
-                    label="Coopérative"
-                    rules={[
-                      {
-                        required: true,
-                        message: "Entrez le nom de la coopérative",
-                      },
-                    ]}
-                  >
-                    <Select showSearch style={{ width: "100%" }} dropdownStyle={{ height: 200 }}
-
-                      placeholder="Selectionnez cooperative" optionFilterProp="children"
-
-                      filterOption={(input: string, option: any) =>
-                        option.children.toLowerCase().indexOf(input.toLowerCase()) >= 0
-                      }
-
-                    //  mode="tags"
-                      onChange={handleCoopChange}
-                    >
-                      <Option selected value="">Coopérative
-                      </Option>
-                      {
-                        dataCooperative?.data?.rows?.map((item, i) => (
-                          <Option key={i} value={item.id}>{item.cooperative}</Option>
-                        ))}
-                    </Select>
-                  </Form.Item>
-                </Col>
-                <Col span={24}>
-                  <Form.Item
-                    name="ids_members"
-                    label="Membres"
-                    rules={[{ required: true, message: "Séléctionnez des membres" }]}
-                  >
-                    <Select
-                      style={{ width: "100%" }}
-                      mode="tags"
-                      placeholder="Séléctionnez des membres"
-                      showSearch
-                      filterOption={(input: string, option: any) =>
-                        option.children
-                          .toLowerCase()
-                          .indexOf(input.toLowerCase()) >= 0
-                      }
-                      onChange={handleMembreChange}
-                    >
-                      <Option selected value="">Liste...</Option>
-                      {
-                        dataIdentification &&
-                          dataIdentification !== undefined ?
-                          dataIdentification?.data?.rows?.map((item, i) => (
-                            <Option key={i} value={item.id}>{`${item.nom} ${item.postnom} `}</Option>
-                          ))
-                          : ""
-                      }
-                    </Select>
-                  </Form.Item>
-                </Col>
-              </Row>
-
-            </Form>
-          </Drawer>
-        </>
-      }
-
-      content={
-        <div>
-          {
-            dataAgriculteurLoard ? (
-              <SpinLoader />
-            ) : (
-              <>
-                <Table
-                  dataSource={filteredData}
-                  loading={dataAgriculteurLoard}
-                  rowKey="id"
-                  className=" h-[70vh] overflow-auto"
-                  columns={[
-                    {
-                      title: "N°",
-                      dataIndex: "index",
-                      key: "index",
-                      render: (_, __, index) => index + 1,
-                      width: "3rem",
-                    },
-                    {
-                      title: "Membres",
-                      dataIndex: "name",
-                      key: "name",
-                      render: (_, item) => (
-                        <>
-                          <List.Item.Meta
-                            className=" flex items-center gap-4"
-                            // avatar={<Avatar  />}
-                            title={
-                              <strong>
-                                {`${item?.__tbl_ecom_user?.nom} ${item?.__tbl_ecom_user?.postnom} ${item?.__tbl_ecom_user?.prenom}`}
-                              </strong>
-                            }
-                            description={item?.__tbl_ecom_user?.email}
-                          />
-                        </>
-                      ),
-                    },
-                    {
-                      title: "Téléphone",
-                      dataIndex: "tel",
-                      key: "tel",
-                      render: (_, item) => <a>{item?.__tbl_ecom_user?.phone}</a>,
-                    },
-                    {
-                      title: "Coopérative",
-                      dataIndex: "coop",
-                      key: "coop",
-                      render: (_, item) => (
-                        <>
-                          <List.Item.Meta
-                            className=" flex items-center gap-4"
-                            avatar={<Avatar src={`${baseURL}/${item?.__tbl_ecom_cooperative?.logo}`} />}
-                            title={
-                              <strong>
-                                {`${item?.__tbl_ecom_cooperative?.cooperative}`}
-                              </strong>
-                            }
-                            description={item?.__tbl_ecom_cooperative?.phone}
-                          />
-                        </>
-                      ),
-                    },
-                    {
-                      title: "Date de création",
-                      dataIndex: "date",
-                      key: "date",
-
-                      render: (_, item) => (
-                        <a>{frenchFormattedDate(item?.createdAt)}</a>
-                      ),
-                    },
-                    // {
-                    //   title: "Modifier",
-                    //   key: "update",
-                    //   dataIndex: "update",
-                    //   align: "center",
-                    //   render: (_,) => (
-                    //     <>
-                    //       <Dialog>
-                    //         <DialogTrigger>
-                    //           <Tag color="green" className=" p-2">
-                    //             <EditIcon size={16} />
-                    //           </Tag>
-                    //         </DialogTrigger>
-                    //         <DialogContent>
-                    //           <DialogHeader>
-                    //             <DialogTitle>
-                    //               Modifier L&apos; Utilisateur
-                    //             </DialogTitle>
-
-                    //             <DialogDescription>
-
-                    //             </DialogDescription>
-                    //           </DialogHeader>
-                    //         </DialogContent>
-                    //       </Dialog>
-                    //     </>
-                    //   ),
-                    // },
-
-
-                    // {
-                    //   title: "Supprimer",
-                    //   key: "delete",
-                    //   align: "center",
-                    //   render: (_, item, index) => (
-                    //     <>
-                    //       <Popconfirm
-                    //         placement="bottom"
-                    //         title="Suppression agriculteur"
-                    //         description="Voulez-vous vraiment supprimer cet utilisateur"
-                    //         okText="OUI"
-                    //         cancelText="NON"
-                    //       >
-                    //         <Tag color="volcano" className=" p-2">
-                    //           <Trash2 size={16} />
-                    //         </Tag>
-                    //       </Popconfirm>
-                    //     </>
-                    //   ),
-                    // },
-                    {
-                      title: "Détail",
-                      key: "datail",
-                      align: "center",
-                      render: (_, item) => (
-                        <>
+  // Fiche détaillée (panneau latéral), ouverte depuis la liste.
+  const renderDetail = (item: any) => (
                           <Sheet>
-                            <SheetTrigger>
-                              <Tag color="green" className=" p-2">
-                                <ListCollapse size={16} />
-                              </Tag>
+                            <SheetTrigger className="inline-flex h-8 items-center gap-1 rounded-lg px-2.5 text-[12px] font-semibold text-slate-600 ring-1 ring-slate-200 hover:bg-white" aria-label="Voir la fiche">
+                              <ListCollapse size={14} />Fiche
                             </SheetTrigger>
                             <SheetContent className="w-[900px] md:w-full md:max-w-2xl lg:max-w-3xl">
                               <SheetHeader>
@@ -462,11 +229,125 @@ const Home = () => {
                               </SheetHeader>
                             </SheetContent>
                           </Sheet>
-                        </>
-                      ),
-                    },
-                  ]}
-                />
+  );
+
+  return <div>
+    <LayoutCompWithTable
+      title="Agriculteurs membres"
+      btn={
+        <>
+
+          <div className="w-full md:w-auto flex flex-wrap gap-3 items-center">
+            <Input.Search
+              placeholder="Nom, téléphone, coopérative, culture…"
+              className="placeholder:!text-xs"
+              onSearch={(v) => setSearchedText(v)}
+              onChange={(e) => setSearchedText(e.target.value)}
+            />
+            <Button onClick={showDrawer}>Ajouter un Agriculteur </Button>
+            <Button onClick={() => generateAgriculteurPdf('Liste des agriculteurs', filteredData)}><FiPrinter />Imprimer</Button>
+          </div>
+          <Drawer
+            title="Ajouter Un Agriculteur"
+            width={720}
+            onClose={onClose}
+            open={open}
+            styles={{
+              body: {
+                paddingBottom: 80,
+              },
+            }}
+            extra={
+              <Space>
+                {/* <Button onClick={onClose}>Cancel</Button> */}
+                <Button onClick={handleSubmit}>
+                  {loadAddAgri ? (
+                    <Loader />
+                  ) : (
+                    "Enregistrer"
+                  )}
+                </Button>
+              </Space>
+            }
+          >
+            <Form layout="vertical" hideRequiredMark>
+              <Row gutter={16}>
+                <Col span={24}>
+                  <Form.Item
+                    name="cooperative"
+                    label="Coopérative"
+                    rules={[
+                      {
+                        required: true,
+                        message: "Entrez le nom de la coopérative",
+                      },
+                    ]}
+                  >
+                    <Select showSearch style={{ width: "100%" }} dropdownStyle={{ height: 200 }}
+
+                      placeholder="Selectionnez cooperative" optionFilterProp="children"
+
+                      filterOption={(input: string, option: any) =>
+                        option.children.toLowerCase().indexOf(input.toLowerCase()) >= 0
+                      }
+
+                    //  mode="tags"
+                      onChange={handleCoopChange}
+                    >
+                      <Option selected value="">Coopérative
+                      </Option>
+                      {
+                        dataCooperative?.data?.rows?.map((item, i) => (
+                          <Option key={i} value={item.id}>{item.cooperative}</Option>
+                        ))}
+                    </Select>
+                  </Form.Item>
+                </Col>
+                <Col span={24}>
+                  <Form.Item
+                    name="ids_members"
+                    label="Membres"
+                    rules={[{ required: true, message: "Séléctionnez des membres" }]}
+                  >
+                    <Select
+                      style={{ width: "100%" }}
+                      mode="tags"
+                      placeholder="Séléctionnez des membres"
+                      showSearch
+                      filterOption={(input: string, option: any) =>
+                        option.children
+                          .toLowerCase()
+                          .indexOf(input.toLowerCase()) >= 0
+                      }
+                      onChange={handleMembreChange}
+                    >
+                      <Option selected value="">Liste...</Option>
+                      {
+                        dataIdentification &&
+                          dataIdentification !== undefined ?
+                          dataIdentification?.data?.rows?.map((item, i) => (
+                            <Option key={i} value={item.id}>{`${item.nom} ${item.postnom} `}</Option>
+                          ))
+                          : ""
+                      }
+                    </Select>
+                  </Form.Item>
+                </Col>
+              </Row>
+
+            </Form>
+          </Drawer>
+        </>
+      }
+
+      content={
+        <div>
+          {
+            dataAgriculteurLoard ? (
+              <SpinLoader />
+            ) : (
+              <>
+                <ListeAgriculteurs lignes={filteredData || []} detail={renderDetail} />
               </>
             )
           }

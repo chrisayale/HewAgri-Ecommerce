@@ -12,6 +12,12 @@ import { determinerRattachementMembre } from "../__helpers/helper.multiappartena
 import { Services } from "../__services/serives.all";
 import { now } from "../__helpers/helper.moment";
 import { determinerStatutCarte } from "../__helpers/helper.cartemembre";
+import { agregerApportsParMembre, libellesCultures, libellesTypesAgriculture } from "../__helpers/helper.profilmembre";
+import { Historiquesmembersstocks } from "../__models/model.histories";
+import { Produits } from "../__models/model.produits";
+import { Unites } from "../__models/model.unitemesures";
+import { Provinces } from "../__models/model.provinces";
+import { Territoires } from "../__models/model.territoires";
 
 export const __controllerMembers = {
 
@@ -138,7 +144,9 @@ export const __controllerMembers = {
                     {
                         model: Users,
                         required: true,
-                        attributes: ['id', 'nom', 'postnom', 'prenom', 'prenom', 'phone', 'email']
+                        // Profil affiché dans la liste admin : jamais de pièce d'identité,
+                        // de PIN ni de numéro mobile money (seulement l'opérateur).
+                        attributes: ['id', 'nom', 'postnom', 'prenom', 'phone', 'email', 'avatar', 'sexe', 'date_naiss', 'a_telephone', 'hectare_cultive', 'culturesPhares', 'typeAgriculture', 'taille_menage', 'etat_civil', 'operateur_mobile_money', 'statut_verification', 'kyc_completion', 'idprovince', 'idterritoire', 'createdAt']
                     },
                     {
                         model: Cooperatives,
@@ -147,6 +155,44 @@ export const __controllerMembers = {
                 ]
             })
                 .then(async list => {
+                    // Activité réelle (apports) et libellés : un passage par table, pas
+                    // une requête par membre. En cas d'échec, la liste reste servie.
+                    let rows: any[] = list.map((l) => l.toJSON() as any)
+                    try {
+                        const ids = [...new Set(rows.map((r) => r.TblEcomUserId).filter(Boolean))]
+                        const idsProv = [...new Set(rows.map((r) => r.__tbl_ecom_user?.idprovince).filter(Boolean))]
+                        const idsTerr = [...new Set(rows.map((r) => r.__tbl_ecom_user?.idterritoire).filter(Boolean))]
+                        const [apports, produits, unites, provinces, territoires] = await Promise.all([
+                            ids.length ? Historiquesmembersstocks.findAll({ attributes: ['TblEcomUserId', 'qte', 'TblEcomProduitId', 'TblEcomUnitesmesureId', 'createdAt'], where: { TblEcomUserId: ids, ...(req.cooperativeFilter ? { TblEcomCooperativeId: req.cooperativeFilter.id_cooperative } : {}) } as any }) : [],
+                            Produits.findAll({ attributes: ['id', 'produit'] }),
+                            Unites.findAll({ attributes: ['id', 'unity'] }),
+                            idsProv.length ? Provinces.findAll({ attributes: ['id', 'province'], where: { id: idsProv } as any }) : [],
+                            idsTerr.length ? Territoires.findAll({ attributes: ['id', 'territoire'], where: { id: idsTerr } as any }) : [],
+                        ])
+                        const nom = (l: any[], champ: string) => new Map(l.map((x: any) => (x?.toJSON ? x.toJSON() : x)).map((x: any) => [Number(x.id), x[champ]]))
+                        const produit = nom(produits as any[], 'produit'), unite = nom(unites as any[], 'unity')
+                        const province = nom(provinces as any[], 'province'), territoire = nom(territoires as any[], 'territoire')
+                        const activite = agregerApportsParMembre((apports as any[]).map((a: any) => (a?.toJSON ? a.toJSON() : a)).map((a: any) => ({
+                            user: a.TblEcomUserId, qte: a.qte, unite: unite.get(Number(a.TblEcomUnitesmesureId)) || null,
+                            produit: produit.get(Number(a.TblEcomProduitId)) || null, createdAt: a.createdAt,
+                        })))
+                        rows = rows.map((r) => {
+                            const u = r.__tbl_ecom_user || {}
+                            return {
+                                ...r,
+                                profil: {
+                                    cultures: libellesCultures(u.culturesPhares),
+                                    types_agriculture: libellesTypesAgriculture(u.typeAgriculture),
+                                    province: province.get(Number(u.idprovince)) || null,
+                                    territoire: territoire.get(Number(u.idterritoire)) || null,
+                                },
+                                activite: activite[Number(r.TblEcomUserId)] || { apports: 0, production_kg: 0, dernier_apport: null, produits: [] },
+                            }
+                        })
+                    } catch (e) {
+                        log('Liste membres, enrichissement ignoré ==> ', e)
+                    }
+                    return Responder(res, HttpStatusCode.Ok, { count: rows.length, rows })
                     // const __: any[] = []
                     // for (let index = 0; index < list.length; index++) {
                     //     const { TblEcomUserId } = list[index].toJSON() as any;
@@ -162,7 +208,6 @@ export const __controllerMembers = {
                     //         ...element,
                     //     })
                     // }
-                    return Responder(res, HttpStatusCode.Ok, { count: list.length, rows: list })
                 })
                 .catch(err => {
                     log(err)
