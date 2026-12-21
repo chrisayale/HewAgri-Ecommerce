@@ -57,7 +57,7 @@ const Hero = () => {
           </div>
           <div className="absolute inset-0 w-full h-full z-30">
             <div className="absolute inset-0 bg-black/60" />
-            <CustomImage
+            <CustomImage priority
               src={images.products.product3}
               alt={`fruit image image`}
               className="w-full h-full object-center object-cover"

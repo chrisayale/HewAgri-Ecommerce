@@ -2,7 +2,7 @@
 
 import { images } from "@/data";
 import Image, { StaticImageData } from "next/image";
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 
 interface CustomImageProps {
   alt: string;
@@ -22,6 +22,12 @@ const CustomImage = ({
   ...props
 }: CustomImageProps) => {
   const [imgSrc, setImgSrc] = useState(src);
+  useEffect(() => setImgSrc(src), [src]);
+
+  // Photos du catalogue hébergées sur Wikimedia : chargées directement par le
+  // navigateur. Via l'optimiseur Next, c'est notre serveur seul qui les
+  // télécharge toutes d'un coup et Wikimedia répond 429 (Too Many Requests).
+  const externeWikimedia = typeof imgSrc === "string" && /^https:\/\/upload\.wikimedia\.org\//i.test(imgSrc);
 
   const handleError = () => {
     setImgSrc(images.logos.logo2);
@@ -35,7 +41,10 @@ const CustomImage = ({
       height={height}
       alt={alt}
       onError={handleError}
-      priority={true}
+      // Chargement différé par défaut : seules les images marquées priority
+      // (ex. bannière) sont préchargées, plus toute la grille d'un coup.
+      loading={props.priority ? undefined : "lazy"}
+      unoptimized={externeWikimedia || props.unoptimized}
       {...props}
     />
   );
