@@ -38,6 +38,8 @@ const navigation = [
   // Espace des membres agriculteurs : connexion par carte + PIN (voir app/espace-agriculteur).
   { name: "Agriculteur", href: "/espace-agriculteur", current: false, class: "" },
   { name: "Banque", href: "/espace-banque", current: false, class: "" },
+  // Espace des transporteurs : missions de livraison (voir app/espace-transporteur).
+  { name: "Transporteur", href: "/espace-transporteur", current: false, class: "" },
   { name: "Panier", href: "/cart", current: false, class: "" },
 ];
 
@@ -185,7 +187,7 @@ export default function Navbar() {
               <BreadCrumbs />
             </nav>
 
-            <nav className="hidden md:inline-flex items-center justify-start space-x-4 lg:space-x-8 xl:space-x-10 md:text-[13px] lg:text-[14px]">
+            <nav className="hidden md:inline-flex items-center justify-start space-x-2 lg:space-x-5 xl:space-x-8 2xl:space-x-10 md:text-[12px] lg:text-[14px]">
               {navigation.map((item) => (
                 <Link
                   key={item.name}
