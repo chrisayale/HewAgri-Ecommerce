@@ -1,216 +1,135 @@
-
-import {
-  MenuFoldOutlined,
-  MenuUnfoldOutlined,
-  UserOutlined,
-  HomeOutlined,
-  UsergroupAddOutlined,
-  ShopOutlined,
-  ShoppingCartOutlined,
-  ScheduleOutlined,
-  CreditCardOutlined,
-  DoubleLeftOutlined,
-  SettingOutlined,
-  EnvironmentOutlined,
-} from "@ant-design/icons";
-import { MdAddShoppingCart } from "react-icons/md";
 import Link from "next/link";
-import { LiaHandsSolid } from "react-icons/lia";
-import { FaAmazonPay } from "react-icons/fa6";
+import {
+  LayoutDashboard, Users, ShoppingBag, Truck, Package, Landmark, Megaphone, Settings2,
+  Building2, Sprout, Contact, UserCog, ListOrdered, Clock3, Navigation, PackageCheck, XCircle,
+  Search, Wallet, ClipboardCheck, MapPinned, Map as MapIcon, Boxes, Tags, Warehouse, Coins, HandCoins, Handshake,
+  Mail, Newspaper, Images, MessageSquareText, BellRing, Ruler, ShieldCheck, Globe2,
+} from "lucide-react";
+import { CreditCardOutlined } from "@ant-design/icons";
 import { BsBank2 } from "react-icons/bs";
 import { FaListOl } from "react-icons/fa";
+import { MdAddShoppingCart } from "react-icons/md";
 
-// Regroupé par domaine métier (acteurs / catalogue & stocks / activité
-// commerciale / finance / paramètres) au lieu d'une liste plate de 11
-// entrées - voir `GROUP_KEYS` ci-dessous pour l'ouverture automatique du
-// groupe correspondant à la page active (gérée dans AppLayout).
-export const menuAdmin = [
-  {
-    key: "/dashboard",
-    icon: <HomeOutlined />,
-    label: <Link href="/dashboard">Dashboard</Link>,
-  },
-  {
-    key: "grp-acteurs",
-    icon: <UserOutlined />,
-    label: "Acteurs",
-    children: [
-      {
-        key: "/identification",
-        label: <Link href="/identification">Identification</Link>,
-      },
-      {
-        key: "/cooperative",
-        icon: <LiaHandsSolid />,
-        label: <Link href="/cooperative">Cooperative</Link>,
-      },
-      {
-        key: "/agriculteurs",
-        icon: <UsergroupAddOutlined />,
-        label: <Link href="/agriculteurs">Agriculteurs</Link>,
-      },
-    ],
-  },
-  {
-    key: "grp-catalogue",
-    icon: <ShopOutlined />,
-    label: "Catalogue & stocks",
-    children: [
-      {
-        key: "/produit",
-        icon: <ShoppingCartOutlined />,
-        label: <Link href="/produit">Produit</Link>,
-      },
-      {
-        key: "/cartes",
-        icon: <UsergroupAddOutlined />,
-        label: <Link href="/cartes">Cartes</Link>,
-      },
-      {
-        key: "/stock",
-        icon: <ShopOutlined />,
-        label: <Link href="/stock">Stocks</Link>,
-      },
-    ],
-  },
-  {
-    key: "grp-activite",
-    icon: <ScheduleOutlined />,
-    label: "Activité commerciale",
-    children: [
-      {
-        key: "/commande",
-        icon: <ScheduleOutlined />,
-        label: <Link href="/commande">Commandes</Link>,
-      },
-      {
-        key: "/payment",
-        icon: <FaAmazonPay />,
-        label: <Link href="/payment">Paiements</Link>,
-      },
-    ],
-  },
-  {
-    key: "grp-finance",
-    icon: <CreditCardOutlined />,
-    label: "Finance",
-    children: [
-      {
-        key: "/credit",
-        icon: <CreditCardOutlined />,
-        label: <Link href="/credit">Crédit</Link>,
-      },
-      {
-        key: "/banques",
-        icon: <DoubleLeftOutlined />,
-        label: <Link href="/banques">Banques</Link>,
-      },
-      {
-        key: "/partenaires",
-        icon: <DoubleLeftOutlined />,
-        label: <Link href="/partenaires">Autres partenaires</Link>,
-      },
-      {
-        key: "/transporteurs",
-        icon: <DoubleLeftOutlined />,
-        label: <Link href="/transporteurs">Transporteurs</Link>,
-      },
-      {
-        key: "/preparationscommande",
-        icon: <DoubleLeftOutlined />,
-        label: <Link href="/preparationscommande">Validation préparation</Link>,
-      },
-    ],
-  },
-  {
-    key: "Paramètres",
-    icon: <SettingOutlined />,
-    label: "Paramètres",
-    children: [
-      {
-        key: "/parameters/category",
-        label: <Link href="/parameters/category">Catégorie</Link>,
-      },
-      {
-        key: "/parameters/configuration",
-        label: (
-          <Link href="/parameters/configuration">
-            Configuration
-          </Link>
-        ),
-      },
-      {
-        key: "/parameters/carousel",
-        label: (
-          <Link href="/parameters/carousel">
-            Carousels
-          </Link>
-        ),
-      },
-      {
-        key: "/parameters/blog",
-        label: <Link href="/parameters/blog">Blog</Link>,
-      },
-      {
-        key: "/parameters/messages",
-        label: <Link href="/parameters/messages">Messages de contact</Link>,
-      },
-      {
-        key: "/parameters/newsletter",
-        label: <Link href="/parameters/newsletter">Abonnés newsletter</Link>,
-      },
-      {
-        key: "/parameters/messagerie",
-        label: <Link href="/parameters/messagerie">OTP et notifications</Link>,
-      },
-      {
-        key: "/parameters/localities",
-        icon: <EnvironmentOutlined />,
-        label: <Link href="/parameters/localities">Localités & GPS</Link>,
-      },
-    ],
-  },
-]
+/**
+ * Menu de l'administration, organisé par métier : pilotage, acteurs,
+ * ventes, logistique, catalogue, finance, communication, paramètres.
+ * Chaque entrée mène directement à la page (les sous-pages des onglets
+ * existent aussi à leur propre adresse). Les pastilles comptent ce qui
+ * attend une action (GET /statistiques/stat/pilotage, champ a_traiter).
+ */
 
-// Mappe chaque groupe repliable à ses préfixes de route, pour ouvrir
-// automatiquement le bon groupe quand on arrive directement sur une page
-// (lien externe, rechargement) et pas seulement via un clic dans le menu.
-export const GROUP_KEYS: { key: string; prefixes: string[] }[] = [
-  { key: "grp-acteurs", prefixes: ["/identification", "/cooperative", "/agriculteurs"] },
-  { key: "grp-catalogue", prefixes: ["/produit", "/cartes", "/stock"] },
-  { key: "grp-activite", prefixes: ["/commande", "/payment"] },
-  { key: "grp-finance", prefixes: ["/credit", "/banques"] },
-  { key: "Paramètres", prefixes: ["/parameters"] },
-]
+type Badges = Partial<Record<"cooperatives" | "livraisons" | "preparations" | "credits" | "transporteurs" | "messages", number>>;
 
-export const findOpenKeyForPath = (pathname: string): string | null => {
-  const group = GROUP_KEYS.find(({ prefixes }) =>
-    prefixes.some((prefix) => pathname.startsWith(prefix))
+const I = (C: any) => <C size={16} strokeWidth={1.9} />;
+
+const Pastille = ({ n }: { n?: number }) =>
+  n ? (
+    <span className="ml-auto inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-amber-500 px-1.5 text-[10.5px] font-bold leading-none text-white">
+      {n > 99 ? "99+" : n}
+    </span>
+  ) : null;
+
+const lien = (href: string, texte: string, n?: number) => (
+  <Link href={href} className="flex items-center gap-2">
+    <span className="truncate">{texte}</span>
+    <Pastille n={n} />
+  </Link>
+);
+
+const groupe = (texte: string, n?: number) => (
+  <span className="flex items-center gap-2">
+    <span className="truncate">{texte}</span>
+    {n ? <span className="ml-auto h-2 w-2 shrink-0 rounded-full bg-amber-500" aria-label={`${n} à traiter`} /> : null}
+  </span>
+);
+
+const item = (href: string, texte: string, icone: any, n?: number) => ({ key: href, icon: I(icone), label: lien(href, texte, n) });
+
+export const construireMenuAdmin = (b: Badges = {}) => {
+  const somme = (...k: (keyof Badges)[]) => k.reduce((s, x) => s + (b[x] || 0), 0);
+  return [
+    { type: "group", key: "sec-pilotage", label: "Pilotage", children: [
+      item("/dashboard", "Tableau de bord", LayoutDashboard),
+    ] },
+    { type: "group", key: "sec-operations", label: "Opérations", children: [
+      { key: "grp-acteurs", icon: I(Users), label: groupe("Acteurs", somme("cooperatives")), children: [
+        item("/cooperative", "Coopératives", Building2, b.cooperatives),
+        item("/agriculteurs", "Agriculteurs", Sprout),
+        item("/cartes", "Cartes de membres", Contact),
+        item("/identification", "Utilisateurs", UserCog),
+      ] },
+      { key: "grp-ventes", icon: I(ShoppingBag), label: groupe("Ventes", somme("livraisons")), children: [
+        item("/commande/toutlecommande", "Toutes les commandes", ListOrdered),
+        item("/commande/commandetraiter", "Payées, à livrer", PackageCheck, b.livraisons),
+        item("/commande/commandeencours", "En livraison", Navigation),
+        item("/commande/commandelivrer", "Livrées", ClipboardCheck),
+        item("/commande/commandenonpayer", "Non payées", Clock3),
+        item("/commande/commandeannuler", "Annulées", XCircle),
+        item("/commande/reference", "Recherche par référence", Search),
+        item("/payment", "Paiements", Wallet),
+      ] },
+      { key: "grp-logistique", icon: I(Truck), label: groupe("Logistique", somme("preparations", "transporteurs")), children: [
+        item("/preparationscommande", "Validation des préparations", ClipboardCheck, b.preparations),
+        item("/transporteurs", "Transporteurs", Truck, b.transporteurs),
+        item("/parameters/configuration/centres", "Centres & trajets", MapPinned),
+        item("/parameters/configuration/zoneslivraison", "Zones de livraison", MapIcon),
+        item("/parameters/configuration/typelivraison", "Types de livraison", Navigation),
+        item("/parameters/configuration/emballages", "Emballages", Boxes),
+      ] },
+      { key: "grp-catalogue", icon: I(Package), label: "Catalogue & stocks", children: [
+        item("/produit", "Produits", Package),
+        item("/stock/tout", "Tous les stocks", Warehouse),
+        item("/stock/stockbycoop", "Stocks par coopérative", Building2),
+        item("/parameters/category/categorieproduit", "Catégories de produits", Tags),
+        item("/parameters/category/souscategorie", "Sous-catégories", Tags),
+      ] },
+      { key: "grp-finance", icon: I(Landmark), label: groupe("Finance", somme("credits")), children: [
+        item("/credit", "Crédits", HandCoins, b.credits),
+        item("/banques", "Banques", Landmark),
+        item("/partenaires", "Autres partenaires", Handshake),
+        item("/parameters/configuration/taux", "Taux de change", Coins),
+      ] },
+    ] },
+    { type: "group", key: "sec-plateforme", label: "Plateforme", children: [
+      { key: "grp-communication", icon: I(Megaphone), label: groupe("Communication", somme("messages")), children: [
+        item("/parameters/messages", "Messages de contact", Mail, b.messages),
+        item("/parameters/newsletter", "Abonnés newsletter", Newspaper),
+        item("/parameters/blog", "Blog", MessageSquareText),
+        item("/parameters/carousel", "Carrousels", Images),
+        item("/parameters/messagerie", "OTP et notifications", BellRing),
+      ] },
+      { key: "grp-parametres", icon: I(Settings2), label: "Paramètres", children: [
+        item("/parameters/category/categoriecoop", "Catégories de coopératives", Tags),
+        item("/parameters/configuration/unitemesure", "Unités de mesure", Ruler),
+        item("/parameters/configuration/roles", "Rôles", ShieldCheck),
+        item("/parameters/localities", "Localités & GPS", Globe2),
+      ] },
+    ] },
+  ];
+};
+
+/** Clés des sous-menus et routes qu'ils contiennent (déduites du menu : jamais à maintenir à la main). */
+const sousMenus = (items: any[]): { key: string; routes: string[] }[] =>
+  items.flatMap((it) =>
+    it.type === "group" ? sousMenus(it.children || []) : it.children ? [{ key: it.key, routes: it.children.map((c: any) => c.key) }] : []
   );
-  return group?.key ?? null;
-}
+
+/** Page active -> clé de menu à sélectionner (la route la plus longue qui correspond). */
+export const cleSelectionnee = (pathname: string, items: any[]): string => {
+  const routes: string[] = [];
+  const parcourir = (l: any[]): void => l.forEach((it) => (it.children ? parcourir(it.children) : routes.push(it.key)));
+  parcourir(items);
+  return routes.filter((r) => pathname === r || pathname.startsWith(`${r}/`)).sort((a, b) => b.length - a.length)[0] || pathname;
+};
+
+export const findOpenKeyForPath = (pathname: string, items: any[] = construireMenuAdmin()): string | null => {
+  const cle = cleSelectionnee(pathname, items);
+  return sousMenus(items).find((g) => g.routes.includes(cle))?.key ?? null;
+};
 
 export const menuBank = [
-  {
-    key: "/infosbank",
-    icon: <BsBank2 />,
-    label: <Link href="/infosbank">Infos Bank</Link>,
-  },
-  {
-    key: "/creditbank",
-    icon: <CreditCardOutlined />,
-    label: <Link href="/creditbank">Crédit</Link>,
-  },
-  {
-    key: "/historiqueapprovisionnement",
-    icon: <FaListOl />,
-    label: <Link href="/historiqueapprovisionnement">Historique Appro.</Link>,
-  },
-
-  {
-    key: "/historiqueventes",
-    icon: <MdAddShoppingCart />,
-    label: <Link href="/historiqueventes">Historique Vente</Link>,
-  },
-
-]
+  { key: "/infosbank", icon: <BsBank2 />, label: <Link href="/infosbank">Infos Bank</Link> },
+  { key: "/creditbank", icon: <CreditCardOutlined />, label: <Link href="/creditbank">Crédit</Link> },
+  { key: "/historiqueapprovisionnement", icon: <FaListOl />, label: <Link href="/historiqueapprovisionnement">Historique Appro.</Link> },
+  { key: "/historiqueventes", icon: <MdAddShoppingCart />, label: <Link href="/historiqueventes">Historique Vente</Link> },
+];

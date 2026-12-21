@@ -52,7 +52,9 @@ export const auth = {
   updateTaux : () => `api/configurations/configuration`,
   getPayment: (page: number = 1) => `api/payements/list?page=${page}`,
 
-  getDashboard: `api/statistiques/stat/dashboard`
+  getDashboard: `api/statistiques/stat/dashboard`,
+  // Pilotage complet (ventes, commandes, clients, production, tâches à traiter).
+  getPilotage: `api/statistiques/stat/pilotage`
 
 };
 
