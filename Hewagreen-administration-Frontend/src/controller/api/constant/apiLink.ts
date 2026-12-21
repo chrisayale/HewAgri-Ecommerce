@@ -257,3 +257,12 @@ export const abonnesNewsletter = {
   lister: `api/services/newsletters/admin/list`,
   supprimer: (id: number) => `api/services/newsletters/admin/${id}`,
 }
+
+// OTP et notifications : canal WhatsApp / SMS / les deux + connexion du
+// numéro WhatsApp (service whatsmeow) - super_admin.
+export const messagerie = {
+  reglage: `api/configurations/messagerie`,
+  connecter: `api/configurations/messagerie/whatsapp/connecter`,
+  deconnecter: `api/configurations/messagerie/whatsapp/deconnecter`,
+  tester: `api/configurations/messagerie/whatsapp/test`,
+};

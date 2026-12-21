@@ -275,6 +275,10 @@ export interface IConfigs extends globalInterface {
     prix_livraison_entrepot?: number,
     prix_livraison_proximite?: number,
     prix_livraison_domicile?: number,
+    // Canal des codes de vérification / des notifications : 'whatsapp'
+    // (défaut, SMS en secours), 'sms' ou 'les_deux' - helper.canauxmessagerie.ts.
+    canal_otp?: string,
+    canal_notifications?: string,
 }
 
 export interface ICredits extends globalInterface {
@@ -712,6 +716,8 @@ export interface ISmsLog extends globalInterface {
     statut_envoi: 'succes' | 'echec',
     code_erreur?: string | null,
     reference_liee?: string | null,
+    // Canal de la tentative : 'sms' ou 'whatsapp' (voir Services.onSendSMS).
+    canal?: string | null,
 }
 
 /**

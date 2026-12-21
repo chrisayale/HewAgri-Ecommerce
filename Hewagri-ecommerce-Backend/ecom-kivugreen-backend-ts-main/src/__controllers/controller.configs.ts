@@ -3,6 +3,9 @@ import { HttpStatusCode } from "../__enums/enum.httpsstatuscode";
 import { Responder } from "../__helpers/helper.responseserver";
 import { Services } from "../__services/serives.all";
 import { Request, Response } from "express";
+import { WhatsAppService } from "../__services/services.whatsapp";
+import { CANAL_PAR_DEFAUT, estCanal, normaliserCanal, LIBELLES_CANAUX } from "../__helpers/helper.canauxmessagerie";
+import { fillphone } from "../__helpers/helper.fillphone";
 
 // Default configuration values
 const DEFAULT_CONFIG = {
@@ -16,7 +19,14 @@ const DEFAULT_CONFIG = {
     prix_livraison_entrepot: 0,
     prix_livraison_proximite: 0,
     prix_livraison_domicile: 0,
+    canal_otp: CANAL_PAR_DEFAUT,
+    canal_notifications: CANAL_PAR_DEFAUT,
 };
+
+const acteur = (req: Request) => {
+    const { currentuser } = req as any
+    return { acteur_id: currentuser?.__id, role_acteur: (currentuser?.roles || []).join(',') }
+}
 
 export const __controllerConfigs = {
     add: async (req: Request, res: Response) => {
@@ -62,6 +72,67 @@ export const __controllerConfigs = {
             return Responder(res, HttpStatusCode.InternalServerError, error)
         }
     },
+    /* -------------------------------------------------------------- */
+    /*  OTP et notifications : canaux et connexion WhatsApp (super_admin) */
+    /* -------------------------------------------------------------- */
+
+    /** Réglage des canaux + état du numéro WhatsApp. */
+    messagerie: async (req: Request, res: Response) => {
+        try {
+            const [canaux, whatsapp] = await Promise.all([Services.lireCanauxMessagerie(), WhatsAppService.statut()])
+            return Responder(res, HttpStatusCode.Ok, { ...canaux, libelles: LIBELLES_CANAUX, whatsapp })
+        } catch (error) {
+            return Responder(res, HttpStatusCode.InternalServerError, error)
+        }
+    },
+
+    modifierMessagerie: async (req: Request, res: Response) => {
+        const { canal_otp, canal_notifications } = req.body || {}
+        if (!estCanal(canal_otp) || !estCanal(canal_notifications))
+            return Responder(res, HttpStatusCode.NotAcceptable, { message: "Choisissez « whatsapp », « sms » ou « les_deux » pour les codes et pour les notifications." })
+        try {
+            const avant = await Services.lireCanauxMessagerie()
+            const config = await Configs.findOne({ order: [['id', 'DESC']] })
+            if (config) await config.update({ canal_otp, canal_notifications })
+            else await Configs.create({ ...DEFAULT_CONFIG, id: 1, canal_otp, canal_notifications } as any)
+            Services.oublierCanauxMessagerie()
+            Services.enregistrerAudit({
+                entite: 'Configs', id_entite: (config?.toJSON() as any)?.id || 1, action: 'modification_canaux_messagerie',
+                ...acteur(req), avant, apres: { canal_otp, canal_notifications }, contexte: 'configurations',
+            }).then(() => { }).catch(() => { })
+            return Responder(res, HttpStatusCode.Ok, { canal_otp: normaliserCanal(canal_otp), canal_notifications: normaliserCanal(canal_notifications) })
+        } catch (error) {
+            return Responder(res, HttpStatusCode.InternalServerError, error)
+        }
+    },
+
+    /** Lance l'appairage : renvoie le QR code à scanner depuis le téléphone. */
+    connecterWhatsApp: async (req: Request, res: Response) => {
+        const statut = await WhatsAppService.connecter()
+        Services.enregistrerAudit({ entite: 'WhatsApp', id_entite: 1, action: 'connexion_whatsapp', ...acteur(req), avant: null, apres: { etat: statut.etat }, contexte: 'configurations' }).then(() => { }).catch(() => { })
+        return Responder(res, statut.etat === 'indisponible' ? HttpStatusCode.ServiceUnavailable : HttpStatusCode.Ok, statut)
+    },
+
+    deconnecterWhatsApp: async (req: Request, res: Response) => {
+        const avant = await WhatsAppService.statut()
+        const statut = await WhatsAppService.deconnecter()
+        Services.enregistrerAudit({ entite: 'WhatsApp', id_entite: 1, action: 'deconnexion_whatsapp', ...acteur(req), avant: { numero: avant.numero }, apres: { etat: statut.etat }, contexte: 'configurations' }).then(() => { }).catch(() => { })
+        return Responder(res, statut.etat === 'indisponible' ? HttpStatusCode.ServiceUnavailable : HttpStatusCode.Ok, statut)
+    },
+
+    /** Message de test par WhatsApp uniquement (sans SMS de secours). */
+    testerWhatsApp: async (req: Request, res: Response) => {
+        const telephone = typeof req.body?.telephone === 'string' ? req.body.telephone.trim() : ''
+        if (telephone.replace(/\D/g, '').length < 9)
+            return Responder(res, HttpStatusCode.NotAcceptable, { message: "Saisissez un numéro de téléphone valide." })
+        const r = await WhatsAppService.envoyer({
+            to: fillphone({ phone: telephone }),
+            message: "Message de test HewAgri : les notifications WhatsApp fonctionnent.",
+        })
+        if (r.code === 200) return Responder(res, HttpStatusCode.Ok, { message: `Message de test envoyé par WhatsApp au ${telephone}.` })
+        return Responder(res, r.code === 404 ? HttpStatusCode.NotFound : HttpStatusCode.ServiceUnavailable, { message: r.message })
+    },
+
     get: async (req: Request, res: Response) => {
         try {
             const config = await Configs.findOne({

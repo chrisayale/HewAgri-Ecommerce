@@ -285,6 +285,73 @@ jobs:
             echo "=== Backend Deployment Complete ==="
 
   # ==========================================
+  # SERVICE WHATSAPP (Go + whatsmeow) - Build & Deploy
+  # Envoie OTP et notifications par WhatsApp ; écoute sur 127.0.0.1:8095.
+  # La session WhatsApp et la clé partagée (donnees/) ne sont jamais écrasées.
+  # ==========================================
+  deploy-whatsapp:
+    name: Deploy WhatsApp Service
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: Hewagri-whatsapp-service/go.mod
+          cache-dependency-path: Hewagri-whatsapp-service/go.sum
+
+      - name: Test & Build (binaire statique Linux)
+        working-directory: Hewagri-whatsapp-service
+        run: |
+          go test ./...
+          CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o whatsapp-service .
+          ls -la whatsapp-service
+
+      - name: Transfer & Start on Server
+        env:
+          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+          SSH_HOST: ${{ env.SSH_HOST }}
+          SSH_PORT: ${{ env.SSH_PORT }}
+          SSH_USER: ${{ env.SSH_USER }}
+          WA_PATH: ${{ env.SERVER_BASE_PATH }}/whatsapp
+        run: |
+          set -e
+          echo "$SSH_PRIVATE_KEY" > /tmp/ssh_key
+          chmod 600 /tmp/ssh_key
+          SSH="ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -p $SSH_PORT -i /tmp/ssh_key $SSH_USER@$SSH_HOST"
+          SCP="scp -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -P $SSH_PORT -i /tmp/ssh_key"
+
+          $SSH "mkdir -p '$WA_PATH/donnees' && chmod 700 '$WA_PATH/donnees'"
+          $SCP Hewagri-whatsapp-service/whatsapp-service "$SSH_USER@$SSH_HOST:$WA_PATH/whatsapp-service.new"
+          $SCP Hewagri-whatsapp-service/ecosystem.config.js "$SSH_USER@$SSH_HOST:$WA_PATH/ecosystem.config.js"
+
+          $SSH "WA_PATH='$WA_PATH' bash -s" <<'EOS'
+          set -e
+          export NVM_DIR="$HOME/.nvm"
+          [ -s "$NVM_DIR/nvm.sh" ] && . "$NVM_DIR/nvm.sh"
+          export PATH="$HOME/.npm-global/bin:/usr/local/bin:$PATH"
+          cd "$WA_PATH"
+          chmod 755 whatsapp-service.new
+          mv -f whatsapp-service.new whatsapp-service
+          # Clé partagée avec l'API, créée une seule fois (jamais affichée).
+          if [ ! -s donnees/.cle ]; then
+            umask 077
+            openssl rand -hex 32 > donnees/.cle
+            echo "Clé de service créée"
+          fi
+          chmod 600 donnees/.cle
+          pm2 startOrReload ecosystem.config.js
+          pm2 save
+          sleep 3
+          curl -fsS http://127.0.0.1:8095/sante && echo " - service WhatsApp en ligne"
+          EOS
+
+          rm -f /tmp/ssh_key
+
+  # ==========================================
   # FRONTEND E-COMMERCE - Build & Deploy
   # ==========================================
   deploy-frontend-ecommerce:

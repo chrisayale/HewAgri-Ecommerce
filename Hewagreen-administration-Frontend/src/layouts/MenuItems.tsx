@@ -160,6 +160,10 @@ export const menuAdmin = [
         label: <Link href="/parameters/newsletter">Abonnés newsletter</Link>,
       },
       {
+        key: "/parameters/messagerie",
+        label: <Link href="/parameters/messagerie">OTP et notifications</Link>,
+      },
+      {
         key: "/parameters/localities",
         icon: <EnvironmentOutlined />,
         label: <Link href="/parameters/localities">Localités & GPS</Link>,

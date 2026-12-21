@@ -41,4 +41,11 @@ export const SmsLogs = connect.define<SmsLog>('__tbl_ecom_smslogs', {
         type: DataTypes.STRING,
         allowNull: true,
     },
+    // 'sms' ou 'whatsapp' : une même notification peut donner deux lignes
+    // (WhatsApp puis SMS de secours, ou les deux) - voir Services.onSendSMS.
+    canal: {
+        type: DataTypes.STRING(10),
+        allowNull: true,
+        defaultValue: 'sms',
+    },
 }, { paranoid: false, timestamps: true, updatedAt: false });

@@ -10,3 +10,11 @@ export const __routesConfigurations = express.Router()
 // appliqué à TOUTE la plateforme. Réservé au super_admin.
 __routesConfigurations.put("/configuration", cooperativeIsolation.superAdminOnly, __controllerConfigs.add)
 __routesConfigurations.get("/get", __controllerConfigs.get)
+
+// OTP et notifications : canal WhatsApp / SMS / les deux, et connexion du
+// numéro WhatsApp (service whatsmeow) - super_admin uniquement.
+__routesConfigurations.get("/messagerie", cooperativeIsolation.superAdminOnly, __controllerConfigs.messagerie)
+__routesConfigurations.put("/messagerie", cooperativeIsolation.superAdminOnly, __controllerConfigs.modifierMessagerie)
+__routesConfigurations.post("/messagerie/whatsapp/connecter", cooperativeIsolation.superAdminOnly, __controllerConfigs.connecterWhatsApp)
+__routesConfigurations.post("/messagerie/whatsapp/deconnecter", cooperativeIsolation.superAdminOnly, __controllerConfigs.deconnecterWhatsApp)
+__routesConfigurations.post("/messagerie/whatsapp/test", cooperativeIsolation.superAdminOnly, __controllerConfigs.testerWhatsApp)

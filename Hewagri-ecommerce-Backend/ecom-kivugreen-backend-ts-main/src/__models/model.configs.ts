@@ -68,6 +68,19 @@ export const Configs = connect.define<Config>('__tbl_ecom_configs', {
         type: DataTypes.FLOAT,
         allowNull: true,
         defaultValue: 0
+    },
+    // Canal d'envoi des codes de vérification (OTP, PIN, identifiants) et des
+    // notifications : 'whatsapp' (défaut, SMS en secours), 'sms' ou 'les_deux'
+    // - réglés dans l'administration, voir helper.canauxmessagerie.ts.
+    canal_otp: {
+        type: DataTypes.STRING(12),
+        allowNull: true,
+        defaultValue: 'whatsapp'
+    },
+    canal_notifications: {
+        type: DataTypes.STRING(12),
+        allowNull: true,
+        defaultValue: 'whatsapp'
     }
 
 }, { paranoid: true, timestamps: false, freezeTableName: true });

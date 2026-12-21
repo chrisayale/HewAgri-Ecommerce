@@ -52,6 +52,8 @@ import { consommerStockLots } from '../__helpers/helper.stockexit';
 import { validerLigneCommande } from '../__helpers/helper.validationcommande';
 import { calculerCommissionVente, calculerCommissionKivugreen } from '../__helpers/helper.commissioncooperative';
 import { KeccelService } from './services.keccel';
+import { WhatsAppService } from './services.whatsapp';
+import { envoyerSelonCanal, natureDuMessage, normaliserCanal, type Canal, type NatureMessage } from '../__helpers/helper.canauxmessagerie';
 import { AuditLogs } from '../__models/model.auditlogs';
 import { SmsLogs } from '../__models/model.smslogs';
 import { Livraisons } from '../__models/model.livraisons';
@@ -82,6 +84,8 @@ const { APP_NAME, APP_FLEXPAYRETROCOMMISIONNE } = process.env
 if (!APP_FLEXPAYRETROCOMMISIONNE || !APP_NAME) throw new Error
 
 let tempfolder: string = 'as_assets'
+
+let cacheCanaux: { valeur: { canal_otp: Canal, canal_notifications: Canal }, lu: number } | null = null
 
 export const Services = {
     calcProductPrice: async ({ unit_price, tva = 16 }: { unit_price: number, tva: number }) => {
@@ -839,23 +843,57 @@ export const Services = {
      * que chaque appelant ait à s'en soucier. `contexte`/`reference` sont
      * facultatifs (rétrocompatibles avec les appels existants).
      */
-    onSendSMS: async ({ to, content, is_flash, contexte, reference }: { to: string, content: string, is_flash: boolean, contexte?: string, reference?: string }): Promise<{ code: number, message: string, data?: any }> => {
-        const result = await KeccelService.sendSms({ to, message: content })
-        log("Message was sent to ==> ", to, "Content ==> ", content, "is_flash ==> ", is_flash)
-        const succes = result.code === 200 || result.code === 201
-        try {
-            SmsLogs.create({
-                telephone: to,
-                contenu: content,
-                contexte: contexte || 'generique',
-                statut_envoi: succes ? 'succes' : 'echec',
-                code_erreur: succes ? null : String(result.code),
-                reference_liee: reference || null,
-            }).then(() => { }).catch(() => { })
-        } catch (e) { }
-        if (succes) return result
-        throw result
+    //
+    // Malgré son nom (gardé pour les ~37 appelants), c'est l'envoi de TOUT
+    // message à une personne : WhatsApp (service whatsmeow), SMS (Keccel) ou
+    // les deux, selon le réglage de l'administration - Configs.canal_otp pour
+    // les codes (OTP, PIN, identifiants, reconnus automatiquement ou via
+    // `nature`), Configs.canal_notifications pour le reste. Avec WhatsApp
+    // seul, le SMS prend le relais si WhatsApp échoue. Résout si au moins un
+    // canal a réussi, rejette sinon (contrat inchangé).
+    onSendSMS: async ({ to, content, is_flash, contexte, reference, nature }: { to: string, content: string, is_flash: boolean, contexte?: string, reference?: string, nature?: NatureMessage }): Promise<{ code: number, message: string, data?: any }> => {
+        const genre = natureDuMessage(content, nature)
+        const canaux = await Services.lireCanauxMessagerie()
+        const canal: Canal = genre === 'otp' ? canaux.canal_otp : canaux.canal_notifications
+
+        const { succes, tentatives } = await envoyerSelonCanal({
+            canal,
+            envoyerWhatsApp: () => WhatsAppService.envoyer({ to, message: content }),
+            envoyerSms: () => KeccelService.sendSms({ to, message: content }),
+        })
+        // Jamais le contenu dans les journaux : il peut contenir un code ou un PIN.
+        log(`Message ${genre} à ${to} : ${tentatives.map(t => `${t.canal}${t.secours ? ' (secours)' : ''}=${t.succes ? 'ok' : t.resultat.code}`).join(', ')}`)
+        for (const t of tentatives) {
+            try {
+                SmsLogs.create({
+                    telephone: to,
+                    contenu: content,
+                    contexte: contexte || 'generique',
+                    statut_envoi: t.succes ? 'succes' : 'echec',
+                    code_erreur: t.succes ? null : String(t.resultat.code),
+                    reference_liee: reference || null,
+                    canal: t.canal,
+                }).then(() => { }).catch(() => { })
+            } catch (e) { }
+        }
+        const reussie = tentatives.find(t => t.succes)
+        if (succes && reussie) return reussie.resultat
+        throw tentatives[tentatives.length - 1]?.resultat || { code: 500, message: "Aucun canal d'envoi disponible." }
     },
+
+    /** Réglage des canaux (lu en base au plus toutes les 30 s). */
+    lireCanauxMessagerie: async (): Promise<{ canal_otp: Canal, canal_notifications: Canal }> => {
+        const maintenant = Date.now()
+        if (cacheCanaux && maintenant - cacheCanaux.lu < 30000) return cacheCanaux.valeur
+        let valeur = { canal_otp: normaliserCanal(undefined), canal_notifications: normaliserCanal(undefined) }
+        try {
+            const config: any = await Configs.findOne({ order: [['id', 'DESC']], attributes: ['canal_otp', 'canal_notifications'] })
+            if (config) valeur = { canal_otp: normaliserCanal(config.canal_otp), canal_notifications: normaliserCanal(config.canal_notifications) }
+        } catch (e) { /* colonnes absentes (migration non passée) : valeurs par défaut */ }
+        cacheCanaux = { valeur, lu: maintenant }
+        return valeur
+    },
+    oublierCanauxMessagerie: () => { cacheCanaux = null },
     onSendMailConfirmation: async ({
         cb,
         to,
