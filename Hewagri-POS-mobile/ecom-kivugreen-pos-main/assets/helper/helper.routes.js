@@ -51,4 +51,5 @@ export const routes = {
     depensesproduction: 'app-depenses-production',
     preparationscommande: 'app-preparations-commande',
     detailspreparationcommande: 'app-detail-preparation-commande',
+    demandesachat: 'app-demandes-achat',
 }

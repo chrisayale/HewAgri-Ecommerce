@@ -33,6 +33,7 @@ import { StockFinishedScreen } from './screens/Stock/StocklistStockItemsFinished
 import { CommandeslisteScreen } from './screens/Commandes/Commandesin';
 import { PreparationsCommandeScreen } from './screens/PreparationsCommande/PreparationsCommandeScreen';
 import { DetailsPreparationCommandeScreen } from './screens/PreparationsCommande/DetailsPreparationCommandeScreen';
+import { DemandesAchatScreen } from './screens/DemandesAchat/DemandesAchatScreen';
 import { DetailscommandeScreen } from './screens/Detailscommande/Detailscommandes';
 import { CommandeslistebystateScreen } from './screens/Commandes/Commandebystate';
 import { HomeLivreurScreen } from './screens/Home/Homelivreur.screen';
@@ -91,6 +92,7 @@ export default function App() {
           <Stack.Screen name={routes['storagedetails']} component={DetailsApproviionnement} />
           <Stack.Screen name={routes['commandes']} component={CommandeslisteScreen} />
           <Stack.Screen name={routes['preparationscommande']} component={PreparationsCommandeScreen} />
+          <Stack.Screen name={routes['demandesachat']} component={DemandesAchatScreen} />
           <Stack.Screen name={routes['detailspreparationcommande']} component={DetailsPreparationCommandeScreen} />
           <Stack.Screen name={routes['commandesall']} component={CommandeslistalleScreen} />
           <Stack.Screen name={routes['commandesdone']} component={CommandeslistebystateScreen} />

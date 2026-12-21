@@ -134,7 +134,7 @@ export const HomeScreen = ({ navigation }) => {
     const get = (url) => new Promise((resolve) => {
       onRunExternalRQST({ method: 'GET', url }, (err, done) => resolve(done && done.status === 200 ? done.data : null));
     });
-    const [commandes, stocks, credits, coop, membres, aTraiter] = await Promise.all([
+    const [commandes, stocks, credits, coop, membres, aTraiter, demandesAchat] = await Promise.all([
       get(`/commandes/list/bycooperative/${idcooperative}`),
       get(`/stocks/stock/${idcooperative}`),
       get(`/credits/bycooperative/${idcooperative}`),
@@ -143,6 +143,8 @@ export const HomeScreen = ({ navigation }) => {
       // Même source que l'écran « Commandes à traiter » : le compteur et la
       // liste affichent toujours le même nombre (une commande = une transaction).
       get(`/preparationscommande/list`),
+      // Demandes d'achat des clients encore sans réponse de la coopérative.
+      get(`/demandesachat/pos/compteur`),
     ]);
     const cmdRows = Array.isArray(commandes?.rows) ? commandes.rows : [];
     const creditRows = Array.isArray(credits?.rows) ? credits.rows : [];
@@ -176,6 +178,7 @@ export const HomeScreen = ({ navigation }) => {
         en_attente: creditRows.filter(c => c.status === 0 || c.status === 2).length,
         valides: creditRows.filter(c => c.status === 1).length,
       },
+      demandes_achat: { nouvelles: Number(demandesAchat?.nouvelles) || 0, ouvertes: Number(demandesAchat?.ouvertes) || 0 },
       cartes_bientot_expirees: membreRows.filter(m => { const t = new Date(m.date_expiration).getTime(); return t > maintenant && t < dans30j; }).length,
       formalisation: coop?.formalisation || null,
       digitalisation: coop?.digitalisation || null,
@@ -393,6 +396,7 @@ export const HomeScreen = ({ navigation }) => {
         { id: 'commandes', label: 'Toutes les commandes', hint: 'Liste complète', icon: 'cart-arrow-down', route: routes['commandes'] },
         { id: 'preparationscommande', label: 'À traiter', hint: 'À préparer / livrer', icon: 'truck-fast', route: routes['preparationscommande'] },
         { id: 'commandesdone', label: 'Effectuées', hint: 'Livrées et clôturées', icon: 'cart-check', route: routes['commandesdone'] },
+        { id: 'demandesachat', label: "Demandes d'achat", hint: 'Répondre aux acheteurs', icon: 'bullhorn-outline', route: routes['demandesachat'] },
       ],
     },
     {
@@ -479,6 +483,7 @@ export const HomeScreen = ({ navigation }) => {
     { label: 'Approvisionner', icon: 'store-plus', route: routes['bonentree'] },
     { label: 'Nouveau membre', icon: 'account-plus', route: routes['addmember'] },
     { label: 'Préparer les commandes', icon: 'truck-fast-outline', route: routes['preparationscommande'] },
+    { label: "Demandes d'achat", icon: 'bullhorn-outline', route: routes['demandesachat'] },
     { label: 'Caisse', icon: 'cash-register', route: routes['caisseretribution'] },
     { label: 'Demande de crédit', icon: 'hand-coin', route: routes['credit'] },
   ];
@@ -487,6 +492,7 @@ export const HomeScreen = ({ navigation }) => {
   const enRetard = Math.max(0, (Number(dashboard?.adhesions?.total_membres) || 0) - aJour);
   const cartesExpirees = (Number(dashboard?.cartes?.expirees) || 0) + (Number(activite?.cartes_bientot_expirees) || 0);
   const taches = [
+    activite?.demandes_achat?.nouvelles > 0 && { n: activite.demandes_achat.nouvelles, titre: "Nouvelles demandes d'achat de clients", icon: 'bullhorn-outline', couleur: '#C4520E', route: routes['demandesachat'] },
     activite?.commandes?.a_traiter > 0 && { n: activite.commandes.a_traiter, titre: 'Commandes à préparer ou livrer', icon: 'truck-fast-outline', couleur: '#1D6FB8', route: routes['preparationscommande'] },
     dashboard?.cartes?.a_commander > 0 && { n: dashboard.cartes.a_commander, titre: 'Cartes de membre à commander', icon: 'card-account-details-outline', couleur: '#C4520E', route: routes['members'] },
     cartesExpirees > 0 && { n: cartesExpirees, titre: 'Cartes expirées ou expirant sous 30 jours', icon: 'card-remove-outline', couleur: '#DC4C3E', route: routes['members'] },

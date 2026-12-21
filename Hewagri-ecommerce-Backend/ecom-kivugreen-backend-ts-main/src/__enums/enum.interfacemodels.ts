@@ -342,6 +342,7 @@ export interface ICooperative extends globalInterface {
     centre_collecte_ville?: string | null,
     centre_collecte_adresse?: string | null,
     id_centre_collecte?: number | null,
+    demandes_vues_le?: Date | null,
     sigle?: string,
     logo?: string,
     cooperative?: string,

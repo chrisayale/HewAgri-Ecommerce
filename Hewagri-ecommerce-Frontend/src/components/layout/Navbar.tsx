@@ -28,6 +28,8 @@ import { CONTACT } from "@/constants/contact";
 const navigation = [
   { name: "Home", href: "/", current: true, class: "notranslate" },
   { name: "Market", href: "/shop", current: true, class: "" },
+  // Appels d'offres des acheteurs aux coopératives (voir app/demandes-achat).
+  { name: "Demande d'achat", href: "/demandes-achat", current: false, class: "" },
   { name: "Services", href: "/services", current: false, class: "" },
   // Conseils agricoles, actualités et guides (voir app/blog, rédigés dans l'admin).
   { name: "Blog", href: "/blog", current: false, class: "" },

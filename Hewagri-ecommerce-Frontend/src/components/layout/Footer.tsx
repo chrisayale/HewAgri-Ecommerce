@@ -23,6 +23,7 @@ const LIENS: { titre: string; liens: [string, string][] }[] = [
     liens: [
       ["Acheter des produits", "/shop"],
       ["Mes commandes", "/orders"],
+      ["Demandes d'achat", "/demandes-achat"],
       ["Blog", "/blog"],
     ],
   },

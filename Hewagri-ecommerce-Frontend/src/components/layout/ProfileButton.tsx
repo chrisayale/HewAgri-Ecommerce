@@ -40,7 +40,7 @@ const ProfileButton = () => {
         <MenuButton className="relative flex items-center justify-center text-sm space-x-3">
           <span className="sr-only">Open user menu</span>
           <span className="notranslate text-yellow-200 hover:text-white font-semibold notranslate">
-            {user?.nom.trim()} {user?.postnom.trim()}
+            {user?.nom?.trim()} {user?.postnom?.trim()}
           </span>
           <div className="w-[30px] h-[30px] border p-1 rounded-full overflow-hidden">
             <CustomImage
@@ -60,7 +60,7 @@ const ProfileButton = () => {
         <MenuItem>
           <div className="pb-3 px-3 border-b flex flex-col items-center justify-between space-y-2">
             <p className="block notranslate font-semibold text-sm text-gray-700 w-full text-center">
-              {user?.nom.trim()} {user?.postnom.trim()}
+              {user?.nom?.trim()} {user?.postnom?.trim()}
             </p>
             {user.phone && (
               <p className="block notranslate text-sm text-primary-green font-semibold w-full text-center">
@@ -96,6 +96,14 @@ const ProfileButton = () => {
             </Link>
           </MenuItem>
         )}
+        <MenuItem>
+          <Link
+            href={"/demandes-achat#mes"}
+            className="block px-4 py-2 text-sm text-gray-700 data-[focus]:bg-gray-100"
+          >
+            Mes demandes d&apos;achat
+          </Link>
+        </MenuItem>
         {user?.transporteur && user.transporteur.statut === "active" && (
           <MenuItem>
             <Link

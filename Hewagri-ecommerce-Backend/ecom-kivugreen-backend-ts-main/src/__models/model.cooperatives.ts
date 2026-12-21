@@ -162,6 +162,11 @@ export const Cooperatives = connect.define<Coopec>('__tbl_ecom_cooperatives', {
         type: DataTypes.INTEGER,
         allowNull: true,
     },
+    // Dernière consultation des demandes d'achat dans le POS (badge « nouvelles »).
+    demandes_vues_le: {
+        type: DataTypes.DATE,
+        allowNull: true,
+    },
     compte_mobile_money_business: {
         type: DataTypes.BOOLEAN,
         defaultValue: false,

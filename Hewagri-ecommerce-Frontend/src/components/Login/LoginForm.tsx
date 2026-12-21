@@ -87,7 +87,10 @@ export default function LoginForm() {
       handleOpenModal();
       setTimeout(() => {
         closeModal();
-        window.location.href = "/";
+        // Retour à la page qui a demandé la connexion (/login?retour=/demandes-achat) ;
+        // seulement un chemin interne, jamais une adresse externe.
+        const retour = new URLSearchParams(window.location.search).get("retour") || "";
+        window.location.href = /^\/(?!\/)[\w\-/#?=&]*$/.test(retour) ? retour : "/";
       }, 5000);
     } else if (status === 406 && !loading && mode === "password") {
       if (typeof window !== "undefined") {
