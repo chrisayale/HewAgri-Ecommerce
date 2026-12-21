@@ -254,6 +254,7 @@ describe('Services.placecommande - mode invité (sans compte)', () => {
     expect(livraison.service_livraison).toBeNull();
     expect(livraison.detail_frais.trajets).toEqual([expect.objectContaining({
       origine: 'Beni', destination: 'Goma', mode: 'transporteur', id_transporteur: 21, transporteur: 'Kivu Trans', montant_cdf: 800, delai_libelle: '2 jours',
+      ids_cooperatives: [4],
     })]);
   });
 

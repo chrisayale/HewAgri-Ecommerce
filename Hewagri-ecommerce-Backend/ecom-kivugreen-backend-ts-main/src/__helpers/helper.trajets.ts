@@ -239,3 +239,54 @@ export function lieuxDistincts(noms: unknown[]): string[] {
     }
     return Array.from(vus.values()).sort((a, b) => a.localeCompare(b, 'fr'))
 }
+
+/* ------------------------------------------------------------------ */
+/*  Notification du transporteur choisi, au paiement confirmé          */
+/* ------------------------------------------------------------------ */
+
+/** Trajet tel que figé sur la livraison (Livraisons.detail_frais.trajets, voir placecommande). */
+export interface TrajetFige {
+    origine: string | null
+    destination: string
+    mode: ModeTrajet
+    cooperatives?: string[]
+    ids_cooperatives?: number[]
+    id_transporteur?: number | null
+    transporteur?: string | null
+    telephone_transporteur?: string | null
+    montant_cdf?: number
+    calcul?: string | null
+    delai_libelle?: string
+    poids_kg?: number
+    /** Date ISO du message envoyé au transporteur (jamais renvoyé ensuite). */
+    transporteur_prevenu_le?: string | null
+}
+
+/** Lit detail_frais (JSON éventuellement sérialisé) et renvoie ses trajets. */
+export function trajetsFiges(detail: unknown): TrajetFige[] {
+    let d: any = detail
+    if (typeof d === 'string') { try { d = JSON.parse(d) } catch { d = null } }
+    return Array.isArray(d?.trajets) ? d.trajets : []
+}
+
+/** Trajets confiés à un transporteur joignable et pas encore prévenu. */
+export function trajetsANotifier(trajets: TrajetFige[]): number[] {
+    return trajets
+        .map((t, i) => ({ t, i }))
+        .filter(({ t }) => t.mode === 'transporteur' && String(t.telephone_transporteur ?? '').replace(/\D/g, '').length >= 9 && !t.transporteur_prevenu_le)
+        .map(({ i }) => i)
+}
+
+/** Message au transporteur : trajet, chargement, prix convenu, délai, lieu de remise. */
+export function messageTransporteur({ trajet, transaction, remise }: { trajet: TrajetFige, transaction: string, remise: string }): string {
+    const fmtN = (n: number) => new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 2 }).format(n).replace(/[\u00a0\u202f]/g, ' ')
+    const coops = (trajet.cooperatives || []).filter(Boolean)
+    return [
+        `HewAgri : nouvelle commande à transporter (réf. ${transaction}).`,
+        `Trajet : ${trajet.origine} → ${trajet.destination}${trajet.poids_kg ? `, ${fmtN(trajet.poids_kg)} kg` : ''}.`,
+        coops.length ? `Enlèvement : ${coops.join(', ')} (centre de collecte de ${trajet.origine}).` : '',
+        `Prix convenu : ${fmtN(Number(trajet.montant_cdf) || 0)} CDF${trajet.calcul ? ` (${trajet.calcul})` : ''}${trajet.delai_libelle ? `, délai ${trajet.delai_libelle}` : ''}.`,
+        `Remise : ${remise}.`,
+        `Détails dans votre espace transporteur sur kivugreen.cd.`,
+    ].filter(Boolean).join(' ')
+}

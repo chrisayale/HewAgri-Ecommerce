@@ -229,7 +229,10 @@ export const __controllerPreparationsCommande = {
                 if (!transporteur) return Responder(res, HttpStatusCode.NotAcceptable, "Transporteur partenaire introuvable ou inactif.")
             }
 
-            await prepa.update({ chauffeur_nom, vehicule_plaque, id_transporteur: id_transporteur || null, etape: 'transfert_prepare' })
+            // Sans transporteur saisi, on garde celui choisi par l'acheteur au panier
+            // (pré-attribué au paiement, voir Services.notifierTransporteursCommande).
+            const transporteurFinal = id_transporteur || (prepa.toJSON() as any).id_transporteur || null
+            await prepa.update({ chauffeur_nom, vehicule_plaque, id_transporteur: transporteurFinal, etape: 'transfert_prepare' })
             return Responder(res, HttpStatusCode.Ok, prepa)
         } catch (error) {
             return Responder(res, HttpStatusCode.InternalServerError, error)

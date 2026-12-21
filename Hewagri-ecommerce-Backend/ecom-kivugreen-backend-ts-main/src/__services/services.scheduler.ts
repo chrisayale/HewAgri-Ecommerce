@@ -99,6 +99,8 @@ export const Scheduler = {
                                                         })
                                                             .then(_ => { })
                                                             .catch(_ => { })
+                                                        // Transporteurs choisis au panier (jamais prévenus deux fois).
+                                                        Services.notifierTransporteursCommande({ transaction: String(realref ?? "") }).then(_ => { }).catch(_ => { })
                                                         // return resolve({ code: 200, message: "Transaction done resolved !", data: data })
                                                     })
                                                     .catch(err => {

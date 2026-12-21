@@ -109,3 +109,30 @@ describe('helper.trajets - entrées client', () => {
         expect(lireIdsServices(7)).toEqual([7])
     })
 })
+
+import { messageTransporteur, trajetsANotifier, trajetsFiges } from '../helper.trajets'
+
+describe('helper.trajets - notification du transporteur', () => {
+    const t = { origine: 'Beni', destination: 'Goma', mode: 'transporteur' as const, cooperatives: ['COOP Beni'], id_transporteur: 21, transporteur: 'Kivu Trans', telephone_transporteur: '0810000009', montant_cdf: 8000, calcul: '100 kg × 80 CDF/kg', delai_libelle: '2 jours', poids_kg: 100 }
+
+    it('ne retient que les trajets confiés à un transporteur joignable et pas encore prévenu', () => {
+        const trajets = trajetsFiges(JSON.stringify({ trajets: [
+            t,
+            { ...t, transporteur_prevenu_le: '2026-12-21T10:00:00Z' },
+            { ...t, mode: 'kivugreen', telephone_transporteur: null },
+            { ...t, telephone_transporteur: '12' },
+        ] }))
+        expect(trajetsANotifier(trajets)).toEqual([0])
+        expect(trajetsFiges(null)).toEqual([])
+        expect(trajetsFiges('{oops')).toEqual([])
+    })
+
+    it('donne le trajet, le chargement, le prix convenu, le délai et le lieu de remise', () => {
+        const m = messageTransporteur({ trajet: t, transaction: 'TRX-42', remise: 'Entrepôt Goma' })
+        expect(m).toContain('réf. TRX-42')
+        expect(m).toContain('Beni → Goma, 100 kg')
+        expect(m).toContain('Enlèvement : COOP Beni')
+        expect(m).toContain('Prix convenu : 8 000 CDF (100 kg × 80 CDF/kg), délai 2 jours')
+        expect(m).toContain('Remise : Entrepôt Goma')
+    })
+})

@@ -74,7 +74,7 @@ import { Typelivraisons } from '../__models/model.typelivraison';
 import { ZonesLivraison } from '../__models/model.zoneslivraison';
 import { calculerTransport, poidsLigneKg, LigneTransport, Modalite, Colis } from '../__helpers/helper.transport';
 import { Transporteurs } from '../__models/model.transporteurs';
-import { chiffrerTrajets, grouperParDepart, lireChoixTransporteurs, lireIdsServices, SegmentTrajet } from '../__helpers/helper.trajets';
+import { chiffrerTrajets, grouperParDepart, lireChoixTransporteurs, lireIdsServices, messageTransporteur, SegmentTrajet, trajetsANotifier, trajetsFiges } from '../__helpers/helper.trajets';
 import { generateIdentifier } from '../__helpers/helper.random';
 
 dotenv.config()
@@ -371,6 +371,7 @@ export const Services = {
                                     // Un trajet par lieu de collecte : transporteur retenu, prix, délai, produits.
                                     trajets: (transport.segments ?? []).map((sg) => ({
                                         origine: sg.origine, destination: sg.destination, mode: sg.mode, cooperatives: sg.cooperatives, ids_produits: sg.ids_lignes,
+                                        ids_cooperatives: Array.from(new Set(treated.filter((t: any) => sg.ids_lignes.includes(Number(t.id))).map((t: any) => Number(t.__tbl_ecom_cooperative?.id)).filter(Boolean))),
                                         id_transporteur: sg.choisi?.id_transporteur ?? null, transporteur: sg.choisi?.transporteur ?? null, telephone_transporteur: sg.choisi?.phone ?? null,
                                         montant_cdf: sg.montant_cdf, calcul: sg.choisi?.calcul ?? null, delai: sg.delai, delai_libelle: sg.delai_libelle, poids_kg: sg.poids_kg,
                                     })),
@@ -929,6 +930,77 @@ export const Services = {
         const reussie = tentatives.find(t => t.succes)
         if (succes && reussie) return reussie.resultat
         throw tentatives[tentatives.length - 1]?.resultat || { code: 500, message: "Aucun canal d'envoi disponible." }
+    },
+
+    /**
+     * Paiement confirmé : prévient chaque transporteur choisi au panier
+     * (Livraisons.detail_frais.trajets) - trajet, chargement, prix convenu,
+     * délai et lieu de remise (entrepôt KivuGreen de la ville, d'où part la
+     * distribution en ville). WhatsApp ou SMS selon le réglage des
+     * notifications. Appelé par le webhook FlexPay ET par la vérification
+     * périodique : chaque trajet est marqué « prévenu » avant l'envoi, donc
+     * jamais prévenu deux fois ; la marque est retirée si l'envoi échoue.
+     * Ne lève jamais d'exception.
+     */
+    notifierTransporteursCommande: async ({ transaction }: { transaction: string }): Promise<number> => {
+        try {
+            if (!transaction) return 0
+            const livraison: any = await Livraisons.findOne({ where: { transaction } })
+            if (!livraison) return 0
+            const detail = typeof livraison.detail_frais === 'string' ? JSON.parse(livraison.detail_frais) : (livraison.detail_frais || {})
+            const trajets = trajetsFiges(detail)
+            const indices = trajetsANotifier(trajets)
+            if (indices.length === 0) return 0
+
+            const zone: any = livraison.id_zone ? (await ZonesLivraison.findOne({ where: { id: livraison.id_zone } }))?.toJSON() : null
+            const ville = zone?.ville || livraison.zone_ville || trajets[indices[0]].destination
+            const remise = zone?.est_entrepot
+                ? `${zone.nom_entrepot || `entrepôt KivuGreen de ${ville}`}${zone.adresse_entrepot ? `, ${zone.adresse_entrepot}` : ''}${zone.telephone ? ` (tél. ${zone.telephone})` : ''}`
+                : `KivuGreen à ${ville}${zone?.telephone ? ` (tél. ${zone.telephone})` : ''}`
+
+            const enregistrer = async (liste: any[]) => {
+                livraison.detail_frais = { ...detail, trajets: liste }
+                livraison.changed('detail_frais', true)
+                await livraison.save()
+            }
+            // Le transporteur choisi est pré-attribué aux préparations des coopératives
+            // du trajet : la commande apparaît dans son espace (mesTrajets) et la
+            // coopérative le voit déjà choisi au transfert (sans écraser un choix fait).
+            for (const i of indices) {
+                const t: any = trajets[i]
+                const ids = Array.isArray(t.ids_cooperatives) ? t.ids_cooperatives.map(Number).filter(Boolean) : []
+                if (t.id_transporteur && ids.length) {
+                    await PreparationsCommande.update({ id_transporteur: t.id_transporteur } as any, { where: { transaction, id_cooperative: ids, id_transporteur: null } as any })
+                        .catch((e: any) => log('Pré-attribution du transporteur impossible ==> ', e?.message))
+                }
+            }
+
+            // Marque d'abord (évite un double envoi si les deux chemins de confirmation passent).
+            const marque = new Date().toISOString()
+            const liste = trajets.map((t, i) => (indices.includes(i) ? { ...t, transporteur_prevenu_le: marque } : t))
+            await enregistrer(liste)
+
+            let envoyes = 0
+            for (const i of indices) {
+                const t = liste[i]
+                try {
+                    await Services.onSendSMS({
+                        is_flash: false, nature: 'notification', contexte: 'transporteur_commande', reference: transaction,
+                        to: fillphone({ phone: String(t.telephone_transporteur) }),
+                        content: messageTransporteur({ trajet: t, transaction, remise }),
+                    })
+                    envoyes++
+                } catch (e) {
+                    liste[i] = { ...t, transporteur_prevenu_le: null }
+                    log(`Transporteur ${t.transporteur} non prévenu pour ${transaction}`)
+                }
+            }
+            if (envoyes < indices.length) await enregistrer(liste)
+            return envoyes
+        } catch (error) {
+            log('Erreur notification transporteurs ==> ', error)
+            return 0
+        }
     },
 
     /** Réglage des canaux (lu en base au plus toutes les 30 s). */

@@ -151,6 +151,8 @@ export const __controllerPayements = {
                 to: fillphone({ phone: customer_phone || phone }),
                 content: `Félicitations votre paiement de ${amount}${currency} a été reçu avec succès ID:${realref}`
             }).then(() => { }).catch(() => { })
+            // Transporteurs choisis au panier : trajet, prix convenu, délai, lieu de remise.
+            Services.notifierTransporteursCommande({ transaction: realref }).then(() => { }).catch(() => { })
 
             return Responder(res, HttpStatusCode.Ok, "traité.")
         } catch (error) {
