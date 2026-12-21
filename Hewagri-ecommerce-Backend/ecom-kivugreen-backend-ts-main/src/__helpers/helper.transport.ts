@@ -11,6 +11,7 @@
  * + Service        = supplément du niveau de service (Standard, Express…)
  */
 import { lieuxLivraison } from './helper.checkout'
+import type { SegmentTrajet } from './helper.trajets'
 
 export type Modalite = 'entrepot' | 'proximite' | 'domicile'
 
@@ -36,11 +37,16 @@ export interface ZoneTarif {
     actif?: boolean
 }
 
+/** Unité de prix d'un service (chargement, déchargement…) : forfait, par kg ou par sac. */
+export type UniteService = 'forfait' | 'kg' | 'sac'
+export const UNITES_SERVICE: UniteService[] = ['forfait', 'kg', 'sac']
+
 export interface ServiceLivraison {
     id: number
     type: string
     frais_livraison?: number | null
     lieux?: unknown
+    unite_tarif?: UniteService | string | null
 }
 
 export interface LigneTransport {
@@ -165,13 +171,33 @@ export function lignesAcheminement(zone: ZoneTarif, colis: Colis[]): LigneTransp
 
 const fmt = (n: number) => new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 2 }).format(n).replace(/ | /g, ' ')
 
-export function calculerTransport({ zone, modalite, service, poids_kg, colis }: {
+/** Montant d'un service pour l'envoi : forfait, ou prix × kg, ou prix × sacs. */
+export function montantService({ service, poids_kg, sacs }: { service: ServiceLivraison, poids_kg: number, sacs: number }): { montant_cdf: number, calcul: string } {
+    const prix = num(service.frais_livraison)
+    if (service.unite_tarif === 'kg') return { montant_cdf: arrondi(prix * num(poids_kg)), calcul: `${fmt(arrondi(num(poids_kg)))} kg × ${fmt(prix)} CDF/kg` }
+    if (service.unite_tarif === 'sac') return { montant_cdf: arrondi(prix * sacs), calcul: `${fmt(sacs)} sac${sacs > 1 ? 's' : ''} × ${fmt(prix)} CDF` }
+    return { montant_cdf: arrondi(prix), calcul: 'Forfait' }
+}
+
+/** Nombre de sacs (sacs vendus + reste au poids ramené en sacs de 100 kg) - même règle que helper.trajets.ts. */
+function sacsDe(colis: Colis[]): number {
+    let sacs = 0, resteKg = 0
+    for (const c of colis) { if (c.id_emballage) sacs += num(c.qte); else resteKg += num(c.poids_kg) }
+    return sacs + (resteKg > 0 ? Math.ceil(resteKg / 100) : 0)
+}
+
+export function calculerTransport({ zone, modalite, service, services, poids_kg, colis, segments }: {
     zone: ZoneTarif | null | undefined
     modalite: Modalite
+    /** Ancien appel : un seul niveau de service. */
     service?: ServiceLivraison | null
+    /** Services facultatifs choisis (chargement, déchargement…), cumulés. */
+    services?: ServiceLivraison[] | null
     poids_kg: number
     /** Détail par ligne (emballages) ; à défaut tout est acheminé au poids. */
     colis?: Colis[]
+    /** Trajets chiffrés (helper.trajets.ts) : remplacent l'acheminement au tarif de la ville. */
+    segments?: SegmentTrajet[] | null
 }): ResultatTransport {
     if (!zone) return { disponible: false, motif: 'Choisissez votre zone de livraison.', lignes: [], total_cdf: 0 }
     if (zone.actif === false) return { disponible: false, motif: `La zone ${zone.ville} n'est plus desservie.`, lignes: [], total_cdf: 0 }
@@ -180,12 +206,15 @@ export function calculerTransport({ zone, modalite, service, poids_kg, colis }: 
     if (forfait === null || !modalitesDisponibles(zone).includes(modalite)) {
         return { disponible: false, motif: `${LIBELLES_MODALITE[modalite]} n'est pas proposé(e) à ${zone.ville}.`, lignes: [], total_cdf: 0 }
     }
-    if (service && !serviceDessertZone(service, zone)) {
-        return { disponible: false, motif: `Le service « ${service.type} » ne dessert pas ${zone.ville}.`, lignes: [], total_cdf: 0 }
+    const choisis = [...(service ? [service] : []), ...(services || [])].filter((s, i, t) => t.findIndex((x) => x.id === s.id) === i)
+    const horsZone = choisis.find((s) => !serviceDessertZone(s, zone))
+    if (horsZone) {
+        return { disponible: false, motif: `Le service « ${horsZone.type} » ne dessert pas ${zone.ville}.`, lignes: [], total_cdf: 0 }
     }
 
+    const envoi = colis && colis.length ? colis : [{ qte: 0, poids_kg: num(poids_kg) }]
     const lignes: LigneTransport[] = [
-        ...lignesAcheminement(zone, colis && colis.length ? colis : [{ qte: 0, poids_kg: num(poids_kg) }]),
+        ...(segments ? segments.flatMap((s) => s.lignes) : lignesAcheminement(zone, envoi)),
         {
             code: 'remise',
             libelle: modalite === 'entrepot' && zone.nom_entrepot ? `Retrait — ${zone.nom_entrepot}` : LIBELLES_MODALITE[modalite],
@@ -193,11 +222,19 @@ export function calculerTransport({ zone, modalite, service, poids_kg, colis }: 
             montant_cdf: arrondi(forfait),
         },
     ]
-    if (service) {
-        lignes.push({ code: 'service', libelle: String(service.type).trim(), calcul: 'Supplément service', montant_cdf: arrondi(num(service.frais_livraison)) })
+    const sacs = sacsDe(envoi)
+    for (const s of choisis) {
+        const { montant_cdf, calcul } = montantService({ service: s, poids_kg: num(poids_kg), sacs })
+        lignes.push({ code: 'service', libelle: String(s.type).trim(), calcul: s.unite_tarif === 'kg' || s.unite_tarif === 'sac' ? calcul : 'Supplément service', montant_cdf })
     }
-    const min = Number(zone.delai_min_jours) || 0
-    const max = Math.max(min, Number(zone.delai_max_jours) || min)
+    let min = Number(zone.delai_min_jours) || 0
+    let max = Math.max(min, Number(zone.delai_max_jours) || min)
+    // Avec des trajets : la commande est complète quand le plus long est arrivé.
+    const avecTrajet = (segments || []).filter((s) => s.mode !== 'sur_place')
+    if (avecTrajet.length) {
+        min = Math.max(...avecTrajet.map((s) => s.delai.min))
+        max = Math.max(...avecTrajet.map((s) => s.delai.max))
+    }
     return {
         disponible: true,
         lignes,

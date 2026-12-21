@@ -23,6 +23,12 @@ import useUpdateTypeLivraison from "@/controller/tanstack/typeLivraison/useUpdat
 const { TextArea } = Input;
 
 const { Option } = Select;
+// Unité de prix d'un service (voir montantService() côté backend, helper.transport.ts).
+const UNITES = [
+  { value: "forfait", label: "Forfait (prix fixe)" },
+  { value: "kg", label: "Par kg" },
+  { value: "sac", label: "Par sac" },
+];
 const HomeTypeLivraison = () => {
   const { token } = useAuth();
 
@@ -48,7 +54,8 @@ const HomeTypeLivraison = () => {
     frais_livraison: 0,
     quantite: 0,
     description: "",
-    lieux: []
+    lieux: [],
+    unite_tarif: "forfait",
   })
 
   const handleChangeLieux = (value: any) => {
@@ -173,7 +180,7 @@ const HomeTypeLivraison = () => {
     setFraisLivraison(element.frais_livraison)
     setLieux(JSON.parse(element.lieux))
     setId(element.id)
-    formTypeLivraison.setFieldsValue(element);
+    formTypeLivraison.setFieldsValue({ ...element, unite_tarif: element.unite_tarif || "forfait" });
 
   };
 
@@ -316,6 +323,13 @@ const HomeTypeLivraison = () => {
                 </Col>
               </Row>
               <Row gutter={16}>
+                <Col span={12}>
+                  <Form.Item name="unite_tarif" label="Unité de prix" initialValue="forfait" extra="Ex. chargement : 50 CDF par sac.">
+                    <Select value={credentials.unite_tarif} onChange={(v) => setCredentials((c) => ({ ...c, unite_tarif: v }))} options={UNITES} />
+                  </Form.Item>
+                </Col>
+              </Row>
+              <Row gutter={16}>
                 <Col span={24}>
                   <Form.Item
                     name="description"
@@ -389,11 +403,11 @@ const HomeTypeLivraison = () => {
                       render: (_, item) => <a>{item?.quantite}</a>,
                     },
                     {
-                      title: "Frais Livraison",
+                      title: "Prix du service",
                       dataIndex: "frais",
                       key: "frais",
 
-                      render: (_, item) => <a>{item?.frais_livraison}</a>,
+                      render: (_, item) => <a>{Number(item?.frais_livraison || 0).toLocaleString("fr-FR")} CDF{item?.unite_tarif === "kg" ? " / kg" : item?.unite_tarif === "sac" ? " / sac" : " (forfait)"}</a>,
                     },
                     {
                       title: "Modifier",
@@ -565,6 +579,13 @@ const HomeTypeLivraison = () => {
             </Form.Item>
           </Col>
 
+        </Row>
+        <Row gutter={16}>
+          <Col span={12}>
+            <Form.Item name="unite_tarif" label="Unité de prix" extra="Ex. chargement : 50 CDF par sac.">
+              <Select options={UNITES} />
+            </Form.Item>
+          </Col>
         </Row>
         <Row gutter={16}>
           <Col span={24}>

@@ -144,6 +144,18 @@ export const Cooperatives = connect.define<Coopec>('__tbl_ecom_cooperatives', {
     // Au moins un des comptes Mobile Money déclarés (voir mobile_money) est
     // un compte business enregistré - alternative au RIB bancaire pour
     // l'indice de formalisation (voir helper.formalisation.ts score_rib).
+    // Centre de collecte / d'embarquement : lieu d'où partent les produits de
+    // la coopérative vers les acheteurs (réglé dans le POS). Comparé au point
+    // de départ des trajets des transporteurs pour proposer un transport au
+    // client (helper.trajets.ts).
+    centre_collecte_ville: {
+        type: DataTypes.STRING(120),
+        allowNull: true,
+    },
+    centre_collecte_adresse: {
+        type: DataTypes.STRING(255),
+        allowNull: true,
+    },
     compte_mobile_money_business: {
         type: DataTypes.BOOLEAN,
         defaultValue: false,

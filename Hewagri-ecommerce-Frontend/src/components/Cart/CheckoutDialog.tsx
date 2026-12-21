@@ -105,6 +105,8 @@ const CheckoutDialog = ({ open, onClose, requete, isAuthenticated, userPhone }: 
       payament_phone: analysePaiement.normalise,
       currency_payement: requete.currency_payement,
       type_livraison: requete.type_livraison,
+      services: requete.services,
+      choix_transporteurs: requete.choix_transporteurs,
       id_zone: requete.id_zone,
       mode_livraison: requete.mode_livraison,
       items: requete.items.map(({ id_produit, qte }) => ({ id_produit, qte })),
@@ -281,7 +283,12 @@ const CheckoutDialog = ({ open, onClose, requete, isAuthenticated, userPhone }: 
                             <li key={l.id_produit} className="flex items-start justify-between gap-3 p-3">
                               <div className="min-w-0">
                                 <div className="truncate text-[13px] font-semibold">{l.produit}</div>
-                                <div className="truncate text-[11px] text-black/50">{l.cooperative}</div>
+                                <div className="truncate text-[11px] text-black/50">{l.cooperative}{l.origine ? ` · ${l.origine}` : ""}</div>
+                                {l.delai_libelle && (
+                                  <div className="text-[11px] text-primary-green">
+                                    Livraison : {l.delai_libelle}{l.transporteur ? ` · ${l.transporteur}` : ""}
+                                  </div>
+                                )}
                                 <div className="text-[11px] text-black/70 notranslate">
                                   {quantiteTexte(l.qte, l.unite)} ({kgTexte(l.poids_kg)}) × {formatDevise(cdfVersDevise(l.prix_unitaire_cdf, devis), devis.devise)}
                                   {l.prix_modifie && <span className="ml-1 rounded bg-amber-100 px-1 text-[10px] font-semibold text-amber-800">prix mis à jour</span>}

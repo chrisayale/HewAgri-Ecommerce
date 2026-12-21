@@ -24,6 +24,13 @@ export const Typelivraisons = connect.define<Type>('__tbl_ecom_typelivraisons', 
         defaultValue: 1
     },
     frais_livraison: FLOAT,
+    // Unité de prix du service (chargement, déchargement…) : 'forfait', 'kg'
+    // ou 'sac' - voir montantService() dans helper.transport.ts.
+    unite_tarif: {
+        type: DataTypes.STRING(10),
+        allowNull: true,
+        defaultValue: 'forfait'
+    },
 
 }, { paranoid: true, timestamps: false, freezeTableName: true });
 

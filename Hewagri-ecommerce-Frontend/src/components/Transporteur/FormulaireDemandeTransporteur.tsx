@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import axios from "axios";
 import {
   ArrowRightIcon,
@@ -101,6 +101,13 @@ const FormulaireDemandeTransporteur = ({ mode = "demande", profil, onEnregistre,
   const [envoi, setEnvoi] = useState(false);
   const [reussite, setReussite] = useState<string | null>(null);
   const [echec, setEchec] = useState<string | null>(null);
+  // Lieux connus (villes de livraison, centres de collecte des coopératives,
+  // autres trajets) : mêmes noms des deux côtés, pour que le panier propose
+  // ce transporteur quand un acheteur commande sur ce trajet.
+  const [lieux, setLieux] = useState<string[]>([]);
+  useEffect(() => {
+    axios.get(`${baseUrl}/api/zoneslivraison/lieux`).then((r) => setLieux(r.data?.data?.lieux ?? [])).catch(() => setLieux([]));
+  }, []);
 
   const maj = (k: keyof Champs, v: string) => { setForm((f) => ({ ...f, [k]: v })); setEchec(null); };
   const majTrajet = (i: number, k: keyof Trajet, v: string) => {
@@ -212,13 +219,18 @@ const FormulaireDemandeTransporteur = ({ mode = "demande", profil, onEnregistre,
               <div className="grid gap-3 md:grid-cols-2">
                 <div>
                   <label htmlFor={`t-dep-${i}`} className={petiteEtiquette}>Départ *</label>
-                  <input id={`t-dep-${i}`} value={t.depart} onChange={(e) => majTrajet(i, "depart", e.target.value)} maxLength={80} className={champ} placeholder="Ex. Goma" />
+                  <input id={`t-dep-${i}`} list="lieux-trajets" autoComplete="off" value={t.depart} onChange={(e) => majTrajet(i, "depart", e.target.value)} maxLength={80} className={champ} placeholder="Ex. Beni (lieu de collecte)" />
                 </div>
                 <div>
                   <label htmlFor={`t-arr-${i}`} className={petiteEtiquette}>Arrivée *</label>
-                  <input id={`t-arr-${i}`} value={t.arrivee} onChange={(e) => majTrajet(i, "arrivee", e.target.value)} maxLength={80} className={champ} placeholder="Ex. Butembo" />
+                  <input id={`t-arr-${i}`} list="lieux-trajets" autoComplete="off" value={t.arrivee} onChange={(e) => majTrajet(i, "arrivee", e.target.value)} maxLength={80} className={champ} placeholder="Ex. Goma (ville de livraison)" />
                 </div>
               </div>
+              {i === 0 && (
+                <datalist id="lieux-trajets">
+                  {lieux.map((l) => <option key={l} value={l} />)}
+                </datalist>
+              )}
               <div className="mt-3 grid gap-3 md:grid-cols-3">
                 <div>
                   <label htmlFor={`t-prix-${i}`} className={petiteEtiquette}>Prix *</label>

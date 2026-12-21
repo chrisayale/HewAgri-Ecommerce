@@ -36,3 +36,4 @@ migrate-blog.js
 migrate-messages-contact.js
 migrate-transporteurs-trajets.js
 migrate-canaux-messagerie.js
+migrate-trajets-collecte.js

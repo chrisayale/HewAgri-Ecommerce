@@ -1,3 +1,4 @@
+import { lireChoixTransporteurs, lireIdsServices } from '../__helpers/helper.trajets';
 import { randomLongNumber } from './../__helpers/helper.random';
 import { Emballages } from "../__models/model.emballages";
 import { conditionnementProduit } from "../__helpers/helper.emballage";
@@ -67,9 +68,12 @@ export const __controllerMarketplace = {
     // Devis du panier en lecture seule (aucune commande créée) - voir Services.devisCommande.
     devis: async (req: Request, res: Response, next: NextFunction) => {
         try {
-            const { items, type_livraison, mode_livraison, currency_payement, shipped_to, payament_phone, id_zone } = req.body || {}
+            const { items, type_livraison, mode_livraison, currency_payement, shipped_to, payament_phone, id_zone, services, choix_transporteurs } = req.body || {}
             if (!Array.isArray(items) || items.length === 0) return Responder(res, HttpStatusCode.NotAcceptable, "Le panier est vide.")
-            const devis = await Services.devisCommande({ items, type_livraison, mode_livraison, currency_payement, shipped_to, payament_phone, id_zone })
+            const devis = await Services.devisCommande({
+                items, type_livraison, mode_livraison, currency_payement, shipped_to, payament_phone, id_zone,
+                services: lireIdsServices(services), choix_transporteurs: lireChoixTransporteurs(choix_transporteurs),
+            })
             return Responder(res, HttpStatusCode.Ok, devis)
         } catch (error) {
             return Responder(res, HttpStatusCode.InternalServerError, error)

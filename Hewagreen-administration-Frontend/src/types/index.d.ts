@@ -478,6 +478,7 @@ export interface RowTypeLivraison {
   lieux: string;
   quantite: number;
   frais_livraison: number;
+  unite_tarif?: "forfait" | "kg" | "sac" | null;
 }
 
 // Uniter de mesure
@@ -1319,6 +1320,8 @@ export interface TypeLivraisonCredentials {
   quantite: number;
   description: string;
   lieux: number[];
+  /** Prix du service : forfait, par kg ou par sac. */
+  unite_tarif?: "forfait" | "kg" | "sac";
 }
 
 export interface ResponseCooperativeCredentials {

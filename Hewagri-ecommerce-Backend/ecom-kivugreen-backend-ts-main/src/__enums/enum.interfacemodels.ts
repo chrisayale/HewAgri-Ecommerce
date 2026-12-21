@@ -339,6 +339,8 @@ export interface IVillages extends globalInterface {
 }
 
 export interface ICooperative extends globalInterface {
+    centre_collecte_ville?: string | null,
+    centre_collecte_adresse?: string | null,
     sigle?: string,
     logo?: string,
     cooperative?: string,
@@ -540,6 +542,7 @@ export interface ITypelivraison extends globalInterface {
     frais_livraison: number,
     quantite: number,
     lieux?: number[]
+    unite_tarif?: string | null,
 }
 
 export interface INewsletter extends globalInterface {

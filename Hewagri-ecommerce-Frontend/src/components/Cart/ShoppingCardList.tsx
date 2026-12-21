@@ -19,6 +19,8 @@ import {
 } from "@/lib/redux/slices/cartSlice";
 import { useToast } from "@/context";
 import { kgTexte, quantiteTexte, SacBande } from "../Produit/Emballage";
+import { useDelaisPanier } from "./delaisPanier";
+import { ClockIcon } from "@heroicons/react/24/outline";
 
 const ShoppingCardList = () => {
   const { currency, rate } = useAppSelector((state) => state.currency);
@@ -59,6 +61,9 @@ const ShoppingCardList = () => {
       value.trim() === "" ? minimum : Math.max(minimum, Number(value));
     handleQuantityChange(id, quantity);
   };
+
+  // Délai de livraison de chaque produit (trajet depuis sa coopérative), calculé dans le résumé.
+  const delais = useDelaisPanier();
 
   useEffect(() => {
     setIsClient(true);
@@ -105,6 +110,14 @@ const ShoppingCardList = () => {
                           {item.kg_par_unite ? <strong className="text-primary-green">= {kgTexte(item.quantity * item.kg_par_unite)}</strong> : null}
                         </span>
                       ) : null}
+                      {delais[String(item.id)] && (
+                        <span className="mt-1 block text-[11.5px] leading-snug" title={delais[String(item.id)].origine ? `Départ : ${delais[String(item.id)].origine}` : undefined}>
+                          <span className="inline-flex items-center gap-1 whitespace-nowrap text-primary-green">
+                            <ClockIcon className="h-3.5 w-3.5 shrink-0" /> Livraison : {delais[String(item.id)].delai}
+                          </span>
+                          {delais[String(item.id)].transporteur ? <span className="block text-black/45">{delais[String(item.id)].transporteur}</span> : null}
+                        </span>
+                      )}
                       <div className="font-semibold text-[12px] lg:hidden mt-3 notranslate">
                         {formatMoney(item.price, currency, rate)}
                       </div>

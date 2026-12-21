@@ -12,6 +12,7 @@ import {
   CheckCircleIcon,
   ExclamationTriangleIcon,
   HomeIcon,
+  TruckIcon,
   LockClosedIcon,
   MapPinIcon,
   XCircleIcon,
@@ -21,8 +22,9 @@ import Link from "next/link";
 import React, { useEffect, useMemo, useState } from "react";
 import { CustomImage } from "../shared";
 import CheckoutDialog from "./CheckoutDialog";
-import TransportDetail, { libelleDelai } from "./TransportDetail";
-import { formatDevise, RequeteDevis, useDevisCommande } from "./useDevisCommande";
+import TransportDetail from "./TransportDetail";
+import { formatDevise, RequeteDevis, TrajetDevis, useDevisCommande } from "./useDevisCommande";
+import { publierDelaisPanier } from "./delaisPanier";
 
 type Modalite = "entrepot" | "proximite" | "domicile";
 
@@ -31,6 +33,7 @@ interface ServiceZone {
   type: string;
   description?: string;
   frais_livraison: number;
+  unite_tarif?: "forfait" | "kg" | "sac";
 }
 
 interface Zone {
@@ -71,6 +74,10 @@ const forfait = (z: Zone, m: Modalite) =>
 
 const cdf = (n: number) => formatDevise(n, "CDF");
 
+/** Prix affiché d'un service facultatif selon son unité (forfait, par kg, par sac). */
+const prixService = (s: ServiceZone) =>
+  s.frais_livraison > 0 ? `+${cdf(s.frais_livraison)}${s.unite_tarif === "kg" ? " /kg" : s.unite_tarif === "sac" ? " /sac" : ""}` : "Gratuit";
+
 const Etape = ({ n, titre, fait, children }: { n: number; titre: string; fait: boolean; children: React.ReactNode }) => (
   <section className="space-y-2.5">
     <h3 className="flex items-center gap-2 text-[13px] font-semibold">
@@ -81,6 +88,62 @@ const Etape = ({ n, titre, fait, children }: { n: number; titre: string; fait: b
     </h3>
     {children}
   </section>
+);
+
+/** Un trajet (lieu de collecte → ville) : transporteurs proposés avec leur prix et délai. */
+const CarteTrajet = ({ t, devise, onChoisir }: { t: TrajetDevis; devise: "CDF" | "USD"; onChoisir: (id: number) => void }) => (
+  <div className="rounded-xl border border-gray-200 p-2.5 space-y-2">
+    <div className="flex items-start justify-between gap-2">
+      <div className="min-w-0">
+        <div className="flex items-center gap-1 text-[12px] font-semibold">
+          <TruckIcon className="h-3.5 w-3.5 shrink-0 text-primary-green" />
+          <span className="truncate">{t.origine ?? "Coopérative"} → {t.destination}</span>
+        </div>
+        <div className="truncate text-[10.5px] text-black/50" title={t.produits.join(", ")}>
+          {t.produits.join(", ")} · {t.poids_kg} kg
+        </div>
+      </div>
+      {t.mode !== "transporteur" && (
+        <span className="shrink-0 text-right text-[11px] font-semibold notranslate">
+          {t.mode === "sur_place" ? <span className="text-secondary-green">Sur place</span> : formatDevise(t.montant, devise)}
+        </span>
+      )}
+    </div>
+
+    {t.mode === "transporteur" ? (
+      <div className="space-y-1" role="radiogroup" aria-label={`Transporteur ${t.origine} → ${t.destination}`}>
+        {t.options.map((o, i) => {
+          const actif = t.choisi?.id_transporteur === o.id_transporteur;
+          return (
+            <button
+              key={o.id_transporteur}
+              type="button"
+              role="radio"
+              aria-checked={actif}
+              onClick={() => onChoisir(o.id_transporteur)}
+              className={`flex w-full items-center gap-2 rounded-lg border px-2 py-1.5 text-left transition ${actif ? "border-primary-green bg-primary-green/5" : "border-gray-200 hover:border-gray-300"}`}
+            >
+              <span className={`h-3 w-3 shrink-0 rounded-full border-2 ${actif ? "border-primary-green bg-primary-green ring-2 ring-inset ring-white" : "border-gray-300"}`} />
+              <span className="min-w-0 flex-1">
+                <span className="flex items-center gap-1 text-[12px] font-medium">
+                  <span className="truncate">{o.transporteur}</span>
+                  {i === 0 && t.options.length > 1 && <span className="shrink-0 rounded bg-secondary-green/15 px-1 text-[9px] font-semibold text-secondary-green">Moins cher</span>}
+                </span>
+                <span className="block text-[10px] text-black/50 notranslate">{o.calcul}{o.delai_libelle ? ` · ${o.delai_libelle}` : ""}</span>
+              </span>
+              <span className="shrink-0 text-[11.5px] font-semibold notranslate">{formatDevise(o.prix, devise)}</span>
+            </button>
+          );
+        })}
+      </div>
+    ) : (
+      <p className="text-[10.5px] text-black/55">
+        {t.mode === "sur_place"
+          ? `Produits déjà à ${t.destination} : pas de trajet à payer.`
+          : `Transport KivuGreen${t.delai_libelle ? ` · ${t.delai_libelle}` : ""}. ${t.motif ?? ""}`}
+      </p>
+    )}
+  </div>
 );
 
 const CartSummary = () => {
@@ -95,7 +158,10 @@ const CartSummary = () => {
   const [erreurZones, setErreurZones] = useState(false);
   const [idZone, setIdZone] = useState<number>(0);
   const [modalite, setModalite] = useState<Modalite>("entrepot");
-  const [service, setService] = useState<number>(0);
+  // Services facultatifs cochés (chargement, déchargement…).
+  const [services, setServices] = useState<number[]>([]);
+  // Transporteur choisi pour chaque trajet : { [clé du lieu de départ]: id }.
+  const [choix, setChoix] = useState<Record<string, number>>({});
   const [adresse, setAdresse] = useState("");
   const [ouvert, setOuvert] = useState(false);
   // Commande figée à l'ouverture du paiement : la fenêtre reste affichée
@@ -128,7 +194,7 @@ const CartSummary = () => {
     if (!zone) return;
     localStorage.setItem(CLE_ZONE, String(zone.id));
     if (!zone.modalites.includes(modalite)) setModalite(zone.modalites[0] ?? "entrepot");
-    if (!zone.services.some((s) => s.id === service)) setService(zone.services[0]?.id ?? 0);
+    setServices((avant) => avant.filter((id) => zone.services.some((s) => s.id === id)));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [zones, idZone]);
 
@@ -140,14 +206,24 @@ const CartSummary = () => {
     return {
       items: items.map((i) => ({ id_produit: i.id, qte: i.quantity, prix_affiche: i.price })),
       id_zone: idZone || undefined,
-      type_livraison: service || undefined,
+      services: services.length ? services : undefined,
+      choix_transporteurs: Object.keys(choix).length ? choix : undefined,
       mode_livraison: modalite,
       currency_payement: String(currency || "CDF").toUpperCase(),
       shipped_to: modalite === "domicile" ? adresse.trim() || undefined : undefined,
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isClient, JSON.stringify(cart.items), idZone, service, modalite, currency, adresse]);
+  }, [isClient, JSON.stringify(cart.items), idZone, JSON.stringify(services), JSON.stringify(choix), modalite, currency, adresse]);
   const { devis, chargement, erreur, recharger } = useDevisCommande(requete);
+
+  // Délai de chaque produit (trajet depuis le lieu de collecte de sa coopérative), affiché dans la liste du panier.
+  useEffect(() => {
+    const d: Record<string, { delai: string; transporteur: string | null; origine: string | null }> = {};
+    for (const l of devis?.lignes ?? []) {
+      if (l.delai_libelle) d[String(l.id_produit)] = { delai: l.delai_libelle, transporteur: l.transporteur ?? null, origine: l.origine ?? null };
+    }
+    publierDelaisPanier(d);
+  }, [devis]);
 
   if (!isClient) return null;
 
@@ -181,9 +257,7 @@ const CartSummary = () => {
   const autresErreurs = devis?.alertes.filter((a) => a.niveau === "erreur" && !CODES_GUIDES.includes(a.code)) ?? [];
   const raisonBlocage = !zone
     ? "Choisissez votre ville de livraison"
-    : !service
-      ? "Aucun service de livraison ne dessert cette ville"
-      : adresseRequise && !adresse.trim()
+    : adresseRequise && !adresse.trim()
         ? "Saisissez l'adresse de livraison"
         : erreur
           ? "Vérification du panier impossible"
@@ -217,15 +291,6 @@ const CartSummary = () => {
   const entrepots = zones?.filter((z) => z.est_entrepot) ?? [];
   const villes = zones?.filter((z) => !z.est_entrepot) ?? [];
 
-  // Estimation de l'acheminement du panier vers une ville : par sac selon le
-  // tarif de la zone pour chaque emballage, sinon au poids (le montant exact
-  // vient du devis serveur).
-  const acheminementEstime = (z: Zone) =>
-    Object.values(cart.items).reduce((s: number, it: any) => {
-      const parSac = it.id_emballage ? Number(z.tarifs_emballage?.[String(it.id_emballage)]) : 0;
-      return s + (parSac > 0 ? it.quantity * parSac : it.quantity * (Number(it.kg_par_unite) || 1) * (Number(z.prix_kg) || 0));
-    }, 0);
-
   const CarteZone = ({ z }: { z: Zone }) => {
     const actif = z.id === idZone;
     return (
@@ -240,11 +305,12 @@ const CartSummary = () => {
           <span className="truncate text-[13px] font-semibold">{z.ville}</span>
           {actif && <CheckCircleIcon className="h-4 w-4 shrink-0 text-primary-green" />}
         </div>
-        <div className="truncate text-[10px] text-black/50">{z.province || (z.est_entrepot ? "Entrepôt" : "Ville desservie")}</div>
-        <div className="mt-1.5 flex items-center justify-between text-[10px]">
-          <span className="text-black/60">{libelleDelai({ min: z.delai_min_jours, max: z.delai_max_jours })}</span>
-          <span className="font-semibold text-black/70 notranslate" title="Acheminement estimé de votre panier">≈ {Math.round(acheminementEstime(z)).toLocaleString("fr-FR")} CDF</span>
-        </div>
+        <div className="truncate text-[10px] text-black/50">{z.province || "Ville desservie"}</div>
+        {z.est_entrepot && (
+          <div className="mt-1.5 flex items-center gap-1 truncate text-[10px] text-primary-green">
+            <BuildingStorefrontIcon className="h-3 w-3 shrink-0" /> <span className="truncate">{z.nom_entrepot || "Entrepôt KivuGreen"}</span>
+          </div>
+        )}
       </button>
     );
   };
@@ -332,8 +398,26 @@ const CartSummary = () => {
 
       {zone && (
         <>
-          {/* 2. Modalité */}
-          <Etape n={2} titre="Comment recevoir ?" fait>
+          {/* 2. Transport : un trajet par lieu de collecte, transporteur au choix */}
+          <Etape n={2} titre="Quel transport ?" fait={!!devis?.livraison.trajets?.length}>
+            {!devis?.livraison.trajets ? (
+              <div className="space-y-2">{[0, 1].map((i) => <div key={i} className="h-20 animate-pulse rounded-xl bg-gray-100" />)}</div>
+            ) : (
+              <div className="space-y-2.5">
+                {devis.livraison.trajets.length > 1 && (
+                  <p className="text-[11px] text-black/55">
+                    Vos produits partent de {devis.livraison.trajets.length} lieux de collecte : un transport par trajet.
+                  </p>
+                )}
+                {devis.livraison.trajets.map((t) => (
+                  <CarteTrajet key={t.cle || "inconnu"} t={t} devise={devis.devise} onChoisir={(id) => setChoix((c) => ({ ...c, [t.cle]: id }))} />
+                ))}
+              </div>
+            )}
+          </Etape>
+
+          {/* 3. Modalité */}
+          <Etape n={3} titre="Comment recevoir ?" fait>
             <div className="grid grid-cols-3 gap-2">
               {MODALITES.map(({ id, label, Icone }) => {
                 const dispo = zone.modalites.includes(id);
@@ -379,24 +463,23 @@ const CartSummary = () => {
             )}
           </Etape>
 
-          {/* 3. Service */}
-          <Etape n={3} titre="Quel service ?" fait={!!service}>
-            {zone.services.length === 0 ? (
-              <p className="rounded-lg bg-amber-50 p-3 text-[12px] text-amber-800">Aucun service de livraison ne dessert {zone.ville} pour le moment.</p>
-            ) : (
-              <div className="space-y-1.5" role="radiogroup">
+          {/* 4. Services facultatifs (distribution en ville) */}
+          {zone.services.length > 0 && (
+            <Etape n={4} titre="Services en option" fait={services.length > 0}>
+              <p className="text-[11px] text-black/55">Facultatif : chargement, déchargement… ajoutés à la livraison à {zone.ville}.</p>
+              <div className="space-y-1.5">
                 {zone.services.map((s) => {
-                  const actif = service === s.id;
+                  const actif = services.includes(s.id);
                   return (
                     <button
                       key={s.id}
                       type="button"
-                      role="radio"
+                      role="checkbox"
                       aria-checked={actif}
-                      onClick={() => setService(s.id)}
+                      onClick={() => setServices((l) => (actif ? l.filter((x) => x !== s.id) : [...l, s.id]))}
                       className={`flex w-full items-start gap-2.5 rounded-xl border-2 p-2.5 text-left transition ${actif ? "border-primary-green bg-primary-green/5" : "border-gray-200 hover:border-gray-300"}`}
                     >
-                      <span className={`mt-0.5 h-3.5 w-3.5 shrink-0 rounded-full border-2 ${actif ? "border-primary-green bg-primary-green ring-2 ring-inset ring-white" : "border-gray-300"}`} />
+                      <span className={`mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded border-2 text-[10px] text-white ${actif ? "border-primary-green bg-primary-green" : "border-gray-300"}`}>{actif ? "✓" : ""}</span>
                       <span className="min-w-0 flex-1">
                         <span className="flex items-center justify-between gap-2">
                           <span className="flex items-center gap-1 text-[12px] font-semibold">
@@ -404,7 +487,7 @@ const CartSummary = () => {
                             {s.type}
                           </span>
                           <span className={`shrink-0 text-[11px] font-semibold notranslate ${s.frais_livraison > 0 ? "text-black/70" : "text-secondary-green"}`}>
-                            {s.frais_livraison > 0 ? `+${cdf(s.frais_livraison)}` : "Sans supplément"}
+                            {prixService(s)}
                           </span>
                         </span>
                         {s.description && <span className="block text-[11px] text-black/55">{String(s.description).trim()}</span>}
@@ -413,8 +496,8 @@ const CartSummary = () => {
                   );
                 })}
               </div>
-            )}
-          </Etape>
+            </Etape>
+          )}
         </>
       )}
 
@@ -429,7 +512,7 @@ const CartSummary = () => {
           {zone && devis?.livraison.disponible ? <Montant valeur={devis.livraison.frais} /> : <span className="text-[12px] text-black/40">{zone ? "—" : "Choisissez la ville"}</span>}
         </div>
         {devis && devis.livraison.disponible && <TransportDetail devis={devis} compact />}
-        {devis && zone && !devis.livraison.disponible && devis.livraison.motif_indisponible && service && (
+        {devis && zone && !devis.livraison.disponible && devis.livraison.motif_indisponible && (
           <p className="text-[11px] text-red-600">{devis.livraison.motif_indisponible}</p>
         )}
         <div className="flex items-baseline justify-between border-t border-dashed border-gray-300 pt-2">

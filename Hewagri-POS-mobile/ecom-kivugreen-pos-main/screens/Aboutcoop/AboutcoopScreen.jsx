@@ -267,6 +267,52 @@ export const AboutcoopScreen = ({ navigation }) => {
         }
     }
 
+    // Centre de collecte / d'embarquement : lieu de départ des produits vers
+    // les acheteurs. Le panier e-commerce propose les transporteurs dont un
+    // trajet part de ce lieu (backend helper.trajets.ts) - même liste de lieux
+    // que celle des transporteurs (GET /zoneslivraison/lieux).
+    const [showCollecte, setShowCollecte] = React.useState(false)
+    const [collecteVille, setCollecteVille] = React.useState('')
+    const [collecteAdresse, setCollecteAdresse] = React.useState('')
+    const [lieuxConnus, setLieuxConnus] = React.useState([])
+    const [isSavingCollecte, setIsSavingCollecte] = React.useState(false)
+
+    const __onOuvrirCollecte = () => {
+        setCollecteVille(profil.centre_collecte_ville || '')
+        setCollecteAdresse(profil.centre_collecte_adresse || '')
+        setShowCollecte(true)
+        onRunExternalRQST({ method: 'GET', url: `/zoneslivraison/lieux` }, (err, done) => {
+            if (done && done.status === 200) setLieuxConnus(done.data?.lieux || [])
+        })
+    }
+
+    const __onEnregistrerCollecte = () => {
+        if (collecteVille.trim().length < 2) {
+            Snackbar.show({ text: 'Indiquez la ville ou la localité du centre de collecte.', duration: Snackbar.LENGTH_LONG, backgroundColor: Colors.dangerColor })
+            return
+        }
+        setIsSavingCollecte(true)
+        onRunExternalRQST({
+            method: 'PUT',
+            url: `/cooperatives/cooperative/${idcooperative}/centrecollecte`,
+            data: { centre_collecte_ville: collecteVille.trim(), centre_collecte_adresse: collecteAdresse.trim() },
+        }, (err, done) => {
+            setIsSavingCollecte(false)
+            if (done && done.status === 200) {
+                setProfil((p) => ({ ...p, ...(done.data || {}) }))
+                setShowCollecte(false)
+                Snackbar.show({ text: 'Centre de collecte enregistré.', duration: Snackbar.LENGTH_LONG, backgroundColor: Colors.successColor || '#2E7D32' })
+            } else {
+                Snackbar.show({ text: done?.data?.message || "Erreur lors de l'enregistrement.", duration: Snackbar.LENGTH_LONG, backgroundColor: Colors.dangerColor })
+            }
+        })
+    }
+
+    const suggestionsLieux = lieuxConnus
+        .filter((l) => !collecteVille.trim() || l.toLowerCase().includes(collecteVille.trim().toLowerCase()))
+        .filter((l) => l.toLowerCase() !== collecteVille.trim().toLowerCase())
+        .slice(0, 8)
+
     const [isUploadingLogo, setIsUploadingLogo] = React.useState(false)
 
     const __onChangerLogo = async () => {
@@ -343,6 +389,22 @@ export const AboutcoopScreen = ({ navigation }) => {
             <Ligne icone="home-outline" label="Adresse" valeur={adresse || '—'} vide={!adresse} />
             <Ligne icone="map-outline" label="Province / territoire" valeur={lieu || 'Non renseigné'} vide={!lieu} />
             <Ligne icone="locate-outline" label="Coordonnées GPS" valeur={profil.coordonnees_gps ? 'Renseignées' : 'Non renseignées'} vide={!profil.coordonnees_gps} />
+        </Carte>
+    )
+
+    const blocCollecte = (
+        <Carte icone="cube-outline" titre="Centre de collecte" sousTitre="Lieu d’où partent vos produits vers les acheteurs" droite={
+            <Pressable onPress={__onOuvrirCollecte} style={{ paddingHorizontal: 10, paddingVertical: 6, borderRadius: 10, borderWidth: 1, borderColor: UI.vert }}>
+                <Text style={{ fontFamily: F.m, fontSize: 12, color: UI.vert }}>{profil.centre_collecte_ville ? 'Modifier' : 'Renseigner'}</Text>
+            </Pressable>
+        }>
+            <Ligne icone="location-outline" label="Ville / localité" valeur={profil.centre_collecte_ville || 'Non renseigné'} vide={!profil.centre_collecte_ville} />
+            <Ligne icone="home-outline" label="Adresse" valeur={profil.centre_collecte_adresse || '—'} vide={!profil.centre_collecte_adresse} />
+            {!profil.centre_collecte_ville ? (
+                <Text style={{ fontFamily: F.r, fontSize: 12, color: UI.muted, marginTop: 4 }}>
+                    Sans centre de collecte, les acheteurs ne voient pas les transporteurs de votre trajet : le tarif KivuGreen s’applique.
+                </Text>
+            ) : null}
         </Carte>
     )
 
@@ -580,9 +642,52 @@ export const AboutcoopScreen = ({ navigation }) => {
                 <Text style={{ fontFamily: F.b, fontSize: 15, color: UI.ink, marginTop: 4 }}>Profil</Text>
                 <View style={{ flexDirection: large ? 'row' : 'column', gap: 14, alignItems: large ? 'flex-start' : 'stretch' }}>
                     <View style={{ flex: large ? 1 : undefined, gap: 14 }}>{blocMembres}{blocExploitation}{blocEconomie}</View>
-                    <View style={{ flex: large ? 1 : undefined, gap: 14 }}>{blocIdentite}{blocContact}{blocCarte}</View>
+                    <View style={{ flex: large ? 1 : undefined, gap: 14 }}>{blocIdentite}{blocContact}{blocCollecte}{blocCarte}</View>
                 </View>
             </ScrollView>
+
+            {/* Centre de collecte / d'embarquement */}
+            <Modal visible={showCollecte} transparent animationType="slide" onRequestClose={() => setShowCollecte(false)}>
+                <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.6)', justifyContent: 'center', alignItems: 'center' }}>
+                    <View style={{ backgroundColor: Colors.whiteColor, borderRadius: 16, padding: Spacing.lg, width: '92%', maxWidth: 420 }}>
+                        <Text style={{ fontFamily: F.b, fontSize: 16, color: UI.ink }}>Centre de collecte</Text>
+                        <Text style={{ fontFamily: F.r, fontSize: 12.5, color: UI.muted, marginTop: 4 }}>
+                            Lieu où vos produits sont rassemblés et embarqués. Les transporteurs qui partent de ce lieu sont proposés aux acheteurs avec leur prix.
+                        </Text>
+                        <Text style={{ fontFamily: F.m, fontSize: 12.5, color: UI.ink, marginTop: 14 }}>Ville ou localité *</Text>
+                        <TextInput
+                            value={collecteVille}
+                            onChangeText={setCollecteVille}
+                            placeholder="Ex. Beni, Butembo, Rutshuru…"
+                            maxLength={120}
+                            style={{ borderWidth: 1, borderColor: '#D5DDD8', borderRadius: 10, paddingHorizontal: 12, paddingVertical: 10, marginTop: 6, fontFamily: F.r, fontSize: 14, color: UI.ink }}
+                        />
+                        {suggestionsLieux.length > 0 ? (
+                            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 8 }}>
+                                {suggestionsLieux.map((l) => (
+                                    <Pressable key={l} onPress={() => setCollecteVille(l)} style={{ paddingHorizontal: 10, paddingVertical: 5, borderRadius: 14, backgroundColor: '#EEF5F0' }}>
+                                        <Text style={{ fontFamily: F.m, fontSize: 12, color: UI.vert }}>{l}</Text>
+                                    </Pressable>
+                                ))}
+                            </View>
+                        ) : null}
+                        <Text style={{ fontFamily: F.m, fontSize: 12.5, color: UI.ink, marginTop: 14 }}>Adresse (facultatif)</Text>
+                        <TextInput
+                            value={collecteAdresse}
+                            onChangeText={setCollecteAdresse}
+                            placeholder="Quartier, avenue, point de repère"
+                            maxLength={255}
+                            style={{ borderWidth: 1, borderColor: '#D5DDD8', borderRadius: 10, paddingHorizontal: 12, paddingVertical: 10, marginTop: 6, fontFamily: F.r, fontSize: 14, color: UI.ink }}
+                        />
+                        <TouchableOpacity onPress={__onEnregistrerCollecte} disabled={isSavingCollecte} style={[btnPrimaryLg, { marginTop: Spacing.lg, width: '100%' }]}>
+                            {isSavingCollecte ? <ActivityIndicator color={Colors.whiteColor} /> : <Text style={{ fontFamily: 'mons-b', color: Colors.whiteColor }}>Enregistrer</Text>}
+                        </TouchableOpacity>
+                        <TouchableOpacity onPress={() => setShowCollecte(false)} style={{ marginTop: Spacing.sm, alignItems: 'center' }}>
+                            <Text style={{ fontFamily: 'mons-e', color: Colors.greyColor }}>Annuler</Text>
+                        </TouchableOpacity>
+                    </View>
+                </View>
+            </Modal>
 
             {/* Aperçu carte coopérative - recto/verso, vertical/horizontal + impression */}
             <Modal visible={showCardModal} transparent animationType="slide" onRequestClose={() => setShowCardModal(false)}>

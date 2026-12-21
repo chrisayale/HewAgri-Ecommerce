@@ -73,6 +73,8 @@ import { adresseLivraisonRequise, calculerFraisLivraisonCdf, lieuxLivraison, ana
 import { Typelivraisons } from '../__models/model.typelivraison';
 import { ZonesLivraison } from '../__models/model.zoneslivraison';
 import { calculerTransport, poidsLigneKg, LigneTransport, Modalite, Colis } from '../__helpers/helper.transport';
+import { Transporteurs } from '../__models/model.transporteurs';
+import { chiffrerTrajets, grouperParDepart, lireChoixTransporteurs, lireIdsServices, SegmentTrajet } from '../__helpers/helper.trajets';
 import { generateIdentifier } from '../__helpers/helper.random';
 
 dotenv.config()
@@ -113,7 +115,7 @@ export const Services = {
         // alors absent, jamais undefined.__id - __id reste undefined pour un
         // invité (createdby NULL sur Commandes, voir plus bas).
         const __id = currentuser?.__id;
-        const { items, type_livraison, payament_phone, currency_payement, shipped_to, retry, guest_nom, guest_phone, guest_email, mode_livraison, prix_livraison: prix_livraison_saisi, id_zone } = req.body;
+        const { items, type_livraison, payament_phone, currency_payement, shipped_to, retry, guest_nom, guest_phone, guest_email, mode_livraison, prix_livraison: prix_livraison_saisi, id_zone, services: servicesBrut, choix_transporteurs: choixBrut } = req.body;
         const default_currency = "CDF"
         const estInvite = !__id
         // Mode de livraison final au client (entrepot/proximite/domicile) -
@@ -123,7 +125,9 @@ export const Services = {
         // avec les appels existants qui ne l'envoient pas encore.
         const modeLivraisonFinal = modeLivraisonValide(mode_livraison) ? mode_livraison : 'entrepot'
 
-        if (!items || !Array.isArray(items) || !type_livraison) return Responder(res, HttpStatusCode.NotAcceptable, "This request must have at least items and can not be empty ! and type_livraison");
+        // Avec une ville de livraison (id_zone), les services sont facultatifs ;
+        // sans zone (anciens appels, POS), type_livraison reste exigé.
+        if (!items || !Array.isArray(items) || (!type_livraison && !id_zone)) return Responder(res, HttpStatusCode.NotAcceptable, "This request must have at least items and can not be empty ! and type_livraison or id_zone");
         // Adresse obligatoire pour une livraison à domicile (modalité) ou la
         // méthode "à adresse" - auparavant seul type_livraison === 4 (strict,
         // donc jamais vrai pour "4") était contrôlé, jamais la modalité domicile.
@@ -187,7 +191,7 @@ export const Services = {
                             {
                                 model: Cooperatives,
                                 required: true,
-                                attributes: ['id', 'coordonnees_gps', 'phone', 'num_enregistrement', 'cooperative', 'sigle']
+                                attributes: ['id', 'coordonnees_gps', 'phone', 'num_enregistrement', 'cooperative', 'sigle', 'centre_collecte_ville']
                             }
                         ],
                         where: {
@@ -218,7 +222,7 @@ export const Services = {
                     // calculerCommissionKivugreen) - une seule lecture pour tout le panier,
                     // snapshoté sur chaque ligne comme taux_commission_applique ci-dessous.
                     const configRow = await Configs.findOne({ order: [['id', 'DESC']], transaction: tr_ })
-                    const { commission_price, prix_livraison_entrepot, prix_livraison_proximite, prix_livraison_domicile } = (configRow?.toJSON() as any) || {}
+                    const { commission_price, prix_livraison_entrepot, prix_livraison_proximite, prix_livraison_domicile, taux_change: tauxCommande } = (configRow?.toJSON() as any) || {}
                     for (let index = 0; index < treated.length; index++) {
                         const { id, qte, prix_unitaire, currency, __tbl_ecom_cooperative, __tbl_ecom_stock, prix_plus_commission, __tbl_ecom_unitesmesure, __tbl_ecom_produit, tva, TblEcomProduitId }: any = treated[index] as any;
                         const { produit, id_unity } = __tbl_ecom_produit
@@ -319,8 +323,16 @@ export const Services = {
                             qte: Number(t.qte),
                             poids_kg: poidsLigneKg({ qte: Number(t.qte), equivalence_kg: t.__tbl_ecom_produit?.equivalence_kg || t.__tbl_ecom_unitesmesure?.equival_kgs }),
                         }))
+                        // Transport par trajet : lieu de collecte de chaque coopérative →
+                        // ville de livraison, transporteur choisi au panier (helper.trajets.ts).
+                        const lignesTrajet = treated.map((t: any, i: number) => ({
+                            id: Number(t.id), origine: t.__tbl_ecom_cooperative?.centre_collecte_ville || null,
+                            cooperative: t.__tbl_ecom_cooperative?.cooperative || t.__tbl_ecom_cooperative?.sigle || null, colis: colis[i],
+                        }))
                         const transport = await Services.resoudreTransport({
                             id_zone, type_livraison, modalite: modeLivraisonFinal as Modalite, poids_kg: poidsCommandeKg, colis,
+                            services: lireIdsServices(servicesBrut), choix_transporteurs: lireChoixTransporteurs(choixBrut),
+                            lignes: lignesTrajet, taux: Number(tauxCommande) || 3000,
                             config: { prix_livraison_entrepot, prix_livraison_proximite, prix_livraison_domicile }, transaction: tr_,
                         })
                         if (!transport.resultat.disponible) {
@@ -352,9 +364,17 @@ export const Services = {
                                 adresse_livraison: adresseRequise ? String(shipped_to).trim() : null,
                                 id_zone: transport.zone?.id ?? null,
                                 zone_ville: transport.zone?.ville ?? null,
-                                service_livraison: transport.service?.type ? String(transport.service.type).trim() : null,
+                                service_livraison: transport.services?.length ? transport.services.map((sv: any) => String(sv.type ?? '').trim()).join(', ').slice(0, 250) : null,
                                 poids_kg: Math.round(poidsCommandeKg * 100) / 100,
-                                detail_frais: { lignes: transport.resultat.lignes, total_cdf: transport.resultat.total_cdf, delai: transport.resultat.delai ?? null, prix_saisi: peutSaisirPrix && prix_livraison_saisi !== undefined },
+                                detail_frais: {
+                                    lignes: transport.resultat.lignes, total_cdf: transport.resultat.total_cdf, delai: transport.resultat.delai ?? null, prix_saisi: peutSaisirPrix && prix_livraison_saisi !== undefined,
+                                    // Un trajet par lieu de collecte : transporteur retenu, prix, délai, produits.
+                                    trajets: (transport.segments ?? []).map((sg) => ({
+                                        origine: sg.origine, destination: sg.destination, mode: sg.mode, cooperatives: sg.cooperatives, ids_produits: sg.ids_lignes,
+                                        id_transporteur: sg.choisi?.id_transporteur ?? null, transporteur: sg.choisi?.transporteur ?? null, telephone_transporteur: sg.choisi?.phone ?? null,
+                                        montant_cdf: sg.montant_cdf, calcul: sg.choisi?.calcul ?? null, delai: sg.delai, delai_libelle: sg.delai_libelle, poids_kg: sg.poids_kg,
+                                    })),
+                                },
                                 createdby: __id,
                             }, { transaction: tr_ })
                         }
@@ -444,24 +464,39 @@ export const Services = {
      * ancien calcul conservé : tarif du service + supplément de modalité
      * configuré (Configs.prix_livraison_*).
      */
-    resoudreTransport: async ({ id_zone, type_livraison, modalite, poids_kg, colis, config, transaction }: {
+    resoudreTransport: async ({ id_zone, type_livraison, services: idsServices, modalite, poids_kg, colis, lignes, choix_transporteurs, taux, config, transaction }: {
         id_zone?: number | string | null, type_livraison?: number | string | null, modalite: Modalite, poids_kg: number, colis?: Colis[],
+        /** Services facultatifs cochés (chargement, déchargement…). */
+        services?: (number | string)[] | null,
+        /** Lignes avec le lieu de collecte de leur coopérative : transport par trajet (helper.trajets.ts). */
+        lignes?: { id: number, origine?: string | null, cooperative?: string | null, colis: Colis }[] | null,
+        /** { [clé du lieu de départ]: id du transporteur choisi par le client } */
+        choix_transporteurs?: Record<string, number | string | null | undefined> | null,
+        taux?: number,
         config: { prix_livraison_entrepot?: number, prix_livraison_proximite?: number, prix_livraison_domicile?: number }, transaction?: any,
     }) => {
-        const serviceRow = type_livraison ? await Typelivraisons.findOne({ where: { id: type_livraison }, transaction }) : null
-        const service = (serviceRow?.toJSON() as any) || null
+        const ids = Array.from(new Set([type_livraison, ...(Array.isArray(idsServices) ? idsServices : [])].map(Number).filter((n) => n > 0)))
+        const serviceRows = (ids.length ? await Typelivraisons.findAll({ where: { id: ids }, transaction }) : null) || []
+        const services = serviceRows.map((r) => r.toJSON() as any)
+        const service = services.find((s) => Number(s.id) === Number(type_livraison)) || services[0] || null
         if (id_zone) {
             const zoneRow = await ZonesLivraison.findOne({ where: { id: id_zone }, transaction })
             const zone = (zoneRow?.toJSON() as any) || null
-            return { zone, service, resultat: calculerTransport({ zone, modalite, service, poids_kg, colis }) }
+            let segments: SegmentTrajet[] | null = null
+            if (zone && lignes && lignes.length) {
+                const transporteurs = ((await Transporteurs.findAll({ where: { statut: 'active' }, attributes: ['id', 'nom', 'phone', 'trajets'], transaction })) || [])
+                    .map((t: any) => ({ id: t.id, nom: t.nom, phone: t.phone, trajets: t.trajets || [] }))
+                segments = chiffrerTrajets({ zone, groupes: grouperParDepart(lignes), transporteurs, choix: choix_transporteurs, taux: Number(taux) || 0 })
+            }
+            return { zone, service, services, segments, resultat: calculerTransport({ zone, modalite, services, poids_kg, colis, segments }) }
         }
         const frais_modalite = Number(modalite === 'domicile' ? config.prix_livraison_domicile : modalite === 'proximite' ? config.prix_livraison_proximite : config.prix_livraison_entrepot) || 0
-        const lignes: LigneTransport[] = []
-        if (service) lignes.push({ code: 'service', libelle: `Service ${String(service.type ?? '').trim()}`, calcul: 'Tarif', montant_cdf: Number(service.frais_livraison) || 0 })
-        if (frais_modalite > 0) lignes.push({ code: 'remise', libelle: modalite, calcul: 'Supplément', montant_cdf: frais_modalite })
+        const lignesFrais: LigneTransport[] = []
+        if (service) lignesFrais.push({ code: 'service', libelle: `Service ${String(service.type ?? '').trim()}`, calcul: 'Tarif', montant_cdf: Number(service.frais_livraison) || 0 })
+        if (frais_modalite > 0) lignesFrais.push({ code: 'remise', libelle: modalite, calcul: 'Supplément', montant_cdf: frais_modalite })
         return {
-            zone: null, service,
-            resultat: { disponible: true, lignes, total_cdf: calculerFraisLivraisonCdf({ frais_methode: service?.frais_livraison, frais_modalite }) } as any,
+            zone: null, service, services, segments: null as SegmentTrajet[] | null,
+            resultat: { disponible: true, lignes: lignesFrais, total_cdf: calculerFraisLivraisonCdf({ frais_methode: service?.frais_livraison, frais_modalite }) } as any,
         }
     },
     /**
@@ -471,8 +506,9 @@ export const Services = {
      * livraison que placecommande - le client voit avant de payer exactement
      * ce qui sera débité, ligne par ligne, et chaque anomalie détectée.
      */
-    devisCommande: async ({ items, type_livraison, mode_livraison, currency_payement, shipped_to, payament_phone, id_zone }: {
+    devisCommande: async ({ items, type_livraison, services, choix_transporteurs, mode_livraison, currency_payement, shipped_to, payament_phone, id_zone }: {
         items: { id_produit: number | string, qte: number, prix_affiche?: number }[], type_livraison?: number | string, id_zone?: number | string,
+        services?: (number | string)[], choix_transporteurs?: Record<string, number | string>,
         mode_livraison?: string, currency_payement?: string, shipped_to?: string, payament_phone?: string,
     }) => {
         const devise = String(currency_payement || 'CDF').toUpperCase() === 'USD' ? 'USD' : 'CDF'
@@ -496,7 +532,7 @@ export const Services = {
                 include: [
                     { model: Produits, required: true, attributes: ['id', 'produit', 'image', 'qte_min_commande', 'id_emballage', 'unite_mesure', 'equivalence_kg'] },
                     { model: Unites, required: true, attributes: ['id', 'unity', 'equival_kgs'] },
-                    { model: Cooperatives, required: true, attributes: ['id', 'cooperative', 'sigle'] },
+                    { model: Cooperatives, required: true, attributes: ['id', 'cooperative', 'sigle', 'centre_collecte_ville'] },
                 ],
                 where: { id: item?.id_produit },
             })
@@ -533,6 +569,7 @@ export const Services = {
                 total_cdf: prix_unitaire_cdf * qte, total: versDevise(prix_unitaire_cdf * qte),
                 poids_kg: poidsLigneKg({ qte, equivalence_kg: h.__tbl_ecom_produit?.equivalence_kg || h.__tbl_ecom_unitesmesure?.equival_kgs }),
                 id_emballage: h.__tbl_ecom_produit?.id_emballage ?? null,
+                origine: h.__tbl_ecom_cooperative?.centre_collecte_ville || null,
             })
         }
         for (const r of rejets) {
@@ -541,17 +578,23 @@ export const Services = {
 
         // Livraison : zone ciblée + modalité + niveau de service
         const poids_kg = Math.round(lignes.reduce((p, l) => p + l.poids_kg, 0) * 100) / 100
-        if (!type_livraison) alertes.push({ niveau: 'erreur', code: 'SERVICE_MANQUANT', message: 'Choisissez un niveau de service (Standard, Express…).' })
+        // Les services (chargement, déchargement…) sont facultatifs.
         if (!id_zone) alertes.push({ niveau: 'erreur', code: 'ZONE_MANQUANTE', message: 'Choisissez votre ville / zone de livraison.' })
+        const colisDe = (l: any): Colis => ({ id_emballage: l.id_emballage, emballage: l.id_emballage ? l.unite : null, qte: l.qte, poids_kg: l.poids_kg })
         const transport = (type_livraison || id_zone) ? await Services.resoudreTransport({
-            id_zone, type_livraison, modalite: modeFinal as Modalite, poids_kg,
-            colis: lignes.map((l: any) => ({ id_emballage: l.id_emballage, emballage: l.id_emballage ? l.unite : null, qte: l.qte, poids_kg: l.poids_kg })),
+            id_zone, type_livraison, services, choix_transporteurs, taux, modalite: modeFinal as Modalite, poids_kg,
+            lignes: lignes.map((l: any) => ({ id: Number(l.id_produit), origine: l.origine, cooperative: l.cooperative, colis: colisDe(l) })),
+            colis: lignes.map(colisDe),
             config: { prix_livraison_entrepot: config.prix_livraison_entrepot, prix_livraison_proximite: config.prix_livraison_proximite, prix_livraison_domicile: config.prix_livraison_domicile },
         }) : null
-        if (transport && !transport.resultat.disponible && id_zone && type_livraison) {
+        if (transport && !transport.resultat.disponible && id_zone) {
             alertes.push({ niveau: 'erreur', code: 'LIVRAISON_IMPOSSIBLE', message: transport.resultat.motif || 'Livraison impossible.' })
         }
         if (type_livraison && !transport?.service) alertes.push({ niveau: 'erreur', code: 'SERVICE_INCONNU', message: "Le niveau de service choisi n'existe plus." })
+        // Délai par produit : celui du trajet qui l'achemine.
+        for (const seg of transport?.segments ?? []) {
+            for (const l of lignes) if (seg.ids_lignes.includes(Number(l.id_produit))) { l.delai_libelle = seg.delai_libelle; l.mode_transport = seg.mode; l.transporteur = seg.choisi?.transporteur ?? null }
+        }
         const methode = transport?.service ?? null
         const frais_livraison_cdf = transport?.resultat.disponible ? transport.resultat.total_cdf : 0
         const adresse_requise = id_zone ? modeFinal === 'domicile' : adresseLivraisonRequise({ mode_livraison: modeFinal, type_livraison })
@@ -587,6 +630,13 @@ export const Services = {
                 poids_kg,
                 detail: (transport?.resultat.lignes ?? []).map((l: LigneTransport) => ({ ...l, montant: versDevise(l.montant_cdf) })),
                 delai: transport?.resultat.delai ?? null,
+                services: (transport?.services ?? []).map((sv: any) => ({ id: sv.id, type: String(sv.type ?? '').trim() })),
+                trajets: (transport?.segments ?? []).map((sg) => ({
+                    ...sg,
+                    montant: versDevise(sg.montant_cdf),
+                    options: sg.options.map((o) => ({ ...o, prix: versDevise(o.prix_cdf) })),
+                    produits: lignes.filter((l) => sg.ids_lignes.includes(Number(l.id_produit))).map((l) => l.produit),
+                })),
                 disponible: Boolean(transport?.resultat.disponible),
                 motif_indisponible: transport?.resultat.disponible ? null : (transport?.resultat.motif ?? null),
                 frais_cdf: frais_livraison_cdf, frais: versDevise(frais_livraison_cdf),

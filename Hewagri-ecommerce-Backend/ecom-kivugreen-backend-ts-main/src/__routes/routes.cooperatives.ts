@@ -29,6 +29,8 @@ __routesCooperatives.put("/cooperative/:idcooperative", cooperativeIsolation.sup
 // Logo seul - utilisable par un responsable de SA PROPRE coopérative
 // (Admin super_admin inclus via requireManagementRole), contrairement à
 // update() ci-dessus (superAdminOnly).
+// Centre de collecte / d'embarquement (POS) : gestionnaire de SA coopérative.
+__routesCooperatives.put("/cooperative/:idcooperative/centrecollecte", cooperativeIsolation.requireManagementRole, cooperativeIsolation.ownCooperativeParam('idcooperative'), __controllerCooperatives.updateCentreCollecte)
 __routesCooperatives.put("/cooperative/:idcooperative/logo", cooperativeIsolation.requireManagementRole, cooperativeIsolation.ownCooperativeParam('idcooperative'), ...fileUploadMiddlewares.cooperativeLogoOptionnel, __controllerCooperatives.updateLogo)
 __routesCooperatives.delete("/cooperative/:idcooperative", cooperativeIsolation.superAdminOnly, __controllerCooperatives.delete)
 __routesCooperatives.get("/cooperative/:idcooperative", __controllerCooperatives.getonebyid)

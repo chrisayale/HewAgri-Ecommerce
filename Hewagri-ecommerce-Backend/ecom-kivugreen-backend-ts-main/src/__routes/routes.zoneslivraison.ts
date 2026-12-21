@@ -6,6 +6,7 @@ export const __routesZonesLivraison = express.Router()
 
 // Public (panier e-commerce, voir middleware.cookies.ts isOptionalAuthRoute).
 __routesZonesLivraison.get('/', __controllerZonesLivraison.listePublique)
+__routesZonesLivraison.get('/lieux', __controllerZonesLivraison.lieux)
 // Tarifs transport : super_admin / admin plateforme uniquement.
 __routesZonesLivraison.get('/admin/list', cooperativeIsolation.platformAdminOnly, __controllerZonesLivraison.listeAdmin)
 __routesZonesLivraison.post('/zone', cooperativeIsolation.platformAdminOnly, __controllerZonesLivraison.ajouter)

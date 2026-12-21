@@ -1,4 +1,5 @@
 import { Cooperatives } from "../__models/model.cooperatives"
+import { normaliserLieu } from "../__helpers/helper.trajets"
 import { HttpStatusCode } from "../__enums/enum.httpsstatuscode"
 import { Responder } from "../__helpers/helper.responseserver"
 import { NextFunction, Request, Response } from "express"
@@ -786,6 +787,32 @@ export const __controllerCooperatives = {
      * update() ci-dessus qui reste superAdminOnly pour les champs plus
      * sensibles (num_enregistrement, taux de commission, etc.).
      */
+    /**
+     * Centre de collecte / d'embarquement de la coopérative (POS, gestionnaire
+     * de la coopérative) : lieu de départ de ses produits, comparé aux trajets
+     * des transporteurs pour proposer un transport au client (helper.trajets.ts).
+     */
+    updateCentreCollecte: async (req: Request, res: Response) => {
+        const { idcooperative } = req.params as any
+        const ville = normaliserLieu(req.body?.centre_collecte_ville)
+        const adresse = String(req.body?.centre_collecte_adresse ?? '').replace(/\s+/g, ' ').trim().slice(0, 255)
+        if (ville.length < 2) return Responder(res, HttpStatusCode.NotAcceptable, { message: "Indiquez la ville ou la localité du centre de collecte." })
+        try {
+            const coop = await Cooperatives.findOne({ where: { id: idcooperative } })
+            if (!(coop instanceof Cooperatives)) return Responder(res, HttpStatusCode.NotFound, { message: "Coopérative introuvable." })
+            const avant = { centre_collecte_ville: (coop as any).centre_collecte_ville ?? null, centre_collecte_adresse: (coop as any).centre_collecte_adresse ?? null }
+            await coop.update({ centre_collecte_ville: ville, centre_collecte_adresse: adresse || null } as any)
+            const { currentuser } = req as any
+            Services.enregistrerAudit({
+                entite: 'Cooperatives', id_entite: Number(idcooperative), action: 'centre_collecte', acteur_id: currentuser?.__id,
+                avant, apres: { centre_collecte_ville: ville, centre_collecte_adresse: adresse || null }, contexte: 'POS - profil coopérative',
+            })
+            return Responder(res, HttpStatusCode.Ok, { centre_collecte_ville: ville, centre_collecte_adresse: adresse || null })
+        } catch (error) {
+            return Responder(res, HttpStatusCode.InternalServerError, error)
+        }
+    },
+
     updateLogo: async (req: Request, res: Response) => {
         const { idcooperative } = req.params as any
         const logoFile = (req.files as any)?.logo?.[0]

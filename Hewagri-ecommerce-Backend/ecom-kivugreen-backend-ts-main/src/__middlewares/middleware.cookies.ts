@@ -140,6 +140,8 @@ export const isOptionalAuthRoute = ({ route }: { route: string }) => {
         /^\/marketplace\/command\/devis$/,
         // Zones de livraison et tarifs transport (lecture publique).
         /^\/zoneslivraison\/?$/,
+        // Lieux connus (centres de collecte, trajets) : aide à la saisie.
+        /^\/zoneslivraison\/lieux$/,
         /^\/emballages\/?$/,
         // Facture / bon de livraison d'une commande (accès par référence, comme bytransaction).
         /^\/commandes\/document\/[^/]+$/,

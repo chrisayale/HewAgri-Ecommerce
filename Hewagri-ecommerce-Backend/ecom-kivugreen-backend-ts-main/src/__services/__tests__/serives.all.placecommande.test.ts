@@ -31,6 +31,7 @@ jest.mock('../../__models/model.preparationscommande', () => ({ PreparationsComm
 jest.mock('../../__models/model.livraisons', () => ({ Livraisons: mockModel() }));
 jest.mock('../../__models/model.typelivraison', () => ({ Typelivraisons: mockModel() }));
 jest.mock('../../__models/model.zoneslivraison', () => ({ ZonesLivraison: mockModel() }));
+jest.mock('../../__models/model.transporteurs', () => ({ Transporteurs: mockModel({ findAll: jest.fn().mockResolvedValue([]) }) }));
 jest.mock('../../__models/model.fraistransferts', () => ({ FraisTransferts: mockModel() }));
 jest.mock('../../__models/model.smslogs', () => ({ SmsLogs: mockModel() }));
 jest.mock('../../__models/model.auditlogs', () => ({ AuditLogs: mockModel() }));
@@ -50,6 +51,7 @@ import { Livraisons } from '../../__models/model.livraisons';
 import { FraisTransferts } from '../../__models/model.fraistransferts';
 import { Typelivraisons } from '../../__models/model.typelivraison';
 import { ZonesLivraison } from '../../__models/model.zoneslivraison';
+import { Transporteurs } from '../../__models/model.transporteurs';
 import { Payements } from '../services.payements';
 import { connect } from '../../__databases/connecte';
 
@@ -61,7 +63,7 @@ function mockRes(): Response {
   return res as Response;
 }
 
-function fakeHasproduct() {
+function fakeHasproduct(cooperative: Record<string, any> = { id: 4, cooperative: 'Coop A' }) {
   const row: any = new (Hasproducts as any)();
   row.toJSON = () => ({
     id: 1,
@@ -73,7 +75,7 @@ function fakeHasproduct() {
     __tbl_ecom_produit: { id: 9, produit: 'Maïs', qte_min_commande: 1, id_unity: 2 },
     __tbl_ecom_unitesmesure: { unity: 'kg' },
     __tbl_ecom_stock: { id: 3, transaction: 't' },
-    __tbl_ecom_cooperative: { id: 4, cooperative: 'Coop A' },
+    __tbl_ecom_cooperative: cooperative,
   });
   return row;
 }
@@ -208,7 +210,7 @@ describe('Services.placecommande - mode invité (sans compte)', () => {
 
   it('facture le tarif de la méthode choisie (celui affiché au client) en plus du supplément de modalité', async () => {
     (Configs.findOne as jest.Mock).mockReset().mockResolvedValue({ toJSON: () => ({ commission_price: 0.05, prix_livraison_domicile: 2000 }) });
-    (Typelivraisons.findOne as jest.Mock).mockResolvedValueOnce({ toJSON: () => ({ id: 1, frais_livraison: 5000 }) });
+    (Typelivraisons.findAll as jest.Mock).mockResolvedValueOnce([{ toJSON: () => ({ id: 1, frais_livraison: 5000 }) }]);
 
     const req = {
       body: { ...baseBody, guest_nom: 'Alice Mbuyi', guest_phone: '0810000001', mode_livraison: 'domicile', shipped_to: 'Av. du Lac 12, Goma' },
@@ -226,9 +228,38 @@ describe('Services.placecommande - mode invité (sans compte)', () => {
     expect(Payements.pay).toHaveBeenCalledWith(expect.objectContaining({ amount: 18000 }));
   });
 
+  it('transport par trajet : applique le transporteur choisi depuis le lieu de collecte, services facultatifs, et fige le trajet', async () => {
+    (Configs.findOne as jest.Mock).mockReset().mockResolvedValue({ toJSON: () => ({ commission_price: 0.05, taux_change: 2800 }) });
+    (ZonesLivraison.findOne as jest.Mock).mockResolvedValueOnce({ toJSON: () => ({
+      id: 7, ville: 'Goma', est_entrepot: true, prix_kg: 50, forfait_entrepot: 0, forfait_proximite: 2000, forfait_domicile: 5000, delai_min_jours: 1, delai_max_jours: 2, actif: true,
+    }) });
+    (Transporteurs.findAll as jest.Mock).mockResolvedValueOnce([
+      { id: 21, nom: 'Kivu Trans', phone: '0810000009', trajets: [{ depart: 'Beni', arrivee: 'Goma', prix: 80, unite: 'kg', devise: 'CDF', delai: 2, delai_unite: 'jour' }] },
+      { id: 22, nom: 'Lac Express', phone: null, trajets: [{ depart: 'Béni', arrivee: 'Goma', prix: 60, unite: 'kg', devise: 'CDF', delai: 4, delai_unite: 'jour' }] },
+    ]);
+    // La coopérative du produit embarque à Beni (réglé dans le POS).
+    (Hasproducts.findOne as jest.Mock).mockResolvedValue(fakeHasproduct({ id: 4, cooperative: 'Coop A', centre_collecte_ville: 'Beni' }));
+
+    const req = {
+      body: { ...baseBody, guest_nom: 'Alice Mbuyi', guest_phone: '0810000001', mode_livraison: 'entrepot', id_zone: 7, type_livraison: undefined, choix_transporteurs: { Beni: 21 } },
+    } as unknown as Request;
+    const res = mockRes();
+    await Services.placecommande({ req, res, next: jest.fn() as any, id_transaction: undefined });
+    await new Promise(process.nextTick);
+    await new Promise(process.nextTick);
+
+    // 10 kg × 80 CDF (Kivu Trans, choisi par le client) ; entrepôt gratuit ; aucun service.
+    const livraison = (Livraisons.create as jest.Mock).mock.calls[0][0];
+    expect(livraison.prix_livraison).toBe(800);
+    expect(livraison.service_livraison).toBeNull();
+    expect(livraison.detail_frais.trajets).toEqual([expect.objectContaining({
+      origine: 'Beni', destination: 'Goma', mode: 'transporteur', id_transporteur: 21, transporteur: 'Kivu Trans', montant_cdf: 800, delai_libelle: '2 jours',
+    })]);
+  });
+
   it('avec une zone ciblée : facture acheminement au kg + forfait de remise + service, et fige le détail', async () => {
     (Configs.findOne as jest.Mock).mockReset().mockResolvedValue({ toJSON: () => ({ commission_price: 0.05 }) });
-    (Typelivraisons.findOne as jest.Mock).mockResolvedValueOnce({ toJSON: () => ({ id: 1, type: 'Livraison Standard', frais_livraison: 1000, lieux: ['Goma'] }) });
+    (Typelivraisons.findAll as jest.Mock).mockResolvedValueOnce([{ toJSON: () => ({ id: 1, type: 'Livraison Standard', frais_livraison: 1000, lieux: ['Goma'] }) }]);
     (ZonesLivraison.findOne as jest.Mock).mockResolvedValueOnce({ toJSON: () => ({
       id: 7, ville: 'Goma', est_entrepot: true, prix_kg: 50, forfait_entrepot: 0, forfait_proximite: 2000, forfait_domicile: 5000, delai_min_jours: 1, delai_max_jours: 2, actif: true,
     }) });

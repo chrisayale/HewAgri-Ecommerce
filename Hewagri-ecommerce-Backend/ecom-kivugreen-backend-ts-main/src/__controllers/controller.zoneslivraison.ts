@@ -10,6 +10,9 @@ import { ZonesLivraison, IZoneLivraison } from "../__models/model.zoneslivraison
 import { Typelivraisons } from "../__models/model.typelivraison";
 import { Services } from "../__services/serives.all";
 import { log } from "console";
+import { Cooperatives } from "../__models/model.cooperatives";
+import { Transporteurs } from "../__models/model.transporteurs";
+import { lieuxDistincts } from "../__helpers/helper.trajets";
 
 const CHAMPS_MONTANT = ['prix_kg', 'forfait_entrepot', 'forfait_proximite', 'forfait_domicile'] as const
 
@@ -85,10 +88,36 @@ export const __controllerZonesLivraison = {
                     modalites: modalitesDisponibles(zone),
                     services: svc.filter((s) => serviceDessertZone(s, zone)).map((s) => ({
                         id: s.id, type: String(s.type ?? '').trim(), description: s.description, frais_livraison: Number(s.frais_livraison) || 0,
+                        unite_tarif: s.unite_tarif || 'forfait',
                     })),
                 }
             })
             return Responder(res, HttpStatusCode.Ok, { count: rows.length, rows })
+        } catch (error) {
+            log(error)
+            return Responder(res, HttpStatusCode.InternalServerError, error)
+        }
+    },
+
+    /**
+     * Public : lieux connus (villes de livraison, centres de collecte des
+     * coopératives, départs/arrivées des trajets) - proposés à la saisie du
+     * centre de collecte (POS) et des trajets (transporteurs) pour que les
+     * mêmes noms soient utilisés des deux côtés.
+     */
+    lieux: async (_req: Request, res: Response) => {
+        try {
+            const [zones, coops, transporteurs] = await Promise.all([
+                ZonesLivraison.findAll({ attributes: ['ville'], raw: true }),
+                Cooperatives.findAll({ where: { centre_collecte_ville: { [Op.ne]: null } } as any, attributes: ['centre_collecte_ville'], raw: true }),
+                Transporteurs.findAll({ where: { statut: 'active' }, attributes: ['trajets'] }),
+            ])
+            const noms: unknown[] = [
+                ...(zones as any[]).map((z) => z.ville),
+                ...(coops as any[]).map((c) => c.centre_collecte_ville),
+                ...transporteurs.flatMap((t: any) => (t.trajets || []).flatMap((tr: any) => [tr?.depart, tr?.arrivee])),
+            ]
+            return Responder(res, HttpStatusCode.Ok, { lieux: lieuxDistincts(noms) })
         } catch (error) {
             log(error)
             return Responder(res, HttpStatusCode.InternalServerError, error)

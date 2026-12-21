@@ -19,6 +19,42 @@ export interface LigneDevis {
   prix_modifie: boolean;
   total_cdf: number;
   total: number;
+  /** Lieu de collecte de la coopérative et trajet qui achemine le produit. */
+  origine?: string | null;
+  delai_libelle?: string;
+  mode_transport?: ModeTrajet;
+  transporteur?: string | null;
+}
+
+export type ModeTrajet = "transporteur" | "kivugreen" | "sur_place";
+
+export interface OptionTransporteur {
+  id_transporteur: number;
+  transporteur: string;
+  phone: string | null;
+  prix_cdf: number;
+  prix: number;
+  calcul: string;
+  delai_jours: number;
+  delai_libelle: string;
+}
+
+/** Un trajet par lieu de collecte : Beni → Goma, Butembo → Goma… */
+export interface TrajetDevis {
+  cle: string;
+  origine: string | null;
+  destination: string;
+  cooperatives: string[];
+  produits: string[];
+  ids_lignes: number[];
+  poids_kg: number;
+  mode: ModeTrajet;
+  motif: string | null;
+  options: OptionTransporteur[];
+  choisi: OptionTransporteur | null;
+  montant_cdf: number;
+  montant: number;
+  delai_libelle: string;
 }
 
 export interface RejetDevis {
@@ -68,6 +104,8 @@ export interface Devis {
     poids_kg: number;
     detail: LigneTransport[];
     delai: { min: number; max: number } | null;
+    trajets?: TrajetDevis[];
+    services?: { id: number; type: string }[];
     disponible: boolean;
     motif_indisponible: string | null;
     frais_cdf: number;
@@ -85,6 +123,10 @@ export interface Devis {
 export interface RequeteDevis {
   items: { id_produit: string | number; qte: number; prix_affiche?: number }[];
   type_livraison?: number;
+  /** Services facultatifs cochés (chargement, déchargement…). */
+  services?: number[];
+  /** { [clé du lieu de départ]: id du transporteur choisi } */
+  choix_transporteurs?: Record<string, number>;
   id_zone?: number;
   mode_livraison: string;
   currency_payement: string;
