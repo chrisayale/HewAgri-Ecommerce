@@ -35,6 +35,16 @@ axios.interceptors.response.use(
 
 const timeout = 120000;
 
+/**
+ * En-têtes exigés par FlexPay (même forme que l'intégration qui fonctionne dans
+ * le projet de réservation de bus) : JSON + « Authorization: Bearer <jeton> »,
+ * sans doubler « Bearer » si le jeton du .env le contient déjà.
+ */
+export const enTetesFlexPay = () => {
+    const jeton = String(APP_FLEXPAYTOKEN || '').trim().replace(/^bearer\s+/i, '');
+    return { 'Content-Type': 'application/json', Accept: 'application/json', Authorization: `Bearer ${jeton}` };
+};
+
 export const Payements = {
     pay: async ({ phone, amount, currency, createdby, reference, customer_phone }: { phone: string, customer_phone: string, amount: number, currency: string, createdby: number, reference: string }): Promise<{ code: number, message: string, data: any }> => {
         return new Promise(async (resolve, reject) => {
@@ -53,17 +63,16 @@ export const Payements = {
                     "currency": currency.trim().toUpperCase(),
                     // Nom exact exigé par l'API FlexPay v2.0 (« callback_url », obligatoire) :
                     // avec « callbackUrl », FlexPay ne connaissait pas notre webhook.
-                    "callback_url": APP_CALLBACKURL
+                    "callback_url": APP_CALLBACKURL,
+                    // Orthographe acceptée par FlexPay dans l'intégration du projet bus : on envoie les deux.
+                    "callbackUrl": APP_CALLBACKURL
                 };
 
                 axios({
                     method: 'POST',
                     url: APP_FLEXPAYURL,
                     timeout,
-                    headers: {
-                        'Content-Type': 'application/json',
-                        'Authorization': `Bearer ${APP_FLEXPAYTOKEN}`
-                    },
+                    headers: enTetesFlexPay(),
                     data: { ...payload }
                 })
                     .then((response) => {
@@ -170,7 +179,7 @@ export const Payements = {
         const chk = await axios({
             method: 'GET',
             timeout: 30000,
-            headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${APP_FLEXPAYTOKEN}` },
+            headers: enTetesFlexPay(),
             url: APP_FLEXPAYURLCHECK + "/" + encodeURIComponent(orderNumber || idtransaction),
         });
 
@@ -208,10 +217,7 @@ export const Payements = {
                 const chk = await axios({
                     method: 'GET',
                     timeout: 0,
-                    headers: {
-                        'Content-Type': 'application/json',
-                        Authorization: `Bearer ${APP_FLEXPAYTOKEN}`,
-                    },
+                    headers: enTetesFlexPay(),
                     // orderNumber FlexPay (Paiements.reference), voir checkBrut().
                     url: APP_FLEXPAYURLCHECK + "/" + encodeURIComponent(reference || idtransaction),
                 })

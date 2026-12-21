@@ -2,6 +2,7 @@ import { Services } from './serives.all';
 import schedule from 'node-schedule';
 import moment from 'moment';
 import { Paiements } from '../__models/model.payements';
+import { enTetesFlexPay } from './services.payements';
 import axios from 'axios';
 import dotenv from 'dotenv';
 import { now } from '../__helpers/helper.moment';
@@ -46,10 +47,7 @@ export const Scheduler = {
                         const chk = await axios({
                             method: 'GET',
                             timeout: 0,
-                            headers: {
-                                'Content-Type': 'application/json',
-                                Authorization: `Bearer ${APP_FLEXPAYTOKEN}`,
-                            },
+                            headers: enTetesFlexPay(),
                             url: APP_FLEXPAYURLCHECK + "/" + idtransaction,
                         })
 

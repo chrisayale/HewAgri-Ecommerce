@@ -36,7 +36,7 @@ const ax = axios as unknown as jest.Mock;
 beforeEach(() => jest.clearAllMocks());
 
 describe('Payements.pay - requête conforme à FlexPay', () => {
-  it('envoie callback_url (et non callbackUrl), type 1, téléphone sans +', async () => {
+  it('envoie callback_url et callbackUrl, type 1, téléphone sans +, en-têtes JSON', async () => {
     ax.mockResolvedValue({ status: 200, data: { code: '0', message: 'ok', orderNumber: 'ORD123' } });
     const cree = new (Paiements as any)({});
     (Paiements.create as jest.Mock).mockResolvedValue(cree);
@@ -45,7 +45,8 @@ describe('Payements.pay - requête conforme à FlexPay', () => {
     expect(req.url).toBe(process.env.APP_FLEXPAYURL);
     expect(req.headers.Authorization).toBe('Bearer jeton');
     expect(req.data).toMatchObject({ merchant: 'MARCHAND', type: '1', reference: 'REF1', amount: 100, currency: 'CDF', callback_url: process.env.APP_CALLBACKURL });
-    expect(req.data.callbackUrl).toBeUndefined();
+    expect(req.data.callbackUrl).toBe(process.env.APP_CALLBACKURL);
+    expect(req.headers.Accept).toBe('application/json');
     expect(req.data.phone).toMatch(/^243\d{9}$/);
     // orderNumber FlexPay conservé pour la vérification.
     expect((Paiements.create as jest.Mock).mock.calls[0][0]).toMatchObject({ realref: 'REF1', reference: 'ORD123' });
@@ -70,4 +71,9 @@ describe('Payements.checkBrut - GET check/{orderNumber}', () => {
     expect(r.code).toBe(200);
     expect(r.data.asstatut).toBe('2');
   });
+});
+
+it('ne double pas « Bearer » si le jeton du .env le contient déjà', () => {
+  const { enTetesFlexPay } = require('../services.payements');
+  expect(enTetesFlexPay().Authorization).toBe('Bearer jeton');
 });
