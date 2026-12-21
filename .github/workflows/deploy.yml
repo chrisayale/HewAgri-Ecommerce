@@ -292,6 +292,9 @@ jobs:
   deploy-whatsapp:
     name: Deploy WhatsApp Service
     runs-on: ubuntu-latest
+    # Les secrets SSH sont dans l'environnement GitHub « SSH_HOST », comme pour les autres jobs.
+    environment: SSH_HOST
+    if: github.ref == 'refs/heads/main'
 
     steps:
       - name: Checkout code
@@ -321,8 +324,8 @@ jobs:
           set -e
           echo "$SSH_PRIVATE_KEY" > /tmp/ssh_key
           chmod 600 /tmp/ssh_key
-          SSH="ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -p $SSH_PORT -i /tmp/ssh_key $SSH_USER@$SSH_HOST"
-          SCP="scp -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -P $SSH_PORT -i /tmp/ssh_key"
+          SSH="ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -p ${SSH_PORT:-22} -i /tmp/ssh_key $SSH_USER@$SSH_HOST"
+          SCP="scp -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -P ${SSH_PORT:-22} -i /tmp/ssh_key"
 
           $SSH "mkdir -p '$WA_PATH/donnees' && chmod 700 '$WA_PATH/donnees'"
           $SCP Hewagri-whatsapp-service/whatsapp-service "$SSH_USER@$SSH_HOST:$WA_PATH/whatsapp-service.new"
@@ -332,7 +335,8 @@ jobs:
           set -e
           export NVM_DIR="$HOME/.nvm"
           [ -s "$NVM_DIR/nvm.sh" ] && . "$NVM_DIR/nvm.sh"
-          export PATH="$HOME/.npm-global/bin:/usr/local/bin:$PATH"
+          export PATH="$HOME/.nvm/versions/node/$(node -v 2>/dev/null || echo 'v20')/bin:$HOME/.npm-global/bin:/usr/local/bin:$PATH"
+          which pm2
           cd "$WA_PATH"
           chmod 755 whatsapp-service.new
           mv -f whatsapp-service.new whatsapp-service
