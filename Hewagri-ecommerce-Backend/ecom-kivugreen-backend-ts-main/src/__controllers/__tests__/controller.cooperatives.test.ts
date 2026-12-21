@@ -23,7 +23,7 @@ jest.mock('../../__models/model.users', () => {
   class Users { static belongsToMany = jest.fn(); static findAll = jest.fn().mockResolvedValue([]); }
   return { Users };
 });
-jest.mock('../../__models/model.hasmembers', () => ({ Hasmembers: { findAll: jest.fn().mockResolvedValue([]) } }));
+jest.mock('../../__models/model.hasmembers', () => ({ Hasmembers: { findAll: jest.fn().mockResolvedValue([]), count: jest.fn().mockResolvedValue(0) } }));
 jest.mock('../../__models/model.provinces', () => ({ Provinces: {} }));
 jest.mock('../../__models/model.territoires', () => ({ Territoires: {} }));
 jest.mock('../../__models/model.commandes', () => ({ Commandes: { findAll: jest.fn().mockResolvedValue([]), count: jest.fn().mockResolvedValue(0) } }));
@@ -32,7 +32,10 @@ jest.mock('../../__models/model.histories', () => ({ Historiquesmembersstocks: {
 jest.mock('../../__models/model.stocks', () => ({ Stocks: { findAll: jest.fn().mockResolvedValue([]), count: jest.fn().mockResolvedValue(0) } }));
 jest.mock('../../__models/model.dossierscredit', () => ({ DossiersCredit: { findOne: jest.fn().mockResolvedValue(null) } }));
 jest.mock('../../__models/model.paiementsadhesion', () => ({ PaiementsAdhesion: { findAll: jest.fn().mockResolvedValue([]), create: jest.fn(), belongsTo: jest.fn() } }));
-jest.mock('../../__models/model.produits', () => ({ Produits: {} }));
+jest.mock('../../__models/model.produits', () => ({ Produits: { findAll: jest.fn().mockResolvedValue([]) } }));
+jest.mock('../../__models/model.preparationscommande', () => ({ PreparationsCommande: { findAll: jest.fn().mockResolvedValue([]) } }));
+jest.mock('../../__models/model.hasproducts', () => ({ Hasproducts: { findAll: jest.fn().mockResolvedValue([]) } }));
+jest.mock('../../__models/model.unitemesures', () => ({ Unites: { findAll: jest.fn().mockResolvedValue([]) } }));
 jest.mock('../../__models/model.configs', () => ({ Configs: { findOne: jest.fn().mockResolvedValue({ toJSON: () => ({ taux_change: 2800, commission_price: 2.5, prix_carte_membre: 5000 }) }) } }));
 jest.mock('../../__models/model.retributions', () => ({ Retributions: { findAll: jest.fn().mockResolvedValue([]) } }));
 jest.mock('../../__models/model.controlequalite', () => ({ ControleQualites: { findAll: jest.fn().mockResolvedValue([]) } }));
@@ -1394,5 +1397,42 @@ describe('controller.cooperatives.syntheseFinanciere (POS - adhésions + commiss
     await __controllerCooperatives.syntheseFinanciere(req, res);
 
     expect(res.status).toHaveBeenCalledWith(500);
+  });
+});
+
+describe('vitrine publique (production, ventes, réputation)', () => {
+  it('agrège production et ventes, dit oui/non pour la banque, sans jamais exposer les numéros', async () => {
+    const { Historiquesmembersstocks } = require('../../__models/model.histories');
+    const { Commandes } = require('../../__models/model.commandes');
+    const { Produits } = require('../../__models/model.produits');
+    const { Unites } = require('../../__models/model.unitemesures');
+    const { PreparationsCommande } = require('../../__models/model.preparationscommande');
+    (Cooperatives as any).findOne.mockResolvedValue({ toJSON: () => ({
+      id: 1, statut: 'active', createdAt: '2024-01-10T00:00:00Z',
+      comptes_bancaires: [{ banque: 'Equity', numero: '00011122233' }], mobile_money: [{ operateur: 'mpesa', numero: '0820000000' }],
+    }) });
+    Historiquesmembersstocks.findAll.mockResolvedValueOnce([
+      { qte: 400, TblEcomProduitId: 7, TblEcomUnitesmesureId: 2, createdAt: '2025-02-01' },
+      { qte: 600, TblEcomProduitId: 7, TblEcomUnitesmesureId: 2, createdAt: '2025-03-01' },
+    ]);
+    Produits.findAll.mockResolvedValueOnce([{ id: 7, produit: 'Café' }]);
+    Unites.findAll.mockResolvedValueOnce([{ id: 2, unity: 'kg' }]);
+    Commandes.findAll.mockResolvedValueOnce([{ transaction: 'T1', qte: 50, state: 4, createdby: 9 }]);
+    PreparationsCommande.findAll.mockResolvedValueOnce([{ etape: 'en_route' }, { etape: 'acceptee' }, { etape: 'prete_transfert' }]);
+    const res = mockRes();
+    await __controllerCooperatives.vitrine({ params: { idcooperative: '1' } } as unknown as Request, res);
+    const data = (res.json as jest.Mock).mock.calls[0][0].data;
+    expect(data.production).toMatchObject({ apports: 2, total_kg: 1000, produits: [{ produit: 'Café', quantite: 1000 }] });
+    expect(data.ventes).toEqual({ commandes_livrees: 1, clients_servis: 1, quantite_vendue: 50 });
+    expect(data.finances).toEqual({ compte_bancaire: true, mobile_money_pro: true });
+    expect(data.reputation.nouvelle).toBe(false);
+    expect(JSON.stringify(data)).not.toMatch(/00011122233|0820000000|Equity/);
+  });
+
+  it('coopérative non active : 404', async () => {
+    (Cooperatives as any).findOne.mockResolvedValue({ toJSON: () => ({ id: 2, statut: 'en_attente' }) });
+    const res = mockRes();
+    await __controllerCooperatives.vitrine({ params: { idcooperative: '2' } } as unknown as Request, res);
+    expect(res.status).toHaveBeenCalledWith(404);
   });
 });

@@ -38,6 +38,10 @@ import { Produits } from "../__models/model.produits"
 import { Configs } from "../__models/model.configs"
 import { Retributions } from "../__models/model.retributions"
 import { ControleQualites } from "../__models/model.controlequalite"
+import { PreparationsCommande } from "../__models/model.preparationscommande"
+import { Hasproducts } from "../__models/model.hasproducts"
+import { Unites } from "../__models/model.unitemesures"
+import { agregerProduction, agregerVentes, calculerReputation } from "../__helpers/helper.vitrinecooperative"
 import { calculerCashFlowCooperative } from "../__helpers/helper.cashflowengine"
 import { calculerCashFlowBancableCooperative } from "../__helpers/helper.cashflowbancable"
 import { determinerStatutCarte, calculerPrixCarteDevise } from "../__helpers/helper.cartemembre"
@@ -180,6 +184,70 @@ async function chargerExploitation(membres: any[], id_cooperative: number) {
 }
 
 export const __controllerCooperatives = {
+    /**
+     * Vitrine publique (page e-commerce /cooperatives/:id) : production sur
+     * HewAgri, ventes livrées, moyens de paiement déclarés (oui / non) et
+     * réputation calculée - voir helper.vitrinecooperative.ts. Aucune donnée
+     * personnelle : ni membres, ni numéros de compte, ni clients.
+     */
+    vitrine: async (req: Request, res: Response) => {
+        const id = parseInt(req.params.idcooperative)
+        if (!id) return Responder(res, HttpStatusCode.NotAcceptable, "Coopérative invalide.")
+        try {
+            const brut = (r: any) => (r?.toJSON ? r.toJSON() : r)
+            const coop = brut(await Cooperatives.findOne({ where: { id } }))
+            if (!coop || (coop.statut && coop.statut !== 'active')) return Responder(res, HttpStatusCode.NotFound, "Coopérative introuvable.")
+            const [apports, ventes, preparations, controles, credits, enLigne, nbMembres] = await Promise.all([
+                Historiquesmembersstocks.findAll({ where: { TblEcomCooperativeId: id } as any, attributes: ['qte', 'TblEcomProduitId', 'TblEcomUnitesmesureId', 'createdAt'] }),
+                Commandes.findAll({ where: { id_cooperative: id }, attributes: ['transaction', 'qte', 'state', 'createdby'] }),
+                PreparationsCommande.findAll({ where: { id_cooperative: id }, attributes: ['etape', 'penalite_appliquee'] }),
+                ControleQualites.findAll({ where: { id_cooperative: id }, attributes: ['statut_conformite'] }),
+                Credits.findAll({ where: { id_cooperative: id }, attributes: ['statut_remboursement'] }),
+                Hasproducts.findAll({ where: { TblEcomCooperativeId: id, est_en_ligne: true } as any, attributes: ['TblEcomProduitId'] }),
+                Hasmembers.count({ where: { TblEcomCooperativeId: id } as any }),
+            ])
+            const lignes = (apports || []).map(brut)
+            const idsProduits = [...new Set(lignes.map((l: any) => l.TblEcomProduitId).filter(Boolean))]
+            const idsUnites = [...new Set(lignes.map((l: any) => l.TblEcomUnitesmesureId).filter(Boolean))]
+            const [produits, unites] = await Promise.all([
+                idsProduits.length ? Produits.findAll({ where: { id: idsProduits }, attributes: ['id', 'produit'] }) : [],
+                idsUnites.length ? Unites.findAll({ where: { id: idsUnites }, attributes: ['id', 'unity'] }) : [],
+            ])
+            const nomProduit = new Map((produits as any[]).map(brut).map((p: any) => [p.id, p.produit]))
+            const nomUnite = new Map((unites as any[]).map(brut).map((u: any) => [u.id, u.unity]))
+            const production = agregerProduction(lignes.map((l: any) => ({
+                produit: nomProduit.get(l.TblEcomProduitId) || 'Produit', unite: nomUnite.get(l.TblEcomUnitesmesureId) || null, qte: l.qte, date: l.createdAt,
+            })))
+            const formalisation = calculerIndiceFormalisation({
+                isformel: coop.isformel, forme_juridique: coop.forme_juridique, documents: coop.documents,
+                comptes_bancaires: coop.comptes_bancaires, compte_mobile_money_business: coop.compte_mobile_money_business,
+            })
+            const liste = (v: any) => { if (Array.isArray(v)) return v; try { const x = JSON.parse(v || '[]'); return Array.isArray(x) ? x : [] } catch { return [] } }
+            const reputation = calculerReputation({
+                preparations: (preparations || []).map(brut), controles: (controles || []).map(brut), credits: (credits || []).map(brut),
+                formalisation: formalisation?.score_total ?? null,
+            })
+            return Responder(res, HttpStatusCode.Ok, {
+                id,
+                production,
+                ventes: agregerVentes((ventes || []).map(brut)),
+                produits_en_ligne: new Set((enLigne || []).map((h: any) => brut(h).TblEcomProduitId)).size,
+                membres_enregistres: nbMembres || 0,
+                // Oui / non seulement : jamais les numéros de compte.
+                finances: {
+                    compte_bancaire: liste(coop.comptes_bancaires).length > 0,
+                    mobile_money_pro: coop.compte_mobile_money_business === true || Number(coop.compte_mobile_money_business) === 1 || liste(coop.mobile_money).length > 0,
+                },
+                reputation,
+                sur_hewagri_depuis: coop.createdAt || null,
+                date_creation: coop.date_creation || null,
+            })
+        } catch (error) {
+            log("Vitrine coopérative ==> ", error)
+            return Responder(res, HttpStatusCode.InternalServerError, "La vitrine de la coopérative n'a pas pu être chargée.")
+        }
+    },
+
 
     // `?statut=en_attente` permet à l'admin de lister uniquement les
     // demandes à valider (voir __routesCooperatives "/list/demandes").

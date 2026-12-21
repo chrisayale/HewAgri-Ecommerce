@@ -34,6 +34,8 @@ __routesCooperatives.put("/cooperative/:idcooperative/centrecollecte", cooperati
 __routesCooperatives.put("/cooperative/:idcooperative/logo", cooperativeIsolation.requireManagementRole, cooperativeIsolation.ownCooperativeParam('idcooperative'), ...fileUploadMiddlewares.cooperativeLogoOptionnel, __controllerCooperatives.updateLogo)
 __routesCooperatives.delete("/cooperative/:idcooperative", cooperativeIsolation.superAdminOnly, __controllerCooperatives.delete)
 __routesCooperatives.get("/cooperative/:idcooperative", __controllerCooperatives.getonebyid)
+// Vitrine publique (production, ventes, réputation) - voir middleware.cookies.ts.
+__routesCooperatives.get("/cooperative/:idcooperative/vitrine", __controllerCooperatives.vitrine)
 // Mini-dashboard complet (profil, digitalisation, KPIs, activités) - réservé au super_admin.
 __routesCooperatives.get("/cooperative/:idcooperative/dashboard", cooperativeIsolation.superAdminOnly, __controllerCooperatives.dashboard)
 // Enregistrement d'un paiement d'adhésion (opération courante) - responsable

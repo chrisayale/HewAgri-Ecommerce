@@ -57,7 +57,7 @@ const lieuDe = (d: any): string | null => {
   return uniques.length ? uniques.slice(0, 3).join(", ") : null;
 };
 
-const versApercu = (d: any): Apercu => {
+export const versApercu = (d: any): Apercu => {
   const ex = d.exploitation || {};
   const types: any[] = ex.types_agriculture || [];
   const totalTypes = types.reduce((s, t) => s + (Number(t.membres) || 0), 0);

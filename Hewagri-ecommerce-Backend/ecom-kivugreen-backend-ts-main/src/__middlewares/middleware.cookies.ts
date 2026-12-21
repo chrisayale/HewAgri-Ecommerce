@@ -159,6 +159,7 @@ export const isOptionalAuthRoute = ({ route }: { route: string }) => {
         // sans jeton, controller.cooperatives.ts getonebyid ne renvoie qu'une
         // vue publique (aucune donnée personnelle des membres).
         /^\/cooperatives\/cooperative\/\d+$/,
+        /^\/cooperatives\/cooperative\/\d+\/vitrine$/,
         // Demande d'adhésion d'une coopérative (bouton « Créer un compte » du
         // POS, avant toute connexion) - toujours statut 'en_attente', à valider
         // par le super_admin ; demande_par renseigné si un jeton est fourni.
