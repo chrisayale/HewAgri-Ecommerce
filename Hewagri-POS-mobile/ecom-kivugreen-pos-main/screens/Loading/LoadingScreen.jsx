@@ -190,8 +190,15 @@ export const LoadingSceen = ({ navigation }) => {
       const isLocalDev = isLocalDevMode();
 
       // Distinguish between no network at all vs network but no internet
-      const hasNetworkConnection = netInfo.isConnected;
-      const hasInternetAccess = netInfo.isInternetReachable;
+      // Sur le web, le test d'accès de NetInfo (requête sur « / ») peut être
+      // interrompu ou rester inconnu (null) alors que la connexion marche :
+      // le POS restait bloqué sur « Connexion requise ». On s'y fie au
+      // navigateur ; ailleurs, seul un « false » explicite bloque.
+      const surWeb = Platform.OS === 'web';
+      const hasNetworkConnection = surWeb
+        ? (typeof navigator === 'undefined' || navigator.onLine !== false)
+        : netInfo.isConnected !== false;
+      const hasInternetAccess = surWeb ? true : netInfo.isInternetReachable !== false;
 
       if (!hasNetworkConnection) {
         console.log('[LoadingScreen] No network connection at all');
@@ -204,6 +211,7 @@ export const LoadingSceen = ({ navigation }) => {
           });
         } else {
           setisloading(false);
+          setError({ title: "Connexion requise", description: "Activez le Wi-Fi ou les données mobiles pour continuer avec l'application POS", isNetworkError: true });
           Snackbar.show({
             text: "Pas de connexion internet. Activez le wifi ou les données mobiles.",
             duration: Snackbar.LENGTH_LONG,
@@ -222,6 +230,7 @@ export const LoadingSceen = ({ navigation }) => {
           });
         } else {
           setisloading(false);
+          setError({ title: "Pas d'accès internet", description: "Le réseau est connecté mais internet ne répond pas. Vérifiez votre connexion puis réessayez.", isNetworkError: true });
           Snackbar.show({
             text: "Connexion réseau mais pas d'accès internet. Vérifiez votre configuration réseau.",
             duration: Snackbar.LENGTH_LONG,
