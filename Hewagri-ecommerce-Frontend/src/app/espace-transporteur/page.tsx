@@ -8,7 +8,6 @@ import {
   CheckBadgeIcon,
   ClipboardDocumentListIcon,
   DevicePhoneMobileIcon,
-  ClockIcon,
   MapIcon,
   PencilSquareIcon,
   TruckIcon,
@@ -16,7 +15,8 @@ import {
 import { useAppDispatch, useAppSelector } from "@/lib/hook";
 import { fetchMonCompteTransporteur, fetchMesTrajets, majMonCompteTransporteur } from "@/lib/redux/slices/transporteurSlice";
 import { logout } from "@/lib/redux/slices/authSlice";
-import FormulaireDemandeTransporteur, { libelleDelai } from "@/components/Transporteur/FormulaireDemandeTransporteur";
+import FormulaireDemandeTransporteur from "@/components/Transporteur/FormulaireDemandeTransporteur";
+import MesTrajetsTarifs from "@/components/Transporteur/MesTrajetsTarifs";
 
 const LIBELLE_ETAPE: Record<string, { label: string; color: string }> = {
   nouvelle: { label: "Nouvelle", color: "bg-amber-100 text-amber-700" },
@@ -39,9 +39,6 @@ const ETAPES = [
   { titre: "Validation par HewAgri", texte: "Notre équipe vérifie votre demande avant de vous référencer.", Icone: CheckBadgeIcon },
   { titre: "Recevez votre code par SMS", texte: "Connectez-vous et suivez les transports qui vous sont confiés.", Icone: DevicePhoneMobileIcon },
 ];
-
-const prixLisible = (t: any) =>
-  `${Number(t.prix).toLocaleString("fr-FR", { maximumFractionDigits: 2 })} ${t.devise} / ${t.unite === "kg" ? "kg" : "sac"}`;
 
 /** Accueil public : présentation, étapes et formulaire de demande. */
 const Accueil = ({ connecte, sessionExpiree = false }: { connecte: boolean; sessionExpiree?: boolean }) => (
@@ -211,19 +208,7 @@ const Page = () => {
           {tarifs.length === 0 ? (
             <p className="mt-3 text-[14px] text-slate-500">Aucun trajet enregistré. Cliquez sur « Modifier mes informations et trajets » pour en ajouter.</p>
           ) : (
-            <ul className="mt-3 divide-y divide-slate-100">
-              {tarifs.map((t, i) => (
-                <li key={i} className="flex items-center justify-between gap-3 py-3">
-                  <div>
-                    <p className="text-[14.5px] font-medium text-slate-800">{t.depart} → {t.arrivee}</p>
-                    {libelleDelai(t) && (
-                      <p className="mt-0.5 flex items-center gap-1 text-[12.5px] text-slate-500"><ClockIcon className="h-3.5 w-3.5" /> Livraison en {libelleDelai(t)}</p>
-                    )}
-                  </div>
-                  <span className="notranslate shrink-0 rounded-lg bg-emerald-50 px-2.5 py-1 text-[13px] font-semibold text-primary-green">{prixLisible(t)}</span>
-                </li>
-              ))}
-            </ul>
+            <MesTrajetsTarifs tarifs={tarifs} onMaj={(t) => dispatch(majMonCompteTransporteur(t))} />
           )}
           {!edition && (
             <button onClick={() => { setEdition(true); setEnregistre(false); }} className="mt-4 inline-flex items-center gap-2 text-[14px] font-semibold text-primary-green hover:underline">

@@ -7,7 +7,7 @@ import { PreparationsCommande } from "../__models/model.preparationscommande";
 import { Request, Response } from "express";
 import { hashPWD } from "../__helpers/helper.passwords";
 import { Services } from "../__services/serives.all";
-import { peutTraiterDemande, construireMessageCompteTransporteur, normaliserDemandeTransporteur } from "../__helpers/helper.partenaires";
+import { peutTraiterDemande, construireMessageCompteTransporteur, normaliserDemandeTransporteur, lireTrajets, basculerTrajet, conserverPauses } from "../__helpers/helper.partenaires";
 import { genererCodeChiffres, pinTropSimple } from "../__helpers/helper.verroupin";
 import { v4 as uuidv4 } from 'uuid';
 import { log } from "console";
@@ -218,12 +218,37 @@ export const __controllerTransporteurs = {
             const actuel = transporteur.toJSON() as any
             const r = normaliserDemandeTransporteur({ ...req.body, phone: actuel.phone, site_web: '' }, await chargerReseau({ actifs: true }))
             if (r.erreur) return Responder(res, HttpStatusCode.NotAcceptable, r.erreur)
-            const { nom, contact_nom, email, description, trajets } = r.demande!
+            const { nom, contact_nom, email, description } = r.demande!
+            // Le formulaire ne gère pas la pause : chaque trajet garde son état (actif / en pause).
+            const trajets = conserverPauses(r.demande!.trajets, lireTrajets(actuel.trajets))
             await transporteur.update({ nom, contact_nom, email, description, trajets } as any)
             return Responder(res, HttpStatusCode.Ok, transporteur)
         } catch (error) {
             log(error)
             return Responder(res, HttpStatusCode.InternalServerError, "Vos modifications n'ont pas pu être enregistrées. Réessayez dans un instant.")
+        }
+    },
+
+    /**
+     * Le transporteur connecté met un de ses trajets en pause (pas de véhicule,
+     * panne…) ou le réactive. En pause, le trajet n'est plus proposé au panier
+     * (helper.trajets.ts tarifsSurReseau) ; réactivé, il revient aussitôt.
+     * Corps : { id_trajet, unite: 'kg'|'sac', actif: boolean, motif? }.
+     */
+    basculerMonTrajet: async (req: Request, res: Response) => {
+        const { currentuser } = req as any
+        if (!currentuser?.__id) return Responder(res, HttpStatusCode.Unauthorized, "Connectez-vous pour gérer vos trajets.")
+        try {
+            const transporteur = await Transporteurs.findOne({ where: { id_responsable: currentuser.__id } })
+            if (!(transporteur instanceof Transporteurs)) return Responder(res, HttpStatusCode.NotFound, "Aucun transporteur associé à votre compte.")
+            const { id_trajet, unite, actif, motif } = (req.body || {}) as any
+            const r = basculerTrajet(lireTrajets((transporteur.toJSON() as any).trajets), { id_trajet, unite, actif, motif, maintenant: new Date().toISOString() })
+            if (r.erreur) return Responder(res, HttpStatusCode.NotAcceptable, r.erreur)
+            await transporteur.update({ trajets: r.trajets } as any)
+            return Responder(res, HttpStatusCode.Ok, transporteur)
+        } catch (error) {
+            log(error)
+            return Responder(res, HttpStatusCode.InternalServerError, "Le trajet n'a pas pu être mis à jour. Réessayez dans un instant.")
         }
     },
 

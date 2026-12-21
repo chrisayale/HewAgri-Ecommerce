@@ -55,6 +55,63 @@ export interface TrajetTarif {
     /** Délai de livraison : `delai` unités de `delai_unite`. */
     delai: number,
     delai_unite: 'heure' | 'jour' | 'semaine' | 'mois',
+    /**
+     * Le transporteur peut mettre un trajet en pause (pas de véhicule…) :
+     * actif === false => absent des options de transport du panier.
+     * Absent ou true => actif (anciens trajets).
+     */
+    actif?: boolean,
+    motif_pause?: string | null,
+    pause_le?: string | null,
+}
+
+/** Raisons proposées au transporteur pour mettre un trajet en pause. */
+export const MOTIFS_PAUSE_TRAJET: Record<string, string> = {
+    pas_de_vehicule: 'Pas de véhicule disponible',
+    vehicule_en_panne: 'Véhicule en panne ou en entretien',
+    complet: 'Capacité complète pour le moment',
+    indisponible: 'Indisponible (congé, route coupée…)',
+}
+
+export const trajetEstActif = (t: Partial<TrajetTarif> | null | undefined) => !!t && t.actif !== false
+
+/** Clé d'un tarif dans la liste d'un transporteur : un trajet peut avoir un prix au kg ET au sac. */
+const cleTarif = (t: Partial<TrajetTarif>) => `${Number(t?.id_trajet)}|${String(t?.unite ?? '')}`
+
+/**
+ * Met en pause ou réactive UN tarif du transporteur (trajet + unité).
+ * Renvoie la liste complète mise à jour, ou une erreur lisible.
+ */
+export function basculerTrajet(trajets: TrajetTarif[], { id_trajet, unite, actif, motif, maintenant }: {
+    id_trajet: unknown, unite: unknown, actif: unknown, motif?: unknown, maintenant: string,
+}): { erreur?: string, trajets?: TrajetTarif[], tarif?: TrajetTarif } {
+    const cle = cleTarif({ id_trajet: Number(id_trajet), unite: String(unite ?? '') as any })
+    const i = (trajets || []).findIndex((t) => cleTarif(t) === cle)
+    if (i < 0) return { erreur: "Ce trajet n'est pas dans votre liste." }
+    if (typeof actif !== 'boolean') return { erreur: 'Indiquez si le trajet est actif ou en pause.' }
+    let tarif: TrajetTarif
+    if (actif) {
+        const { motif_pause, pause_le, ...reste } = trajets[i]
+        tarif = { ...reste, actif: true }
+    } else {
+        const code = String(motif ?? '')
+        if (!MOTIFS_PAUSE_TRAJET[code]) return { erreur: 'Choisissez la raison de la pause.' }
+        tarif = { ...trajets[i], actif: false, motif_pause: code, pause_le: maintenant }
+    }
+    const liste = trajets.map((t, j) => (j === i ? tarif : t))
+    return { trajets: liste, tarif }
+}
+
+/**
+ * Après une modification du formulaire (qui ne connaît pas l'état de pause),
+ * chaque tarif garde l'état qu'il avait avant (même trajet, même unité).
+ */
+export function conserverPauses(nouveaux: TrajetTarif[], anciens: TrajetTarif[]): TrajetTarif[] {
+    const avant = new Map((anciens || []).map((t) => [cleTarif(t), t]))
+    return (nouveaux || []).map((t) => {
+        const a = avant.get(cleTarif(t))
+        return a && a.actif === false ? { ...t, actif: false, motif_pause: a.motif_pause ?? null, pause_le: a.pause_le ?? null } : t
+    })
 }
 
 /** Trajet de l'administrateur proposé au transporteur (voir helper.centres.ts TrajetResolu). */

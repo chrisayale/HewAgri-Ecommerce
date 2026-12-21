@@ -142,6 +142,8 @@ export function tarifsSurReseau(transporteurs: { id: number, nom: string, phone?
     return transporteurs.map((t) => ({
         id: Number(t.id), nom: t.nom, phone: t.phone ?? null,
         trajets: (Array.isArray(t.trajets) ? t.trajets : []).flatMap((tarif) => {
+            // Trajet mis en pause par le transporteur (pas de véhicule…) : non proposé.
+            if (tarif?.actif === false) return []
             const ref = actifs.get(Number(tarif?.id_trajet))
             return ref ? [{
                 ...tarif, id_trajet: ref.id, depart: ref.depart, arrivee: ref.arrivee, delai: ref.delai, delai_unite: ref.delai_unite,

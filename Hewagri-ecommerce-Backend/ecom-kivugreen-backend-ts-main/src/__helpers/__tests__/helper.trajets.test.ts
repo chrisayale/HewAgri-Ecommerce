@@ -41,6 +41,13 @@ describe('helper.trajets - réseau de l\'admin', () => {
         expect(transporteurs.map((t) => t.trajets.map((x) => x.id_trajet))).toEqual([[1, 2], [1], [1]])
         expect(transporteurs[0].trajets[1]).toMatchObject({ depart: 'Centre de Butembo', arrivee: 'Goma', delai: 1, adresse_depart: 'Adresse Centre de Butembo', remise: 'Quai de Goma, Adresse Quai de Goma' })
     })
+
+    it('un trajet mis en pause par le transporteur (pas de véhicule) n\'est plus proposé', () => {
+        const t = tarifsSurReseau([
+            { id: 20, nom: 'Pause', trajets: [{ ...tarif(1, 100), actif: false, motif_pause: 'pas_de_vehicule' }, { ...tarif(2, 80), actif: true }] },
+        ], reseau)
+        expect(t[0].trajets.map((x) => x.id_trajet)).toEqual([2])
+    })
 })
 
 describe('helper.trajets - lieux', () => {

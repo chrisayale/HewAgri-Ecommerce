@@ -203,6 +203,7 @@ const CentresTrajetsPage = () => {
                         <span>{o.transporteur}</span>
                         <strong>{new Intl.NumberFormat("fr-FR").format(o.prix)} {o.devise}/{o.unite}</strong>
                         {o.statut !== "active" && <Tag className="!text-[10px]">en attente</Tag>}
+                        {o.actif === false && <Tag color="orange" className="!text-[10px]">en pause</Tag>}
                       </div>
                     ))}
                   </div>

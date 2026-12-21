@@ -24,6 +24,8 @@ export interface OffreTransporteur {
   prix: number;
   unite: "kg" | "sac";
   devise: "USD" | "CDF";
+  /** false : le transporteur a mis ce trajet en pause (pas de véhicule…), non proposé au panier. */
+  actif?: boolean;
 }
 
 export interface TrajetReseau {

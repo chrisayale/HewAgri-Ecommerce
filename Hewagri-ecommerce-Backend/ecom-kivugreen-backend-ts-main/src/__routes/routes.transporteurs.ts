@@ -13,6 +13,8 @@ __routesTransporteurs.get("/list/actifs", __controllerTransporteurs.listActifs)
 // AVANT /transporteur/:idtransporteur (réservée à l'admin), sinon Express
 // prendrait « moncompte » pour un identifiant.
 __routesTransporteurs.put("/transporteur/moncompte", __controllerTransporteurs.modifierMonCompte)
+// Mettre un de ses trajets en pause (pas de véhicule…) ou le réactiver.
+__routesTransporteurs.put("/transporteur/moncompte/trajet", __controllerTransporteurs.basculerMonTrajet)
 __routesTransporteurs.put("/transporteur/:idtransporteur", cooperativeIsolation.platformAdminOnly, __controllerTransporteurs.update)
 __routesTransporteurs.delete("/transporteur/:idtransporteur", cooperativeIsolation.platformAdminOnly, __controllerTransporteurs.delete)
 

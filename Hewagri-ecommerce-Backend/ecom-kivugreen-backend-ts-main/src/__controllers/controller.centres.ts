@@ -74,11 +74,11 @@ export const __controllerCentres = {
                 const id = Number(c.id_centre_collecte)
                 if (id) coopsParCentre.set(id, [...(coopsParCentre.get(id) || []), c.sigle || c.cooperative])
             }
-            const offres = new Map<number, { transporteur: string, statut: string, prix: number, unite: string, devise: string }[]>()
+            const offres = new Map<number, { transporteur: string, statut: string, prix: number, unite: string, devise: string, actif: boolean }[]>()
             for (const t of (transporteurs || []).map(brut) as any[]) {
                 for (const tarif of lireTrajets(t.trajets)) {
                     const id = Number(tarif?.id_trajet)
-                    if (id) offres.set(id, [...(offres.get(id) || []), { transporteur: t.nom, statut: t.statut, prix: tarif.prix, unite: tarif.unite, devise: tarif.devise }])
+                    if (id) offres.set(id, [...(offres.get(id) || []), { transporteur: t.nom, statut: t.statut, prix: tarif.prix, unite: tarif.unite, devise: tarif.devise, actif: tarif.actif !== false }])
                 }
             }
             return Responder(res, HttpStatusCode.Ok, {

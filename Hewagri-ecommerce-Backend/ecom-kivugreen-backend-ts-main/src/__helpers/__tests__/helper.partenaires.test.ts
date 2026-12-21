@@ -68,3 +68,40 @@ describe('helper.partenaires - demande transporteur', () => {
         expect(lireTrajets(null)).toEqual([]);
     });
 });
+
+import { basculerTrajet, conserverPauses, trajetEstActif } from '../helper.partenaires'
+
+describe('pause des trajets par le transporteur', () => {
+    const base: any[] = [
+        { id_trajet: 1, depart: 'A', arrivee: 'B', prix: 100, unite: 'kg', devise: 'CDF', delai: 2, delai_unite: 'jour' },
+        { id_trajet: 1, depart: 'A', arrivee: 'B', prix: 9000, unite: 'sac', devise: 'CDF', delai: 2, delai_unite: 'jour' },
+    ]
+    const T = '2026-12-22T08:00:00.000Z'
+
+    it('met en pause un seul tarif (trajet + unité) avec sa raison', () => {
+        const r = basculerTrajet(base, { id_trajet: 1, unite: 'sac', actif: false, motif: 'pas_de_vehicule', maintenant: T })
+        expect(r.erreur).toBeUndefined()
+        expect(r.trajets![1]).toMatchObject({ actif: false, motif_pause: 'pas_de_vehicule', pause_le: T })
+        expect(trajetEstActif(r.trajets![0])).toBe(true)
+    })
+
+    it('la pause exige une raison connue ; trajet inconnu refusé', () => {
+        expect(basculerTrajet(base, { id_trajet: 1, unite: 'kg', actif: false, motif: 'xx', maintenant: T }).erreur).toMatch(/raison/)
+        expect(basculerTrajet(base, { id_trajet: 9, unite: 'kg', actif: true, maintenant: T }).erreur).toMatch(/pas dans votre liste/)
+        expect(basculerTrajet(base, { id_trajet: 1, unite: 'kg', actif: 'oui', maintenant: T }).erreur).toBeDefined()
+    })
+
+    it('réactiver efface la raison de la pause', () => {
+        const pause = basculerTrajet(base, { id_trajet: 1, unite: 'kg', actif: false, motif: 'vehicule_en_panne', maintenant: T }).trajets!
+        const r = basculerTrajet(pause, { id_trajet: 1, unite: 'kg', actif: true, maintenant: T })
+        expect(r.trajets![0]).toEqual({ ...base[0], actif: true })
+    })
+
+    it('modifier ses trajets via le formulaire garde les pauses en cours', () => {
+        const pause = basculerTrajet(base, { id_trajet: 1, unite: 'kg', actif: false, motif: 'complet', maintenant: T }).trajets!
+        const nouveaux = [{ ...base[0], prix: 120 }, base[1]]
+        const r = conserverPauses(nouveaux as any, pause)
+        expect(r[0]).toMatchObject({ prix: 120, actif: false, motif_pause: 'complet' })
+        expect(r[1].actif).toBeUndefined()
+    })
+})
