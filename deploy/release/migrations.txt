@@ -34,3 +34,4 @@ migrate-zones-livraison.js
 migrate-emballages.js
 migrate-blog.js
 migrate-messages-contact.js
+migrate-transporteurs-trajets.js

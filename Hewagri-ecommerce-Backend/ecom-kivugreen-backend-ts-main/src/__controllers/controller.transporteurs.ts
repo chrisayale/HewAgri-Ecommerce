@@ -8,7 +8,7 @@ import { Request, Response } from "express";
 import { hashPWD } from "../__helpers/helper.passwords";
 import { randomLongNumber } from "../__helpers/helper.random";
 import { Services } from "../__services/serives.all";
-import { peutTraiterDemande, construireMessageCompteCree } from "../__helpers/helper.partenaires";
+import { peutTraiterDemande, construireMessageCompteCree, normaliserDemandeTransporteur } from "../__helpers/helper.partenaires";
 import { v4 as uuidv4 } from 'uuid';
 import { log } from "console";
 
@@ -72,23 +72,44 @@ export const __controllerTransporteurs = {
         }
     },
 
-    /** Formulaire "Devenir transporteur" (e-commerce, public, whitelisted). */
+    /**
+     * Formulaire public « Devenir transporteur » (espace transporteur de
+     * kivugreen.cd) : nom, contact, trajets et prix par kg ou par sac.
+     * Le transporteur reste « en attente » jusqu'à la validation par
+     * l'administrateur (création du compte, voir creerCompte()).
+     * Une demande encore en attente pour le même numéro est mise à jour
+     * au lieu d'être dupliquée.
+     */
     demande: async (req: Request, res: Response) => {
-        const { nom, email, phone, description } = req.body as any
         const { currentuser } = req as any
-        if (!nom || !phone) return Responder(res, HttpStatusCode.NotAcceptable, "Ces champs sont requis : nom, phone.")
+        const r = normaliserDemandeTransporteur(req.body)
+        if (r.erreur) return Responder(res, HttpStatusCode.NotAcceptable, r.erreur)
+        const MERCI = "Merci ! Votre demande est enregistrée. L'équipe HewAgri l'examine et vous recevrez votre code de connexion par SMS dès sa validation."
+        if (r.robot) return Responder(res, HttpStatusCode.Created, MERCI)
+        const d = r.demande!
+        const phone = fillphone({ phone: d.phone })
         try {
-            const transporteur = await Transporteurs.create({
-                nom, email, phone: fillphone({ phone }), description,
-                statut: 'en_attente',
-                demande_par: currentuser?.__id,
+            const existant = await Transporteurs.findOne({
+                where: { phone, statut: ['en_attente', 'active', 'inactive'] },
+                order: [['id', 'DESC']],
             })
-            return Responder(res, HttpStatusCode.Created, transporteur)
+            const statut = existant ? (existant.toJSON() as any).statut : null
+            if (statut === 'active' || statut === 'inactive')
+                return Responder(res, HttpStatusCode.Conflict, "Ce numéro est déjà enregistré comme transporteur partenaire. Connectez-vous à l'espace transporteur.")
+            const valeurs = { ...d, phone, demande_par: currentuser?.__id ?? null }
+            if (existant) {
+                await existant.update(valeurs as any)
+                return Responder(res, HttpStatusCode.Ok, "Votre demande en attente a été mise à jour. L'équipe HewAgri l'examine et vous recevrez votre code de connexion par SMS dès sa validation.")
+            }
+            await Transporteurs.create({ ...valeurs, statut: 'en_attente' } as any)
+            return Responder(res, HttpStatusCode.Created, MERCI)
         } catch (error) {
-            return Responder(res, HttpStatusCode.Conflict, error)
+            log(error)
+            return Responder(res, HttpStatusCode.InternalServerError, "La demande n'a pas pu être enregistrée. Réessayez dans un instant.")
         }
     },
 
+    /** Rejet d'une demande en attente, avec motif (admin plateforme). */
     rejeter: async (req: Request, res: Response) => {
         const { idtransporteur } = req.params as any
         const { motif_rejet } = req.body as any
@@ -171,6 +192,31 @@ export const __controllerTransporteurs = {
             return Responder(res, HttpStatusCode.Ok, transporteur)
         } catch (error) {
             return Responder(res, HttpStatusCode.InternalServerError, error)
+        }
+    },
+
+    /**
+     * Le transporteur connecté modifie lui-même ses informations et ses
+     * trajets (prix, délai de livraison). Le téléphone n'est pas modifiable
+     * ici : c'est son identifiant de connexion (à changer par HewAgri).
+     * Les changements s'appliquent tout de suite ; l'admin voit toujours
+     * les trajets à jour dans sa liste des transporteurs.
+     */
+    modifierMonCompte: async (req: Request, res: Response) => {
+        const { currentuser } = req as any
+        if (!currentuser?.__id) return Responder(res, HttpStatusCode.Unauthorized, "Connectez-vous pour modifier votre espace transporteur.")
+        try {
+            const transporteur = await Transporteurs.findOne({ where: { id_responsable: currentuser.__id } })
+            if (!(transporteur instanceof Transporteurs)) return Responder(res, HttpStatusCode.NotFound, "Aucun transporteur associé à votre compte.")
+            const actuel = transporteur.toJSON() as any
+            const r = normaliserDemandeTransporteur({ ...req.body, phone: actuel.phone, site_web: '' })
+            if (r.erreur) return Responder(res, HttpStatusCode.NotAcceptable, r.erreur)
+            const { nom, contact_nom, email, description, trajets } = r.demande!
+            await transporteur.update({ nom, contact_nom, email, description, trajets } as any)
+            return Responder(res, HttpStatusCode.Ok, transporteur)
+        } catch (error) {
+            log(error)
+            return Responder(res, HttpStatusCode.InternalServerError, "Vos modifications n'ont pas pu être enregistrées. Réessayez dans un instant.")
         }
     },
 

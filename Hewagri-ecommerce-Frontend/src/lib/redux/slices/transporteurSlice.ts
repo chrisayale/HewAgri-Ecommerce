@@ -8,40 +8,20 @@ import { baseUrl } from "@/constants";
 
 interface TransporteurState {
   moncompte: any;
+  // idle | chargement | ok | aucun (connecté mais pas transporteur) | erreur
+  moncompteStatut: "idle" | "chargement" | "ok" | "aucun" | "erreur";
   trajets: any[];
   loading: boolean;
   error: string | null;
-  demandeStatus: "idle" | "loading" | "succeeded" | "failed";
-  demandeMessage: string | null;
 }
 
 const initialState: TransporteurState = {
   moncompte: null,
+  moncompteStatut: "idle",
   trajets: [],
   loading: false,
   error: null,
-  demandeStatus: "idle",
-  demandeMessage: null,
 };
-
-// Formulaire "Devenir transporteur" (public) - voir
-// controller.transporteurs.ts demande().
-export const demanderTransporteur = createAsyncThunk(
-  "transporteur/demander",
-  async (
-    payload: { nom: string; phone: string; email?: string; description?: string },
-    { rejectWithValue }
-  ) => {
-    try {
-      const { data } = await axios.post(`${baseUrl}/api/transporteurs/transporteur/demande`, payload);
-      return data;
-    } catch (error: any) {
-      return rejectWithValue(
-        error.response?.data?.data || error.response?.data?.message || error.message
-      );
-    }
-  }
-);
 
 export const fetchMonCompteTransporteur = createAsyncThunk(
   "transporteur/fetchMonCompte",
@@ -50,7 +30,7 @@ export const fetchMonCompteTransporteur = createAsyncThunk(
       const { data } = await axios.get(`${baseUrl}/api/transporteurs/transporteur/moncompte`);
       return data.data;
     } catch (error: any) {
-      return rejectWithValue(error.response?.data?.message || error.message);
+      return rejectWithValue(error.response?.status === 404 ? "aucun" : error.response?.data?.message || error.message);
     }
   }
 );
@@ -71,25 +51,23 @@ const transporteurSlice = createSlice({
   name: "transporteur",
   initialState,
   reducers: {
-    resetDemandeStatutTransporteur: (state) => {
-      state.demandeStatus = "idle";
-      state.demandeMessage = null;
+    // Profil renvoyé par PUT /transporteur/moncompte après modification.
+    majMonCompteTransporteur: (state, action: { payload: any }) => {
+      if (action.payload) state.moncompte = action.payload;
     },
   },
   extraReducers: (builder) => {
     builder
-      .addCase(demanderTransporteur.pending, (state) => {
-        state.demandeStatus = "loading";
-      })
-      .addCase(demanderTransporteur.fulfilled, (state) => {
-        state.demandeStatus = "succeeded";
-      })
-      .addCase(demanderTransporteur.rejected, (state, action: any) => {
-        state.demandeStatus = "failed";
-        state.demandeMessage = typeof action.payload === "string" ? action.payload : "Erreur lors de l'envoi de la demande.";
+      .addCase(fetchMonCompteTransporteur.pending, (state) => {
+        state.moncompteStatut = "chargement";
       })
       .addCase(fetchMonCompteTransporteur.fulfilled, (state, action: any) => {
         state.moncompte = action.payload;
+        state.moncompteStatut = "ok";
+      })
+      .addCase(fetchMonCompteTransporteur.rejected, (state, action: any) => {
+        state.moncompte = null;
+        state.moncompteStatut = action.payload === "aucun" ? "aucun" : "erreur";
       })
       .addCase(fetchMesTrajets.pending, (state) => {
         state.loading = true;
@@ -105,5 +83,5 @@ const transporteurSlice = createSlice({
   },
 });
 
-export const { resetDemandeStatutTransporteur } = transporteurSlice.actions;
+export const { majMonCompteTransporteur } = transporteurSlice.actions;
 export default transporteurSlice.reducer;

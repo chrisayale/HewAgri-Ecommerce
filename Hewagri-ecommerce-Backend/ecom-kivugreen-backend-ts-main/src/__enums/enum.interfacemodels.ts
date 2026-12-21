@@ -476,6 +476,8 @@ export interface ITransporteur extends globalInterface {
     statut?: 'en_attente' | 'active' | 'rejetee' | 'inactive',
     motif_rejet?: string | null,
     demande_par?: number | null,
+    contact_nom?: string | null,
+    trajets?: any,
 }
 
 export interface IPreparationCommande extends globalInterface {

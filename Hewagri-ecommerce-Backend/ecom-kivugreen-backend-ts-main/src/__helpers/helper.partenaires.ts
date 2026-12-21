@@ -21,3 +21,124 @@ export function peutTraiterDemande({ statut }: { statut: string }): DecisionTran
 export function construireMessageCompteCree({ identifiant, pin, nom }: { identifiant: string, pin: string, nom: string }): string {
     return `Bonjour ${nom}, votre compte partenaire KivuGreen-HewAgri a été créé. Identifiant : ${identifiant}, code PIN : ${pin}. Connectez-vous puis changez votre mot de passe dès que possible.`
 }
+
+/* ------------------------------------------------------------------ */
+/*  Demande « Devenir transporteur » : trajets et tarifs               */
+/* ------------------------------------------------------------------ */
+
+/** Unité de facturation d'un trajet : au kilo ou au sac. */
+export const UNITES_TARIF: Record<string, string> = { kg: 'kg', sac: 'sac' }
+export const DEVISES_TARIF = ['USD', 'CDF']
+export const MAX_TRAJETS = 20
+/** Unité du délai de livraison d'un trajet (libellés au singulier / pluriel). */
+export const UNITES_DELAI: Record<string, [string, string]> = {
+    heure: ['heure', 'heures'],
+    jour: ['jour', 'jours'],
+    semaine: ['semaine', 'semaines'],
+    mois: ['mois', 'mois'],
+}
+export const MAX_DELAI = 999
+
+export interface TrajetTarif {
+    depart: string,
+    arrivee: string,
+    prix: number,
+    unite: 'kg' | 'sac',
+    devise: 'USD' | 'CDF',
+    /** Délai de livraison : `delai` unités de `delai_unite`. */
+    delai: number,
+    delai_unite: 'heure' | 'jour' | 'semaine' | 'mois',
+}
+
+export interface DemandeTransporteur {
+    nom: string,
+    contact_nom: string | null,
+    phone: string,
+    email: string | null,
+    description: string | null,
+    trajets: TrajetTarif[],
+}
+
+const propre = (v: any, max: number) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, max)
+
+/**
+ * Valide et nettoie le formulaire public « Devenir transporteur ».
+ * Au moins un trajet avec son prix (par kg ou par sac) est exigé : c'est
+ * ce que l'administrateur examine avant de valider le transporteur.
+ * `site_web` est le champ piège anti-robots.
+ */
+export function normaliserDemandeTransporteur(body: any): { demande: DemandeTransporteur, robot: boolean, erreur?: undefined } | { demande?: undefined, robot?: undefined, erreur: string } {
+    const nom = propre(body?.nom, 120)
+    if (nom.length < 2) return { erreur: "Indiquez le nom du transporteur ou de l'entreprise." }
+    const phone = String(body?.phone ?? '').replace(/[^\d+]/g, '')
+    if (!/^\+?\d{9,15}$/.test(phone)) return { erreur: 'Indiquez un numéro de téléphone valide (9 à 15 chiffres).' }
+    const email = propre(body?.email, 160).toLowerCase()
+    if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) return { erreur: "L'adresse email n'est pas valide." }
+
+    const brut = Array.isArray(body?.trajets) ? body.trajets : []
+    if (!brut.length) return { erreur: 'Ajoutez au moins un trajet avec son prix.' }
+    if (brut.length > MAX_TRAJETS) return { erreur: `${MAX_TRAJETS} trajets au maximum par demande.` }
+    const trajets: TrajetTarif[] = []
+    const vus = new Set<string>()
+    for (let i = 0; i < brut.length; i++) {
+        const t = brut[i] ?? {}
+        const n = `Trajet ${i + 1}`
+        const depart = propre(t.depart, 80)
+        const arrivee = propre(t.arrivee, 80)
+        if (depart.length < 2 || arrivee.length < 2) return { erreur: `${n} : indiquez le lieu de départ et d'arrivée.` }
+        if (depart.toLowerCase() === arrivee.toLowerCase()) return { erreur: `${n} : le départ et l'arrivée doivent être différents.` }
+        const prix = Math.round(Number(String(t.prix ?? '').replace(',', '.')) * 100) / 100
+        if (!Number.isFinite(prix) || prix <= 0 || prix > 10_000_000) return { erreur: `${n} : indiquez un prix valide.` }
+        const unite = String(t.unite ?? '')
+        if (!UNITES_TARIF[unite]) return { erreur: `${n} : choisissez un prix par kg ou par sac.` }
+        const devise = String(t.devise ?? 'USD').toUpperCase()
+        if (!DEVISES_TARIF.includes(devise)) return { erreur: `${n} : devise non prise en charge.` }
+        const delai = Number(t.delai)
+        if (!Number.isInteger(delai) || delai < 1 || delai > MAX_DELAI) return { erreur: `${n} : indiquez le délai de livraison (nombre entier).` }
+        const delai_unite = String(t.delai_unite ?? '')
+        if (!UNITES_DELAI[delai_unite]) return { erreur: `${n} : choisissez un délai en heures, jours, semaines ou mois.` }
+        const cle = `${depart.toLowerCase()}|${arrivee.toLowerCase()}|${unite}`
+        if (vus.has(cle)) return { erreur: `${n} : ce trajet est déjà dans la liste.` }
+        vus.add(cle)
+        trajets.push({
+            depart, arrivee, prix,
+            unite: unite as TrajetTarif['unite'],
+            devise: devise as TrajetTarif['devise'],
+            delai,
+            delai_unite: delai_unite as TrajetTarif['delai_unite'],
+        })
+    }
+
+    return {
+        demande: {
+            nom,
+            contact_nom: propre(body?.contact_nom, 120) || null,
+            phone,
+            email: email || null,
+            description: propre(body?.description, 255) || null,
+            trajets,
+        },
+        robot: String(body?.site_web ?? '').trim() !== '',
+    }
+}
+
+/** Relit la colonne `trajets` (JSON en texte) sans jamais lever d'erreur. */
+export function lireTrajets(brut: any): TrajetTarif[] {
+    if (Array.isArray(brut)) return brut
+    if (typeof brut !== 'string' || !brut.trim()) return []
+    try {
+        const v = JSON.parse(brut)
+        return Array.isArray(v) ? v : []
+    } catch {
+        return []
+    }
+}
+
+/** « 3 jours », « 1 semaine »… (chaîne vide si le délai manque). */
+export function libelleDelai(t: Partial<TrajetTarif>): string {
+    const u = UNITES_DELAI[String(t?.delai_unite ?? '')]
+    const n = Number(t?.delai)
+    if (!u || !Number.isFinite(n) || n < 1) return ''
+    return `${n} ${n > 1 ? u[1] : u[0]}`
+}
+

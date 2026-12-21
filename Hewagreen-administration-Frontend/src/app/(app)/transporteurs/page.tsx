@@ -16,6 +16,17 @@ import { useQuery } from "react-query";
 import { Button } from "@/components/ui/button";
 import SpinLoader from "@/components/global/lazy/SpinLoader";
 
+// Trajets proposés par le transporteur dans sa demande (prix par kg ou par sac).
+const prixLisible = (t: any) =>
+  `${Number(t.prix).toLocaleString("fr-FR", { maximumFractionDigits: 2 })} ${t.devise} / ${t.unite === "kg" ? "kg" : "sac"}`;
+const trajetsDe = (item: any): any[] => (Array.isArray(item?.trajets) ? item.trajets : []);
+const UNITES_DELAI: Record<string, [string, string]> = { heure: ["heure", "heures"], jour: ["jour", "jours"], semaine: ["semaine", "semaines"], mois: ["mois", "mois"] };
+const delaiLisible = (t: any) => {
+  const u = UNITES_DELAI[t?.delai_unite];
+  const n = Number(t?.delai);
+  return u && n >= 1 ? `${n} ${n > 1 ? u[1] : u[0]}` : "—";
+};
+
 const LIBELLE_STATUT: Record<string, { label: string; color: string }> = {
   en_attente: { label: "En attente", color: "orange" },
   active: { label: "Active", color: "green" },
@@ -25,7 +36,8 @@ const LIBELLE_STATUT: Record<string, { label: string; color: string }> = {
 
 /**
  * Gestion des transporteurs partenaires - demandes "Devenir transporteur"
- * (e-commerce) à valider : création de compte (PIN + SMS, voir
+ * (espace transporteur de l'e-commerce : contact, trajets et prix par kg ou
+ * par sac, visibles en dépliant la ligne) à valider : création de compte (PIN + SMS, voir
  * controller.transporteurs.ts creerCompte()) ou rejet. Activation/
  * désactivation des transporteurs déjà actifs.
  */
@@ -76,10 +88,71 @@ const Home = () => {
             <Table
               dataSource={rows}
               rowKey="id"
+              scroll={{ x: 1000 }}
+              expandable={{
+                rowExpandable: (item: any) => trajetsDe(item).length > 0 || Boolean(item.description) || Boolean(item.motif_rejet),
+                expandedRowRender: (item: any) => (
+                  <div className="grid gap-4 md:grid-cols-2">
+                    <div>
+                      <p className="mb-2 text-xs font-semibold uppercase text-gray-500">Trajets, délais et prix</p>
+                      {trajetsDe(item).length === 0 ? (
+                        <p className="text-sm text-gray-500">Aucun trajet indiqué.</p>
+                      ) : (
+                        <table className="w-full text-sm">
+                          <tbody>
+                            {trajetsDe(item).map((t: any, i: number) => (
+                              <tr key={i} className="border-b last:border-0">
+                                <td className="py-1.5 pr-3">{t.depart} → {t.arrivee}</td>
+                                <td className="py-1.5 pr-3 text-gray-500">Livraison : {delaiLisible(t)}</td>
+                                <td className="py-1.5 text-right font-semibold">{prixLisible(t)}</td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      )}
+                    </div>
+                    <div className="space-y-3 text-sm">
+                      {item.description && (
+                        <div>
+                          <p className="mb-1 text-xs font-semibold uppercase text-gray-500">Informations complémentaires</p>
+                          <p className="whitespace-pre-wrap text-gray-700">{item.description}</p>
+                        </div>
+                      )}
+                      {item.motif_rejet && (
+                        <div>
+                          <p className="mb-1 text-xs font-semibold uppercase text-gray-500">Motif du rejet</p>
+                          <p className="text-red-700">{item.motif_rejet}</p>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                ),
+              }}
               columns={[
                 { title: "N°", render: (_, __, i) => i + 1, width: "3rem" },
                 { title: "Nom", dataIndex: "nom", render: (_, item: any) => <strong>{item.nom}</strong> },
-                { title: "Contact", render: (_, item: any) => <span>{item.phone} {item.email ? `· ${item.email}` : ""}</span> },
+                {
+                  title: "Contact",
+                  render: (_, item: any) => (
+                    <div className="text-sm">
+                      {item.contact_nom && <div className="font-medium">{item.contact_nom}</div>}
+                      <div className="text-gray-600">{item.phone}{item.email ? ` · ${item.email}` : ""}</div>
+                    </div>
+                  ),
+                },
+                {
+                  title: "Trajets et prix",
+                  render: (_, item: any) => {
+                    const ts = trajetsDe(item);
+                    if (!ts.length) return <span className="text-xs text-gray-400">—</span>;
+                    return (
+                      <div className="text-xs">
+                        <div>{ts[0].depart} → {ts[0].arrivee} : <strong>{prixLisible(ts[0])}</strong> · {delaiLisible(ts[0])}</div>
+                        {ts.length > 1 && <div className="text-gray-500">+ {ts.length - 1} autre(s) trajet(s), voir le détail</div>}
+                      </div>
+                    );
+                  },
+                },
                 {
                   title: "Statut",
                   dataIndex: "statut",

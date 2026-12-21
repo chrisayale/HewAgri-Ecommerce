@@ -73,7 +73,7 @@ const RACCOURCIS: [string, string][] = [
   ["Suivre mes commandes", "/orders"],
   ["Espace coopérative (POS)", "/cooperative"],
   ["Devenir banque partenaire", "/devenir-banque-partenaire"],
-  ["Devenir transporteur", "/devenir-transporteur"],
+  ["Devenir transporteur", "/espace-transporteur#demande"],
 ];
 
 const champ =

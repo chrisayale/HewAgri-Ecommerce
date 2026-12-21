@@ -1,6 +1,7 @@
 import { DataTypes, Model } from 'sequelize'
 import { connect } from '../__databases/connecte'
 import { ITransporteur } from '../__enums/enum.interfacemodels';
+import { lireTrajets } from '../__helpers/helper.partenaires';
 
 export interface Transporteur extends Model<ITransporteur>, ITransporteur { }
 
@@ -49,5 +50,18 @@ export const Transporteurs = connect.define<Transporteur>('__tbl_ecom_transporte
     demande_par: {
         type: DataTypes.INTEGER,
         allowNull: true,
+    },
+    // Personne à contacter chez le transporteur (facultatif).
+    contact_nom: {
+        type: DataTypes.STRING(120),
+        allowNull: true,
+    },
+    // Trajets proposés et prix (par kg ou par sac), JSON en texte :
+    // [{ depart, arrivee, prix, unite: 'kg'|'sac', devise: 'USD'|'CDF' }].
+    trajets: {
+        type: DataTypes.TEXT,
+        allowNull: true,
+        get(this: any) { return lireTrajets(this.getDataValue('trajets')) },
+        set(this: any, v: any) { this.setDataValue('trajets', v == null ? null : (typeof v === 'string' ? v : JSON.stringify(v))) },
     },
 }, { paranoid: true, timestamps: true });

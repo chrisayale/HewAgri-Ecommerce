@@ -33,7 +33,6 @@ const LIENS: { titre: string; liens: [string, string][] }[] = [
       ["Espace coopérative (POS)", "/cooperative"],
       ["Devenir banque partenaire", "/devenir-banque-partenaire"],
       ["Espace transporteur", "/espace-transporteur"],
-      ["Devenir transporteur", "/devenir-transporteur"],
     ],
   },
 ];
