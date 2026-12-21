@@ -8,8 +8,10 @@ import { baseUrl } from "@/constants";
 
 interface TransporteurState {
   moncompte: any;
-  // idle | chargement | ok | aucun (connecté mais pas transporteur) | erreur
-  moncompteStatut: "idle" | "chargement" | "ok" | "aucun" | "erreur";
+  // idle | chargement | ok | aucun (connecté mais pas transporteur) |
+  // expiree (session refusée par le serveur : 401) | erreur
+  moncompteStatut: "idle" | "chargement" | "ok" | "aucun" | "expiree" | "erreur";
+  moncompteErreur: string | null;
   trajets: any[];
   loading: boolean;
   error: string | null;
@@ -18,6 +20,7 @@ interface TransporteurState {
 const initialState: TransporteurState = {
   moncompte: null,
   moncompteStatut: "idle",
+  moncompteErreur: null,
   trajets: [],
   loading: false,
   error: null,
@@ -30,7 +33,14 @@ export const fetchMonCompteTransporteur = createAsyncThunk(
       const { data } = await axios.get(`${baseUrl}/api/transporteurs/transporteur/moncompte`);
       return data.data;
     } catch (error: any) {
-      return rejectWithValue(error.response?.status === 404 ? "aucun" : error.response?.data?.message || error.message);
+      const code = error.response?.status;
+      if (code === 404) return rejectWithValue({ statut: "aucun" });
+      if (code === 401) return rejectWithValue({ statut: "expiree" });
+      const d = error.response?.data;
+      return rejectWithValue({
+        statut: "erreur",
+        message: (typeof d?.data === "string" && d.data) || d?.message || (error.response ? `Erreur ${code}` : "Connexion impossible. Vérifiez votre connexion internet."),
+      });
     }
   }
 );
@@ -60,6 +70,7 @@ const transporteurSlice = createSlice({
     builder
       .addCase(fetchMonCompteTransporteur.pending, (state) => {
         state.moncompteStatut = "chargement";
+        state.moncompteErreur = null;
       })
       .addCase(fetchMonCompteTransporteur.fulfilled, (state, action: any) => {
         state.moncompte = action.payload;
@@ -67,7 +78,8 @@ const transporteurSlice = createSlice({
       })
       .addCase(fetchMonCompteTransporteur.rejected, (state, action: any) => {
         state.moncompte = null;
-        state.moncompteStatut = action.payload === "aucun" ? "aucun" : "erreur";
+        state.moncompteStatut = action.payload?.statut ?? "erreur";
+        state.moncompteErreur = action.payload?.message ?? null;
       })
       .addCase(fetchMesTrajets.pending, (state) => {
         state.loading = true;

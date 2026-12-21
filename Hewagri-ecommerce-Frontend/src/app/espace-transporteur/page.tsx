@@ -15,6 +15,7 @@ import {
 } from "@heroicons/react/24/outline";
 import { useAppDispatch, useAppSelector } from "@/lib/hook";
 import { fetchMonCompteTransporteur, fetchMesTrajets, majMonCompteTransporteur } from "@/lib/redux/slices/transporteurSlice";
+import { logout } from "@/lib/redux/slices/authSlice";
 import FormulaireDemandeTransporteur, { libelleDelai } from "@/components/Transporteur/FormulaireDemandeTransporteur";
 
 const LIBELLE_ETAPE: Record<string, { label: string; color: string }> = {
@@ -43,7 +44,7 @@ const prixLisible = (t: any) =>
   `${Number(t.prix).toLocaleString("fr-FR", { maximumFractionDigits: 2 })} ${t.devise} / ${t.unite === "kg" ? "kg" : "sac"}`;
 
 /** Accueil public : présentation, étapes et formulaire de demande. */
-const Accueil = ({ connecte }: { connecte: boolean }) => (
+const Accueil = ({ connecte, sessionExpiree = false }: { connecte: boolean; sessionExpiree?: boolean }) => (
   <main className="w-full bg-slate-50 pb-16">
     <section className="relative overflow-hidden bg-primary-green">
       <div className="pointer-events-none absolute -right-24 -top-24 h-80 w-80 rounded-full bg-white/5" />
@@ -83,6 +84,13 @@ const Accueil = ({ connecte }: { connecte: boolean }) => (
         ))}
       </ol>
 
+      {sessionExpiree && (
+        <div className="mt-8 rounded-2xl bg-amber-50 p-5 text-[14.5px] text-amber-900 ring-1 ring-amber-200" role="status">
+          Votre session a expiré. <Link href="/login" className="font-semibold underline">Reconnectez-vous</Link> avec votre
+          numéro de téléphone et votre code PIN pour accéder à votre espace transporteur.
+        </div>
+      )}
+
       {connecte && (
         <div className="mt-8 rounded-2xl bg-amber-50 p-5 text-[14.5px] text-amber-900 ring-1 ring-amber-200">
           Votre compte n&apos;est relié à aucun transporteur partenaire. Envoyez une demande ci-dessous : une fois
@@ -109,7 +117,8 @@ const Accueil = ({ connecte }: { connecte: boolean }) => (
 const Page = () => {
   const dispatch = useAppDispatch();
   const { isAuthenticated } = useAppSelector((state) => state.auth);
-  const { moncompte, moncompteStatut, trajets, loading } = useAppSelector((state) => state.transporteur);
+  const { moncompte, moncompteStatut, moncompteErreur, trajets, loading } = useAppSelector((state) => state.transporteur);
+  const [sessionExpiree, setSessionExpiree] = useState(false);
   const [edition, setEdition] = useState(false);
   const [enregistre, setEnregistre] = useState(false);
 
@@ -119,7 +128,15 @@ const Page = () => {
     dispatch(fetchMesTrajets());
   }, [isAuthenticated, dispatch]);
 
-  if (!isAuthenticated) return <Accueil connecte={false} />;
+  // Session refusée par le serveur (jeton expiré) : on déconnecte
+  // proprement au lieu d'afficher une erreur, et on invite à se reconnecter.
+  useEffect(() => {
+    if (moncompteStatut !== "expiree") return;
+    setSessionExpiree(true);
+    dispatch(logout());
+  }, [moncompteStatut, dispatch]);
+
+  if (!isAuthenticated || moncompteStatut === "expiree") return <Accueil connecte={false} sessionExpiree={sessionExpiree || moncompteStatut === "expiree"} />;
   if (moncompteStatut === "aucun") return <Accueil connecte />;
   if (moncompteStatut === "idle" || moncompteStatut === "chargement") {
     return (
@@ -133,6 +150,7 @@ const Page = () => {
       <main className="section-container p-5 md:px-10 lg:px-20">
         <div className="rounded-2xl bg-red-50 p-6 text-red-800 ring-1 ring-red-200">
           <p className="font-semibold">Votre espace transporteur n&apos;a pas pu être chargé.</p>
+          {moncompteErreur && <p className="mt-1 text-[14px]">{moncompteErreur}</p>}
           <button onClick={() => dispatch(fetchMonCompteTransporteur())} className="mt-3 rounded-xl bg-white px-4 py-2 text-[14px] font-semibold ring-1 ring-red-200 hover:bg-red-100">
             Réessayer
           </button>
