@@ -1,7 +1,6 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import Link from "next/link";
 import {
   ArrowPathIcon, ArrowsPointingOutIcon, ArrowsPointingInIcon, BuildingStorefrontIcon, ExclamationTriangleIcon,
   CubeIcon, ShoppingCartIcon, UserGroupIcon, BanknotesIcon,
@@ -118,10 +117,6 @@ export default function CooperativePage() {
           />
         </div>
 
-        <p className="px-4 pt-3 text-center text-[12.5px] text-slate-500 sm:px-0">
-          Votre coopérative n’est pas encore inscrite sur HewAgri ?{" "}
-          <Link href="/devenir-cooperative" className="font-semibold text-primary-green hover:underline">Demander l’adhésion de votre coopérative</Link>
-        </p>
       </div>
     </section>
   );
