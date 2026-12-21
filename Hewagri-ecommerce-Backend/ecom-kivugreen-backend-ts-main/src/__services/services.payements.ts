@@ -51,7 +51,9 @@ export const Payements = {
                     "reference": _operationref,
                     "amount": _amount,
                     "currency": currency.trim().toUpperCase(),
-                    "callbackUrl": APP_CALLBACKURL
+                    // Nom exact exigé par l'API FlexPay v2.0 (« callback_url », obligatoire) :
+                    // avec « callbackUrl », FlexPay ne connaissait pas notre webhook.
+                    "callback_url": APP_CALLBACKURL
                 };
 
                 axios({
@@ -160,14 +162,16 @@ export const Payements = {
         if (!(p instanceof Paiements)) {
             return { code: 404, message: "Paiement introuvable pour " + idtransaction, data: {} as any };
         }
-        const { phone, currency, customer_phone, realref } = p.toJSON() as any;
+        const { phone, currency, customer_phone, realref, reference: orderNumber } = p.toJSON() as any;
         const amount = Services.reCalcAmountBeforePaiement({ amount: (p.toJSON() as any).amount });
 
+        // GET /check/{orderNumber} (API FlexPay v2.0) : l'orderNumber renvoyé par
+        // FlexPay au lancement (Paiements.reference), pas notre référence marchande.
         const chk = await axios({
             method: 'GET',
-            timeout: 0,
+            timeout: 30000,
             headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${APP_FLEXPAYTOKEN}` },
-            url: APP_FLEXPAYURLCHECK + "/" + idtransaction,
+            url: APP_FLEXPAYURLCHECK + "/" + encodeURIComponent(orderNumber || idtransaction),
         });
 
         // FlexPay renvoie 404 tant que la transaction n'est pas encore visible
@@ -180,8 +184,12 @@ export const Payements = {
         if (chk.status !== 200) {
             return { code: 500, message: "Erreur lors de la vérification du paiement FlexPay.", data: {} as any };
         }
-        const { transaction } = chk.data;
-        const { status: asstatut } = (transaction || {}) as any;
+        const { transaction } = chk.data || {};
+        // « Aucune transaction trouvée » (code 1, transaction null) : encore en attente.
+        if (!transaction) {
+            return { code: 200, message: "ok", data: { asstatut: '2', amount, currency, phone, customer_phone, realref, paiement: p } };
+        }
+        const { status: asstatut } = transaction as any;
         return {
             code: 200, message: "ok",
             data: { asstatut, amount, currency, phone, customer_phone, realref, paiement: p }
@@ -204,13 +212,14 @@ export const Payements = {
                         'Content-Type': 'application/json',
                         Authorization: `Bearer ${APP_FLEXPAYTOKEN}`,
                     },
-                    url: APP_FLEXPAYURLCHECK + "/" + idtransaction,
+                    // orderNumber FlexPay (Paiements.reference), voir checkBrut().
+                    url: APP_FLEXPAYURLCHECK + "/" + encodeURIComponent(reference || idtransaction),
                 })
 
                 const { status, config, data, headers, statusText } = chk
                 if (status === 200) {
-                    const { code, message, transaction } = data;
-                    const { status: asstatus } = transaction as any;
+                    const { code, message, transaction } = data || {};
+                    const { status: asstatus } = (transaction || {}) as any;
                     console.log('====================================');
                     console.log("Message from Flexpay =======> ", data);
                     console.log('====================================');

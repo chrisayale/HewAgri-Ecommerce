@@ -129,7 +129,9 @@ export const __controllerPayements = {
         const providerReference = body?.provider_reference || body?.providerReference
         if (!orderNumber) return Responder(res, HttpStatusCode.Ok, "reference manquante, ignoré.")
         try {
-            const p = await Paiements.findOne({ where: { reference: orderNumber } })
+            // orderNumber d'abord ; sinon notre référence marchande (« reference » du callback).
+            const p = (await Paiements.findOne({ where: { reference: orderNumber } }))
+                || (body?.reference ? await Paiements.findOne({ where: { realref: body.reference } }) : null)
             if (!(p instanceof Paiements)) return Responder(res, HttpStatusCode.Ok, "paiement inconnu, ignoré.")
             const { status: statutActuel, realref, phone, customer_phone, amount, currency } = p.toJSON() as any
 

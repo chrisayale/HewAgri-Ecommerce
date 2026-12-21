@@ -55,8 +55,9 @@ export const Scheduler = {
 
                         let { status, data } = chk as any;
                         if (status === 200) {
-                            const { code, message, transaction } = data;
-                            const { status } = transaction;
+                            const { code, message, transaction } = data || {};
+                            // « Aucune transaction trouvée » : transaction null, on réessaiera plus tard.
+                            const { status } = (transaction || {}) as any;
                             console.log('====================================');
                             console.log("Message from Flexpay =======> ", data);
                             console.log('====================================');
