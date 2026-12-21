@@ -1,360 +1,270 @@
 "use client";
-import useAuth from '@/controller/hooks/useAuth';
-import { _agriculteur, _agriculteurById } from '@/controller/tanstack/agriculteurs/getAgriculteur.service';
-import { _cooperative } from '@/controller/tanstack/cooperative/getCooperative.service';
-import LayoutCompWithTable from '@/view/model/LayoutCompWithTable'
-import { Avatar, Col, Input, List, Row, Table, Tag, Select } from 'antd'
-import React, { useEffect, useRef, useState } from 'react'
-import { useQuery } from 'react-query';
-import QRCode from 'react-qr-code';
-import { useScreenshot, createFileName } from 'use-react-screenshot';
-import { FaRegIdCard } from "react-icons/fa";
-import { Button } from '@/components/ui/button';
-import { _province } from '@/controller/tanstack/province/getProvince.service';
-import { _territoire } from '@/controller/tanstack/territoire/getTerritoire.service';
-import { _village } from '@/controller/tanstack/village/getVillage.service';
-import { _categorieCooperative } from '@/controller/tanstack/categorieCooperative/getCategCooperative.service';
-import { CiSaveDown2 } from "react-icons/ci";
-import { useToast } from '@/components/ui/use-toast';
-const { Option } = Select;
+import React, { useMemo, useRef, useState } from "react";
+import { useQuery } from "react-query";
+import { Input, Pagination, Tooltip } from "antd";
+import { useScreenshot, createFileName } from "use-react-screenshot";
+import {
+  BadgeCheck, CalendarClock, CheckCircle2, CreditCard, Download, Contact, MapPin, Phone, QrCode, Search, ShieldAlert, Sparkles, Users,
+} from "lucide-react";
+import useAuth from "@/controller/hooks/useAuth";
+import { _agriculteur } from "@/controller/tanstack/agriculteurs/getAgriculteur.service";
+import { _province } from "@/controller/tanstack/province/getProvince.service";
+import { _territoire } from "@/controller/tanstack/territoire/getTerritoire.service";
+import { _categorieCooperative } from "@/controller/tanstack/categorieCooperative/getCategCooperative.service";
+import { useToast } from "@/components/ui/use-toast";
+import SpinLoader from "@/components/global/lazy/SpinLoader";
+import { ApercuCarte, CarteNative, type DonneesCarte } from "@/components/cartes/CarteMembre";
 
-const Home = () => {
+/**
+ * Cartes de membres : tous les agriculteurs (GET /members/list) avec l'état
+ * de leur carte, et l'aperçu de la carte remplie avec leurs vraies données.
+ * Carte PVC : date_achat_carte / date_expiration_carte (achat payant, 1 an) ;
+ * sinon carte QR gratuite de l'enrôlement.
+ */
+type EtatCarte = "valide" | "expiree" | "qr";
+const etatCarte = (r: any): EtatCarte => {
+  const exp = r?.date_expiration_carte ? new Date(r.date_expiration_carte).getTime() : null;
+  if (r?.date_achat_carte && exp) return exp >= Date.now() ? "valide" : "expiree";
+  return "qr";
+};
+const ETATS: Record<EtatCarte, { libelle: string; classe: string; point: string }> = {
+  valide: { libelle: "PVC valide", classe: "bg-emerald-50 text-emerald-700 ring-emerald-200", point: "bg-emerald-500" },
+  expiree: { libelle: "PVC expirée", classe: "bg-rose-50 text-rose-700 ring-rose-200", point: "bg-rose-500" },
+  qr: { libelle: "Carte QR", classe: "bg-slate-50 text-slate-600 ring-slate-200", point: "bg-slate-400" },
+};
+const jj = (d: any) => (d ? new Date(d).toLocaleDateString("fr-FR", { day: "2-digit", month: "2-digit", year: "numeric" }) : "");
+const nomDe = (u: any) => [u?.nom, u?.postnom, u?.prenom].filter(Boolean).join(" ");
+const numeroCarte = (r: any) => String(r?.id ?? "").padStart(12, "0").replace(/(.{4})(?=.)/g, "$1 ");
+const joursAvant = (d: any) => (d ? Math.ceil((new Date(d).getTime() - Date.now()) / 86400000) : null);
+
+const Page = () => {
   const { token } = useAuth();
   const { toast } = useToast();
-  const [numerCarte, setNumerCarte] = useState('')
-  const [numerCarteEncod, setNumerCarteEncod] = useState('')
-  // const [loadBycoop, _setLoadBycoop] = useState('')
-  const [nom, setNom] = useState('')
-  const [postnom, setPostNom] = useState('')
-  const [prenom, setPrenom] = useState('')
-  const [idTerritoire, setIdTerritoire] = useState('')
-  const [idProvince, setIdProvince] = useState('')
-  // const [idvillage, setIdVillage] = useState('')
-  const [cooperative, setCooperative] = useState('')
-  const [categorie, setCategorie] = useState('')
-  const [dateExpiration, setDateExpiration] = useState('')
+  const opts = { enabled: Boolean(token), retry: (n: number, e: any) => e?.response?.status !== 401 && n < 2 };
+  const { data, isLoading } = useQuery("auth-agri", () => _agriculteur(token!), opts);
+  const { data: provinces } = useQuery("data-province", () => _province(token!), opts);
+  const { data: territoires } = useQuery("auth-territoire", () => _territoire(token!, ""), opts);
+  const { data: categories } = useQuery("auth-categ", () => _categorieCooperative(token!), opts);
 
-  const today = new Date();
-  const day = today.getDate().toString().padStart(2, '0');
-  const month = (today.getMonth() + 1).toString().padStart(2, '0');
-  const year = today.getFullYear();
-
-  const formattedDate = `${day}/${month}/${year}`;
-
-
-  const { data: dataProvince } = useQuery(
-    "data-province",
-    () => _province(token!),
-    {
-      enabled: Boolean(token),
-      retry: (failureCount, error: any) => error?.response?.status !== 401 && failureCount < 2,
-    }
-  );
-  const { data: dataTerritoire } = useQuery(
-    "auth-territoire",
-    () => _territoire(token!, ''),
-    {
-      enabled: Boolean(token),
-      retry: (failureCount, error: any) => error?.response?.status !== 401 && failureCount < 2,
-    }
-  );
-  const { data: _dataVillage } = useQuery(
-    "auth-village",
-    () => _village(token!, ''),
-    {
-      enabled: Boolean(token),
-      retry: (failureCount, error: any) => error?.response?.status !== 401 && failureCount < 2,
-    }
-  );
-
-  const { data: dataCategCooperative } = useQuery("auth-categ", () =>
-    _categorieCooperative(token!),
-    {
-      enabled: Boolean(token),
-      retry: (failureCount, error: any) => error?.response?.status !== 401 && failureCount < 2,
-    }
-  );
-
-
-
-  const [activeCooperative1, setActiveCooperative1] = useState<string | null>(null);
-
-const { data: dataCooperativeSelect, isLoading: isLoadingCooperative } = useQuery(
-  "auth-coop1",
-  () => _cooperative(token!),
-  {
-    enabled: Boolean(token),
-    retry: (failureCount, error: any) => error?.response?.status !== 401 && failureCount < 2,
-    refetchOnWindowFocus: false,
-    refetchOnReconnect: false,
-    onSuccess: (data) => {
-      // Vérifiez si data et ses propriétés existent
-      if (activeCooperative1 === null && data?.data?.rows?.length) {
-        setActiveCooperative1(String(data.data.rows[0].id)); // Convertir l'id en chaîne
-      }
-    }
-  }
-);
-
-
-
-  const { data: dataAgricultureById, isLoading: dataAgriculteurLoard, refetch: refetchAgri } = useQuery(
-    "auth-categby",
-    () => {
-      if (activeCooperative1) {
-        return _agriculteurById(token!, activeCooperative1);
-      }
-      return Promise.resolve(null); // Ou gérez-le comme bon vous semble
-    },
-    {
-      enabled: Boolean(token) && !!activeCooperative1,
-      retry: (failureCount, error: any) => error?.response?.status !== 401 && failureCount < 2,
-    }
-  );
-  //carte
-  const ref = useRef<HTMLDivElement | null>(null);
-  const [image, takeScreenshot] = useScreenshot();
-  const [genereated, setGenerated] = useState(false);
-  const [dateValidate, _setDateValidate] = useState('')
-
-  const getImage = async () => {
-    if (ref.current) {
-      await takeScreenshot(ref.current);
-      setGenerated(true);
-    }
+  const [q, setQ] = useState("");
+  const [coop, setCoop] = useState("toutes");
+  const [etat, setEtat] = useState<"tous" | EtatCarte>("tous");
+  const [page, setPage] = useState(1);
+  const [choisi, setChoisi] = useState<any | null>(null);
+  const refApercu = useRef<HTMLElement | null>(null);
+  // Sous 1280 px la carte est sous la liste : on l'amène à l'écran au choix d'un membre.
+  const choisir = (r: any) => {
+    setChoisi(r);
+    if (typeof window !== "undefined" && window.innerWidth < 1280) setTimeout(() => refApercu.current?.scrollIntoView({ behavior: "smooth", block: "start" }), 50);
   };
+  const parPage = 12;
 
-  useEffect(() => {
-    if (genereated) {
-      toast({
-        description: `Vous venez de générer la carte pour ce membre, veuillez cliquer sur télécharger !!`,
-      });
-    }
-  }, [image, genereated, dateValidate, toast]);
+  const lignes: any[] = useMemo(() => (data?.data?.rows as any[]) || [], [data]);
+  const comptes = useMemo(() => {
+    const c = { tous: lignes.length, valide: 0, expiree: 0, qr: 0, bientot: 0 };
+    lignes.forEach((r) => { const e = etatCarte(r); c[e] += 1; const j = joursAvant(r?.date_expiration_carte); if (e === "valide" && j !== null && j <= 30) c.bientot += 1; });
+    return c;
+  }, [lignes]);
+  const cooperatives = useMemo(() => {
+    const m = new Map<string, string>();
+    lignes.forEach((r) => { const c = r?.__tbl_ecom_cooperative; if (c) m.set(String(c.id), c.sigle || c.cooperative); });
+    return Array.from(m.entries()).sort((a, b) => a[1].localeCompare(b[1], "fr"));
+  }, [lignes]);
+  const filtres = useMemo(() => {
+    const t = q.trim().toLowerCase();
+    return lignes.filter((r) => {
+      if (coop !== "toutes" && String(r?.__tbl_ecom_cooperative?.id) !== coop) return false;
+      if (etat !== "tous" && etatCarte(r) !== etat) return false;
+      if (!t) return true;
+      const u = r?.__tbl_ecom_user || {};
+      return [nomDe(u), u.phone, r?.carte, numeroCarte(r).replace(/\s/g, ""), r?.__tbl_ecom_cooperative?.cooperative, r?.__tbl_ecom_cooperative?.sigle]
+        .some((v) => v && String(v).toLowerCase().includes(t));
+    });
+  }, [lignes, coop, etat, q]);
+  const pageCourante = Math.min(page, Math.max(1, Math.ceil(filtres.length / parPage)));
+  const visibles = filtres.slice((pageCourante - 1) * parPage, pageCourante * parPage);
+  const actif = choisi || filtres[0] || null;
 
-  const download = (iImage: any, { name = 'img', extension = 'png' } = {}) => {
-    const a = document.createElement('a');
-    a.href = iImage;
-    a.download = createFileName(extension, name);
-    a.click();
-  };
+  const donnees: DonneesCarte | null = useMemo(() => {
+    if (!actif) return null;
+    const u = actif.__tbl_ecom_user || {};
+    const c = actif.__tbl_ecom_cooperative || {};
+    const pf = actif.profil || {};
+    const prov = pf.province || (provinces?.data?.rows as any[])?.find((p: any) => p.id === c.id_province)?.province;
+    const terr = pf.territoire || (territoires?.data?.rows as any[])?.find((t: any) => t.id === c.id_territoire)?.territoire;
+    const cat = (categories?.data?.rows as any[])?.find((x: any) => x.id === c.id_category)?.category;
+    const e = etatCarte(actif);
+    return {
+      qr: String(actif.carte || actif.id || ""),
+      numero: numeroCarte(actif),
+      nom: nomDe(u),
+      province: prov, territoire: terr, village: pf.village,
+      cooperative: c.sigle ? `${c.cooperative}`.length > 26 ? c.sigle : c.cooperative : c.cooperative,
+      categorie: cat || null,
+      validite: e === "qr" ? `Membre depuis ${jj(actif.date_adhesion || actif.createdAt)}` : `${jj(actif.date_achat_carte)} – ${jj(actif.date_expiration_carte)}`,
+    };
+  }, [actif, provinces, territoires, categories]);
 
-  const showElementToCarte = (element: any) => {
-    setNumerCarte(element?.carte)
-    setNom(element.__tbl_ecom_user?.nom)
-    setPostNom(element.__tbl_ecom_user?.postnom)
-    setPrenom(element.__tbl_ecom_user?.prenom)
-    const provinceTrouvee = dataProvince?.data?.rows?.find((territoire) => territoire.id === element.__tbl_ecom_cooperative.id_province)?.province;
-    setIdProvince(provinceTrouvee as string);
-    const provinceTerritoir = dataTerritoire?.data.rows?.find((territoire) => territoire.id === element.__tbl_ecom_cooperative.id_territoire)?.territoire;
-    setIdTerritoire(provinceTerritoir as string);
-    const seachCategCoop = dataCategCooperative?.data?.rows?.find((categ) => categ.id === element.__tbl_ecom_cooperative.id_category)?.category;
-    setCategorie(seachCategCoop as string);
-    setCooperative(element.__tbl_ecom_cooperative.cooperative)
-    setDateExpiration(element.date_expiration)
-
-    setNumerCarteEncod(element?.id.toString())
-  };
-
+  // Export PNG depuis la carte native (hors écran), pas depuis l'aperçu réduit.
+  const refNative = useRef<HTMLDivElement | null>(null);
+  const [, capturer] = useScreenshot();
+  const [export_, setExport] = useState(false);
   const telecharger = async () => {
-    download(image, { name: 'image', extension: 'png' })
-  }
-
-  const [searchedText, setSearchedText] = useState<string>("");
-
-  const filteredData = dataAgricultureById?.data?.rows?.filter(
-    (item: any): boolean => {
-      return item?.__tbl_ecom_user && Object.keys(item?.__tbl_ecom_user).some((key: string) =>
-        item?.__tbl_ecom_user[key]?.toString().toLowerCase().includes(searchedText.toLowerCase())
-      );
-    }
-  );
-
-  useEffect(() => {
-    if (activeCooperative1) {
-      refetchAgri()
-    }
-
-  }, [activeCooperative1, refetchAgri]);
-
-  const handleCoopChange = (value: string) => {
-    setActiveCooperative1(value)
+    if (!refNative.current || !actif) return;
+    setExport(true);
+    try {
+      const img = await capturer(refNative.current);
+      const a = document.createElement("a");
+      a.href = img as string;
+      a.download = createFileName("png", `carte-${(nomDe(actif.__tbl_ecom_user) || "membre").replace(/\s+/g, "-").toLowerCase()}`);
+      a.click();
+      toast({ description: "Carte téléchargée en PNG (1004 × 650 px)." });
+    } catch {
+      toast({ description: "La carte n'a pas pu être générée. Réessayez." });
+    } finally { setExport(false); }
   };
+
+  if (isLoading) return <SpinLoader />;
+
+  const e = actif ? etatCarte(actif) : "qr";
+  const jours = actif ? joursAvant(actif.date_expiration_carte) : null;
 
   return (
-    <div>
-      <h1 className="font-semibold text-xl">Gestion carte d&apos; agriculteurs</h1>
-      <Row gutter={[16, 16]}>
-        <Col xs={24} md={14}>
-          <>
-            <main>
-              {activeCooperative1 && (
-                <div className="mb-1">
-                  <LayoutCompWithTable
-                    title="Liste des membres"
-                    btn={
-                      <>
-                        <div className="flex flex-col sm:flex-row">
-                          <Input.Search
-                            placeholder="Rechercher une cooperative"
-                            className="placeholder:!text-xs mb-2 sm:mb-0"
-                            onSearch={(v) => setSearchedText(v)}
-                            onChange={(e) => setSearchedText(e.target.value)}
-                          />
-                          <div className="w-full sm:w-auto sm:ml-5">
-                            <Select
-                              showSearch
-                              style={{ width: "100%" }}
-                              placeholder="Cooperative"
-                              optionFilterProp="children"
-                              filterOption={(input: string, option: any) =>
-                                option.children
-                                  .toLowerCase()
-                                  .indexOf(input.toLowerCase()) >= 0
-                              }
-                              onChange={handleCoopChange}
-                              loading={isLoadingCooperative}
-                            >
-                              <Option value="">Listes...</Option>
-                              {dataCooperativeSelect?.data?.rows.map((item) => (
-                                <Option key={item.id} value={item.id}>
-                                  {item.cooperative}
-                                </Option>
-                              ))}
-                            </Select>
-                          </div>
-                        </div>
-                      </>
-                    }
-                    content={
-                      <>
-                        <Table
-                          dataSource={filteredData}
-                          key={activeCooperative1}
-                          loading={dataAgriculteurLoard}
-                          rowKey="id"
-                          className="h-[70vh] overflow-auto"
-                          columns={[
-                            {
-                              title: "N°",
-                              dataIndex: "index",
-                              key: "index",
-                              render: (_, __, index) => index + 1,
-                              width: "1rem",
-                            },
-                            {
-                              title: "Membres",
-                              dataIndex: "name",
-                              key: "name",
-                              render: (_, item) => (
-                                <>
-                                  <List.Item.Meta
-                                    className="flex items-center gap-4"
-                                    avatar={<Avatar />}
-                                    title={
-                                      <strong>
-                                        {`${item?.__tbl_ecom_user?.nom} ${item?.__tbl_ecom_user?.postnom} ${item?.__tbl_ecom_user?.prenom}`}
-                                      </strong>
-                                    }
-                                    description={item?.__tbl_ecom_user?.email}
-                                  />
-                                </>
-                              ),
-                            },
-                            {
-                              title: "Generer Carte",
-                              key: "carte",
-                              dataIndex: "carte",
-                              align: "center",
-                              render: (_, item) => (
-                                <>
-                                  <Tag
-                                    onClick={() => showElementToCarte(item)}
-                                    color="green"
-                                    className="cursor-pointer p-2"
-                                  >
-                                    <FaRegIdCard size={16} />
-                                  </Tag>
-                                </>
-                              ),
-                            },
-                          ]}
-                        />
-                      </>
-                    }
-                  />
+    <div className="space-y-5 py-2">
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h1 className="text-[22px] font-extrabold tracking-tight text-slate-900">Cartes de membres</h1>
+          <p className="text-[13px] text-slate-500">Choisissez un agriculteur pour voir et télécharger sa carte, remplie avec ses données.</p>
+        </div>
+      </div>
+
+      {/* Chiffres */}
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        {[
+          { Icone: Users, l: "Membres", v: comptes.tous, aide: "tous détiennent une carte QR" },
+          { Icone: BadgeCheck, l: "Cartes PVC valides", v: comptes.valide, aide: comptes.bientot ? `${comptes.bientot} expirent dans 30 j` : "achat payant, valable 1 an" },
+          { Icone: ShieldAlert, l: "Cartes PVC expirées", v: comptes.expiree, aide: "à renouveler" },
+          { Icone: QrCode, l: "Sans carte PVC", v: comptes.qr, aide: comptes.tous ? `${Math.round((comptes.qr / comptes.tous) * 100)} % des membres` : undefined },
+        ].map(({ Icone, l, v, aide }) => (
+          <div key={l} className="rounded-xl border border-slate-200/80 bg-white px-4 py-3">
+            <p className="flex items-center gap-1.5 text-[12px] text-slate-500"><Icone size={14} className="text-emerald-700" />{l}</p>
+            <p className="mt-0.5 text-[22px] font-extrabold text-slate-900">{v.toLocaleString("fr-FR")}</p>
+            {aide && <p className="text-[11.5px] text-slate-500">{aide}</p>}
+          </div>
+        ))}
+      </div>
+
+      <div className="grid grid-cols-1 gap-5 xl:grid-cols-[minmax(0,1fr)_minmax(0,1.05fr)]">
+        {/* Liste */}
+        <section className="rounded-2xl border border-slate-200/80 bg-white p-4">
+          <div className="flex flex-wrap items-center gap-2">
+            <Input allowClear prefix={<Search size={15} className="text-slate-400" />} placeholder="Nom, téléphone, n° de carte, coopérative…" value={q}
+              onChange={(ev) => { setQ(ev.target.value); setPage(1); }} className="min-w-[220px] flex-1" />
+            <select value={coop} onChange={(ev) => { setCoop(ev.target.value); setPage(1); }} aria-label="Coopérative"
+              className="max-w-[200px] rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[13px] font-medium text-slate-700 outline-none focus:border-emerald-500">
+              <option value="toutes">Toutes les coopératives</option>
+              {cooperatives.map(([id, n]) => <option key={id} value={id}>{n}</option>)}
+            </select>
+          </div>
+          <div className="mt-3 flex flex-wrap gap-1.5" role="tablist" aria-label="État de la carte">
+            {(["tous", "valide", "expiree", "qr"] as const).map((k) => (
+              <button key={k} type="button" role="tab" aria-selected={etat === k} onClick={() => { setEtat(k); setPage(1); }}
+                className={`flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-[12.5px] font-medium ring-1 transition ${etat === k ? "bg-emerald-700 text-white ring-emerald-700" : "bg-white text-slate-600 ring-slate-200 hover:bg-slate-50"}`}>
+                {k !== "tous" && <span className={`h-1.5 w-1.5 rounded-full ${etat === k ? "bg-white" : ETATS[k].point}`} />}
+                {k === "tous" ? "Toutes" : ETATS[k].libelle}
+                <span className={`rounded px-1 text-[11px] font-semibold ${etat === k ? "bg-white/20" : "bg-slate-100 text-slate-500"}`}>{comptes[k]}</span>
+              </button>
+            ))}
+          </div>
+
+          {visibles.length === 0 ? (
+            <p className="mt-4 rounded-xl border border-dashed border-slate-200 py-10 text-center text-[13px] text-slate-500">Aucun membre ne correspond.</p>
+          ) : (
+            <ul className="mt-3 divide-y divide-slate-100">
+              {visibles.map((r) => {
+                const u = r.__tbl_ecom_user || {};
+                const st = ETATS[etatCarte(r)];
+                const sel = actif?.id === r.id;
+                return (
+                  <li key={r.id}>
+                    <button type="button" onClick={() => choisir(r)} aria-pressed={sel}
+                      className={`flex w-full items-center gap-3 rounded-xl px-2.5 py-2.5 text-left transition ${sel ? "bg-emerald-50 ring-1 ring-emerald-200" : "hover:bg-slate-50"}`}>
+                      <span className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-[12.5px] font-bold ${/^f/i.test(u.sexe || "") ? "bg-orange-50 text-orange-700" : "bg-sky-50 text-sky-700"}`}>
+                        {((u.nom?.[0] || "") + (u.prenom?.[0] || "")).toUpperCase() || "?"}
+                      </span>
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate text-[13.5px] font-semibold text-slate-900">{nomDe(u) || "Sans nom"}</span>
+                        <span className="block truncate text-[12px] text-slate-500">{r.__tbl_ecom_cooperative?.sigle || r.__tbl_ecom_cooperative?.cooperative} · n° {numeroCarte(r)}</span>
+                      </span>
+                      <span className={`inline-flex shrink-0 items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] font-semibold ring-1 ${st.classe}`}><span className={`h-1.5 w-1.5 rounded-full ${st.point}`} />{st.libelle}</span>
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+          {filtres.length > parPage && (
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+              <span className="text-[12px] text-slate-500">{(pageCourante - 1) * parPage + 1}–{Math.min(pageCourante * parPage, filtres.length)} sur {filtres.length}</span>
+              <Pagination size="small" current={pageCourante} pageSize={parPage} total={filtres.length} onChange={setPage} showSizeChanger={false} />
+            </div>
+          )}
+        </section>
+
+        {/* Carte */}
+        <section ref={refApercu} className="scroll-mt-20 space-y-4 xl:sticky xl:top-20 xl:self-start">
+          {actif && donnees ? (
+            <>
+              <div className="rounded-2xl border border-slate-200/80 bg-gradient-to-br from-slate-50 to-emerald-50/40 p-4">
+                <div className="mb-3 flex items-center justify-between gap-2">
+                  <p className="flex items-center gap-2 text-[13px] font-bold text-slate-800"><Contact size={16} className="text-emerald-700" />Aperçu de la carte</p>
+                  <span className={`inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11.5px] font-semibold ring-1 ${ETATS[e].classe}`}><CreditCard size={12} />{ETATS[e].libelle}</span>
                 </div>
-              )}
-            </main>
-          </>
-        </Col>
-        <Col xs={24} md={10}>
-          <Row>
-            <Col span={24}>
-              <div className="mt-10 ml-0 md:ml-5 relative">
-                <div>
-                  <Tag color="green" className="p-2 w-full text-center">
-                    <h1>CARTE DU MEMBRE</h1>
-                  </Tag>
-                </div>
-                <div className="iq-card-body h-400 flex justify-between mt-10 relative">
-                  <div
-                    className="absolute inset-0 h-[390px] w-full md:w-[650px] bg-cover bg-no-repeat bg-center"
-                    style={{
-                      backgroundImage: "url('/carte.png')",
-                    }}
-                    ref={ref}
-                  >
-                    <div className="relative w-full md:w-auto pl-[31px] pt-[105px]">
-                      <div>
-                        <QRCode value={numerCarte} size={120} />
-                      </div>
-                      <div className="mt-[19px] m-0 ml-[50px]">
-                        <p className="text-green-700 m-0 font-bold p-0">{`${nom?.toUpperCase()} ${postnom?.toUpperCase()} ${prenom?.toUpperCase()}`}</p>
-                        <p className="text-green-700 m-0 font-bold p-0">{idProvince?.toUpperCase()}</p>
-                        <p className="text-green-700 m-0 font-bold p-0">{idTerritoire?.toUpperCase()}</p>
-                        <p className="text-green-700 m-0 font-bold p-0">Village</p>
-                      </div>
-                      <div className="absolute top-[120px] left-[180px]">
-                        <p className="text-green-700 font-bold text-2xl">
-                          {String(numerCarteEncod).padStart(12, "0").replace(/(.{4})/g, "$1 ")}
-                        </p>
-                        <p className="text-green-700 font-bold">{categorie}</p>
-                        <p className="text-[#B99450] font-bold text-lg">{formattedDate} - {dateExpiration}</p>
-                      </div>
-                      <div className="absolute top-[307px] left-[232px]">
-                        <p className="text-green-700 font-bold">{cooperative}</p>
-                      </div>
-                    </div>
-                  </div>
+                <ApercuCarte d={donnees} />
+                <div className="mt-4 flex flex-wrap items-center gap-2">
+                  <button type="button" onClick={telecharger} disabled={export_}
+                    className="inline-flex items-center gap-2 rounded-xl bg-emerald-700 px-4 py-2 text-[13px] font-semibold text-white hover:bg-emerald-800 disabled:opacity-60">
+                    {export_ ? <Sparkles size={15} className="animate-pulse" /> : <Download size={15} />}Télécharger la carte (PNG)
+                  </button>
+                  <span className="text-[11.5px] text-slate-500">1004 × 650 px, prête à imprimer</span>
                 </div>
               </div>
-            </Col>
-          </Row>
-          <Row className="mt-[420px] ml-0 md:ml-4">
-            <Col span={24}>
-              <div className="flex z-[1000]">
-                {numerCarte && (
-                  <div className="mr-2">
-                    <Button onClick={getImage}>Générer la carte</Button>
-                  </div>
-                )}
-                {genereated && (
-                  <div>
-                    <Button onClick={telecharger}>
-                      <CiSaveDown2 />
-                      Télécharger
-                    </Button>
-                  </div>
-                )}
+
+              <div className="rounded-2xl border border-slate-200/80 bg-white p-4">
+                <p className="text-[15px] font-bold text-slate-900">{donnees.nom}</p>
+                <p className="mt-0.5 flex flex-wrap gap-x-3 gap-y-1 text-[12.5px] text-slate-500">
+                  {actif.__tbl_ecom_user?.phone && <span className="inline-flex items-center gap-1"><Phone size={12} />{actif.__tbl_ecom_user.phone}</span>}
+                  {(donnees.territoire || donnees.province) && <span className="inline-flex items-center gap-1"><MapPin size={12} />{[donnees.village, donnees.territoire, donnees.province].filter(Boolean).join(", ")}</span>}
+                </p>
+                <dl className="mt-3 grid grid-cols-1 gap-2 text-[13px] sm:grid-cols-2">
+                  <div className="rounded-xl bg-slate-50 px-3 py-2"><dt className="text-[11.5px] text-slate-500">N° de carte</dt><dd className="font-semibold tracking-wide text-slate-900">{donnees.numero}</dd></div>
+                  <div className="rounded-xl bg-slate-50 px-3 py-2"><dt className="text-[11.5px] text-slate-500">Code QR</dt><dd className="truncate font-mono text-[12px] text-slate-800" title={donnees.qr}>{donnees.qr}</dd></div>
+                  <div className="rounded-xl bg-slate-50 px-3 py-2"><dt className="text-[11.5px] text-slate-500">Coopérative</dt><dd className="truncate font-semibold text-slate-900">{actif.__tbl_ecom_cooperative?.cooperative}</dd></div>
+                  <div className="rounded-xl bg-slate-50 px-3 py-2"><dt className="text-[11.5px] text-slate-500">Adhésion</dt><dd className="font-semibold text-slate-900">{jj(actif.date_adhesion || actif.createdAt)}</dd></div>
+                </dl>
+                <div className={`mt-3 flex items-start gap-2 rounded-xl px-3 py-2.5 text-[12.5px] ${e === "valide" ? (jours !== null && jours <= 30 ? "bg-amber-50 text-amber-900" : "bg-emerald-50 text-emerald-900") : e === "expiree" ? "bg-rose-50 text-rose-900" : "bg-slate-50 text-slate-700"}`}>
+                  {e === "valide" ? <CheckCircle2 size={16} className="mt-0.5 shrink-0" /> : e === "expiree" ? <ShieldAlert size={16} className="mt-0.5 shrink-0" /> : <CalendarClock size={16} className="mt-0.5 shrink-0" />}
+                  <span>
+                    {e === "valide" && <>Carte PVC achetée le <b>{jj(actif.date_achat_carte)}</b>, valable jusqu&apos;au <b>{jj(actif.date_expiration_carte)}</b>{jours !== null ? ` (encore ${jours} jour${jours > 1 ? "s" : ""})` : ""}.</>}
+                    {e === "expiree" && <>Carte PVC expirée le <b>{jj(actif.date_expiration_carte)}</b>. Le membre peut la renouveler depuis le POS ou l&apos;application.</>}
+                    {e === "qr" && <>Pas de carte PVC achetée : le membre utilise sa carte QR gratuite. La carte PVC (payante, 1 an) s&apos;achète depuis le POS ou l&apos;application.</>}
+                    {actif.statut_paiement_carte && e !== "valide" && <Tooltip title="Statut du dernier paiement de carte"><span className="ml-1 rounded bg-white/70 px-1 font-semibold">paiement : {String(actif.statut_paiement_carte).replace(/_/g, " ")}</span></Tooltip>}
+                  </span>
+                </div>
               </div>
-            </Col>
-          </Row>
-        </Col>
-      </Row>
+
+              {/* Carte native, hors écran, pour l'export PNG */}
+              <div aria-hidden style={{ position: "fixed", left: -12000, top: 0, pointerEvents: "none" }}>
+                <CarteNative ref={refNative} d={donnees} pourExport />
+              </div>
+            </>
+          ) : (
+            <div className="rounded-2xl border border-dashed border-slate-200 bg-white py-16 text-center text-[13px] text-slate-500">Aucun membre à afficher.</div>
+          )}
+        </section>
+      </div>
     </div>
+  );
+};
 
-  )
-}
-
-export default Home
+export default Page;
