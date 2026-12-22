@@ -1,21 +1,11 @@
 "use client";
 import { urlImage } from "@/lib/utils";
 import useAuth from "@/controller/hooks/useAuth";
-import LayoutCompWithTable from "@/view/model/LayoutCompWithTable";
 import React, { useEffect, useState } from "react";
 import { useQuery } from "react-query";
-import {
-  Sheet,
-  SheetContent,
-  SheetDescription,
-  SheetHeader,
-  SheetTitle,
-  SheetTrigger,
-} from "@/components/ui/sheet";
 import { baseURL } from "@/controller/api/config/baseUrl";
 import { Button } from "@/components/ui/button";
-import { Avatar, Col, Divider, Drawer, Input, Form, List, Popconfirm, Row, Select, Space, Table, Tag, Image } from "antd";
-import { EditIcon, ListCollapse, Trash2 } from "lucide-react";
+import { Col, Divider, Drawer, Input, Form, Row, Select, Space, Tag, Image } from "antd";
 import { _deleteProduit, _produit } from "@/controller/tanstack/produit/getProduit.service";
 import { ProduitCredentials } from "@/types";
 import useProduit from "@/controller/tanstack/produit/useProduit";
@@ -28,10 +18,9 @@ import { toast } from "@/components/ui/use-toast";
 import { produit } from "@/controller/api/constant/apiLink";
 import axios from "axios";
 import { useForm } from "antd/lib/form/Form";
-import { FiPrinter } from "react-icons/fi";
 import { generateProduitPdf } from "@/components/docs/produitpdf";
-import SpinLoader from "@/components/global/lazy/SpinLoader";
 import ConditionnementVente, { ValeurConditionnement } from "./ConditionnementVente";
+import CatalogueProduits from "./CatalogueProduits";
 import { _emballagesActifs } from "@/controller/tanstack/emballages/emballages.service";
 import { _zonesLivraison } from "@/controller/tanstack/zonesLivraison/zonesLivraison.service";
 const { Option } = Select;
@@ -602,35 +591,18 @@ const Home = () => {
   }
 
   return <div>
-    <LayoutCompWithTable
-      title="Listes des utilisateurs"
-      btn={
-        <>
-
-          <div className="w-full md:w-auto md:mr-4 flex gap-4 items-center">
-            <Input.Search
-              placeholder="Rechercher un produit"
-              className="placeholder:!text-xs"
-              onSearch={(v) => setSearchedText(v)}
-              onChange={(e) => setSearchedText(e.target.value)}
-            />
-            <Select
-              placeholder="Filtrer par catégorie"
-              allowClear
-              style={{ width: 200 }}
-              value={filtreCategorie}
-              onChange={(v) => setFiltreCategorie(v)}
-            >
-              {dataCategProduit?.data?.rows?.map((item, i) => (
-                <Option key={i} value={item.id}>{item.category}</Option>
-              ))}
-            </Select>
-            {/* Catalogue de référence réservé au super_admin - les
-                coopératives sélectionnent parmi les produits existants,
-                elles n'en créent jamais (voir routes.produits.ts). */}
-            {isSuperAdmin && <Button onClick={showDrawer}>Ajouter un produit</Button>}
-            <Button onClick={() => generateProduitPdf('Liste des Produits', filteredData)}><FiPrinter />Imprimer</Button>
-          </div>
+    <CatalogueProduits
+      produits={dataProduit?.data?.rows ?? []}
+      categories={(dataCategProduit?.data?.rows ?? []).map((c: any) => ({ id: c.id, category: c.category }))}
+      chargement={dataProduitLoad}
+      isSuperAdmin={Boolean(isSuperAdmin)}
+      onAjouter={showDrawer}
+      onImprimer={(lignes) => generateProduitPdf('Liste des Produits', lignes)}
+      onModifier={showElement}
+      onSupprimer={async (id) => { await handleDelete(id); refetch(); }}
+      onBasculerEnLigne={handleToggleActifMarketplace}
+      onBasculerActif={handleToggleActifProduction}
+    />
           <Drawer
             title="Ajouter un produit"
             width={720}
@@ -931,299 +903,6 @@ const Home = () => {
 
             </Form>
           </Drawer>
-        </>
-      }
-      content={
-        <div>
-          {
-            dataProduitLoad ? (
-              <SpinLoader />
-            ) : (
-              <>
-                <Table
-                  dataSource={filteredData}
-                  loading={dataProduitLoad}
-                  rowKey="id"
-                  className=" h-[70vh] overflow-auto"
-                  columns={[
-                    {
-                      title: "N°",
-                      dataIndex: "index",
-                      key: "index",
-                      render: (_, __, index) => index + 1,
-                      width: "3rem",
-                    },
-                    {
-                      title: "Designation",
-                      dataIndex: "prod",
-                      key: "prod",
-                      render: (_, item) => (
-                        <>
-                          <List.Item.Meta
-                            className=" flex items-center gap-4"
-                            avatar={<Avatar src={`${urlImage(item?.image, baseURL)}`} />}
-                            title={
-                              <strong>
-                                {`${item?.produit}`}
-                              </strong>
-                            }
-                            description={item?.description}
-                          />
-                        </>
-                      ),
-                    },
-
-                    {
-                      title: "Categories",
-                      dataIndex: "categ",
-                      key: "categ",
-                      render: (_, item) => (
-                        <>
-                          <List.Item.Meta
-                            className=" flex items-center gap-4"
-                            title={
-                              <h6 >
-                                {item?.__tbl_ecom_category && item.__tbl_ecom_category.category
-                                  ? item.__tbl_ecom_category.category
-                                  : ""}
-                              </h6>
-                            }
-                          // description={item?.__tbl_ecom_category?.description}
-                          />
-                        </>
-                      ),
-                    },
-
-                    {
-                      title: "Sous Categories",
-                      dataIndex: "categ",
-                      key: "categ",
-                      render: (_, item) => (
-                        <>
-                          <List.Item.Meta
-                            className=" flex items-center gap-4"
-                            title={
-                              <h6 >
-                                {item?.__tbl_ecom_souscategory && item.__tbl_ecom_souscategory.souscategory
-                                  ? item.__tbl_ecom_souscategory.souscategory
-                                  : ""}
-                              </h6>
-                            }
-                          // description={item?.__tbl_ecom_souscategory?.description}
-                          />
-                        </>
-                      ),
-                    },
-                    {
-                      title: "Méthode",
-                      key: "methode_gestion_stock",
-                      align: "center" as const,
-                      render: (_, item: any) => (
-                        <Tag color={item.methode_gestion_stock === "FEFO" ? "orange" : "purple"}>
-                          {item.methode_gestion_stock || "FIFO"}
-                        </Tag>
-                      ),
-                    },
-
-                    //  {
-                    //    title: "Date de création",
-                    //    dataIndex: "date",
-                    //    key: "date",
-
-                    //    render: (_, item, index) => (
-                    //      <a>{frenchFormattedDate(item?.createdAt)}</a>
-                    //    ),
-                    //  },
-                    // Actions réservées au super_admin (superAdminOnly côté
-                    // backend sur ces routes).
-                    ...(isSuperAdmin
-                      ? [{
-                        title: "En ligne",
-                        key: "actif_marketplace",
-                        align: "center" as const,
-                        render: (_: any, item: any) => (
-                          <Tag
-                            onClick={() => handleToggleActifMarketplace(item)}
-                            color={item.actif_marketplace !== false ? "green" : "default"}
-                            className="p-2 cursor-pointer"
-                          >
-                            {item.actif_marketplace !== false ? "En ligne" : "Hors ligne"}
-                          </Tag>
-                        ),
-                      },
-                      {
-                        title: "Statut",
-                        key: "actif_production",
-                        align: "center" as const,
-                        render: (_: any, item: any) => (
-                          <Tag
-                            onClick={() => handleToggleActifProduction(item)}
-                            color={item.actif_production !== false ? "blue" : "default"}
-                            className="p-2 cursor-pointer"
-                          >
-                            {item.actif_production !== false ? "Actif" : "Inactif"}
-                          </Tag>
-                        ),
-                      },
-                      {
-                        title: "Modifier",
-                        key: "update",
-                        dataIndex: "update",
-                        align: "center" as const,
-                        render: (_: any, item: any) => (
-                          <>
-                            <Tag onClick={() => showElement(item)} color="green" className=" p-2 cursor-pointer">
-                              <EditIcon size={16} />
-                            </Tag>
-                          </>
-                        ),
-                      },
-                      {
-                        title: "Supprimer",
-                        key: "delete",
-                        align: "center" as const,
-                        render: (_: any, item: any) => (
-                          <>
-                            <Popconfirm
-                              placement="bottom"
-                              title="Supprimer le produit"
-                              description="Voulez-vous vraiment supprimer cet produit?"
-                              okText="OUI"
-                              cancelText="NON"
-                              onConfirm={() => handleDelete(item?.id)}
-                            >
-                              <Tag color="volcano" className=" p-2 cursor-pointer">
-                                <Trash2 size={16} />
-                              </Tag>
-                            </Popconfirm>
-                          </>
-                        ),
-                      }]
-                      : []),
-                    {
-                      title: "Détail",
-                      key: "datail",
-                      align: "center",
-                      render: (_, item) => (
-                        <>
-                          <Sheet>
-                            <SheetTrigger>
-                              <Tag color="green" className=" p-2">
-                                <ListCollapse size={16} />
-                              </Tag>
-                            </SheetTrigger>
-                            <SheetContent className="w-[900px] md:w-full md:max-w-2xl lg:max-w-3xl">
-                              <SheetHeader>
-                                <SheetTitle>Détail Produit</SheetTitle>
-                                <SheetDescription asChild>
-                                  <div className=" w-full py-6 px-2 flex flex-col gap-8">
-                                    <div className=" w-full flex justify-center">
-                                      <Avatar
-                                        src={`${urlImage(item?.image, baseURL)}`}
-                                        className=" w-20 h-20"
-                                      />
-                                    </div>
-                                    <div>
-                                      <div className="overflow h-10">
-                                        <div className="border-t border-gray-200  py-5 sm:p-0">
-                                          <dl className="sm:divide-y sm:divide-gray-200">
-                                            <div className="py-3 sm:py-2 sm:grid sm:grid-cols-3 sm:gap-4 ">
-                                              <dt className="text-sm font-medium text-gray-500">
-                                                Designation
-                                              </dt>
-                                              <dd className="mt-1 text-sm text-gray-900 sm:mt-0 sm:col-span-2">
-                                                <strong>
-                                                  {`${item?.produit}`}
-                                                </strong>
-                                              </dd>
-                                            </div>
-                                            <div className="py-3 sm:py-2 sm:grid sm:grid-cols-3 sm:gap-4 ">
-                                              <dt className="text-sm font-medium text-gray-500">
-                                                Description
-                                              </dt>
-                                              <dd className="mt-1 text-sm text-gray-900 sm:mt-0 sm:col-span-2">
-                                                {item?.description}
-                                              </dd>
-                                            </div>
-                                            <div className="py-3 sm:py-2 sm:grid sm:grid-cols-3 sm:gap-4 ">
-                                              <dt className="text-sm font-medium text-gray-500">
-                                                Catécogorie
-                                              </dt>
-                                              <dd className="mt-1  text-sm text-gray-900 sm:mt-0 sm:col-span-2">
-                                                {`${item?.__tbl_ecom_category?.category ?? ""}`}<br />
-                                                <small>{`${item?.__tbl_ecom_category?.description ?? ""}`}</small>
-                                              </dd>
-                                            </div>
-                                            <div className="py-3 sm:py-2 sm:grid sm:grid-cols-3 sm:gap-4 ">
-                                              <dt className="text-sm font-medium text-gray-500">
-                                                Sous Catégorie
-                                              </dt>
-                                              <dd className="mt-1 text-sm text-gray-900 sm:mt-0 sm:col-span-2">
-                                                {item?.__tbl_ecom_souscategory?.souscategory ?? ""}<br />
-                                                <small>{`${item?.__tbl_ecom_souscategory?.description ?? ""}`}</small>
-                                                
-                                              </dd>
-                                            </div>
-                                            <div className="py-3 sm:py-2 sm:grid sm:grid-cols-3 sm:gap-4 ">
-                                              <dt className="text-sm font-medium text-gray-500">
-                                                Unité de mesure
-                                              </dt>
-                                              <dd className="mt-1 text-sm text-gray-900 sm:mt-0 sm:col-span-2">
-                                                {item?.__tbl_ecom_unitesmesure?.unity}
-                                              </dd>
-                                            </div>
-                                            <div className="py-3 sm:py-2 sm:grid sm:grid-cols-3 sm:gap-4 ">
-                                              <dt className="text-sm font-medium text-gray-500">
-                                                Tva
-                                              </dt>
-                                              <dd className="mt-1 text-sm text-gray-900 sm:mt-0 sm:col-span-2">
-                                                {item?.tva}
-                                              </dd>
-                                            </div>
-                                            {item?.caracteristiques && (
-                                              <>
-                                                {[
-                                                  ["Variété", item.caracteristiques.variete],
-                                                  ["Origine / Zone", item.caracteristiques.origine],
-                                                  ["Qualité / Grade", item.caracteristiques.qualite],
-                                                  ["Conditionnement", item.caracteristiques.conditionnement],
-                                                  ["Conservation", item.caracteristiques.conservation],
-                                                ].filter(([, v]) => v).map(([label, v]) => (
-                                                  <div key={label} className="py-3 sm:py-2 sm:grid sm:grid-cols-3 sm:gap-4 ">
-                                                    <dt className="text-sm font-medium text-gray-500">{label}</dt>
-                                                    <dd className="mt-1 text-sm text-gray-900 sm:mt-0 sm:col-span-2">{v}</dd>
-                                                  </div>
-                                                ))}
-                                                {(item.caracteristiques.libres || []).map((l: any) => (
-                                                  <div key={l.cle} className="py-3 sm:py-2 sm:grid sm:grid-cols-3 sm:gap-4 ">
-                                                    <dt className="text-sm font-medium text-gray-500">{l.cle}</dt>
-                                                    <dd className="mt-1 text-sm text-gray-900 sm:mt-0 sm:col-span-2">{l.valeur}</dd>
-                                                  </div>
-                                                ))}
-                                              </>
-                                            )}
-
-                                          </dl>
-                                        </div>
-                                      </div>
-                                    </div>
-                                  </div>
-                                </SheetDescription>
-                              </SheetHeader>
-                            </SheetContent>
-                          </Sheet>
-                        </>
-                      ),
-                    },
-                  ]}
-                />
-              </>
-            )
-          }
-        </div>
-
-      }
-    />
 
     <Drawer
       title="Modifier le produit"
