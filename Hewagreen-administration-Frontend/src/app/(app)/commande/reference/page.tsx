@@ -289,8 +289,8 @@ const CmdReference: React.FC = () => {
                                                                                 <div className="py-3 sm:py-2 sm:grid sm:grid-cols-3 sm:gap-4">
                                                                                     <dt className="text-sm font-medium text-gray-500">Commandée par</dt>
                                                                                     <dd className="mt-1 text-sm text-gray-900 sm:mt-0 sm:col-span-2">
-                                                                                        {`${record.commandes[0].__tbl_ecom_user.nom} ${record.commandes[0].__tbl_ecom_user.postnom}`}<br />
-                                                                                        {record.commandes[0].__tbl_ecom_user.phone}
+                                                                                        {[record.commandes[0].__tbl_ecom_user?.nom, record.commandes[0].__tbl_ecom_user?.postnom].filter(Boolean).join(" ") || "Client inconnu"}<br />
+                                                                                        {record.commandes[0].__tbl_ecom_user?.phone}
                                                                                     </dd>
                                                                                 </div>
                                                                                 <div className="py-3 sm:py-2 sm:grid sm:grid-cols-3 sm:gap-4">
@@ -366,19 +366,19 @@ const CmdReference: React.FC = () => {
                                                                                 <div className="py-3 sm:py-2 sm:grid sm:grid-cols-3 sm:gap-4">
                                                                                     <dt className="text-sm font-medium text-gray-500">Type de Livraison</dt>
                                                                                     <dd className="mt-1 text-sm text-gray-900 sm:mt-0 sm:col-span-2">
-                                                                                        {record.commandes[0].__tbl_ecom_typelivraison.type}
+                                                                                        {record.commandes[0].__tbl_ecom_typelivraison?.type}
                                                                                     </dd>
                                                                                 </div>
                                                                                 <div className="py-3 sm:py-2 sm:grid sm:grid-cols-3 sm:gap-4">
                                                                                     <dt className="text-sm font-medium text-gray-500">Description</dt>
                                                                                     <dd className="mt-1 text-sm text-gray-900 sm:mt-0 sm:col-span-2">
-                                                                                        {record.commandes[0].__tbl_ecom_typelivraison.description}
+                                                                                        {record.commandes[0].__tbl_ecom_typelivraison?.description}
                                                                                     </dd>
                                                                                 </div>
                                                                                 <div className="py-3 sm:py-2 sm:grid sm:grid-cols-3 sm:gap-4">
                                                                                     <dt className="text-sm font-medium text-gray-500">Qte Livraison</dt>
                                                                                     <dd className="mt-1 text-sm text-gray-900 sm:mt-0 sm:col-span-2">
-                                                                                        {record.commandes[0].__tbl_ecom_typelivraison.quantite}
+                                                                                        {record.commandes[0].__tbl_ecom_typelivraison?.quantite}
                                                                                     </dd>
                                                                                 </div>
 
