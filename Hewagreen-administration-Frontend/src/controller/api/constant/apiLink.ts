@@ -19,6 +19,7 @@ export const auth = {
   getProduit: (page: number = 1) => `api/produits/list?page=${page}`,
   getStock: (page: number = 1) => `api/stocks/list?page=${page}`,
   gestStockByCoop: (idCoop: string) => `api/stocks/stock/${idCoop}`,
+  getEcoulementStock: (idCoop: string) => `api/stocks/stock/ecoulement/${idCoop}`,
   getHistoryStock: (idstock: string) => `api/stocks/stock/histories/${idstock}`,
 
   getProvince: (page: number = 1) => `api/provinces/list?page=${page}`,

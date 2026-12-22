@@ -66,6 +66,25 @@ export const _stocksByCoop = async (itemToke: string, id: string): Promise<Respo
 };
 
 
+/**
+ * Écoulement du stock d'une coopérative par produit (statut, ventes,
+ * couverture en jours, quantité à réapprovisionner) - helper.ecoulementstock.ts.
+ */
+export const _ecoulementStock = async (itemToke: string, id: string): Promise<any | undefined> => {
+  try {
+    const response = await apiRequest<any>({ method: "GET", endpoint: `${auth?.getEcoulementStock(id)}`, token: itemToke });
+    if (response && response.status === 401) return undefined;
+    return response?.data;
+  } catch (error) {
+    if (axios.isAxiosError(error)) {
+      if (error.response?.status === 401) return undefined;
+      if (error.response) throw new Error(error.response.data.message || "Erreur lors du chargement");
+      if (error.request) throw new Error("Le serveur n'a pas répondu. Veuillez réessayer plus tard.");
+    }
+    throw new Error("Une erreur est survenue. Veuillez réessayer.");
+  }
+};
+
 export const _historystocks= async (itemToke: string, id: string): Promise<ResponseHistoryStock | undefined> => {
   try {
     const response = await apiRequest<ResponseHistoryStock | undefined>({
