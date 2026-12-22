@@ -1,0 +1,26 @@
+{
+  "name": "hewagri-ai-video",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Vidéo explicative HewAgri AI (motion design 2D, Remotion, 1080p 30 i/s, 117 s).",
+  "scripts": {
+    "musique": "python scripts/musique.py out/musique.wav && ffmpeg -y -loglevel error -i out/musique.wav -c:a aac -b:a 192k public/musique.m4a",
+    "studio": "remotion studio src/index.ts",
+    "render": "remotion render src/index.ts HewAgriAI out/hewagri-ai.mp4 --codec=h264 --crf=18",
+    "render:webm": "remotion render src/index.ts HewAgriAI out/hewagri-ai.webm --codec=vp8",
+    "verifier": "node scripts/verifier-duree.mjs out/hewagri-ai.mp4",
+    "build": "npm run musique && npm run render && npm run verifier",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@remotion/cli": "4.0.551",
+    "@remotion/google-fonts": "4.0.551",
+    "react": "18.3.1",
+    "react-dom": "18.3.1",
+    "remotion": "4.0.551"
+  },
+  "devDependencies": {
+    "@types/react": "18.3.12",
+    "typescript": "5.6.3"
+  }
+}
