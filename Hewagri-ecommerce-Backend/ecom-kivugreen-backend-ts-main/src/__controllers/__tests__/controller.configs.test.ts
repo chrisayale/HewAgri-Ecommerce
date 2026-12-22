@@ -168,3 +168,18 @@ describe('controller.configs - mode maintenance du site', () => {
     expect(Configs.findOne).not.toHaveBeenCalled();
   });
 });
+
+describe('routes de la maintenance - authentification', () => {
+  it('la modification passe par un chemin authentifié (jamais dans exludedRoutes), la lecture reste publique', () => {
+    // exludedRoutes ignore la méthode HTTP : un PUT sur un chemin exclu
+    // arriverait sans currentuser et serait toujours refusé par superAdminOnly.
+    const { exludedRoutes } = jest.requireActual('../../__middlewares/middleware.cookies');
+    expect(exludedRoutes).toContain('/api/configurations/maintenance');
+    expect(exludedRoutes).not.toContain('/api/configurations/maintenance/reglage');
+    const { __routesConfigurations } = jest.requireActual('../../__routes/routes.configurations');
+    const routes = __routesConfigurations.stack.filter((l: any) => l.route).map((l: any) => `${Object.keys(l.route.methods)[0]} ${l.route.path}`);
+    expect(routes).toContain('get /maintenance');
+    expect(routes).toContain('put /maintenance/reglage');
+    expect(routes).not.toContain('put /maintenance');
+  });
+});

@@ -281,4 +281,6 @@ export const messagerie = {
 // activation / désactivation réservée au super_admin.
 export const maintenance = {
   etat: `api/configurations/maintenance`,
+  // Chemin distinct (authentifié) : /maintenance est public, voir routes.configurations.ts.
+  reglage: `api/configurations/maintenance/reglage`,
 };

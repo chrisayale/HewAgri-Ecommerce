@@ -13,9 +13,12 @@ __routesConfigurations.get("/get", __controllerConfigs.get)
 
 // Mode maintenance du site public : lecture publique (le site la consulte
 // sans être connecté, voir middleware.cookies.ts exludedRoutes),
-// modification réservée au super_admin.
+// modification réservée au super_admin. La modification a son propre
+// chemin : exludedRoutes ignore la méthode HTTP, un PUT sur
+// /maintenance passerait donc sans que le jeton soit lu (currentuser vide,
+// refus systématique par superAdminOnly).
 __routesConfigurations.get("/maintenance", __controllerConfigs.maintenance)
-__routesConfigurations.put("/maintenance", cooperativeIsolation.superAdminOnly, __controllerConfigs.modifierMaintenance)
+__routesConfigurations.put("/maintenance/reglage", cooperativeIsolation.superAdminOnly, __controllerConfigs.modifierMaintenance)
 
 // OTP et notifications : canal WhatsApp / SMS / les deux, et connexion du
 // numéro WhatsApp (service whatsmeow) - super_admin uniquement.

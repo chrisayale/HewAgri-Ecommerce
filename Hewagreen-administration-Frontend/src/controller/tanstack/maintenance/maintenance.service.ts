@@ -43,7 +43,7 @@ export const _etatMaintenance = async (token?: string): Promise<EtatMaintenance>
 
 export const _enregistrerMaintenance = async (reglage: ReglageMaintenance, token: string): Promise<EtatMaintenance> => {
   try {
-    const r = await apiRequest<any>({ method: "PUT", endpoint: maintenance.etat, data: reglage, token });
+    const r = await apiRequest<any>({ method: "PUT", endpoint: maintenance.reglage, data: reglage, token });
     return r?.data?.data;
   } catch (e) {
     erreur(e, "Erreur lors de l'enregistrement de la maintenance.");
