@@ -41,7 +41,9 @@ export const exludedRoutes: string[] = [
     "/territoires/list",
     // "/marketplace/command",
     "/cooperatives/list",
-    "/stocks/list",
+    // "/stocks/list" n'est PAS public : cooperativeIsolation.listFilter a
+    // besoin de l'utilisateur (super_admin = tout, sinon sa coopérative) ;
+    // exclu ici, le jeton n'était jamais lu et la liste répondait 403 à tous.
     "/stocks/stock",
     "/typeslivraisons/list",
     "/services/service/newsletters",
@@ -94,7 +96,6 @@ export const exludedRoutes: string[] = [
     "/api/villages/list",
     "/api/territoires/list",
     "/api/cooperatives/list",
-    "/api/stocks/list",
     "/api/stocks/stock",
     "/api/typeslivraisons/list",
     "/api/services/service/newsletters",

@@ -35,6 +35,9 @@ function buildApp(): Express {
   app.get('/api/credits/list', (req, res) => {
     res.status(200).json({ currentuser: (req as any).currentuser || null });
   });
+  app.get('/api/stocks/list', (req, res) => {
+    res.status(200).json({ currentuser: (req as any).currentuser || null });
+  });
   app.get('/api/parcelles/byuser/5', (req, res) => {
     res.status(200).json({ ok: true });
   });
@@ -159,5 +162,24 @@ describe('accessValidator - optional-auth routes (guest checkout)', () => {
 
     expect(res.status).toBe(200);
     expect(res.body.currentuser).toBeNull();
+  });
+});
+
+describe('accessValidator - /stocks/list lit le jeton', () => {
+  // listFilter (cooperativeIsolation) a besoin de currentuser : quand la route
+  // était dans exludedRoutes, le jeton n'était jamais lu et la liste
+  // répondait 403 à tout le monde, super_admin compris.
+  it('transmet le super_admin authentifié à la route (query string comprise)', async () => {
+    const valid = encodeToken({ id: 1, roles: [1] }, REAL_SECRET);
+    const res = await request(buildApp())
+      .get('/api/stocks/list?page=1')
+      .set(WEB_HEADER, `Bearer ${valid}`);
+    expect(res.status).toBe(200);
+    expect(res.body.currentuser.roles).toEqual([1]);
+  });
+
+  it('exige une authentification (plus de route publique)', async () => {
+    const res = await request(buildApp()).get('/api/stocks/list?page=1');
+    expect(res.status).toBe(401);
   });
 });
