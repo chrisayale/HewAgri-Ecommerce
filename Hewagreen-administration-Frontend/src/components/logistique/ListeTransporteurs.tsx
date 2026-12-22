@@ -260,6 +260,13 @@ export default function ListeTransporteurs({ transporteurs, reseau, onCreerCompt
                       <button type="button" onClick={() => { setRejet(x); setMotif(""); }} className="inline-flex h-8 items-center gap-1.5 rounded-lg px-3 text-[12.5px] font-semibold text-rose-700 ring-1 ring-rose-200 hover:bg-rose-50"><XCircle size={14} />Rejeter</button>
                     </>
                   )}
+                  {(x.statut === "active" || x.statut === "inactive") && !x.id_responsable && (
+                    <Popconfirm title="Créer le compte de connexion"
+                      description={<span className="block max-w-[260px]">Un code PIN sera généré et envoyé par SMS au {x.phone || "numéro du transporteur"}. Il pourra gérer ses trajets et ses prix.{x.statut === "inactive" ? " Le transporteur sera aussi réactivé." : ""}</span>}
+                      okText="Créer le compte" cancelText="Annuler" onConfirm={() => onCreerCompte(x.id)}>
+                      <button type="button" className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-emerald-700 px-3 text-[12.5px] font-semibold text-white hover:bg-emerald-800"><KeyRound size={14} />Créer le compte</button>
+                    </Popconfirm>
+                  )}
                   {(x.statut === "active" || x.statut === "inactive") && (
                     <Popconfirm title={x.statut === "active" ? "Désactiver ce transporteur ?" : "Réactiver ce transporteur ?"} description={x.statut === "active" ? "Il ne sera plus proposé aux clients au panier." : "Il sera de nouveau proposé aux clients sur ses trajets."} okText="Oui" cancelText="Non" onConfirm={() => onBasculer(x.id)}>
                       <button type="button" className="inline-flex h-8 items-center gap-1.5 rounded-lg px-3 text-[12.5px] font-semibold text-slate-700 ring-1 ring-slate-200 hover:bg-slate-50"><Power size={14} />{x.statut === "active" ? "Désactiver" : "Réactiver"}</button>

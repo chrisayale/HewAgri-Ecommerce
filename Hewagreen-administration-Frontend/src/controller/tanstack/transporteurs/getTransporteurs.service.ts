@@ -17,7 +17,9 @@ export interface RowTransporteur {
 
 function erreur(error: any, fallback: string): never {
   if (axios.isAxiosError(error) && error.response?.data) {
-    throw new Error((error.response.data as any).message || fallback);
+    // Le serveur met l'explication lisible dans `data` (message = libellé HTTP générique).
+    const d = error.response.data as any;
+    throw new Error((typeof d.data === "string" && d.data) || d.message || fallback);
   }
   throw new Error(fallback);
 }

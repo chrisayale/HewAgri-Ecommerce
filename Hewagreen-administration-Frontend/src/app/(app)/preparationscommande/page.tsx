@@ -31,7 +31,7 @@ const Home = () => {
         content={isLoading ? <SpinLoader /> : (
           <SuiviPreparations
             rows={data?.data?.rows || []}
-            onValider={(id) => valider({ id, token: token! })}
+            onValider={(id) => valider({ id, token: token! }).catch(() => undefined /* toast déjà affiché */)}
             onRefuser={(id, motif) => refuser({ id, motif_refus_preparation: motif, token: token! })}
           />
         )}

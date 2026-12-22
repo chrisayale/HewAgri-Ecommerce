@@ -14,6 +14,8 @@ import { useQuery } from "react-query";
 import SpinLoader from "@/components/global/lazy/SpinLoader";
 import ListeTransporteurs from "@/components/logistique/ListeTransporteurs";
 
+// L'erreur est déjà affichée par le toast de la mutation.
+const ignorer = () => undefined;
 const retry = (count: number, error: any) => error?.response?.status !== 401 && count < 2;
 
 /**
@@ -44,10 +46,10 @@ const Home = () => {
           <ListeTransporteurs
             transporteurs={data?.data?.rows || []}
             reseau={reseau?.trajets || []}
-            onCreerCompte={(id) => creerCompte({ id, token: token! })}
+            onCreerCompte={(id) => creerCompte({ id, token: token! }).catch(ignorer)}
             onRejeter={(id, motif) => rejeterTransporteur({ id, motif_rejet: motif, token: token! })}
-            onBasculer={(id) => toggleStatut({ id, token: token! })}
-            onSupprimer={(id) => deleteTransporteur({ id, token: token! })}
+            onBasculer={(id) => toggleStatut({ id, token: token! }).catch(ignorer)}
+            onSupprimer={(id) => deleteTransporteur({ id, token: token! }).catch(ignorer)}
           />
         )}
       />

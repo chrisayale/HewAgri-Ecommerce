@@ -142,6 +142,9 @@ export const __controllerTransporteurs = {
             if (id_responsable) return Responder(res, HttpStatusCode.Conflict, "Ce transporteur a déjà un compte de connexion.")
             if (statut === 'rejetee') return Responder(res, HttpStatusCode.NotAcceptable, "Cette demande a été rejetée, impossible de créer un compte.")
             if (!phone) return Responder(res, HttpStatusCode.NotAcceptable, "Ce transporteur n'a aucun numéro de téléphone pour recevoir le PIN par SMS.")
+            // Le numéro sert d'identifiant de connexion (unique) : on refuse proprement plutôt qu'une erreur SQL.
+            const dejaPris = await Users.findOne({ where: { phone: fillphone({ phone }) }, attributes: ['id'], paranoid: false })
+            if (dejaPris) return Responder(res, HttpStatusCode.Conflict, `Le numéro ${phone} est déjà utilisé par un autre compte. Modifiez le téléphone de ce transporteur avant de créer son compte.`)
 
             let pin = genererCodeChiffres(4)
             while (pinTropSimple(pin)) pin = genererCodeChiffres(4)

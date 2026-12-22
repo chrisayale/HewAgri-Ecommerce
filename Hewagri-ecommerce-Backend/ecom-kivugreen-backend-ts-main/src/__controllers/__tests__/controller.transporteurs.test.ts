@@ -144,4 +144,14 @@ describe('controller.transporteurs.mesTrajets (espace transporteur)', () => {
     await __controllerTransporteurs.mesTrajets(req, res);
     expect(PreparationsCommande.findAll).toHaveBeenCalledWith({ where: { id_transporteur: 9 }, order: [['id', 'DESC']] });
   });
+  it('refuse si le numéro est déjà celui d\'un autre compte -> 409, aucun compte créé', async () => {
+    const transporteur = row({ statut: 'active', phone: '0810000000', nom: 'Doublon SARL', id_responsable: null });
+    (Transporteurs.findOne as jest.Mock).mockResolvedValue(transporteur);
+    (Users.findOne as jest.Mock).mockResolvedValueOnce({ id: 99 });
+    const req = { params: { idtransporteur: '3' }, body: {} } as unknown as Request;
+    const res = mockRes();
+    await __controllerTransporteurs.creerCompte(req, res);
+    expect(res.status).toHaveBeenCalledWith(409);
+    expect(Users.create).not.toHaveBeenCalled();
+  });
 });
