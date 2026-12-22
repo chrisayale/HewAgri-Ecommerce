@@ -1319,7 +1319,8 @@ export interface TypeLivraisonCredentials {
   frais_livraison: number;
   quantite: number;
   description: string;
-  lieux: number[];
+  /** Villes desservies (noms ; « Goma - Entrepôt » compte pour Goma). Vide = partout. */
+  lieux: string[];
   /** Prix du service : forfait, par kg ou par sac. */
   unite_tarif?: "forfait" | "kg" | "sac";
 }

@@ -12,7 +12,7 @@ export const auth = {
   getRole: (page: number = 1) => `api/roles/list?page=${page}`,
   getUniteMesure: (page: number = 1) => `api/unities/list?page=${page}`,
   getTypeLivraison: (page: number = 1) =>
-    `api/typeslivraison/list?page=${page}`,
+    `api/typeslivraisons/list?page=${page}`,
   getCooperative: (page: number = 1) => `api/cooperatives/list?page=${page}`,
   getAgriculteur: (page: number = 1) => `api/members/list?page=${page}`,
 
