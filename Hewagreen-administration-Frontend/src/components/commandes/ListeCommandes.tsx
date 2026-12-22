@@ -153,9 +153,20 @@ function FicheCommande({ c, coop, memeTransaction }: { c: any; coop: any; memeTr
   );
 }
 
-interface Props { lignes: any[]; cooperatives: any[] }
+/** Libellés propres à une page d'état (pages « Payées, à livrer », « Livrées »…). */
+const PAR_ETAT: Record<number, { montant: string; pied: string; age: "ancienne" | "recente"; ageAide: string }> = {
+  0: { montant: "À encaisser", pied: "à encaisser", age: "ancienne", ageAide: "attend toujours son paiement" },
+  1: { montant: "Montant annulé", pied: "annulés", age: "recente", ageAide: "dernière commande annulée" },
+  2: { montant: "En cours de livraison", pied: "en livraison", age: "ancienne", ageAide: "commande la plus ancienne en route" },
+  3: { montant: "Payé, à livrer", pied: "à livrer", age: "ancienne", ageAide: "attend sa livraison" },
+  4: { montant: "Montant livré", pied: "livrés", age: "recente", ageAide: "dernière commande livrée" },
+};
+const jours = (iso?: string) => iso ? Math.floor((Date.now() - new Date(iso).getTime()) / 86400000) : 0;
 
-export default function ListeCommandes({ lignes, cooperatives }: Props) {
+interface Props { lignes: any[]; cooperatives: any[]; etatFixe?: number }
+
+export default function ListeCommandes({ lignes, cooperatives, etatFixe }: Props) {
+  const fixe = etatFixe !== undefined && PAR_ETAT[etatFixe] ? PAR_ETAT[etatFixe] : null;
   const [etat, setEtat] = useState<string>("toutes");
   const [coop, setCoop] = useState("toutes");
   const [produit, setProduit] = useState("tous");
@@ -186,7 +197,17 @@ export default function ListeCommandes({ lignes, cooperatives }: Props) {
     });
     const produits = Array.from(ventesProduit.entries()).sort((a, b) => b[1].n - a[1].n);
     const payees = (parEtat[2] || 0) + (parEtat[3] || 0) + (parEtat[4] || 0);
-    return { parEtat, ventes, aLivrer, clients: clients.size, produits, payees, total: lignes.length };
+    const montantTotal = lignes.reduce((x, c) => x + Number(c?.prix_total || 0), 0);
+    const parCoop = new Map<number, { n: number; total: number }>();
+    const parProduitMontant = new Map<string, { n: number; total: number }>();
+    lignes.forEach((c) => {
+      const id = Number(c?.id_cooperative) || 0, v = parCoop.get(id) || { n: 0, total: 0 };
+      parCoop.set(id, { n: v.n + 1, total: v.total + Number(c?.prix_total || 0) });
+      const p = c?.__tbl_ecom_produit?.produit || "Inconnu", w = parProduitMontant.get(p) || { n: 0, total: 0 };
+      parProduitMontant.set(p, { n: w.n + 1, total: w.total + Number(c?.prix_total || 0) });
+    });
+    const dates = lignes.map((c) => c?.createdAt).filter(Boolean).sort();
+    return { parEtat, ventes, aLivrer, clients: clients.size, produits, payees, total: lignes.length, montantTotal, parCoop, parProduitMontant, plusAncienne: dates[0], plusRecente: dates[dates.length - 1] };
   }, [lignes]);
 
   const coopsPresentes = useMemo(() => {
@@ -208,18 +229,30 @@ export default function ListeCommandes({ lignes, cooperatives }: Props) {
 
   const pageCourante = Math.min(page, Math.max(1, Math.ceil(filtres.length / parPage)));
   const visibles = filtres.slice((pageCourante - 1) * parPage, pageCourante * parPage);
-  const totalFiltre = filtres.reduce((s, c) => s + (encaissee(c) ? Number(c?.prix_total || 0) : 0), 0);
+  const totalFiltre = filtres.reduce((s, c) => s + (fixe || encaissee(c) ? Number(c?.prix_total || 0) : 0), 0);
+  const topCoops = Array.from(stats.parCoop.entries()).sort((x, y) => y[1].total - x[1].total).slice(0, 5);
+  const topProduits = Array.from(stats.parProduitMontant.entries()).sort((x, y) => y[1].total - x[1].total).slice(0, 5);
+  const maxCoop = Math.max(1, ...topCoops.map(([, v]) => v.total));
+  const maxProd = Math.max(1, ...topProduits.map(([, v]) => v.total));
+  const coopPrincipale = topCoops[0] ? nomCoop(coopParId.get(topCoops[0][0]), topCoops[0][0]) : "—";
+  const dateRef = fixe?.age === "recente" ? stats.plusRecente : stats.plusAncienne;
+  const tuiles = fixe ? [
+    { Icone: ShoppingCart, l: "Commandes", v: nombre(stats.total), aide: `${nombre(stats.clients)} client(s) · ${nombre(parTransaction.size)} panier(s)` },
+    { Icone: Wallet, l: fixe.montant, v: montant(stats.montantTotal), aide: stats.total ? `${montant(stats.montantTotal / stats.total)} en moyenne` : "aucune commande" },
+    { Icone: Building, l: "Coopératives", v: nombre(stats.parCoop.size), aide: stats.total ? `principale : ${coopPrincipale}` : "—" },
+    { Icone: Clock3, l: fixe.age === "recente" ? "Plus récente" : "Plus ancienne", v: dateRef ? ilYa(dateRef) : "—", aide: dateRef ? `${fixe.ageAide} · ${new Date(dateRef).toLocaleDateString("fr-FR", { day: "numeric", month: "short" })}` : "—" },
+  ] : [
+    { Icone: ShoppingCart, l: "Commandes", v: nombre(stats.total), aide: `${nombre(stats.clients)} client(s) · ${nombre(parTransaction.size)} panier(s)` },
+    { Icone: Wallet, l: "Ventes encaissées", v: montant(stats.ventes), aide: `${nombre(stats.payees)} commande(s) payée(s)` },
+    { Icone: PackageCheck, l: "Payées, à livrer", v: nombre(stats.parEtat[3] || 0), aide: stats.aLivrer ? `${montant(stats.aLivrer)} en attente de livraison` : "rien en attente" },
+    { Icone: Truck, l: "En livraison", v: nombre(stats.parEtat[2] || 0), aide: `${nombre(stats.parEtat[4] || 0)} déjà livrée(s)` },
+  ];
   const reset = () => setPage(1);
 
   return (
     <div className="space-y-4">
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        {[
-          { Icone: ShoppingCart, l: "Commandes", v: nombre(stats.total), aide: `${nombre(stats.clients)} client(s) · ${nombre(parTransaction.size)} panier(s)` },
-          { Icone: Wallet, l: "Ventes encaissées", v: montant(stats.ventes), aide: `${nombre(stats.payees)} commande(s) payée(s)` },
-          { Icone: PackageCheck, l: "Payées, à livrer", v: nombre(stats.parEtat[3] || 0), aide: stats.aLivrer ? `${montant(stats.aLivrer)} en attente de livraison` : "rien en attente" },
-          { Icone: Truck, l: "En livraison", v: nombre(stats.parEtat[2] || 0), aide: `${nombre(stats.parEtat[4] || 0)} déjà livrée(s)` },
-        ].map(({ Icone, l, v, aide }) => (
+        {tuiles.map(({ Icone, l, v, aide }) => (
           <div key={l} className="rounded-xl border border-slate-200/80 bg-white px-4 py-3">
             <p className="flex items-center gap-1.5 text-[12px] text-slate-500"><Icone size={14} className="text-emerald-700" />{l}</p>
             <p className="mt-0.5 truncate text-[17px] font-extrabold sm:text-[21px] text-slate-900">{v}</p>
@@ -228,7 +261,34 @@ export default function ListeCommandes({ lignes, cooperatives }: Props) {
         ))}
       </div>
 
-      <div className="flex flex-wrap gap-1.5" role="tablist" aria-label="Filtrer par état">
+      {stats.total > 0 && (
+        <div className="grid gap-3 lg:grid-cols-2">
+          {[
+            { titre: "Par coopérative", Icone: Building, items: topCoops.map(([id, v]) => ({ cle: String(id), nom: nomCoop(coopParId.get(id), id), v, actif: coop === String(id), clic: () => { setCoop(coop === String(id) ? "toutes" : String(id)); reset(); } })), max: maxCoop, n: stats.parCoop.size },
+            { titre: "Par produit", Icone: Package, items: topProduits.map(([p, v]) => ({ cle: p, nom: p, v, actif: produit === p, clic: () => { setProduit(produit === p ? "tous" : p); reset(); } })), max: maxProd, n: stats.parProduitMontant.size },
+          ].map((bloc) => (
+            <div key={bloc.titre} className="rounded-2xl border border-slate-200/80 bg-white p-4">
+              <p className="mb-2.5 flex items-center justify-between text-[13px] font-bold text-slate-800">
+                <span className="flex items-center gap-1.5"><bloc.Icone size={15} className="text-emerald-700" />{bloc.titre}</span>
+                <span className="text-[11.5px] font-medium text-slate-400">{bloc.n > 5 ? `5 premiers sur ${bloc.n}` : `${bloc.n} au total`} · cliquer pour filtrer</span>
+              </p>
+              <ul className="space-y-1.5">
+                {bloc.items.map((it) => (
+                  <li key={it.cle}>
+                    <button type="button" onClick={it.clic} aria-pressed={it.actif} className={`grid w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 rounded-lg px-2 py-1 text-left transition ${it.actif ? "bg-emerald-50 ring-1 ring-emerald-200" : "hover:bg-slate-50"}`}>
+                      <span className="truncate text-[12.5px] font-medium text-slate-700">{it.nom} <span className="text-slate-400">· {it.v.n}</span></span>
+                      <span className="text-[12.5px] font-bold text-slate-900">{montant(it.v.total)}</span>
+                      <span className="col-span-2 mt-1 h-1.5 overflow-hidden rounded-full bg-slate-100"><span className="block h-full rounded-full bg-emerald-600" style={{ width: `${Math.max(3, (it.v.total / bloc.max) * 100)}%` }} /></span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {!fixe && <div className="flex flex-wrap gap-1.5" role="tablist" aria-label="Filtrer par état">
         {["toutes", ...ORDRE_ETATS.filter((e) => stats.parEtat[e]).map(String)].map((e) => {
           const actif = etat === e;
           const E = e === "toutes" ? null : ETATS[Number(e)];
@@ -240,7 +300,7 @@ export default function ListeCommandes({ lignes, cooperatives }: Props) {
             </button>
           );
         })}
-      </div>
+      </div>}
 
       <div className="flex flex-wrap items-center gap-2.5">
         <select aria-label="Coopérative" value={coop} onChange={(e) => { setCoop(e.target.value); reset(); }} className="max-w-[260px] rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-[13px] font-medium text-slate-700 outline-none focus:border-emerald-500">
@@ -278,7 +338,9 @@ export default function ListeCommandes({ lignes, cooperatives }: Props) {
                     <div className="min-w-0">
                       <p className="truncate text-[14px] font-bold text-slate-900">{c?.__tbl_ecom_produit?.produit || "Produit"}</p>
                       <p className="text-[12px] text-slate-500"><strong className="font-semibold text-slate-700">{nombre(c?.qte)} {c?.__tbl_ecom_unitesmesure?.unity}</strong> × {montant(c?.prix_unit, c?.currency)}</p>
-                      <p className="text-[11.5px] text-slate-400" title={dateHeure(c?.createdAt)}>n° {c.id} · {ilYa(c?.createdAt)}</p>
+                      <p className="text-[11.5px] text-slate-400" title={dateHeure(c?.createdAt)}>n° {c.id} · {[0, 2, 3].includes(Number(c?.state)) && jours(c?.createdAt) >= 2 ? "" : ilYa(c?.createdAt)}
+                        {[0, 2, 3].includes(Number(c?.state)) && jours(c?.createdAt) >= 2 && <span className=" rounded bg-amber-50 px-1 font-semibold text-amber-700 ring-1 ring-amber-200">en attente depuis {jours(c?.createdAt)} j</span>}
+                      </p>
                     </div>
                   </div>
                   <div className="min-w-0 text-[12.5px]">
@@ -320,7 +382,7 @@ export default function ListeCommandes({ lignes, cooperatives }: Props) {
 
       <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
         <span className="text-[12.5px] text-slate-500">
-          {filtres.length} commande(s){filtres.length > parPage ? ` · ${(pageCourante - 1) * parPage + 1}–${Math.min(pageCourante * parPage, filtres.length)} affichées` : ""} · {montant(totalFiltre)} encaissés
+          {filtres.length} commande(s){filtres.length > parPage ? ` · ${(pageCourante - 1) * parPage + 1}–${Math.min(pageCourante * parPage, filtres.length)} affichées` : ""} · {montant(totalFiltre)} {fixe ? fixe.pied : "encaissés"}
         </span>
         {filtres.length > parPage && <Pagination current={pageCourante} pageSize={parPage} total={filtres.length} onChange={setPage} showSizeChanger={false} size="small" />}
       </div>
