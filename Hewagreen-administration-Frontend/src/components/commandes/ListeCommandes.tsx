@@ -25,12 +25,12 @@ export const ETATS: Record<number, { libelle: string; court: string; Icone: any;
   4: { libelle: "Livrée", court: "Livrées", Icone: CircleCheck, classe: "bg-emerald-50 text-emerald-700 ring-emerald-200" },
 };
 const ORDRE_ETATS = [3, 2, 4, 0, 1];
-const encaissee = (c: any) => [2, 3, 4].includes(Number(c?.state));
-const montant = (n: any, devise = "CDF") => `${Math.round(Number(n || 0)).toLocaleString("fr-FR")} ${devise || "CDF"}`;
-const nombre = (n: any) => Number(n || 0).toLocaleString("fr-FR", { maximumFractionDigits: 2 });
-const nomClient = (c: any) => [c?.__tbl_ecom_user?.nom, c?.__tbl_ecom_user?.postnom].filter(Boolean).join(" ") || "Client inconnu";
-const nomCoop = (co: any, id: any) => co?.cooperative || (id ? `Coopérative n° ${id}` : "—");
-const ilYa = (iso?: string) => {
+export const encaissee = (c: any) => [2, 3, 4].includes(Number(c?.state));
+export const montant = (n: any, devise = "CDF") => `${Math.round(Number(n || 0)).toLocaleString("fr-FR")} ${devise || "CDF"}`;
+export const nombre = (n: any) => Number(n || 0).toLocaleString("fr-FR", { maximumFractionDigits: 2 });
+export const nomClient = (c: any) => [c?.__tbl_ecom_user?.nom, c?.__tbl_ecom_user?.postnom].filter(Boolean).join(" ") || "Client inconnu";
+export const nomCoop = (co: any, id: any) => co?.cooperative || (id ? `Coopérative n° ${id}` : "—");
+export const ilYa = (iso?: string) => {
   if (!iso) return "";
   const m = Math.floor((Date.now() - new Date(iso).getTime()) / 60000);
   if (m < 60) return m <= 1 ? "à l'instant" : `il y a ${m} min`;
@@ -39,7 +39,7 @@ const ilYa = (iso?: string) => {
   const j = Math.floor(h / 24);
   return j === 1 ? "hier" : j < 30 ? `il y a ${j} j` : `il y a ${Math.round(j / 30)} mois`;
 };
-const dateHeure = (iso?: string) => iso ? new Date(iso).toLocaleString("fr-FR", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }) : "";
+export const dateHeure = (iso?: string) => iso ? new Date(iso).toLocaleString("fr-FR", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }) : "";
 
 export const BadgeEtat = ({ state }: { state: number }) => {
   const e = ETATS[Number(state)];
@@ -47,7 +47,7 @@ export const BadgeEtat = ({ state }: { state: number }) => {
   return <span className={`inline-flex items-center gap-1 whitespace-nowrap rounded-md px-1.5 py-0.5 text-[11.5px] font-semibold ring-1 ${e.classe}`}><e.Icone size={12} />{e.libelle}</span>;
 };
 
-const ImageProduit = ({ c, taille = 44 }: { c: any; taille?: number }) => {
+export const ImageProduit = ({ c, taille = 44 }: { c: any; taille?: number }) => {
   const [echec, setEchec] = useState(false);
   const img = c?.__tbl_ecom_produit?.image;
   if (img && !echec) {
@@ -57,13 +57,13 @@ const ImageProduit = ({ c, taille = 44 }: { c: any; taille?: number }) => {
   return <div style={{ width: taille, height: taille }} className="flex shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200"><Package size={taille / 2.4} /></div>;
 };
 
-const Ligne = ({ label, valeur }: { label: string; valeur: React.ReactNode }) => (
+export const Ligne = ({ label, valeur }: { label: string; valeur: React.ReactNode }) => (
   <div className="flex items-start justify-between gap-4 py-2 text-[13px]">
     <dt className="shrink-0 text-slate-500">{label}</dt>
     <dd className="min-w-0 break-words text-right font-medium text-slate-800">{valeur || <span className="font-normal text-slate-400">Non renseigné</span>}</dd>
   </div>
 );
-const Section = ({ titre, Icone, children }: { titre: string; Icone: any; children: React.ReactNode }) => (
+export const Section = ({ titre, Icone, children }: { titre: string; Icone: any; children: React.ReactNode }) => (
   <section className="rounded-2xl border border-slate-200/80 bg-white p-4">
     <h3 className="mb-1 flex items-center gap-2 text-[14px] font-bold text-slate-900"><Icone size={16} className="text-emerald-700" />{titre}</h3>
     <dl className="divide-y divide-slate-100">{children}</dl>
@@ -161,7 +161,7 @@ const PAR_ETAT: Record<number, { montant: string; pied: string; age: "ancienne" 
   3: { montant: "Payé, à livrer", pied: "à livrer", age: "ancienne", ageAide: "attend sa livraison" },
   4: { montant: "Montant livré", pied: "livrés", age: "recente", ageAide: "dernière commande livrée" },
 };
-const jours = (iso?: string) => iso ? Math.floor((Date.now() - new Date(iso).getTime()) / 86400000) : 0;
+export const jours = (iso?: string) => iso ? Math.floor((Date.now() - new Date(iso).getTime()) / 86400000) : 0;
 
 interface Props { lignes: any[]; cooperatives: any[]; etatFixe?: number }
 
