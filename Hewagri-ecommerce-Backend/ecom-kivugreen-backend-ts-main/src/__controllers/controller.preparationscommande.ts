@@ -183,12 +183,46 @@ export const __controllerPreparationsCommande = {
         }
     },
 
-    /** Liste Admin/KivuGreen des créneaux en attente de validation, toutes coopératives confondues. */
+    /**
+     * Suivi Admin/KivuGreen de la préparation, toutes coopératives confondues :
+     * chaque expédition (quel que soit son statut) et chaque commande payée ou en
+     * livraison sans expédition, avec ses lignes, sa coopérative et son
+     * transporteur. Les créneaux à valider ont statut_validation_preparation = 'en_attente'.
+     */
     listPourAdmin: async (req: Request, res: Response) => {
         try {
-            const rows = await PreparationsCommande.findAll({ where: { statut_validation_preparation: 'en_attente' }, order: [['id', 'ASC']] })
-            return Responder(res, HttpStatusCode.Ok, { count: rows.length, rows: rows.map(r => r.toJSON()) })
+            const preparations = (await PreparationsCommande.findAll({ order: [['id', 'DESC']] })).map((p: any) => p.toJSON())
+            const transactions = preparations.map((p: any) => p.transaction).filter(Boolean)
+            Commandes.belongsTo(Produits, { foreignKey: "id_produit" })
+            Commandes.belongsTo(Typelivraisons, { foreignKey: "type_livraison" })
+            Commandes.belongsTo(Unites, { foreignKey: "id_unity" })
+            Commandes.belongsTo(Users, { foreignKey: "createdby" })
+            const lignes = (await Commandes.findAll({
+                where: { [Op.or]: [{ state: { [Op.in]: [2, 3] } }, ...(transactions.length ? [{ transaction: { [Op.in]: transactions } }] : [])] },
+                attributes: ['id', 'id_produit', 'type_livraison', 'id_unity', 'createdby', 'id_cooperative', 'transaction', 'qte', 'prix_total', 'prix_unit', 'currency', 'payament_phone', 'shipped_to', 'createdAt', 'state'],
+                include: [
+                    { model: Produits, required: false, attributes: ['id', 'produit', 'image'] },
+                    { model: Typelivraisons, required: false, attributes: ['id', 'type'] },
+                    { model: Unites, required: false, attributes: ['id', 'unity'] },
+                    { model: Users, required: false, attributes: ['id', 'nom', 'postnom', 'phone'] },
+                ],
+                order: [['id', 'ASC']],
+            }) as any[]).map((l: any) => (typeof l?.toJSON === 'function' ? l.toJSON() : l))
+            const { rows, synthese } = assemblerCommandesATraiter({ preparations, lignes })
+            const idsCoop = Array.from(new Set(rows.map((r: any) => Number(r.id_cooperative)).filter(Boolean)))
+            const idsTransp = Array.from(new Set(rows.map((r: any) => Number(r.id_transporteur)).filter(Boolean)))
+            const coops = idsCoop.length ? await Cooperatives.findAll({ where: { id: { [Op.in]: idsCoop } }, attributes: ['id', 'cooperative', 'phone', 'adresse'], raw: true }) as any[] : []
+            const transps = idsTransp.length ? await Transporteurs.findAll({ where: { id: { [Op.in]: idsTransp } }, attributes: ['id', 'nom', 'phone'], raw: true }) as any[] : []
+            const coopParId = new Map(coops.map((c: any) => [Number(c.id), c]))
+            const transpParId = new Map(transps.map((t: any) => [Number(t.id), t]))
+            const enrichies = rows.map((r: any) => ({ ...r, cooperative: coopParId.get(Number(r.id_cooperative)) || null, transporteur: transpParId.get(Number(r.id_transporteur)) || null }))
+            return Responder(res, HttpStatusCode.Ok, {
+                count: enrichies.length,
+                rows: enrichies,
+                synthese: { ...synthese, creneaux_a_valider: enrichies.filter((r: any) => r.statut_validation_preparation === 'en_attente').length },
+            })
         } catch (error) {
+            log(error)
             return Responder(res, HttpStatusCode.InternalServerError, error)
         }
     },

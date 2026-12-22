@@ -69,7 +69,7 @@ export const construireMenuAdmin = (b: Badges = {}) => {
         item("/payment", "Paiements", Wallet),
       ] },
       { key: "grp-logistique", icon: I(Truck), label: groupe("Logistique", somme("preparations", "transporteurs")), children: [
-        item("/preparationscommande", "Validation des préparations", ClipboardCheck, b.preparations),
+        item("/preparationscommande", "Préparation des commandes", ClipboardCheck, b.preparations),
         item("/transporteurs", "Transporteurs", Truck, b.transporteurs),
         item("/parameters/configuration/centres", "Centres & trajets", MapPinned),
         item("/parameters/configuration/zoneslivraison", "Zones de livraison", MapIcon),

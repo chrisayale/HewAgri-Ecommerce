@@ -229,3 +229,34 @@ describe('controller.preparationscommande.rappels - relances quasi quotidiennes'
     expect(payload.count).toBe(0);
   });
 });
+
+describe('controller.preparationscommande.listPourAdmin - suivi toutes coopératives', () => {
+  it('liste toutes les expéditions et les commandes payées sans expédition, avec coopérative et transporteur', async () => {
+    (PreparationsCommande.findAll as jest.Mock).mockResolvedValue([
+      row(PreparationsCommande, { id: 1, transaction: 'T1', id_cooperative: 5, etape: 'acceptee', statut_validation_preparation: 'en_attente', date_fin_preparation_proposee: '2099-01-01' }),
+      row(PreparationsCommande, { id: 2, transaction: 'T2', id_cooperative: 6, etape: 'en_route', statut_validation_preparation: 'validee', id_transporteur: 9 }),
+    ]);
+    (Commandes.findAll as jest.Mock).mockResolvedValue([
+      { id: 10, transaction: 'T1', id_cooperative: 5, state: 3, prix_total: 1000, createdAt: '2026-12-01' },
+      { id: 11, transaction: 'T2', id_cooperative: 6, state: 3, prix_total: 2000, createdAt: '2026-12-02' },
+      { id: 12, transaction: 'T3', id_cooperative: 5, state: 3, prix_total: 500, createdAt: '2026-12-03' },
+    ]);
+    (Cooperatives.findAll as jest.Mock).mockResolvedValue([{ id: 5, cooperative: 'Coop A' }, { id: 6, cooperative: 'Coop B' }]);
+    (Transporteurs.findAll as jest.Mock).mockResolvedValue([{ id: 9, nom: 'Trans Kivu' }]);
+
+    const res = mockRes();
+    await __controllerPreparationsCommande.listPourAdmin({ params: {}, query: {} } as unknown as Request, res);
+
+    expect(res.status).toHaveBeenCalledWith(200);
+    // Plus de filtre « en_attente » : toutes les expéditions sont lues.
+    expect((PreparationsCommande.findAll as jest.Mock).mock.calls[0][0].where).toBeUndefined();
+    const payload = (res.json as jest.Mock).mock.calls[0][0].data;
+    expect(payload.count).toBe(3);
+    const parRef = Object.fromEntries(payload.rows.map((r: any) => [r.transaction, r]));
+    expect(parRef.T1.cooperative.cooperative).toBe('Coop A');
+    expect(parRef.T1.phase).toBe('preparation');
+    expect(parRef.T2.transporteur.nom).toBe('Trans Kivu');
+    expect(parRef.T3.id).toBeNull(); // payée, sans expédition
+    expect(payload.synthese.creneaux_a_valider).toBe(1);
+  });
+});
