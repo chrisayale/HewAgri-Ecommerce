@@ -1,5 +1,6 @@
 import { Commande, Commandes } from './../__models/model.commandes';
 import { Paiements } from "../__models/model.payements";
+import { Op } from "sequelize";
 import { HttpStatusCode } from "../__enums/enum.httpsstatuscode";
 import { Responder } from "../__helpers/helper.responseserver";
 import { Payements } from "../__services/services.payements";
@@ -17,38 +18,25 @@ export const __controllerPayements = {
     list: async (req: Request, res: Response, next: NextFunction) => {
         try {
             Paiements.belongsTo(Users, { foreignKey: "createdby" })
-            // Paiements.hasMany(Hasproducts, { foreignKey: "realref" })
-            Paiements.findAll({
-                order: [
-                    ['id', 'DESC']
-                ],
+            const list = await Paiements.findAll({
+                order: [['id', 'DESC']],
                 include: [
                     {
+                        // Un paiement sans compte rattaché reste listé.
                         model: Users,
-                        required: true,
+                        required: false,
                         attributes: ['id', 'nom', 'postnom', 'prenom', 'phone', 'email']
                     }
                 ],
                 where: {}
             })
-                .then(async list => {
-                    const treated: any[] = []
-                    for (let index = 0; index < list.length; index++) {
-                        const { realref, reference } = list[index].toJSON() as any;
-                        const prds: Commande[] = await Commandes.findAll({
-                            raw: true,
-                            where: {
-                                transaction: realref
-                            }
-                        })
-                        treated.push({
-                            ...list[index].toJSON(),
-                            __tbl_ecom_commandes: prds
-                        })
-                    }
-                    return Responder(res, HttpStatusCode.Ok, treated)
-                })
-                .catch(err => Responder(res, HttpStatusCode.InternalServerError, err))
+            // Commandes de tous les paiements en une seule requête (au lieu d'une par paiement).
+            const refs = Array.from(new Set(list.map((p: any) => p.get('realref')).filter(Boolean))) as string[]
+            const commandes: any[] = refs.length ? await Commandes.findAll({ raw: true, where: { transaction: { [Op.in]: refs } } }) : []
+            const parRef = new Map<string, any[]>()
+            commandes.forEach((c: any) => parRef.set(c.transaction, [...(parRef.get(c.transaction) || []), c]))
+            const treated = list.map((p: any) => ({ ...p.toJSON(), __tbl_ecom_commandes: parRef.get(p.get('realref')) || [] }))
+            return Responder(res, HttpStatusCode.Ok, treated)
         } catch (error) {
             return Responder(res, HttpStatusCode.InternalServerError, error)
         }
