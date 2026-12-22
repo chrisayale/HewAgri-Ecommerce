@@ -276,3 +276,9 @@ export const messagerie = {
   deconnecter: `api/configurations/messagerie/whatsapp/deconnecter`,
   tester: `api/configurations/messagerie/whatsapp/test`,
 };
+
+// Mode maintenance du site public (e-commerce) : lecture publique,
+// activation / désactivation réservée au super_admin.
+export const maintenance = {
+  etat: `api/configurations/maintenance`,
+};

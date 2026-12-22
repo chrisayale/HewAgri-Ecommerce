@@ -279,6 +279,12 @@ export interface IConfigs extends globalInterface {
     // (défaut, SMS en secours), 'sms' ou 'les_deux' - helper.canauxmessagerie.ts.
     canal_otp?: string,
     canal_notifications?: string,
+    // Mode maintenance du site public - voir controller.configs.ts maintenance().
+    maintenance_active?: boolean,
+    maintenance_titre?: string | null,
+    maintenance_message?: string | null,
+    maintenance_fin?: Date | null,
+    maintenance_depuis?: Date | null,
 }
 
 export interface ICredits extends globalInterface {

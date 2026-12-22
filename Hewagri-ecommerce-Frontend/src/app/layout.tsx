@@ -7,6 +7,7 @@ import { persistor, store } from "@/lib/redux/store";
 import Script from "next/script";
 import { ModalProvider } from "@/components/layout";
 import { PersistGate } from "redux-persist/integration/react";
+import MaintenanceGate from "@/components/Maintenance/MaintenanceGate";
 
 export default function RootLayout({
   children,
@@ -41,6 +42,8 @@ export default function RootLayout({
         )}
       </head>
       <body>
+        {/* Mode maintenance (activé dans l'administration) : remplace tout le site. */}
+        <MaintenanceGate>
         <Provider store={store}>
           <PersistGate loading={null} persistor={persistor}>
             <AuthWrapper>
@@ -52,6 +55,7 @@ export default function RootLayout({
             </AuthWrapper>
           </PersistGate>
         </Provider>
+        </MaintenanceGate>
       </body>
     </html>
   );

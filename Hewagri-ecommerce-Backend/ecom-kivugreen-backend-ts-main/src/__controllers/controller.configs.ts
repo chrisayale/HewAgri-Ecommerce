@@ -21,7 +21,25 @@ const DEFAULT_CONFIG = {
     prix_livraison_domicile: 0,
     canal_otp: CANAL_PAR_DEFAUT,
     canal_notifications: CANAL_PAR_DEFAUT,
+    maintenance_active: false,
 };
+
+/* Mode maintenance du site public : textes par défaut et limites. */
+export const MAINTENANCE_PAR_DEFAUT = {
+    titre: "Nous améliorons HewAgri",
+    message: "Le site est en maintenance pour quelques instants. Merci de votre patience : nous revenons très vite.",
+};
+const MAX_TITRE = 120;
+const MAX_MESSAGE = 1000;
+
+/** Vue publique du mode maintenance (jamais d'autre réglage exposé). */
+export const vueMaintenance = (config: any) => ({
+    active: Boolean(config?.maintenance_active),
+    titre: (config?.maintenance_titre || '').trim() || MAINTENANCE_PAR_DEFAUT.titre,
+    message: (config?.maintenance_message || '').trim() || MAINTENANCE_PAR_DEFAUT.message,
+    fin: config?.maintenance_fin || null,
+    depuis: config?.maintenance_active ? (config?.maintenance_depuis || null) : null,
+});
 
 const acteur = (req: Request) => {
     const { currentuser } = req as any
@@ -131,6 +149,63 @@ export const __controllerConfigs = {
         })
         if (r.code === 200) return Responder(res, HttpStatusCode.Ok, { message: `Message de test envoyé par WhatsApp au ${telephone}.` })
         return Responder(res, r.code === 404 ? HttpStatusCode.NotFound : HttpStatusCode.ServiceUnavailable, { message: r.message })
+    },
+
+    /* -------------------------------------------------------------- */
+    /*  Mode maintenance du site public                               */
+    /* -------------------------------------------------------------- */
+
+    /** Public : le site e-commerce l'interroge pour savoir s'il doit afficher la page de maintenance. */
+    maintenance: async (req: Request, res: Response) => {
+        try {
+            const config = await Configs.findOne({ order: [['id', 'DESC']] })
+            // Jamais mis en cache par un navigateur ou un proxy : la bascule doit être immédiate.
+            res.setHeader('Cache-Control', 'no-store')
+            return Responder(res, HttpStatusCode.Ok, vueMaintenance(config?.toJSON ? config.toJSON() : config))
+        } catch (error) {
+            return Responder(res, HttpStatusCode.InternalServerError, error)
+        }
+    },
+
+    /** super_admin : active / désactive la maintenance et règle les textes affichés. */
+    modifierMaintenance: async (req: Request, res: Response) => {
+        const { active, titre, message, fin } = req.body || {}
+        if (typeof active !== 'boolean')
+            return Responder(res, HttpStatusCode.NotAcceptable, { message: "Indiquez si la maintenance est activée (oui ou non)." })
+        const t = typeof titre === 'string' ? titre.trim() : ''
+        const m = typeof message === 'string' ? message.trim() : ''
+        if (t.length > MAX_TITRE) return Responder(res, HttpStatusCode.NotAcceptable, { message: `Le titre ne doit pas dépasser ${MAX_TITRE} caractères.` })
+        if (m.length > MAX_MESSAGE) return Responder(res, HttpStatusCode.NotAcceptable, { message: `Le message ne doit pas dépasser ${MAX_MESSAGE} caractères.` })
+        let dateFin: Date | null = null
+        if (fin !== undefined && fin !== null && fin !== '') {
+            dateFin = new Date(fin)
+            if (isNaN(dateFin.getTime())) return Responder(res, HttpStatusCode.NotAcceptable, { message: "La date de retour prévue n'est pas valide." })
+        }
+        try {
+            const config = await Configs.findOne({ order: [['id', 'DESC']] })
+            const avant = config?.toJSON ? vueMaintenance(config.toJSON()) : vueMaintenance(null)
+            const dejaActive = Boolean((config?.toJSON() as any)?.maintenance_active)
+            const champs = {
+                maintenance_active: active,
+                maintenance_titre: t || null,
+                maintenance_message: m || null,
+                maintenance_fin: dateFin,
+                // La date d'activation reste celle de la première activation tant que la maintenance dure.
+                maintenance_depuis: active ? (dejaActive ? (config?.toJSON() as any)?.maintenance_depuis || new Date() : new Date()) : null,
+            }
+            let resultat: any
+            if (config) resultat = await config.update(champs)
+            else resultat = await Configs.create({ ...DEFAULT_CONFIG, id: 1, ...champs } as any)
+            const apres = vueMaintenance(resultat?.toJSON ? resultat.toJSON() : { ...champs })
+            Services.enregistrerAudit({
+                entite: 'Configs', id_entite: (config?.toJSON() as any)?.id || 1,
+                action: active ? (dejaActive ? 'modification_maintenance' : 'activation_maintenance') : 'desactivation_maintenance',
+                ...acteur(req), avant, apres, contexte: 'configurations',
+            }).then(() => { }).catch(() => { })
+            return Responder(res, HttpStatusCode.Ok, apres)
+        } catch (error) {
+            return Responder(res, HttpStatusCode.InternalServerError, error)
+        }
     },
 
     get: async (req: Request, res: Response) => {

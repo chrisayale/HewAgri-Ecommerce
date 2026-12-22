@@ -11,6 +11,7 @@ import Image from "next/image";
 import logo from "../components/images/HewAgrii.png";
 import { construireMenuAdmin, menuBank, findOpenKeyForPath, cleSelectionnee } from "./MenuItems";
 import { usePilotage } from "@/controller/tanstack/pilotage/pilotage.service";
+import BandeauMaintenance from "@/components/maintenance/BandeauMaintenance";
 
 const { Header, Sider, Content } = Layout;
 
@@ -171,6 +172,7 @@ const AppLayout = ({ children }: { children: React.ReactNode | React.ReactNode[]
               </Dropdown>
             </div>
           </Header>
+          <BandeauMaintenance />
           <Content style={{ margin: mobile ? "12px 8px" : "20px 20px", padding: mobile ? 12 : 24, minHeight: 280, background: colorBgContainer, borderRadius: borderRadiusLG }}>
             {children}
           </Content>

@@ -3,7 +3,7 @@ import {
   LayoutDashboard, Users, ShoppingBag, Truck, Package, Landmark, Megaphone, Settings2,
   Building2, Sprout, Contact, UserCog, ListOrdered, Clock3, Navigation, PackageCheck, XCircle,
   Search, Wallet, ClipboardCheck, MapPinned, Map as MapIcon, Boxes, Tags, Warehouse, Coins, HandCoins, Handshake,
-  Mail, Newspaper, Images, MessageSquareText, BellRing, Ruler, ShieldCheck, Globe2,
+  Mail, Newspaper, Images, MessageSquareText, BellRing, Ruler, ShieldCheck, Globe2, Construction,
 } from "lucide-react";
 import { CreditCardOutlined } from "@ant-design/icons";
 import { BsBank2 } from "react-icons/bs";
@@ -99,6 +99,7 @@ export const construireMenuAdmin = (b: Badges = {}) => {
         item("/parameters/messagerie", "OTP et notifications", BellRing),
       ] },
       { key: "grp-parametres", icon: I(Settings2), label: "Paramètres", children: [
+        item("/parameters/maintenance", "Maintenance du site", Construction),
         item("/parameters/category/categoriecoop", "Catégories de coopératives", Tags),
         item("/parameters/configuration/unitemesure", "Unités de mesure", Ruler),
         item("/parameters/configuration/roles", "Rôles", ShieldCheck),

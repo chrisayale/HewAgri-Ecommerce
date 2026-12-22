@@ -11,6 +11,12 @@ export const __routesConfigurations = express.Router()
 __routesConfigurations.put("/configuration", cooperativeIsolation.superAdminOnly, __controllerConfigs.add)
 __routesConfigurations.get("/get", __controllerConfigs.get)
 
+// Mode maintenance du site public : lecture publique (le site la consulte
+// sans être connecté, voir middleware.cookies.ts exludedRoutes),
+// modification réservée au super_admin.
+__routesConfigurations.get("/maintenance", __controllerConfigs.maintenance)
+__routesConfigurations.put("/maintenance", cooperativeIsolation.superAdminOnly, __controllerConfigs.modifierMaintenance)
+
 // OTP et notifications : canal WhatsApp / SMS / les deux, et connexion du
 // numéro WhatsApp (service whatsmeow) - super_admin uniquement.
 __routesConfigurations.get("/messagerie", cooperativeIsolation.superAdminOnly, __controllerConfigs.messagerie)

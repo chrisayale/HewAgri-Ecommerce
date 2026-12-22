@@ -81,6 +81,33 @@ export const Configs = connect.define<Config>('__tbl_ecom_configs', {
         type: DataTypes.STRING(12),
         allowNull: true,
         defaultValue: 'whatsapp'
+    },
+    // Mode maintenance du site public (e-commerce) - activé/désactivé dans
+    // l'administration (Plateforme > Maintenance du site), lu par le site via
+    // GET /configurations/maintenance (route publique). L'administration, le
+    // POS et l'API restent accessibles pendant la maintenance.
+    maintenance_active: {
+        type: DataTypes.BOOLEAN,
+        allowNull: true,
+        defaultValue: false
+    },
+    maintenance_titre: {
+        type: DataTypes.STRING(120),
+        allowNull: true,
+    },
+    maintenance_message: {
+        type: DataTypes.TEXT,
+        allowNull: true,
+    },
+    // Retour prévu (facultatif), affiché aux visiteurs.
+    maintenance_fin: {
+        type: DataTypes.DATE,
+        allowNull: true,
+    },
+    // Date d'activation, posée par le serveur à chaque mise en maintenance.
+    maintenance_depuis: {
+        type: DataTypes.DATE,
+        allowNull: true,
     }
 
 }, { paranoid: true, timestamps: false, freezeTableName: true });

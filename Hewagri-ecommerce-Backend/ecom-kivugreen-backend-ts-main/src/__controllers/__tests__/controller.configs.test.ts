@@ -102,3 +102,69 @@ describe('controller.configs - OTP et notifications (WhatsApp / SMS)', () => {
     expect(corps(res).message).toMatch(/WhatsApp/);
   });
 });
+
+describe('controller.configs - mode maintenance du site', () => {
+  beforeEach(() => jest.clearAllMocks());
+  const corps = (res: Response) => (res.json as jest.Mock).mock.calls[0][0].data;
+  const ligne = (valeurs: any) => {
+    const l: any = { ...valeurs };
+    l.toJSON = () => ({ ...valeurs });
+    l.update = jest.fn(async (champs: any) => { Object.assign(valeurs, champs); return l; });
+    return l;
+  };
+
+  it('lecture publique : renvoie seulement l’état et les textes, avec les textes par défaut, sans cache', async () => {
+    (Configs.findOne as jest.Mock).mockResolvedValue(ligne({ id: 1, taux_change: 2800, commission_price: 2.5, maintenance_active: false }));
+    const res = mockRes();
+    await __controllerConfigs.maintenance({} as Request, res);
+    expect(res.setHeader).toHaveBeenCalledWith('Cache-Control', 'no-store');
+    const d = corps(res);
+    expect(d.active).toBe(false);
+    expect(d.titre).toBeTruthy();
+    expect(d.message).toBeTruthy();
+    expect(d).not.toHaveProperty('taux_change');
+    expect(d).not.toHaveProperty('commission_price');
+  });
+
+  it('active la maintenance : enregistre textes, retour prévu, date d’activation et trace l’audit', async () => {
+    const l = ligne({ id: 1, maintenance_active: false });
+    (Configs.findOne as jest.Mock).mockResolvedValue(l);
+    const res = mockRes();
+    await __controllerConfigs.modifierMaintenance({ body: { active: true, titre: '  Mise à jour  ', message: 'Retour à 14 h', fin: '2026-12-22T14:00:00.000Z' }, currentuser: { __id: 7, roles: ['super_admin'] } } as unknown as Request, res);
+    const champs = l.update.mock.calls[0][0];
+    expect(champs.maintenance_active).toBe(true);
+    expect(champs.maintenance_titre).toBe('Mise à jour');
+    expect(champs.maintenance_fin).toEqual(new Date('2026-12-22T14:00:00.000Z'));
+    expect(champs.maintenance_depuis).toBeInstanceOf(Date);
+    expect(corps(res).active).toBe(true);
+    expect((Services.enregistrerAudit as jest.Mock).mock.calls[0][0].action).toBe('activation_maintenance');
+  });
+
+  it('garde la date d’activation d’origine quand on modifie le message pendant la maintenance', async () => {
+    const depuis = new Date('2026-12-22T08:00:00.000Z');
+    const l = ligne({ id: 1, maintenance_active: true, maintenance_depuis: depuis });
+    (Configs.findOne as jest.Mock).mockResolvedValue(l);
+    const res = mockRes();
+    await __controllerConfigs.modifierMaintenance({ body: { active: true, message: 'Encore 10 minutes' } } as unknown as Request, res);
+    expect(l.update.mock.calls[0][0].maintenance_depuis).toBe(depuis);
+    expect((Services.enregistrerAudit as jest.Mock).mock.calls[0][0].action).toBe('modification_maintenance');
+  });
+
+  it('désactive la maintenance et efface la date d’activation', async () => {
+    const l = ligne({ id: 1, maintenance_active: true, maintenance_depuis: new Date() });
+    (Configs.findOne as jest.Mock).mockResolvedValue(l);
+    const res = mockRes();
+    await __controllerConfigs.modifierMaintenance({ body: { active: false } } as unknown as Request, res);
+    expect(l.update.mock.calls[0][0]).toMatchObject({ maintenance_active: false, maintenance_depuis: null });
+    expect((Services.enregistrerAudit as jest.Mock).mock.calls[0][0].action).toBe('desactivation_maintenance');
+  });
+
+  it('refuse une requête sans état, un titre trop long ou une date invalide, sans rien enregistrer', async () => {
+    for (const body of [{}, { active: 'oui' }, { active: true, titre: 'x'.repeat(121) }, { active: true, fin: 'demain' }]) {
+      const res = mockRes();
+      await __controllerConfigs.modifierMaintenance({ body } as unknown as Request, res);
+      expect(res.status).toHaveBeenCalledWith(406);
+    }
+    expect(Configs.findOne).not.toHaveBeenCalled();
+  });
+});
