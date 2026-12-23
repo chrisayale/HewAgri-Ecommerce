@@ -134,8 +134,10 @@ const Page = () => {
       province: donnees.province, territoire: donnees.territoire, village: donnees.village,
       cooperative: c.cooperative, sigle: c.sigle, categorie: donnees.categorie,
       membreDepuis: jj(actif.date_adhesion || actif.createdAt) || null,
-      validite: e === "qr" ? null : `${jj(actif.date_achat_carte)} – ${jj(actif.date_expiration_carte)}`,
-      pvc: e !== "qr",
+      // Carte achetée : dates enregistrées (achat + 1 an, helper.cartemembre.ts côté serveur).
+      // Sinon : émise aujourd'hui, expire dans un an (aperçu, non enregistré).
+      emission: e === "qr" ? jj(new Date()) : jj(actif.date_achat_carte),
+      expiration: e === "qr" ? jj(new Date(new Date().setFullYear(new Date().getFullYear() + 1))) : jj(actif.date_expiration_carte),
     };
   }, [actif, donnees, photo]);
   const refRecto = useRef<HTMLDivElement | null>(null);
@@ -295,6 +297,8 @@ const Page = () => {
                         </div>
                       ))}
                     </div>
+                    {e === "qr" && <p className="mt-3 rounded-lg bg-amber-50 px-3 py-2 text-center text-[12px] text-amber-800">Ce membre n&apos;a pas encore acheté sa carte PVC : la carte est datée d&apos;aujourd&apos;hui et expire dans un an, mais ces dates ne sont pas enregistrées. Faites payer la carte depuis le POS pour qu&apos;elles le soient.</p>}
+                    {e === "expiree" && <p className="mt-3 rounded-lg bg-rose-50 px-3 py-2 text-center text-[12px] text-rose-700">Carte expirée le {jj(actif.date_expiration_carte)} : renouvelez-la avant de l&apos;imprimer.</p>}
                     {!photo && <p className="mt-3 text-center text-[11.5px] text-amber-700">{avatar ? "La photo du membre n'a pas pu être chargée : les initiales la remplacent." : "Pas de photo pour ce membre : les initiales la remplacent. Ajoutez-la depuis le POS."}</p>}
                     <div className="mt-4 flex flex-wrap items-center gap-2">
                       <button type="button" onClick={() => telechargerVertical("pdf")} disabled={export_}

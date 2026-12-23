@@ -23,8 +23,9 @@ export interface DonneesCarteVerticale {
   sigle?: string | null;
   categorie?: string | null;
   membreDepuis?: string | null;
-  validite?: string | null;
-  pvc?: boolean;
+  /** Émission et expiration de la carte (validité 1 an), au format JJ/MM/AAAA. */
+  emission?: string | null;
+  expiration?: string | null;
 }
 
 export const LARGEUR_V = 638;
@@ -135,8 +136,8 @@ export const RectoVertical = forwardRef<HTMLDivElement, { d: DonneesCarteVertica
           <p style={{ margin: "3px 0 0", color: "#fff", fontSize: 25, fontWeight: 800, letterSpacing: 3, fontFamily: "'Courier New', monospace" }}>{d.numero}</p>
         </div>
         <div style={{ textAlign: "right", lineHeight: 1.2 }}>
-          <p style={{ margin: 0, color: OR, fontSize: 13, fontWeight: 800, letterSpacing: 2 }}>{d.pvc ? "VALIDITÉ" : "MEMBRE DEPUIS"}</p>
-          <p style={{ margin: "3px 0 0", color: "#fff", fontSize: 19, fontWeight: 800 }}>{txt(d.pvc ? d.validite : d.membreDepuis)}</p>
+          <p style={{ margin: 0, color: OR, fontSize: 13, fontWeight: 800, letterSpacing: 2 }}>EXPIRE LE</p>
+          <p style={{ margin: "3px 0 0", color: "#fff", fontSize: 25, fontWeight: 900, letterSpacing: 1 }}>{txt(d.expiration)}</p>
         </div>
       </div>
     </div>
@@ -182,19 +183,19 @@ export const VersoVertical = forwardRef<HTMLDivElement, { d: DonneesCarteVertica
       {/* Détails */}
       <div style={{ position: "absolute", left: 38, right: 38, top: 690, display: "flex", gap: 12 }}>
         {[
-          { l: "Membre depuis", v: d.membreDepuis },
-          { l: d.pvc ? "Validité" : "Carte", v: d.pvc ? d.validite : "Carte QR" },
+          { l: "Émise le", v: d.emission, fort: false },
+          { l: "Expire le", v: d.expiration, fort: true },
         ].map((x) => (
-          <div key={x.l} style={{ flex: 1, borderRadius: 18, background: "#fff", border: "1.5px solid #DCEBE2", padding: "12px 16px", lineHeight: 1.25 }}>
-            <p style={{ margin: 0, color: "#5E8A72", fontSize: 13.5, fontWeight: 700, letterSpacing: 1, textTransform: "uppercase" }}>{x.l}</p>
-            <p style={{ margin: "4px 0 0", color: ENCRE, fontSize: 18.5, fontWeight: 800, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{txt(x.v)}</p>
+          <div key={x.l} style={{ flex: 1, borderRadius: 18, background: x.fort ? VERT_NUIT : "#fff", border: `1.5px solid ${x.fort ? VERT_NUIT : "#DCEBE2"}`, padding: "12px 16px", lineHeight: 1.25 }}>
+            <p style={{ margin: 0, color: x.fort ? OR : "#5E8A72", fontSize: 13.5, fontWeight: 800, letterSpacing: 1, textTransform: "uppercase" }}>{x.l}</p>
+            <p style={{ margin: "4px 0 0", color: x.fort ? "#fff" : ENCRE, fontSize: 22, fontWeight: 900, whiteSpace: "nowrap" }}>{txt(x.v)}</p>
           </div>
         ))}
       </div>
 
       {/* Mentions */}
       <div style={{ position: "absolute", left: 40, right: 40, top: 796, color: "#4A6B59", fontSize: 15.5, lineHeight: 1.45, textAlign: "center" }}>
-        Cette carte est personnelle et ne peut être cédée. Elle identifie son titulaire auprès de sa coopérative et sur HewAgri. En cas de perte, prévenez votre coopérative.
+        Carte valable un an. Elle est personnelle et ne peut être cédée{d.membreDepuis ? ` (membre depuis le ${d.membreDepuis})` : ""}. En cas de perte, prévenez votre coopérative.
       </div>
       <div style={{ position: "absolute", left: 110, right: 110, top: 888, borderTop: "2px solid #B9D3C3", paddingTop: 6, textAlign: "center", color: "#6E8F7D", fontSize: 13.5, fontWeight: 700, letterSpacing: 1, lineHeight: 1.2 }}>SIGNATURE DU TITULAIRE</div>
 
