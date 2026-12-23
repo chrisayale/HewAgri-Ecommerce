@@ -39,3 +39,4 @@ migrate-canaux-messagerie.js
 migrate-trajets-collecte.js
 migrate-centres-trajets.js
 migrate-demandes-achat.js
+migrate-parcelles-polygone.js

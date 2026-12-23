@@ -679,11 +679,17 @@ export interface ISCategorie extends globalInterface {
 export interface IParcelles extends globalInterface {
     code_parcelle: string;
     superficie_ha: number;
+    superficie_declaree_ha?: number | null;
+    mode_mesure?: 'polygone' | 'declaratif' | string;
+    gps_polygone?: string | null;
+    perimetre_m?: number | null;
+    gps_nb_points?: number | null;
+    gps_precision_moy?: number | null;
     adresse?: string;
     culture?: string;
     culture_libre?: string;
-    gps_latitude?: number;
-    gps_longitude?: number;
+    gps_latitude?: number | null;
+    gps_longitude?: number | null;
     gps_accuracy?: number;
     gps_captured_at?: Date | string;
     type_agriculture?: string;

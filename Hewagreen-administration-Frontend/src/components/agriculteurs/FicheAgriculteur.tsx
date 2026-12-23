@@ -6,6 +6,7 @@ import {
   Sprout, UserRound, Wheat,
 } from "lucide-react";
 import { baseURL } from "@/controller/api/config/baseUrl";
+import ParcellesAgriculteur from "@/components/parcelles/ParcellesAgriculteur";
 
 /**
  * Fiche détaillée d'un agriculteur (panneau latéral de la liste admin).
@@ -151,6 +152,9 @@ export default function FicheAgriculteur({ item }: { item: any }) {
             <p className="rounded-xl bg-slate-50 p-3 text-[13px] text-slate-500">Aucun apport enregistré pour ce membre.</p>
           )}
         </Section>
+
+        {/* Parcelles relevées au GPS (POS) */}
+        {u.id ? <ParcellesAgriculteur idUser={Number(u.id)} surfaceDeclaree={surface} /> : null}
 
         {/* Exploitation */}
         <Section titre="Exploitation" Icone={Sprout}>

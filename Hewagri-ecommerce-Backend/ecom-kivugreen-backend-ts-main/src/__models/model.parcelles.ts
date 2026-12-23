@@ -19,10 +19,23 @@ export const Parcelles = connect.define<Parcelle>('__tbl_ecom_parcelles', {
         allowNull: false,
         unique: true,
     },
-    // Size in hectares
+    // Surface en hectares : MESURÉE (calculée par le serveur depuis
+    // gps_polygone, helper.parcellesgeo.ts) quand mode_mesure = 'polygone',
+    // sinon déclarée.
     superficie_ha: {
-        type: DataTypes.DECIMAL(10, 2),
+        type: DataTypes.DECIMAL(12, 4),
         allowNull: false,
+    },
+    // Surface annoncée par l'agriculteur (facultatif, pour comparaison).
+    superficie_declaree_ha: {
+        type: DataTypes.DECIMAL(12, 4),
+        allowNull: true,
+    },
+    // 'polygone' (contour relevé en marchant) ou 'declaratif'.
+    mode_mesure: {
+        type: DataTypes.STRING(15),
+        allowNull: false,
+        defaultValue: 'declaratif',
     },
     // Address/Location description
     adresse: {
@@ -56,6 +69,24 @@ export const Parcelles = connect.define<Parcelle>('__tbl_ecom_parcelles', {
     // GPS capture timestamp
     gps_captured_at: {
         type: DataTypes.DATE,
+        allowNull: true,
+    },
+    // Contour : sommets [lat, lng] (JSON), dans l'ordre du parcours.
+    gps_polygone: {
+        type: DataTypes.TEXT('medium'),
+        allowNull: true,
+    },
+    perimetre_m: {
+        type: DataTypes.DECIMAL(12, 2),
+        allowNull: true,
+    },
+    gps_nb_points: {
+        type: DataTypes.INTEGER,
+        allowNull: true,
+    },
+    // Précision GPS moyenne des points relevés, en mètres.
+    gps_precision_moy: {
+        type: DataTypes.DECIMAL(8, 2),
         allowNull: true,
     },
     // Client UUID for offline idempotence

@@ -498,6 +498,8 @@ export const AddmemberScreen = ({ route, navigation }) => {
         gps_longitude: p.gps_longitude ? parseFloat(p.gps_longitude) : null,
         gps_accuracy: p.gps_accuracy ? parseFloat(p.gps_accuracy) : null,
         gps_captured_at: p.gps_captured_at || null,
+        // Contour réel relevé en marchant : le serveur en calcule la surface.
+        gps_polygone: Array.isArray(p.gps_polygone) && p.gps_polygone.length >= 3 ? p.gps_polygone : null,
         type_agriculture: p.type_agriculture || '',
         rendement_observe: p.rendement_observe ? parseFloat(p.rendement_observe) : null,
         unite_rendement: p.unite_rendement || 'kg/ha',

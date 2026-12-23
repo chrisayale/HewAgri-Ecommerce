@@ -1,8 +1,10 @@
 import * as React from 'react'
 import { View, Text, TextInput, TouchableOpacity, ScrollView, StyleSheet, Platform, Alert } from 'react-native'
 import { SafeIcon, Ionicons } from '../../components/Icon/Icon'
-import * as Location from 'expo-location'
+
 import { CustomDropdown } from '../CustomDropdown/CustomDropdown'
+import { TracePolygone, ApercuContour } from './TracePolygone'
+import { formatHa, formatM, PRECISION_FIABLE_M } from './geometrie'
 import {
   btnPrimary,
   btnPrimaryLg,
@@ -119,6 +121,9 @@ const createEmptyParcelle = (index, farmerVillage = '', farmerAdresse = '') => (
   gps_longitude: '',
   gps_accuracy: null,
   gps_captured_at: null,
+  // Contour réel relevé en marchant (TracePolygone) : [[lat, lng, précision], …]
+  gps_polygone: null,
+  gps_mesure: null, // { surface_ha, perimetre_m, nb_points, precision_moy, fiable }
   type_agriculture: '',
   rendement_observe: '',
   unite_rendement: 'kg/ha',
@@ -142,6 +147,38 @@ export const ParcellesManager = ({
   farmerAdresse = '',
 }) => {
   const [expandedIndex, setExpandedIndex] = React.useState(0)
+  const [mesureIndex, setMesureIndex] = React.useState(-1)
+
+  // Contour terminé : la surface devient celle MESURÉE (le serveur la recalcule).
+  const handleMesureTerminee = (releve) => {
+    const index = mesureIndex
+    setMesureIndex(-1)
+    if (index < 0) return
+    const newParcelles = [...parcelles]
+    const centre = releve.points.reduce((a, p) => [a[0] + p[0] / releve.points.length, a[1] + p[1] / releve.points.length], [0, 0])
+    newParcelles[index] = {
+      ...parcelles[index],
+      gps_polygone: releve.points,
+      gps_mesure: { surface_ha: releve.surface_ha, perimetre_m: releve.perimetre_m, nb_points: releve.nb_points, precision_moy: releve.precision_moy, fiable: releve.fiable },
+      superficie_ha: releve.surface_ha.toFixed(4),
+      gps_latitude: centre[0].toFixed(8),
+      gps_longitude: centre[1].toFixed(8),
+      gps_accuracy: releve.precision_moy != null ? Math.round(releve.precision_moy * 100) / 100 : null,
+      gps_captured_at: releve.captured_at,
+      gps_use_current: false,
+    }
+    onParcellesChange(newParcelles)
+  }
+
+  const handleSupprimerMesure = (index) => {
+    const faire = () => {
+      const newParcelles = [...parcelles]
+      newParcelles[index] = { ...parcelles[index], gps_polygone: null, gps_mesure: null, superficie_ha: '', gps_latitude: '', gps_longitude: '', gps_accuracy: null, gps_captured_at: null }
+      onParcellesChange(newParcelles)
+    }
+    if (Platform.OS === 'web') return faire()
+    Alert.alert('Supprimer la mesure', 'Le contour relevé et la surface mesurée seront effacés.', [{ text: 'Annuler', style: 'cancel' }, { text: 'Supprimer', style: 'destructive', onPress: faire }])
+  }
 
   const handleAddParcelle = () => {
     if (parcelles.length >= maxParcelles) {
@@ -230,39 +267,6 @@ export const ParcellesManager = ({
     onParcellesChange(newParcelles)
   }
 
-  const handleUseCurrentLocation = async (index) => {
-    try {
-      // Request location permissions
-      const { status } = await Location.requestForegroundPermissionsAsync();
-      if (status !== 'granted') {
-        Alert.alert('Permission refusée', 'L\'accès à la localisation est requis pour capturer les coordonnées GPS.');
-        return;
-      }
-
-      // Get current position with high accuracy
-      const location = await Location.getCurrentPositionAsync({
-        accuracy: Location.Accuracy.High,
-        timeout: 15000,
-      });
-
-      const { latitude, longitude, accuracy, timestamp } = location.coords;
-
-      const newParcelles = [...parcelles];
-      newParcelles[index] = {
-        ...parcelles[index],
-        gps_latitude: latitude.toFixed(8),
-        gps_longitude: longitude.toFixed(8),
-        gps_accuracy: accuracy ? Math.round(accuracy * 100) / 100 : null, // Round to 2 decimals
-        gps_captured_at: new Date(timestamp).toISOString(),
-        gps_use_current: true,
-      };
-      onParcellesChange(newParcelles);
-    } catch (error) {
-      console.error('Error getting location:', error);
-      Alert.alert('Erreur', 'Impossible d\'obtenir la position actuelle. Vérifiez que le GPS est activé.');
-    }
-  }
-
   const toggleExpanded = (index) => {
     setExpandedIndex(prev => prev === index ? -1 : index)
   }
@@ -329,7 +333,7 @@ export const ParcellesManager = ({
                     {parcelle.superficie_ha && (
                       <Text style={styles.parcelleMetaItem}>
                         <SafeIcon IconComponent={Ionicons} name="map-marker" size={12} color={Colors.text.tertiary} />
-                        {parseFloat(parcelle.superficie_ha).toFixed(2)} ha
+                        {parseFloat(parcelle.superficie_ha).toFixed(2)} ha{parcelle.gps_mesure ? ' · GPS' : ' · déclarée'}
                       </Text>
                     )}
                     {parcelle.culture && (
@@ -464,58 +468,43 @@ export const ParcellesManager = ({
                     />
                   </View>
 
-                  {/* GPS Coordinates */}
+                  {/* Mesure GPS réelle : contour de la parcelle */}
                   <View style={fieldGroup}>
-                    <Text style={[inputLabel, { fontSize: Typography.fontSize.sm }]}>Coordonnées GPS <Text style={{ color: Colors.text.placeholder, fontFamily: Typography.fontFamily.regular }}> (optionnel)</Text></Text>
-                    <View style={fieldRow}>
-                      <View style={[fieldRowItem, { flex: 1 }]}>
-                        <View style={fieldGroup}>
-                          <Text style={[inputLabel, { fontSize: Typography.fontSize.xs }]}>Latitude</Text>
-                          <TextInput
-                            placeholderTextColor={Colors.text.placeholder}
-                            value={parcelle.gps_latitude}
-                            onChangeText={(t) => handleUpdateParcelle(index, 'gps_latitude', t)}
-                            placeholder="-2.123456"
-                            keyboardType="decimal-pad"
-                            inputMode="decimal"
-                            style={[input, { fontFamily: Typography.fontFamily.regular, width: "100%", fontSize: Typography.fontSize.xs }]}
-                            disabled={disabled}
-                          />
+                    <Text style={[inputLabel, { fontSize: Typography.fontSize.sm }]}>Limites de la parcelle (GPS)</Text>
+                    {parcelle.gps_polygone && parcelle.gps_mesure ? (
+                      <View style={styles.mesureCarte}>
+                        <View style={{ alignItems: 'center' }}>
+                          <ApercuContour points={parcelle.gps_polygone} largeur={260} hauteur={150} />
+                        </View>
+                        <View style={styles.mesureChiffres}>
+                          <View style={styles.mesureChiffre}><Text style={styles.mesureLabel}>Surface mesurée</Text><Text style={[styles.mesureValeur, { color: Colors.primary[500] }]}>{formatHa(parcelle.gps_mesure.surface_ha)}</Text></View>
+                          <View style={styles.mesureChiffre}><Text style={styles.mesureLabel}>Périmètre</Text><Text style={styles.mesureValeur}>{formatM(parcelle.gps_mesure.perimetre_m)}</Text></View>
+                          <View style={styles.mesureChiffre}><Text style={styles.mesureLabel}>Points</Text><Text style={styles.mesureValeur}>{parcelle.gps_mesure.nb_points}</Text></View>
+                          <View style={styles.mesureChiffre}><Text style={styles.mesureLabel}>Précision</Text><Text style={[styles.mesureValeur, { color: parcelle.gps_mesure.fiable ? Colors.primary[500] : Colors.warning.dark }]}>{parcelle.gps_mesure.precision_moy != null ? `± ${Math.round(parcelle.gps_mesure.precision_moy)} m` : '—'}</Text></View>
+                        </View>
+                        {!parcelle.gps_mesure.fiable && (
+                          <Text style={[styles.hintText, { color: Colors.warning.dark }]}>Précision moyenne supérieure à {PRECISION_FIABLE_M} m : refaites la mesure à découvert si possible.</Text>
+                        )}
+                        <View style={{ flexDirection: 'row', gap: Spacing.sm, marginTop: Spacing.sm }}>
+                          <TouchableOpacity onPress={() => setMesureIndex(index)} style={styles.gpsButton} disabled={disabled}>
+                            <SafeIcon IconComponent={Ionicons} name="refresh-outline" size={14} color={Colors.primary[500]} style={{ marginRight: 4 }} />
+                            <Text style={styles.gpsButtonText}>Refaire la mesure</Text>
+                          </TouchableOpacity>
+                          <TouchableOpacity onPress={() => handleSupprimerMesure(index)} style={[styles.gpsButton, { borderColor: Colors.border.main, backgroundColor: Colors.surface.primary }]} disabled={disabled}>
+                            <SafeIcon IconComponent={Ionicons} name="trash-outline" size={14} color={Colors.danger.main} style={{ marginRight: 4 }} />
+                            <Text style={[styles.gpsButtonText, { color: Colors.danger.main }]}>Supprimer</Text>
+                          </TouchableOpacity>
                         </View>
                       </View>
-                      <View style={[fieldRowItem, { flex: 1 }]}>
-                        <View style={fieldGroup}>
-                          <Text style={[inputLabel, { fontSize: Typography.fontSize.xs }]}>Longitude</Text>
-                          <TextInput
-                            placeholderTextColor={Colors.text.placeholder}
-                            value={parcelle.gps_longitude}
-                            onChangeText={(t) => handleUpdateParcelle(index, 'gps_longitude', t)}
-                            placeholder="28.123456"
-                            keyboardType="decimal-pad"
-                            inputMode="decimal"
-                            style={[input, { fontFamily: Typography.fontFamily.regular, width: "100%", fontSize: Typography.fontSize.xs }]}
-                            disabled={disabled}
-                          />
+                    ) : (
+                      <TouchableOpacity onPress={() => setMesureIndex(index)} style={styles.mesurerBouton} disabled={disabled} activeOpacity={0.85}>
+                        <SafeIcon IconComponent={Ionicons} name="walk-outline" size={26} color={Colors.whiteColor} />
+                        <View style={{ flex: 1 }}>
+                          <Text style={styles.mesurerTitre}>Mesurer la parcelle au GPS</Text>
+                          <Text style={styles.mesurerTexte}>Faites le tour de ses limites : la surface réelle en hectares est calculée automatiquement.</Text>
                         </View>
-                      </View>
-                    </View>
-                    <TouchableOpacity
-                      onPress={() => handleUseCurrentLocation(index)}
-                      style={[
-                        styles.gpsButton,
-                        parcelle.gps_use_current && styles.gpsButtonActive
-                      ]}
-                      disabled={disabled}
-                    >
-                      <SafeIcon IconComponent={Ionicons} name="location-outline" size={14} color={parcelle.gps_use_current ? Colors.whiteColor : Colors.primary[500]} style={{ marginRight: 4 }} />
-                      <Text style={{
-                        fontFamily: Typography.fontFamily.medium,
-                        fontSize: Typography.fontSize.xs,
-                        color: parcelle.gps_use_current ? Colors.whiteColor : Colors.primary[500],
-                      }}>
-                        {parcelle.gps_use_current ? 'Position actuelle ✓' : 'Utiliser ma position actuelle'}
-                      </Text>
-                    </TouchableOpacity>
+                      </TouchableOpacity>
+                    )}
                   </View>
                 </View>
 
@@ -530,17 +519,28 @@ export const ParcellesManager = ({
                   <View style={fieldRow}>
                     <View style={[fieldRowItem, { flex: 1 }]}>
                       <View style={fieldGroup}>
-                        <Text style={[inputLabel, { fontSize: Typography.fontSize.sm }]}>Superficie (ha) <Text style={{ color: Colors.danger.main }}>*</Text></Text>
-                        <TextInput
-                          placeholderTextColor={Colors.text.placeholder}
-                          value={parcelle.superficie_ha}
-                          onChangeText={(t) => handleUpdateParcelle(index, 'superficie_ha', t)}
-                          placeholder="1.50"
-                          keyboardType="decimal-pad"
-                          inputMode="decimal"
-                          style={[input, { fontFamily: Typography.fontFamily.regular, width: "100%" }]}
-                          disabled={disabled}
-                        />
+                        <Text style={[inputLabel, { fontSize: Typography.fontSize.sm }]}>{parcelle.gps_mesure ? 'Superficie mesurée' : 'Superficie déclarée (ha)'} <Text style={{ color: Colors.danger.main }}>*</Text></Text>
+                        {parcelle.gps_mesure ? (
+                          <View style={styles.superficieMesuree}>
+                            <SafeIcon IconComponent={Ionicons} name="locate-outline" size={16} color={Colors.primary[500]} />
+                            <Text style={styles.superficieMesureeTexte}>{formatHa(parcelle.gps_mesure.surface_ha)}</Text>
+                            <Text style={styles.hintText}>GPS</Text>
+                          </View>
+                        ) : (
+                          <>
+                            <TextInput
+                              placeholderTextColor={Colors.text.placeholder}
+                              value={parcelle.superficie_ha}
+                              onChangeText={(t) => handleUpdateParcelle(index, 'superficie_ha', t)}
+                              placeholder="1.50"
+                              keyboardType="decimal-pad"
+                              inputMode="decimal"
+                              style={[input, { fontFamily: Typography.fontFamily.regular, width: "100%" }]}
+                              disabled={disabled}
+                            />
+                            <Text style={[styles.hintText, { color: Colors.warning.dark }]}>Non mesurée : préférez « Mesurer la parcelle au GPS ».</Text>
+                          </>
+                        )}
                       </View>
                     </View>
                     <View style={[fieldRowItem, { flex: 1 }]}>
@@ -806,6 +806,13 @@ export const ParcellesManager = ({
           </Text>
         )}
       </ScrollView>
+
+      <TracePolygone
+        visible={mesureIndex >= 0}
+        titre={mesureIndex >= 0 ? `Mesurer ${parcelles[mesureIndex]?.code_parcelle || 'la parcelle'}` : 'Mesurer la parcelle'}
+        onFermer={() => setMesureIndex(-1)}
+        onTermine={handleMesureTerminee}
+      />
     </View>
   )
 }
@@ -991,6 +998,76 @@ const styles = StyleSheet.create({
     alignSelf: 'flex-start',
     flexDirection: 'row',
     alignItems: 'center',
+  },
+  gpsButtonText: {
+    fontFamily: Typography.fontFamily.medium,
+    fontSize: Typography.fontSize.xs,
+    color: Colors.primary[500],
+  },
+  mesurerBouton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.md,
+    padding: Spacing.md,
+    borderRadius: BorderRadius.md,
+    backgroundColor: Colors.primary[500],
+  },
+  mesurerTitre: {
+    fontFamily: Typography.fontFamily.bold,
+    fontSize: Typography.fontSize.md,
+    color: Colors.whiteColor,
+  },
+  mesurerTexte: {
+    fontFamily: Typography.fontFamily.regular,
+    fontSize: Typography.fontSize.xs,
+    color: Colors.primary[50],
+    marginTop: 2,
+  },
+  mesureCarte: {
+    padding: Spacing.sm,
+    borderRadius: BorderRadius.md,
+    borderWidth: 1,
+    borderColor: Colors.primary[200],
+    backgroundColor: Colors.primary[50],
+  },
+  mesureChiffres: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: Spacing.xs,
+    marginTop: Spacing.sm,
+  },
+  mesureChiffre: {
+    flexGrow: 1,
+    flexBasis: '45%',
+    padding: Spacing.xs,
+    borderRadius: BorderRadius.sm,
+    backgroundColor: Colors.surface.primary,
+  },
+  mesureLabel: {
+    fontFamily: Typography.fontFamily.regular,
+    fontSize: 11,
+    color: Colors.text.tertiary,
+  },
+  mesureValeur: {
+    fontFamily: Typography.fontFamily.bold,
+    fontSize: Typography.fontSize.md,
+    color: Colors.text.primary,
+  },
+  superficieMesuree: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.xs,
+    paddingHorizontal: Spacing.md,
+    height: ComponentTokens.input.height.md,
+    borderRadius: BorderRadius.md,
+    backgroundColor: Colors.primary[50],
+    borderWidth: 1,
+    borderColor: Colors.primary[200],
+  },
+  superficieMesureeTexte: {
+    fontFamily: Typography.fontFamily.bold,
+    fontSize: Typography.fontSize.md,
+    color: Colors.primary[500],
   },
   gpsButtonActive: {
     backgroundColor: Colors.primary[500],

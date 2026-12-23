@@ -293,3 +293,10 @@ export const maintenance = {
   // Chemin distinct (authentifié) : /maintenance est public, voir routes.configurations.ts.
   reglage: `api/configurations/maintenance/reglage`,
 };
+
+// Parcelles des agriculteurs, contour GPS (controller.parcelles.ts côté backend)
+export const parcelles = {
+  lister: `api/parcelles/list`,
+  parAgriculteur: (idUser: number) => `api/parcelles/byuser/${idUser}`,
+  detail: (id: number) => `api/parcelles/${id}`,
+}

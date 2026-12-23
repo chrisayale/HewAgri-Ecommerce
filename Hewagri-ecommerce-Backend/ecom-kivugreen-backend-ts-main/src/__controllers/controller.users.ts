@@ -25,6 +25,7 @@ import { now } from '../__helpers/helper.moment';
 import { Banks } from '../__models/model.banks';
 import { Transporteurs } from '../__models/model.transporteurs';
 import { Parcelles } from '../__models/model.parcelles';
+import { preparerParcelle } from '../__helpers/helper.parcellesgeo';
 import { verrouPin, messageBlocage, messageEchecPin, genererCodeChiffres, pinTropSimple, MESSAGE_PIN_TROP_SIMPLE, masquerTelephone } from '../__helpers/helper.verroupin';
 import { validerDeclarationTelephone, construireEmailKivugreenCandidat, construireMessageCreationCompte, estVrai, decoderChampsJSON, validerPhotoKyc } from '../__helpers/helper.enrolementmembre';
 
@@ -1464,15 +1465,20 @@ export const __controllerUsers = {
 
                         // Create parcelles if provided
                         if (parcelles && Array.isArray(parcelles) && parcelles.length > 0) {
+                            // Surface : calculée ici depuis le contour GPS quand il
+                            // existe (helper.parcellesgeo.ts), jamais celle du téléphone.
+                            const preparees = parcelles.map((p: any, index: number) => preparerParcelle(p, id, index));
+                            const invalide = preparees.find((x) => x.erreur);
+                            if (invalide) {
+                                await transaction.rollback()
+                                return Responder(res, HttpStatusCode.NotAcceptable, invalide.erreur)
+                            }
                             try {
                                 const parcelleData = parcelles.map((p, index) => ({
-                                    code_parcelle: p.code_parcelle || `PAR-${String(index + 1).padStart(3, '0')}`,
-                                    superficie_ha: parseFloat(p.superficie_ha) || 0,
+                                    ...preparees[index].champs!,
                                     adresse: p.adresse || '',
                                     culture: p.culture || '',
                                     culture_libre: p.culture_libre || '',
-                                    gps_latitude: p.gps_latitude ? parseFloat(p.gps_latitude) : undefined,
-                                    gps_longitude: p.gps_longitude ? parseFloat(p.gps_longitude) : undefined,
                                     gps_accuracy: p.gps_accuracy ? parseFloat(p.gps_accuracy) : undefined,
                                     gps_captured_at: p.gps_captured_at ? new Date(p.gps_captured_at) : undefined,
                                     type_agriculture: p.type_agriculture || '',
