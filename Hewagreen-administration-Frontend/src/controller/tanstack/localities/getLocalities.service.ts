@@ -61,10 +61,17 @@ export interface HierarchyData {
 export interface ImportStatus {
   pays: number;
   provinces: number;
-  territories: number;
+  /** Clé renvoyée par le serveur. */
+  territoires?: number;
+  /** Ancienne clé (jamais renvoyée par le serveur). */
+  territories?: number;
   chefferies: number;
   groupements: number;
   villages: number;
+  /** Nombre d'entités géolocalisées, par niveau. */
+  gps?: Partial<Record<'provinces' | 'territoires' | 'chefferies' | 'groupements' | 'villages', number>>;
+  derniere_maj?: string | null;
+  par_province?: Array<{ id: number; province: string; code?: string | null; territoires: number; villages: number; villages_gps: number }>;
 }
 
 // Async import interfaces
@@ -235,7 +242,7 @@ export const _getImportStatus = async (token: string): Promise<ImportStatus> => 
     return response?.data?.data || {
       pays: 0,
       provinces: 0,
-      territories: 0,
+      territoires: 0,
       chefferies: 0,
       groupements: 0,
       villages: 0
@@ -393,7 +400,7 @@ export const _pollAsyncImport = async (
 
 export const _getHierarchy = async (
   token: string,
-  params?: { idpays?: number; idprovince?: number; idterritoire?: number; idchefferie?: number; idgroupement?: number }
+  params?: { idpays?: number; idprovince?: number; idterritoire?: number; idchefferie?: number; idgroupement?: number; sans_villages?: boolean }
 ): Promise<HierarchyData> => {
   try {
     const queryParams = new URLSearchParams();
@@ -402,6 +409,7 @@ export const _getHierarchy = async (
     if (params?.idterritoire) queryParams.append('idterritoire', String(params.idterritoire));
     if (params?.idchefferie) queryParams.append('idchefferie', String(params.idchefferie));
     if (params?.idgroupement) queryParams.append('idgroupement', String(params.idgroupement));
+    if (params?.sans_villages) queryParams.append('sans_villages', '1');
 
     const queryString = queryParams.toString();
     const endpoint = `${auth?.getLocalitiesHierarchy?.() || "api/localities/hierarchy"}${queryString ? `?${queryString}` : ''}`;

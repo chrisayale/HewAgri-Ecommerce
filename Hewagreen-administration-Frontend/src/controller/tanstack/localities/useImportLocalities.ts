@@ -64,7 +64,7 @@ export const useImportStatus = (token: string, enabled: boolean = true) => {
 
 export const useHierarchy = (
   token: string,
-  params?: { idpays?: number; idprovince?: number; idterritoire?: number; idchefferie?: number; idgroupement?: number },
+  params?: { idpays?: number; idprovince?: number; idterritoire?: number; idchefferie?: number; idgroupement?: number; sans_villages?: boolean },
   enabled: boolean = true
 ) => {
   return useQuery<HierarchyData, Error>({

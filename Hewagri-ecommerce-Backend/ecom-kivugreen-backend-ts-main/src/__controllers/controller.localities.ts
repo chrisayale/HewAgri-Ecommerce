@@ -647,6 +647,27 @@ export async function getImportStatus(req: Request, res: Response) {
             Villages.count()
         ]);
 
+        // Couverture GPS par niveau, détail par province, dernière mise à jour.
+        const gpsDe = async (table: string) => {
+            const [r]: any[] = await connect.query(
+                `SELECT SUM(latitude IS NOT NULL AND longitude IS NOT NULL AND NOT (latitude = 0 AND longitude = 0)) AS n, MAX(updatedAt) AS maj FROM ${table} WHERE deletedAt IS NULL`,
+                { type: QueryTypes.SELECT });
+            return { n: Number(r?.n ?? 0), maj: r?.maj ?? null };
+        };
+        const tables = ['provinces', 'territoires', 'chefferies', 'groupements', 'villages'];
+        const gpsBruts = await Promise.all(tables.map((t) => gpsDe(`__tbl_ecom_${t}`)));
+        const gps: Record<string, number> = {};
+        tables.forEach((t, i) => { gps[t] = gpsBruts[i].n; });
+        const dates = gpsBruts.map((g) => g.maj).filter(Boolean).map((d) => new Date(d).getTime());
+        const parProvince = await connect.query(
+            `SELECT p.id, p.province, p.code,
+                (SELECT COUNT(*) FROM __tbl_ecom_territoires t WHERE t.idprovince = p.id AND t.deletedAt IS NULL) AS territoires,
+                (SELECT COUNT(*) FROM __tbl_ecom_villages v WHERE v.idprovince = p.id AND v.deletedAt IS NULL) AS villages,
+                (SELECT COUNT(*) FROM __tbl_ecom_villages v WHERE v.idprovince = p.id AND v.deletedAt IS NULL
+                    AND v.latitude IS NOT NULL AND v.longitude IS NOT NULL AND NOT (v.latitude = 0 AND v.longitude = 0)) AS villages_gps
+             FROM __tbl_ecom_provinces p WHERE p.deletedAt IS NULL ORDER BY p.province ASC`,
+            { type: QueryTypes.SELECT }) as any[];
+
         return res.json({
             success: true,
             data: {
@@ -655,7 +676,13 @@ export async function getImportStatus(req: Request, res: Response) {
                 territoires: counts[2],
                 chefferies: counts[3],
                 groupements: counts[4],
-                villages: counts[5]
+                villages: counts[5],
+                gps,
+                derniere_maj: dates.length ? new Date(Math.max(...dates)).toISOString() : null,
+                par_province: parProvince.map((p) => ({
+                    id: p.id, province: p.province, code: p.code,
+                    territoires: Number(p.territoires), villages: Number(p.villages), villages_gps: Number(p.villages_gps),
+                })),
             }
         });
     } catch (error) {
@@ -722,8 +749,11 @@ export async function getHierarchy(req: Request, res: Response) {
             });
         }
 
+        // ?sans_villages=1 : l'explorateur de l'admin ne veut que le niveau suivant.
+        const sansVillages = String(req.query.sans_villages ?? '') === '1';
+
         // Also support direct territoire -> villages
-        if (idterritoire && !idchefferie && !idgroupement) {
+        if (!sansVillages && idterritoire && !idchefferie && !idgroupement) {
             result.villagesDirect = await Villages.findAll({
                 where: { idterritoire: Number(idterritoire) },
                 attributes: ['id', 'village', 'type_localite', 'zone_de_sante', 'aire_de_sante', 'latitude', 'longitude'],
@@ -732,7 +762,7 @@ export async function getHierarchy(req: Request, res: Response) {
         }
 
         // And province -> villages direct
-        if (idprovince && !idterritoire && !idchefferie && !idgroupement) {
+        if (!sansVillages && idprovince && !idterritoire && !idchefferie && !idgroupement) {
             result.villagesDirect = await Villages.findAll({
                 where: { idprovince: Number(idprovince) },
                 attributes: ['id', 'village', 'type_localite', 'zone_de_sante', 'aire_de_sante', 'latitude', 'longitude'],

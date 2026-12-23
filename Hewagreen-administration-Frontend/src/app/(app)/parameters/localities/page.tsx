@@ -1,811 +1,482 @@
 "use client";
 
-import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { Table, Progress, Select, Tabs, Spin, Divider, Tooltip, Space, Badge, Alert, message } from "antd";
-import type { ColumnType } from "antd/es/table";
-import { DownloadOutlined, UploadOutlined, FileExcelOutlined, CheckCircleOutlined, CloseCircleOutlined, ExclamationCircleOutlined, SyncOutlined, EyeOutlined, FileTextOutlined } from "@ant-design/icons";
-import { useState, useCallback, useEffect, useRef } from "react";
+import { Input, Progress, Spin, Tooltip, message } from "antd";
+import { useQueryClient } from "react-query";
+import { useMemo, useRef, useState } from "react";
 import * as XLSX from "xlsx";
+import {
+  AlertTriangle, CheckCircle2, ChevronRight, Download, FileSpreadsheet, Globe2, Landmark, Layers, MapPin, MapPinOff,
+  Network, RefreshCw, Search, Upload, XCircle,
+} from "lucide-react";
 import useAuth from "@/controller/hooks/useAuth";
-import { useImportLocalities, useDownloadTemplate, useImportStatus, useHierarchy, useAsyncImportLocalities } from "@/controller/tanstack/localities/useImportLocalities";
-import { LocalityRow, ImportResult, HierarchyData, ImportStatus, AsyncImportStatus, STATS_IMPORT_VIDES } from "@/controller/tanstack/localities/getLocalities.service";
-import Loader from "@/components/global/loader/Loader";
-import { format } from "date-fns";
+import { useDownloadTemplate, useImportStatus, useHierarchy, useAsyncImportLocalities } from "@/controller/tanstack/localities/useImportLocalities";
+import { LocalityRow, ImportResult, AsyncImportStatus, STATS_IMPORT_VIDES } from "@/controller/tanstack/localities/getLocalities.service";
 
-const REQUIRED_COLUMNS = [
-  "province_nom",
-  "territoire_nom",
-  "village_nom",
-];
+/* ------------------------------------------------------------------ */
+/*  Constantes et outils                                               */
+/* ------------------------------------------------------------------ */
 
-interface ValidationError {
-  row: number;
-  field: string;
-  message: string;
+const PROVINCES_RDC = 26;
+const COLONNES_REQUISES = ["province_nom", "territoire_nom", "village_nom"] as const;
+const COLONNES_OPTION = ["pays_code", "pays_nom", "province_code", "chefferie_secteur", "chefferie_type", "groupement_nom", "type_localite", "zone_de_sante", "aire_de_sante"] as const;
+const NIVEAUX = [
+  { cle: "provinces", label: "Provinces", Icone: Landmark },
+  { cle: "territoires", label: "Territoires", Icone: Layers },
+  { cle: "chefferies", label: "Chefferies", Icone: Network },
+  { cle: "groupements", label: "Groupements", Icone: Network },
+  { cle: "villages", label: "Villages / villes", Icone: MapPin },
+] as const;
+type CleNiveau = (typeof NIVEAUX)[number]["cle"];
+
+const nf = (n?: number | null) => (n ?? 0).toLocaleString("fr-FR");
+const pct = (a: number, b: number) => (b ? Math.round((a / b) * 100) : 0);
+const dateHeure = (d?: string | null) => (d ? new Date(d).toLocaleString("fr-FR", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }) : null);
+const aGps = (lat?: number | null, lng?: number | null) => lat != null && lng != null && !(Number(lat) === 0 && Number(lng) === 0);
+const carte = (lat: number, lng: number) => `https://www.openstreetmap.org/?mlat=${lat}&mlon=${lng}#map=13/${lat}/${lng}`;
+
+interface LigneApercu extends LocalityRow { _ligne: number; _erreurs: string[] }
+
+/** Contrôle d'une ligne du fichier, avant envoi (mêmes règles que le serveur). */
+function verifierLigne(brut: Record<string, unknown>, ligne: number): LigneApercu {
+  const l: LigneApercu = { _ligne: ligne, _erreurs: [] };
+  const txt = (v: unknown) => (v === undefined || v === null ? "" : String(v).trim());
+  COLONNES_REQUISES.forEach((c) => { const v = txt(brut[c]); if (!v) l._erreurs.push(`${c} manquant`); else (l as any)[c] = v; });
+  COLONNES_OPTION.forEach((c) => { const v = txt(brut[c]); if (v) (l as any)[c] = v; });
+  const coord = (c: "latitude" | "longitude", max: number) => {
+    const v = txt(brut[c]); if (!v) return;
+    const n = Number(v.replace(",", "."));
+    if (Number.isNaN(n) || n < -max || n > max) l._erreurs.push(`${c} invalide`); else l[c] = n;
+  };
+  coord("latitude", 90); coord("longitude", 180);
+  if (l.chefferie_type && !["chefferie", "secteur"].includes(l.chefferie_type)) l.chefferie_type = "chefferie";
+  if (l.type_localite && !["village", "ville", "quartier"].includes(l.type_localite)) l.type_localite = "village";
+  return l;
 }
 
-interface PreviewRow extends LocalityRow {
-  _rowIndex: number;
-  _isValid: boolean;
-  _errors: ValidationError[];
-}
+/* ------------------------------------------------------------------ */
+/*  Petits composants                                                  */
+/* ------------------------------------------------------------------ */
 
-const HIERARCHY_LEVELS = [
-  { key: 'pays', label: 'Pays', icon: '🌍' },
-  { key: 'provinces', label: 'Provinces', icon: '🏛️' },
-  { key: 'territoires', label: 'Territoires', icon: '🏘️' },
-  { key: 'chefferies', label: 'Chefferies/Secteurs', icon: '🏰' },
-  { key: 'groupements', label: 'Groupements', icon: '🏘️' },
-  { key: 'villages', label: 'Villages/Villes', icon: '🏠' },
-];
+const Pastille = ({ actif, onClick, children }: { actif: boolean; onClick: () => void; children: React.ReactNode }) => (
+  <button onClick={onClick} className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[12.5px] font-semibold ring-1 transition ${actif ? "bg-emerald-700 text-white ring-emerald-700" : "bg-white text-slate-600 ring-slate-200 hover:bg-slate-50"}`}>{children}</button>
+);
 
-const HomeLocalities = () => {
-  const { token } = useAuth();
-  const [file, setFile] = useState<File | null>(null);
-  const [previewData, setPreviewData] = useState<PreviewRow[]>([]);
-  const [isPreviewOpen, setIsPreviewOpen] = useState(false);
-  const [importing, setImporting] = useState(false);
-  const [importResult, setImportResult] = useState<ImportResult | null>(null);
-  const [showResult, setShowResult] = useState(false);
-  const [activeTab, setActiveTab] = useState<string>('import');
-  const [selectedHierarchy, setSelectedHierarchy] = useState<{
-    idpays?: number;
-    idprovince?: number;
-    idterritoire?: number;
-    idchefferie?: number;
-    idgroupement?: number;
-    [key: string]: number | undefined;
-  }>({});
-  const [asyncProgress, setAsyncProgress] = useState<AsyncImportStatus | null>(null);
-  const fileInputRef = useRef<HTMLInputElement>(null);
-
-  // Use antd v5 static message API (works without App wrapper)
-  // App.useApp() must be called inside component tree, so we use message directly
-  const appMessage = message;
-  const appNotification = message; // fallback, notification requires App wrapper too
-
-  const { mutateAsync: importLocalities, isLoading: importLoading } = useImportLocalities();
-  const { mutateAsync: downloadTemplate } = useDownloadTemplate();
-  const { mutateAsync: asyncImportLocalities } = useAsyncImportLocalities();
-  const { data: statusData, refetch: refetchStatus, isLoading: statusLoading } = useImportStatus(token || '');
-  const { data: hierarchyData, refetch: refetchHierarchy, isLoading: hierarchyLoading } = useHierarchy(
-    token || '',
-    selectedHierarchy,
-    activeTab === 'hierarchy'
-  );
-
-  // Refresh status when import completes
-  useEffect(() => {
-    if (showResult && importResult) {
-      refetchStatus();
-      refetchHierarchy();
-    }
-  }, [showResult, importResult, refetchStatus, refetchHierarchy]);
-
-  const validateRow = useCallback((row: any, index: number): { data: LocalityRow; errors: ValidationError[] } => {
-    const errors: ValidationError[] = [];
-    const data: LocalityRow = {};
-
-    // Check required fields
-    REQUIRED_COLUMNS.forEach((col) => {
-      const value = row[col];
-      if (value === undefined || value === null || String(value).trim() === "") {
-        errors.push({ row: index, field: col, message: `Champ requis manquant: ${col}` });
-      } else {
-        (data as any)[col] = String(value).trim();
-      }
-    });
-
-    // Optional fields
-    const optionalFields = [
-      'pays_code', 'pays_nom', 'province_code', 'chefferie_secteur',
-      'chefferie_type', 'groupement_nom', 'type_localite',
-      'zone_de_sante', 'aire_de_sante'
-    ];
-    optionalFields.forEach(field => {
-      const value = row[field];
-      if (value !== undefined && value !== null && String(value).trim() !== "") {
-        (data as any)[field] = String(value).trim();
-      }
-    });
-
-    // Validate latitude
-    const latValue = row.latitude;
-    if (latValue !== undefined && latValue !== null && String(latValue).trim() !== "") {
-      const lat = Number(latValue);
-      if (isNaN(lat) || lat < -90 || lat > 90) {
-        errors.push({ row: index, field: "latitude", message: "Latitude invalide (doit être entre -90 et 90)" });
-      } else {
-        data.latitude = lat;
-      }
-    }
-
-    // Validate longitude
-    const lngValue = row.longitude;
-    if (lngValue !== undefined && lngValue !== null && String(lngValue).trim() !== "") {
-      const lng = Number(lngValue);
-      if (isNaN(lng) || lng < -180 || lng > 180) {
-        errors.push({ row: index, field: "longitude", message: "Longitude invalide (doit être entre -180 et 180)" });
-      } else {
-        data.longitude = lng;
-      }
-    }
-
-    // Validate chefferie_type
-    if (data.chefferie_type && !['chefferie', 'secteur'].includes(data.chefferie_type)) {
-      data.chefferie_type = 'chefferie';
-    }
-
-    // Validate type_localite
-    if (data.type_localite && !['village', 'ville', 'quartier'].includes(data.type_localite)) {
-      data.type_localite = 'village';
-    }
-
-    return { data, errors };
-  }, []);
-
-  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const selectedFile = e.target.files?.[0];
-    if (!selectedFile) return;
-
-    const validTypes = [
-      "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", // .xlsx
-      "application/vnd.ms-excel", // .xls
-      "text/csv", // .csv
-    ];
-
-    if (!validTypes.includes(selectedFile.type) && !selectedFile.name.match(/\.(xlsx|xls|csv)$/i)) {
-      appMessage.error("Format de fichier non supporté. Utilisez .xlsx, .xls ou .csv");
-      return;
-    }
-
-    setFile(selectedFile);
-    setImportResult(null);
-    setShowResult(false);
-    setAsyncProgress(null);
-    parseFile(selectedFile);
-  };
-
-  const parseFile = (file: File) => {
-    const reader = new FileReader();
-    reader.onload = (e) => {
-      try {
-        const data = new Uint8Array(e.target?.result as ArrayBuffer);
-        const workbook = XLSX.read(data, { type: "array" });
-        const sheetName = workbook.SheetNames[0];
-        const worksheet = workbook.Sheets[sheetName];
-        const jsonData = XLSX.utils.sheet_to_json(worksheet, { defval: "" });
-
-        const preview: PreviewRow[] = jsonData.map((row: any, index: number) => {
-          const { data: validatedData, errors } = validateRow(row, index + 1);
-          return {
-            ...validatedData,
-            _rowIndex: index + 1,
-            _isValid: errors.length === 0,
-            _errors: errors,
-          };
-        });
-
-        setPreviewData(preview);
-        setIsPreviewOpen(true);
-      } catch (error) {
-        appMessage.error("Erreur lors de la lecture du fichier: " + (error as Error).message);
-      }
-    };
-    reader.readAsArrayBuffer(file);
-  };
-
-  const handleDownloadTemplate = async () => {
-    if (!token) return;
-    try {
-      const blob = await downloadTemplate({ token });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = "modele-localites-rdc.xlsx";
-      a.click();
-      URL.revokeObjectURL(url);
-      appMessage.success("Modèle téléchargé");
-    } catch (error) {
-      appMessage.error("Erreur lors du téléchargement: " + (error as Error).message);
-    }
-  };
-
-  const handleAsyncImport = async () => {
-    if (!file || !token) return;
-
-    const validRows = previewData.filter((row) => row._isValid);
-    if (validRows.length === 0) {
-      appMessage.error("Aucune ligne valide à importer");
-      return;
-    }
-
-    setImporting(true);
-    setAsyncProgress({ progress: 0, status: 'pending', currentBatch: 0, totalBatches: 0, stats: importResult?.stats ?? STATS_IMPORT_VIDES, elapsedMs: 0, elapsedSec: 0, jobId: '', success: true });
-
-    try {
-      const result = await asyncImportLocalities({
-        token,
-        file,
-        onProgress: (status) => {
-          setAsyncProgress(status);
-        }
-      });
-
-      setAsyncProgress(result);
-      setImportResult({
-        success: result.status === 'completed',
-        message: result.status === 'completed' ? 'Import terminé avec succès' : result.error || 'Import échoué',
-        stats: result.stats
-      });
-      setShowResult(true);
-
-      if (result.status === 'completed') {
-        appMessage.success(`Import terminé: ${result.stats.processedRows} localités traitées`);
-      } else {
-        appMessage.error(result.error || "Import échoué");
-      }
-    } catch (error) {
-      appMessage.error("Erreur lors de l'import: " + (error as Error).message);
-    } finally {
-      setImporting(false);
-    }
-  };
-
-  const getValidCount = () => previewData.filter((r) => r._isValid).length;
-  const getErrorCount = () => previewData.filter((r) => !r._isValid).length;
-
-  const previewColumns: ColumnType<PreviewRow>[] = [
-    {
-      title: "N°",
-      dataIndex: "_rowIndex",
-      key: "_rowIndex",
-      width: 60,
-    },
-    {
-      title: "Statut",
-      dataIndex: "_isValid",
-      key: "_isValid",
-      width: 70,
-      render: (_, record) => (
-        record._isValid ? (
-          <CheckCircleOutlined style={{ color: "#52c41a", fontSize: 16 }} />
-        ) : (
-          <CloseCircleOutlined style={{ color: "#ff4d4f", fontSize: 16 }} />
-        )
-      ),
-    },
-    {
-      title: "Pays",
-      dataIndex: "pays_nom",
-      key: "pays_nom",
-      width: 120,
-    },
-    {
-      title: "Province",
-      dataIndex: "province_nom",
-      key: "province_nom",
-      width: 150,
-    },
-    {
-      title: "Code Province",
-      dataIndex: "province_code",
-      key: "province_code",
-      width: 100,
-    },
-    {
-      title: "Territoire",
-      dataIndex: "territoire_nom",
-      key: "territoire_nom",
-      width: 150,
-    },
-    {
-      title: "Chefferie/Secteur",
-      dataIndex: "chefferie_secteur",
-      key: "chefferie_secteur",
-      width: 150,
-    },
-    {
-      title: "Type",
-      dataIndex: "chefferie_type",
-      key: "chefferie_type",
-      width: 80,
-      render: (value) => value ? <Badge>{value}</Badge> : '-',
-    },
-    {
-      title: "Groupement",
-      dataIndex: "groupement_nom",
-      key: "groupement_nom",
-      width: 150,
-    },
-    {
-      title: "Village/Ville",
-      dataIndex: "village_nom",
-      key: "village_nom",
-      width: 150,
-    },
-    {
-      title: "Type Localité",
-      dataIndex: "type_localite",
-      key: "type_localite",
-      width: 100,
-      render: (value) => value ? <Badge color={value === 'ville' ? 'blue' : value === 'quartier' ? 'purple' : 'green'}>{value}</Badge> : '-',
-    },
-    {
-      title: "Zone Santé",
-      dataIndex: "zone_de_sante",
-      key: "zone_de_sante",
-      width: 120,
-    },
-    {
-      title: "Aire Santé",
-      dataIndex: "aire_de_sante",
-      key: "aire_de_sante",
-      width: 120,
-    },
-    {
-      title: "Latitude",
-      dataIndex: "latitude",
-      key: "latitude",
-      width: 100,
-      render: (value, record) => record._isValid ? (value?.toFixed(6) || '-') : (
-        <span style={{ color: "#ff4d4f" }}>{value}</span>
-      ),
-    },
-    {
-      title: "Longitude",
-      dataIndex: "longitude",
-      key: "longitude",
-      width: 100,
-      render: (value, record) => record._isValid ? (value?.toFixed(6) || '-') : (
-        <span style={{ color: "#ff4d4f" }}>{value}</span>
-      ),
-    },
-    {
-      title: "Erreurs",
-      dataIndex: "_errors",
-      key: "_errors",
-      width: 200,
-      render: (_, record) => {
-        if (record._errors.length === 0) return "-";
-        return (
-          <div style={{ maxWidth: 250 }}>
-            {record._errors.map((err, i) => (
-              <div key={i} style={{ color: "#ff4d4f", fontSize: 11 }}>
-                {err.field}: {err.message}
-              </div>
-            ))}
-          </div>
-        );
-      },
-    },
-  ];
-
-  // Hierarchy view columns
-  const getHierarchyColumns = (level: string): ColumnType<any>[] => {
-    const baseColumns: ColumnType<any>[] = [
-      { title: "ID", dataIndex: "id", key: "id", width: 70 },
-    ];
-
-    switch (level) {
-      case 'pays':
-        return [
-          ...baseColumns,
-          { title: "Code", dataIndex: "code", key: "code", width: 80 },
-          { title: "Nom", dataIndex: "nom", key: "nom", width: 300 },
-        ];
-      case 'provinces':
-        return [
-          ...baseColumns,
-          { title: "Code", dataIndex: "code", key: "code", width: 80 },
-          { title: "Nom", dataIndex: "province", key: "province", width: 200 },
-          { title: "Latitude", dataIndex: "latitude", key: "latitude", width: 100, render: v => v?.toFixed(6) || '-' },
-          { title: "Longitude", dataIndex: "longitude", key: "longitude", width: 100, render: v => v?.toFixed(6) || '-' },
-        ];
-      case 'territoires':
-        return [
-          ...baseColumns,
-          { title: "Nom", dataIndex: "territoire", key: "territoire", width: 250 },
-          { title: "Latitude", dataIndex: "latitude", key: "latitude", width: 100, render: v => v?.toFixed(6) || '-' },
-          { title: "Longitude", dataIndex: "longitude", key: "longitude", width: 100, render: v => v?.toFixed(6) || '-' },
-        ];
-      case 'chefferies':
-        return [
-          ...baseColumns,
-          { title: "Nom", dataIndex: "chefferie_secteur", key: "chefferie_secteur", width: 250 },
-          { title: "Type", dataIndex: "type", key: "type", width: 100, render: v => <Badge>{v}</Badge> },
-          { title: "Latitude", dataIndex: "latitude", key: "latitude", width: 100, render: v => v?.toFixed(6) || '-' },
-          { title: "Longitude", dataIndex: "longitude", key: "longitude", width: 100, render: v => v?.toFixed(6) || '-' },
-        ];
-      case 'groupements':
-        return [
-          ...baseColumns,
-          { title: "Nom", dataIndex: "groupement", key: "groupement", width: 250 },
-          { title: "Latitude", dataIndex: "latitude", key: "latitude", width: 100, render: v => v?.toFixed(6) || '-' },
-          { title: "Longitude", dataIndex: "longitude", key: "longitude", width: 100, render: v => v?.toFixed(6) || '-' },
-        ];
-      case 'villages':
-      case 'villagesDirect':
-        return [
-          ...baseColumns,
-          { title: "Nom", dataIndex: "village", key: "village", width: 200 },
-          { title: "Type", dataIndex: "type_localite", key: "type_localite", width: 100, render: v => v ? <Badge color={v === 'ville' ? 'blue' : v === 'quartier' ? 'purple' : 'green'}>{v}</Badge> : '-' },
-          { title: "Zone Santé", dataIndex: "zone_de_sante", key: "zone_de_sante", width: 150 },
-          { title: "Aire Santé", dataIndex: "aire_de_sante", key: "aire_de_sante", width: 150 },
-          { title: "Latitude", dataIndex: "latitude", key: "latitude", width: 100, render: v => v?.toFixed(6) || '-' },
-          { title: "Longitude", dataIndex: "longitude", key: "longitude", width: 100, render: v => v?.toFixed(6) || '-' },
-        ];
-      default:
-        return baseColumns;
-    }
-  };
-
-  const handleHierarchySelect = (level: string, id: number) => {
-    const newSelection = { ...selectedHierarchy };
-    // Clear deeper levels
-    const levels = ['idpays', 'idprovince', 'idterritoire', 'idchefferie', 'idgroupement'];
-    const currentIndex = levels.indexOf('id' + level.charAt(0).toUpperCase() + level.slice(1, -1));
-    if (currentIndex >= 0) {
-      levels.slice(currentIndex + 1).forEach(l => delete newSelection[l]);
-      (newSelection as any)['id' + level.charAt(0).toUpperCase() + level.slice(1, -1)] = id;
-    }
-    setSelectedHierarchy(newSelection);
-  };
-
-  const renderHierarchyTab = () => {
-    if (!hierarchyData) return <Spin tip="Chargement de la hiérarchie..." />;
-
-    const items = HIERARCHY_LEVELS.map((level, index) => {
-      const dataKey = level.key === 'villages' ? 'villages' : level.key;
-      const data = hierarchyData[dataKey as keyof HierarchyData] ||
-                   (level.key === 'villages' && hierarchyData.villagesDirect ? hierarchyData.villagesDirect : []);
-
-      return {
-        key: level.key,
-        label: (
-          <Space>
-            <span>{level.icon}</span>
-            <span>{level.label}</span>
-            <Badge count={data?.length || 0} />
-          </Space>
-        ),
-        children: data && data.length > 0 ? (
-          <Table
-            dataSource={data}
-            columns={getHierarchyColumns(level.key)}
-            rowKey="id"
-            pagination={{ pageSize: 20, showSizeChanger: true, pageSizeOptions: ['10', '20', '50', '100'] }}
-            loading={hierarchyLoading && index === 0}
-          />
-        ) : (
-          <div className="text-center py-12 text-gray-500">
-            <ExclamationCircleOutlined className="text-2xl mb-2" />
-            <p>Aucune donnée trouvée pour ce niveau</p>
-            {index > 0 && (
-              <p className="text-sm mt-1">Sélectionnez un élément parent pour afficher les enfants</p>
-            )}
-          </div>
-        ),
-        disabled: !data && index > 0,
-      };
-    });
-
-    return <Tabs defaultActiveKey="provinces" className="w-full" items={items} />;
-  };
-
-  const renderStatusTab = () => {
-    if (!statusData) return <Spin tip="Chargement des statistiques..." />;
-
-    const totalEntities = Object.values(statusData).reduce((sum, val) => sum + val, 0);
-
-    return (
-      <div className="space-y-6">
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-4">
-          {HIERARCHY_LEVELS.map((level) => {
-            const key = level.key === 'territoires' ? 'territories' : level.key;
-            const count = statusData[key as keyof ImportStatus] || 0;
-            return (
-              <Card key={level.key} className="hover:shadow-md transition-shadow">
-                <CardContent className="p-6">
-                  <div className="flex items-center gap-4">
-                    <div className="text-4xl">{level.icon}</div>
-                    <div>
-                      <div className="text-3xl font-bold text-gray-900">{count.toLocaleString()}</div>
-                      <div className="text-sm text-gray-500">{level.label}</div>
-                    </div>
-                  </div>
-                </CardContent>
-              </Card>
-            );
-          })}
-        </div>
-
-        <Card>
-          <CardHeader>
-            <CardTitle>Total: {totalEntities.toLocaleString()} entités géographiques</CardTitle>
-            <CardDescription>Dernière mise à jour: {format(new Date(), 'dd/MM/yyyy HH:mm')}</CardDescription>
-          </CardHeader>
-          <CardContent>
-            <div className="text-sm text-gray-600">
-              <p>Cette page affiche le nombre total d&apos;entités dans chaque niveau de la hiérarchie géographique de la RDC.</p>
-              <p className="mt-2">Utilisez l&apos;onglet <strong>Hiérarchie</strong> pour explorer les données en détail, ou l&apos;onglet <strong>Import</strong> pour ajouter de nouvelles localités.</p>
-            </div>
-          </CardContent>
-        </Card>
-      </div>
-    );
-  };
-
-  // Build Tabs items for antd v5
-  const tabsItems = [
-    {
-      key: 'import',
-      label: <Space><FileTextOutlined /> Import Excel</Space>,
-      children: (
-        <div className="space-y-6 mt-4">
-          {/* Step 1: File Selection */}
-          <Card>
-            <CardHeader>
-              <CardTitle>Étape 1 : Sélectionner le fichier Excel</CardTitle>
-              <CardDescription>
-                Fichier Excel (.xlsx, .xls) ou CSV avec les colonnes requises : province_nom, territoire_nom, village_nom
-                <br />
-                Colonnes optionnelles : pays_code, pays_nom, province_code, chefferie_secteur, chefferie_type, groupement_nom, type_localite, zone_de_sante, aire_de_sante, latitude, longitude
-              </CardDescription>
-            </CardHeader>
-            <CardContent className="space-y-4">
-              <div className="border-2 border-dashed border-gray-300 rounded-lg p-8 text-center">
-                <FileExcelOutlined className="mx-auto text-4xl text-gray-400 mb-4" />
-                <input
-                  type="file"
-                  accept=".xlsx,.xls,.csv"
-                  onChange={handleFileChange}
-                  className="hidden"
-                  id="file-upload"
-                  ref={fileInputRef}
-                />
-                <Label htmlFor="file-upload" className="cursor-pointer">
-                  <Button variant="outline" className="mb-2" onClick={() => fileInputRef.current?.click()}>
-                    <UploadOutlined className="mr-2" />
-                    Choisir un fichier
-                  </Button>
-                </Label>
-                <p className="text-sm text-gray-500 mt-2">
-                  {file ? `Fichier sélectionné: ${file.name} (${(file.size / 1024).toFixed(1)} KB)` : "Glissez-déposez ou cliquez pour sélectionner"}
-                </p>
-              </div>
-            </CardContent>
-          </Card>
-
-          {/* Step 2: Preview & Validation */}
-          {isPreviewOpen && previewData.length > 0 && (
-            <Card>
-              <CardHeader>
-                <div className="flex items-center justify-between flex-wrap gap-4">
-                  <CardTitle>Étape 2 : Aperçu et validation ({previewData.length} lignes)</CardTitle>
-                  <div className="flex items-center gap-4 text-sm flex-wrap">
-                    <span className="text-green-600 flex items-center gap-1">
-                      <CheckCircleOutlined /> Valides: {getValidCount()}
-                    </span>
-                    <span className="text-red-600 flex items-center gap-1">
-                      <CloseCircleOutlined /> Erreurs: {getErrorCount()}
-                    </span>
-                    {getErrorCount() > 0 && (
-                      <Badge status="warning" text={`${getErrorCount()} lignes ignorées`} />
-                    )}
-                  </div>
-                </div>
-                <CardDescription>
-                  Les lignes en rouge contiennent des erreurs et ne seront pas importées. Corrigez le fichier source si nécessaire.
-                </CardDescription>
-              </CardHeader>
-              <CardContent>
-                <div className="overflow-x-auto">
-                  <Table
-                    dataSource={previewData}
-                    columns={previewColumns}
-                    rowKey="_rowIndex"
-                    pagination={{ pageSize: 15, showSizeChanger: true }}
-                  />
-                </div>
-              </CardContent>
-            </Card>
-          )}
-
-          {/* Step 3: Import with Progress */}
-          {isPreviewOpen && previewData.length > 0 && (
-            <Card>
-              <CardHeader>
-                <CardTitle>Étape 3 : Lancer l&apos;import</CardTitle>
-              </CardHeader>
-              <CardContent className="space-y-4">
-                <div className="flex items-center gap-4 flex-wrap">
-                  <Button
-                    variant="default"
-                    size="lg"
-                    onClick={handleAsyncImport}
-                    disabled={importing || importLoading || getValidCount() === 0}
-                    className="min-w-[200px]"
-                  >
-                    <UploadOutlined className="mr-2" />
-                    {importing || importLoading ? <Loader /> : `Importer ${getValidCount()} localités (async)`}
-                  </Button>
-                  {getErrorCount() > 0 && (
-                    <Alert
-                      type="warning"
-                      message={`${getErrorCount()} ligne(s) avec erreurs seront ignorées`}
-                      showIcon
-                      style={{ flex: 1, minWidth: 200 }}
-                    />
-                  )}
-                  <Tooltip title="L&apos;import utilise des transactions par lots de 500 lignes pour garantir l&apos;idempotence">
-                    <Button variant="link" className="text-primary hover:text-primary/80">
-                      <SyncOutlined className="mr-1" />
-                      Comment ça marche ?
-                    </Button>
-                  </Tooltip>
-                </div>
-
-                {/* Progress Bar */}
-                {asyncProgress && (asyncProgress.status === 'processing' || asyncProgress.status === 'pending') && (
-                  <div className="space-y-2">
-                    <div className="flex items-center justify-between text-sm">
-                      <span>Progression: {asyncProgress.progress}% ({asyncProgress.currentBatch}/{asyncProgress.totalBatches} lots)</span>
-                      <span>{asyncProgress.elapsedSec}s écoulés</span>
-                    </div>
-                    <Progress
-                      percent={asyncProgress.progress}
-                      status="active"
-                      showInfo={true}
-                      format={(percent) => `${percent}%`}
-                      strokeWidth={8}
-                    />
-                    {asyncProgress.stats && (
-                      <div className="text-xs text-gray-500 flex flex-wrap gap-4">
-                        <span>Traitées: {asyncProgress.stats.processedRows}</span>
-                        <span>Ignorées: {asyncProgress.stats.skippedRows}</span>
-                        <span>Erreurs: {asyncProgress.stats.villages?.errors || 0}</span>
-                      </div>
-                    )}
-                  </div>
-                )}
-
-                {/* Error detail for failed async import */}
-                {asyncProgress && asyncProgress.status === 'failed' && (
-                  <Alert type="error" message={`Import échoué: ${asyncProgress.error}`} showIcon />
-                )}
-              </CardContent>
-            </Card>
-          )}
-
-          {/* Results */}
-          {showResult && importResult && (
-            <Card>
-              <CardHeader>
-                <CardTitle className="flex items-center gap-2">
-                  <CheckCircleOutlined className={importResult.success ? "text-green-600" : "text-red-600"} />
-                  Résultat de l&apos;import
-                </CardTitle>
-              </CardHeader>
-              <CardContent className="space-y-4">
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-6 gap-4">
-                  {HIERARCHY_LEVELS.map((level) => {
-                    const key = level.key === 'territoires' ? 'territories' : level.key;
-                    const stat = (importResult.stats[key as keyof typeof importResult.stats] as { created: number; updated: number; errors: number }) || { created: 0, updated: 0, errors: 0 };
-                    return (
-                      <div key={level.key} className="p-4 bg-gray-50 rounded-lg border">
-                        <div className="flex items-center gap-2 mb-2">
-                          <span className="text-xl">{level.icon}</span>
-                          <span className="font-medium text-gray-700">{level.label}</span>
-                        </div>
-                        <div className="grid grid-cols-3 gap-2 text-sm">
-                          <div className="text-center p-2 bg-green-100 rounded">
-                            <div className="font-bold text-green-700">{stat.created}</div>
-                            <div className="text-xs text-green-600">Créées</div>
-                          </div>
-                          <div className="text-center p-2 bg-blue-100 rounded">
-                            <div className="font-bold text-blue-700">{stat.updated}</div>
-                            <div className="text-xs text-blue-600">MAJ</div>
-                          </div>
-                          <div className="text-center p-2 bg-red-100 rounded">
-                            <div className="font-bold text-red-700">{stat.errors}</div>
-                            <div className="text-xs text-red-600">Erreurs</div>
-                          </div>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-
-                <Divider>Résumé global</Divider>
-                <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-                  <div className="p-4 bg-green-50 rounded-lg border border-green-200">
-                    <div className="text-3xl font-bold text-green-700">{importResult.stats.totalRows}</div>
-                    <div className="text-sm text-green-600">Lignes totales</div>
-                  </div>
-                  <div className="p-4 bg-blue-50 rounded-lg border border-blue-200">
-                    <div className="text-3xl font-bold text-blue-700">{importResult.stats.processedRows}</div>
-                    <div className="text-sm text-blue-600">Traitées</div>
-                  </div>
-                  <div className="p-4 bg-yellow-50 rounded-lg border border-yellow-200">
-                    <div className="text-3xl font-bold text-yellow-700">{importResult.stats.skippedRows}</div>
-                    <div className="text-sm text-yellow-600">Ignorées</div>
-                  </div>
-                  <div className="p-4 bg-gray-50 rounded-lg border border-gray-200">
-                    <div className="text-3xl font-bold text-gray-700">{Math.round((importResult.stats.processedRows / Math.max(importResult.stats.totalRows, 1)) * 100)}%</div>
-                    <div className="text-sm text-gray-600">Taux de succès</div>
-                  </div>
-                </div>
-
-                {importResult.stats.pays.errors > 0 || importResult.stats.provinces.errors > 0 ||
-                 importResult.stats.territoires.errors > 0 || importResult.stats.chefferies.errors > 0 ||
-                 importResult.stats.groupements.errors > 0 || importResult.stats.villages.errors > 0 ? (
-                  <Alert type="warning" message="Certaines entités ont rencontré des erreurs lors de l'import" showIcon />
-                ) : (
-                  <Alert type="success" message="Import terminé avec succès ! Toutes les entités ont été créées ou mises à jour." showIcon />
-                )}
-
-                <Button onClick={() => {
-                  setShowResult(false);
-                  setFile(null);
-                  setPreviewData([]);
-                  setIsPreviewOpen(false);
-                  setImportResult(null);
-                  setAsyncProgress(null);
-                }}>
-                  Nouvel import
-                </Button>
-              </CardContent>
-            </Card>
-          )}
-        </div>
-      ),
-    },
-    {
-      key: 'hierarchy',
-      label: <Space><EyeOutlined /> Hiérarchie</Space>,
-      children: (
-        <div className="mt-4">
-          {renderHierarchyTab()}
-        </div>
-      ),
-    },
-    {
-      key: 'status',
-      label: <Space><FileTextOutlined /> Statut</Space>,
-      children: (
-        <div className="mt-4">
-          {renderStatusTab()}
-        </div>
-      ),
-    },
-  ];
-
+const Barre = ({ valeur, total }: { valeur: number; total: number }) => {
+  const p = pct(valeur, total);
   return (
-    <div className="p-4 space-y-6">
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-2xl font-bold text-gray-900">Localités & GPS</h1>
-          <p className="text-gray-500 mt-1">
-            Importer et gérer la hiérarchie géographique de la RDC avec coordonnées GPS
-          </p>
-        </div>
-        <Button
-          onClick={handleDownloadTemplate}
-          disabled={!token}
-          className="gap-2"
-        >
-          <DownloadOutlined className="mr-2" />
-          Télécharger le modèle
-        </Button>
-      </div>
-
-      <Tabs activeKey={activeTab} onChange={setActiveTab} items={tabsItems} className="w-full" />
+    <div className="flex items-center gap-2">
+      <div className="h-1.5 w-full min-w-[60px] overflow-hidden rounded-full bg-slate-100"><div className="h-full rounded-full bg-emerald-600" style={{ width: `${p}%` }} /></div>
+      <span className="w-9 shrink-0 text-right text-[12px] font-semibold tabular-nums text-slate-700">{p} %</span>
     </div>
   );
 };
 
-export default HomeLocalities;
+const Gps = ({ lat, lng }: { lat?: number | null; lng?: number | null }) =>
+  aGps(lat, lng) ? (
+    <a href={carte(Number(lat), Number(lng))} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()} className="inline-flex items-center gap-1 text-[12px] tabular-nums text-emerald-700 hover:underline" title="Voir sur la carte">
+      <MapPin className="h-3.5 w-3.5" />{Number(lat).toFixed(4)}, {Number(lng).toFixed(4)}
+    </a>
+  ) : (
+    <span className="inline-flex items-center gap-1 text-[12px] text-slate-400"><MapPinOff className="h-3.5 w-3.5" />sans GPS</span>
+  );
+
+/* ------------------------------------------------------------------ */
+/*  Page                                                               */
+/* ------------------------------------------------------------------ */
+
+type Onglet = "couverture" | "explorer" | "import";
+type Etape = { niveau: "province" | "territoire" | "chefferie" | "groupement"; id: number; nom: string };
+
+const Localites = () => {
+  const { token } = useAuth();
+  const qc = useQueryClient();
+  const [ongletChoisi, setOnglet] = useState<Onglet | null>(null);
+  const { data: stats, isLoading, refetch } = useImportStatus(token || "");
+
+  const total = (c: CleNiveau) => Number(c === "territoires" ? stats?.territoires ?? stats?.territories ?? 0 : (stats as any)?.[c] ?? 0);
+  const vide = !isLoading && total("provinces") === 0;
+  const onglet: Onglet = ongletChoisi ?? (vide ? "import" : "couverture");
+
+  /* ----------------------------- Explorateur ----------------------------- */
+  const [chemin, setChemin] = useState<Etape[]>([]);
+  const [recherche, setRecherche] = useState("");
+  const [vueTerritoire, setVueTerritoire] = useState<"chefferies" | "villages">("chefferies");
+  const { data: racine } = useHierarchy(token || "", {}, onglet === "explorer");
+  const idpays = racine?.pays?.[0]?.id;
+  const dernier = chemin[chemin.length - 1];
+  const params = !dernier ? (idpays ? { idpays } : undefined)
+    : dernier.niveau === "province" ? { idprovince: dernier.id, sans_villages: true }
+    : dernier.niveau === "territoire" ? { idterritoire: dernier.id }
+    : dernier.niveau === "chefferie" ? { idchefferie: dernier.id }
+    : { idgroupement: dernier.id };
+  const { data: niveau, isFetching: chargeNiveau } = useHierarchy(token || "", params, onglet === "explorer" && Boolean(params));
+
+  type Element = { id: number; nom: string; badge?: string; lat?: number | null; lng?: number | null; detail?: string; suivant?: Etape["niveau"] };
+  const elements: { titre: string; liste: Element[] } = useMemo(() => {
+    if (!niveau) return { titre: "", liste: [] };
+    if (!dernier) return { titre: "Provinces", liste: (niveau.provinces ?? []).map((p) => ({ id: p.id, nom: p.province, badge: p.code, lat: p.latitude, lng: p.longitude, suivant: "province" as const })) };
+    if (dernier.niveau === "province") return { titre: "Territoires", liste: (niveau.territoires ?? []).map((t) => ({ id: t.id, nom: t.territoire, lat: t.latitude, lng: t.longitude, suivant: "territoire" as const })) };
+    if (dernier.niveau === "territoire") {
+      if (vueTerritoire === "villages") return { titre: "Villages du territoire", liste: (niveau.villagesDirect ?? []).map((v) => ({ id: v.id, nom: v.village, badge: v.type_localite, lat: v.latitude, lng: v.longitude, detail: [v.zone_de_sante, v.aire_de_sante].filter(Boolean).join(" · ") })) };
+      return { titre: "Chefferies et secteurs", liste: (niveau.chefferies ?? []).map((c) => ({ id: c.id, nom: c.chefferie_secteur, badge: c.type, lat: c.latitude, lng: c.longitude, suivant: "chefferie" as const })) };
+    }
+    if (dernier.niveau === "chefferie") return { titre: "Groupements", liste: (niveau.groupements ?? []).map((g) => ({ id: g.id, nom: g.groupement, lat: g.latitude, lng: g.longitude, suivant: "groupement" as const })) };
+    return { titre: "Villages", liste: (niveau.villages ?? []).map((v) => ({ id: v.id, nom: v.village, badge: v.type_localite, lat: v.latitude, lng: v.longitude, detail: [v.zone_de_sante, v.aire_de_sante].filter(Boolean).join(" · ") })) };
+  }, [niveau, dernier, vueTerritoire]);
+  const filtres = useMemo(() => {
+    const q = recherche.trim().toLowerCase();
+    return q ? elements.liste.filter((e) => e.nom?.toLowerCase().includes(q)) : elements.liste;
+  }, [elements, recherche]);
+  const MAX = 300;
+  const descendre = (e: Element) => { if (!e.suivant) return; setChemin((c) => [...c, { niveau: e.suivant!, id: e.id, nom: e.nom }]); setRecherche(""); setVueTerritoire("chefferies"); };
+  const ouvrirProvince = (id: number, nom: string) => { setChemin([{ niveau: "province", id, nom }]); setRecherche(""); setOnglet("explorer"); };
+
+  /* -------------------------------- Import -------------------------------- */
+  const entree = useRef<HTMLInputElement>(null);
+  const [fichier, setFichier] = useState<File | null>(null);
+  const [lignes, setLignes] = useState<LigneApercu[]>([]);
+  const [survol, setSurvol] = useState(false);
+  const [progression, setProgression] = useState<AsyncImportStatus | null>(null);
+  const [resultat, setResultat] = useState<ImportResult | null>(null);
+  const [voirErreurs, setVoirErreurs] = useState(true);
+  const { mutateAsync: telechargerModele, isLoading: chargeModele } = useDownloadTemplate();
+  const { mutateAsync: importer, isLoading: enImport } = useAsyncImportLocalities();
+
+  const valides = lignes.filter((l) => !l._erreurs.length);
+  const enErreur = lignes.filter((l) => l._erreurs.length);
+  const resume = useMemo(() => ({
+    provinces: new Set(valides.map((l) => l.province_nom?.toLowerCase())).size,
+    territoires: new Set(valides.map((l) => `${l.province_nom}|${l.territoire_nom}`.toLowerCase())).size,
+    gps: valides.filter((l) => aGps(l.latitude, l.longitude)).length,
+  }), [valides]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const lireFichier = (f: File) => {
+    if (!/\.(xlsx|xls|csv)$/i.test(f.name)) { message.error("Format non pris en charge : utilisez un fichier .xlsx, .xls ou .csv."); return; }
+    setFichier(f); setResultat(null); setProgression(null);
+    const r = new FileReader();
+    r.onload = (e) => {
+      try {
+        const wb = XLSX.read(new Uint8Array(e.target?.result as ArrayBuffer), { type: "array" });
+        const json = XLSX.utils.sheet_to_json<Record<string, unknown>>(wb.Sheets[wb.SheetNames[0]], { defval: "" });
+        setLignes(json.map((row, i) => verifierLigne(row, i + 2)));
+        if (!json.length) message.warning("Le fichier ne contient aucune ligne.");
+      } catch (err) { message.error(`Fichier illisible : ${(err as Error).message}`); setLignes([]); }
+    };
+    r.readAsArrayBuffer(f);
+  };
+  const recommencer = () => { setFichier(null); setLignes([]); setResultat(null); setProgression(null); if (entree.current) entree.current.value = ""; };
+  const modele = async () => {
+    if (!token) return;
+    try {
+      const blob = await telechargerModele({ token });
+      const url = URL.createObjectURL(blob); const a = document.createElement("a");
+      a.href = url; a.download = "modele-localites-rdc.xlsx"; a.click(); URL.revokeObjectURL(url);
+    } catch (err) { message.error(`Téléchargement impossible : ${(err as Error).message}`); }
+  };
+  const lancer = async () => {
+    if (!fichier || !token || !valides.length) return;
+    setProgression({ progress: 0, status: "pending", currentBatch: 0, totalBatches: 0, stats: STATS_IMPORT_VIDES, elapsedMs: 0, elapsedSec: 0, jobId: "", success: true });
+    try {
+      const r = await importer({ token, file: fichier, onProgress: setProgression });
+      setProgression(r);
+      setResultat({ success: r.status === "completed", message: r.status === "completed" ? "Import terminé" : r.error || "Import échoué", stats: r.stats });
+      if (r.status === "completed") message.success(`Import terminé : ${nf(r.stats.processedRows)} lignes traitées.`); else message.error(r.error || "L'import a échoué.");
+    } catch (err) {
+      setProgression(null); message.error((err as Error).message);
+    } finally {
+      refetch(); qc.invalidateQueries("localities-hierarchy");
+    }
+  };
+
+  if (isLoading) return <div className="flex justify-center py-16"><Spin /></div>;
+
+  const villages = total("villages");
+  const villagesGps = stats?.gps?.villages ?? 0;
+  const maj = dateHeure(stats?.derniere_maj);
+  const provinces = [...(stats?.par_province ?? [])].sort((a, b) => b.villages - a.villages || a.province.localeCompare(b.province));
+
+  return (
+    <div className="space-y-6">
+      {/* ------------------------------ En-tête ------------------------------ */}
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0">
+          <h2 className="text-[20px] font-bold text-slate-900">Localités & GPS</h2>
+          <p className="max-w-3xl text-[13px] text-slate-500">Le référentiel géographique de la RDC, des provinces jusqu&apos;aux villages, avec leurs coordonnées GPS. Les formulaires d&apos;identification des coopératives et des agriculteurs proposent ces localités.</p>
+          <p className="mt-0.5 text-[12px] text-slate-400">{maj ? `Dernière mise à jour : ${maj}` : "Aucun import pour l'instant"}</p>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <button onClick={modele} disabled={!token || chargeModele} className="inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-sm font-semibold text-emerald-700 ring-1 ring-emerald-200 hover:bg-emerald-50 disabled:opacity-50"><Download className="h-4 w-4" />Modèle Excel</button>
+          <button onClick={() => setOnglet("import")} className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-700 px-3.5 py-1.5 text-sm font-semibold text-white hover:bg-emerald-800"><Upload className="h-4 w-4" />Importer un fichier</button>
+        </div>
+      </div>
+
+      {/* ------------------------------ Chiffres ------------------------------ */}
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
+        {NIVEAUX.map(({ cle, label, Icone }) => {
+          const n = total(cle); const g = stats?.gps?.[cle] ?? 0;
+          const alerte = cle === "provinces" && n === 0;
+          return (
+            <div key={cle} className={`min-w-0 rounded-xl border px-4 py-3 ${alerte ? "border-amber-200 bg-amber-50/60" : "border-slate-200/80 bg-white"}`}>
+              <p className="flex items-center gap-1.5 truncate text-[12px] text-slate-500"><Icone className={`h-3.5 w-3.5 shrink-0 ${alerte ? "text-amber-600" : "text-emerald-700"}`} />{label}</p>
+              <p className="mt-0.5 text-[21px] font-extrabold tabular-nums text-slate-900">{nf(n)}{cle === "provinces" && <span className="text-[13px] font-semibold text-slate-400"> / {PROVINCES_RDC}</span>}</p>
+              <p className="truncate text-[11.5px] text-slate-500">{n ? `${pct(g, n)} % avec GPS` : cle === "provinces" ? "à importer" : "—"}</p>
+            </div>
+          );
+        })}
+        <div className={`min-w-0 rounded-xl border px-4 py-3 ${villages && pct(villagesGps, villages) < 50 ? "border-amber-200 bg-amber-50/60" : "border-slate-200/80 bg-white"}`}>
+          <p className="flex items-center gap-1.5 truncate text-[12px] text-slate-500"><Globe2 className="h-3.5 w-3.5 shrink-0 text-emerald-700" />GPS des villages</p>
+          <p className="mt-0.5 text-[21px] font-extrabold tabular-nums text-slate-900">{villages ? `${pct(villagesGps, villages)} %` : "—"}</p>
+          <p className="truncate text-[11.5px] text-slate-500">{villages ? `${nf(villagesGps)} sur ${nf(villages)}` : "aucun village"}</p>
+        </div>
+      </div>
+
+      {vide && (
+        <div className="flex gap-3 rounded-2xl border border-amber-200 bg-amber-50/70 p-4">
+          <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-amber-600" />
+          <div className="text-[13px] text-amber-900">
+            <p className="font-semibold">Le référentiel est vide : aucune province n&apos;est enregistrée.</p>
+            <p className="mt-0.5 text-amber-800">Tant qu&apos;il est vide, les formulaires d&apos;identification ne proposent aucune province, aucun territoire et aucun village. Téléchargez le modèle, remplissez-le (une ligne par village), puis importez-le ci-dessous.</p>
+          </div>
+        </div>
+      )}
+
+      {/* ------------------------------- Onglets ------------------------------- */}
+      <div className="flex flex-wrap gap-2">
+        <Pastille actif={onglet === "couverture"} onClick={() => setOnglet("couverture")}>Couverture par province</Pastille>
+        <Pastille actif={onglet === "explorer"} onClick={() => setOnglet("explorer")}>Explorer</Pastille>
+        <Pastille actif={onglet === "import"} onClick={() => setOnglet("import")}>Importer</Pastille>
+      </div>
+
+      {/* ------------------------------ Couverture ------------------------------ */}
+      {onglet === "couverture" && (
+        <section className="rounded-2xl border border-slate-200/80 bg-white">
+          {provinces.length ? (
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[640px] text-[13px]">
+                <thead><tr className="border-b border-slate-100 text-left text-[11.5px] uppercase tracking-wide text-slate-500">
+                  <th className="px-4 py-2.5 font-semibold">Province</th><th className="px-3 py-2.5 text-right font-semibold">Territoires</th><th className="px-3 py-2.5 text-right font-semibold">Villages</th><th className="w-[30%] px-4 py-2.5 font-semibold">Villages avec GPS</th><th className="px-2" />
+                </tr></thead>
+                <tbody>
+                  {provinces.map((p) => (
+                    <tr key={p.id} onClick={() => ouvrirProvince(p.id, p.province)} className="cursor-pointer border-b border-slate-50 last:border-0 hover:bg-emerald-50/40">
+                      <td className="px-4 py-2.5"><span className="font-semibold text-slate-900">{p.province}</span>{p.code && <span className="ml-2 rounded bg-slate-100 px-1.5 py-0.5 text-[11px] font-semibold text-slate-500">{p.code}</span>}</td>
+                      <td className="px-3 py-2.5 text-right tabular-nums text-slate-700">{nf(p.territoires)}</td>
+                      <td className="px-3 py-2.5 text-right tabular-nums text-slate-700">{nf(p.villages)}</td>
+                      <td className="px-4 py-2.5">{p.villages ? <Barre valeur={p.villages_gps} total={p.villages} /> : <span className="text-[12px] text-slate-400">aucun village</span>}</td>
+                      <td className="px-2 text-slate-300"><ChevronRight className="h-4 w-4" /></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : (
+            <div className="px-6 py-12 text-center">
+              <Landmark className="mx-auto h-8 w-8 text-slate-300" />
+              <p className="mt-2 text-[14px] font-semibold text-slate-700">Aucune province pour l&apos;instant</p>
+              <p className="mt-0.5 text-[12.5px] text-slate-500">Importez le fichier des localités : la couverture de chaque province apparaîtra ici.</p>
+              <button onClick={() => setOnglet("import")} className="mt-4 inline-flex items-center gap-1.5 rounded-lg bg-emerald-700 px-3.5 py-1.5 text-sm font-semibold text-white hover:bg-emerald-800"><Upload className="h-4 w-4" />Importer</button>
+            </div>
+          )}
+        </section>
+      )}
+
+      {/* ------------------------------- Explorer ------------------------------- */}
+      {onglet === "explorer" && (
+        <section className="rounded-2xl border border-slate-200/80 bg-white p-4">
+          <nav className="flex flex-wrap items-center gap-1 text-[13px]" aria-label="Fil d'Ariane">
+            <button onClick={() => { setChemin([]); setRecherche(""); }} className={`rounded px-1.5 py-0.5 font-semibold ${chemin.length ? "text-emerald-700 hover:bg-emerald-50" : "text-slate-900"}`}>RDC</button>
+            {chemin.map((e, i) => (
+              <span key={`${e.niveau}-${e.id}`} className="inline-flex items-center gap-1">
+                <ChevronRight className="h-3.5 w-3.5 text-slate-300" />
+                <button onClick={() => { setChemin(chemin.slice(0, i + 1)); setRecherche(""); }} className={`rounded px-1.5 py-0.5 font-semibold ${i < chemin.length - 1 ? "text-emerald-700 hover:bg-emerald-50" : "text-slate-900"}`}>{e.nom}</button>
+              </span>
+            ))}
+          </nav>
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <h3 className="text-[15px] font-bold text-slate-900">{elements.titre || "…"} <span className="font-normal text-slate-400">{nf(elements.liste.length)}</span></h3>
+              {dernier?.niveau === "territoire" && (
+                <div className="flex gap-1">
+                  <Pastille actif={vueTerritoire === "chefferies"} onClick={() => setVueTerritoire("chefferies")}>Chefferies</Pastille>
+                  <Pastille actif={vueTerritoire === "villages"} onClick={() => setVueTerritoire("villages")}>Tous les villages</Pastille>
+                </div>
+              )}
+            </div>
+            <Input allowClear prefix={<Search className="h-4 w-4 text-slate-400" />} placeholder="Rechercher un nom" value={recherche} onChange={(e) => setRecherche(e.target.value)} className="max-w-xs" />
+          </div>
+          <div className="mt-3">
+            {chargeNiveau || (!niveau && Boolean(params)) ? <div className="flex justify-center py-10"><Spin /></div>
+              : !filtres.length ? (
+                <div className="py-10 text-center text-[13px] text-slate-500">
+                  <MapPinOff className="mx-auto mb-2 h-7 w-7 text-slate-300" />
+                  {recherche ? "Aucun nom ne correspond à la recherche." : !chemin.length ? "Aucune province enregistrée : importez le fichier des localités." : "Rien d'enregistré à ce niveau."}
+                </div>
+              ) : (
+                <ul className="divide-y divide-slate-100 rounded-xl ring-1 ring-slate-100">
+                  {filtres.slice(0, MAX).map((e) => (
+                    <li key={e.id} onClick={() => descendre(e)} className={`flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 ${e.suivant ? "cursor-pointer hover:bg-emerald-50/40" : ""}`}>
+                      <span className="min-w-0 flex-1 truncate font-semibold text-slate-900">{e.nom}</span>
+                      {e.badge && <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-semibold capitalize text-slate-600">{e.badge}</span>}
+                      {e.detail && <span className="hidden text-[12px] text-slate-500 lg:inline">{e.detail}</span>}
+                      <Gps lat={e.lat} lng={e.lng} />
+                      {e.suivant && <ChevronRight className="h-4 w-4 text-slate-300" />}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            {filtres.length > MAX && <p className="mt-2 text-[12px] text-slate-500">{nf(MAX)} premiers sur {nf(filtres.length)} : affinez avec la recherche.</p>}
+          </div>
+        </section>
+      )}
+
+      {/* -------------------------------- Import -------------------------------- */}
+      {onglet === "import" && (
+        <div className="space-y-4">
+          <section className="rounded-2xl border border-slate-200/80 bg-white p-4">
+            <div className="grid gap-4 lg:grid-cols-3">
+              {[
+                { n: 1, t: "Télécharger le modèle", d: "Un fichier Excel avec les bonnes colonnes et deux lignes d'exemple." },
+                { n: 2, t: "Une ligne par village", d: "Obligatoire : province_nom, territoire_nom, village_nom. Conseillé : chefferie, groupement, latitude, longitude." },
+                { n: 3, t: "Importer", d: "Les localités déjà présentes sont mises à jour, jamais dupliquées : vous pouvez réimporter un fichier corrigé." },
+              ].map((e) => (
+                <div key={e.n} className="flex gap-3">
+                  <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-emerald-50 text-[13px] font-bold text-emerald-700 ring-1 ring-emerald-200">{e.n}</span>
+                  <div><p className="text-[13.5px] font-semibold text-slate-900">{e.t}</p><p className="text-[12.5px] text-slate-500">{e.d}</p></div>
+                </div>
+              ))}
+            </div>
+            <details className="mt-3 text-[12px] text-slate-500">
+              <summary className="cursor-pointer font-semibold text-emerald-700">Toutes les colonnes acceptées</summary>
+              <p className="mt-1.5 leading-relaxed">
+                <b className="text-slate-700">Obligatoires :</b> {COLONNES_REQUISES.join(", ")}.{" "}
+                <b className="text-slate-700">Facultatives :</b> {COLONNES_OPTION.join(", ")}, latitude, longitude.
+                chefferie_type vaut « chefferie » ou « secteur » ; type_localite vaut « village », « ville » ou « quartier ». Les coordonnées sont en degrés décimaux (ex. -1.6792 et 29.2228 pour Goma).
+              </p>
+            </details>
+          </section>
+
+          {!fichier ? (
+            <label
+              onDragOver={(e) => { e.preventDefault(); setSurvol(true); }} onDragLeave={() => setSurvol(false)}
+              onDrop={(e) => { e.preventDefault(); setSurvol(false); const f = e.dataTransfer.files?.[0]; if (f) lireFichier(f); }}
+              className={`flex cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed px-6 py-10 text-center transition ${survol ? "border-emerald-500 bg-emerald-50/60" : "border-slate-300 bg-white hover:border-emerald-400 hover:bg-emerald-50/30"}`}>
+              <FileSpreadsheet className="h-9 w-9 text-emerald-700" />
+              <p className="mt-2 text-[14px] font-semibold text-slate-800">Déposez votre fichier ici ou cliquez pour le choisir</p>
+              <p className="text-[12.5px] text-slate-500">.xlsx, .xls ou .csv — vérifié dans votre navigateur avant tout envoi</p>
+              <input ref={entree} type="file" accept=".xlsx,.xls,.csv" style={{ display: "none" }} aria-label="Fichier des localités" onChange={(e) => { const f = e.target.files?.[0]; if (f) lireFichier(f); }} />
+            </label>
+          ) : (
+            <section className="rounded-2xl border border-slate-200/80 bg-white p-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex min-w-0 items-center gap-3">
+                  <FileSpreadsheet className="h-8 w-8 shrink-0 text-emerald-700" />
+                  <div className="min-w-0"><p className="truncate text-[14px] font-semibold text-slate-900">{fichier.name}</p><p className="text-[12px] text-slate-500">{fichier.size < 1048576 ? `${Math.max(1, Math.round(fichier.size / 1024))} Ko` : `${(fichier.size / 1048576).toFixed(1)} Mo`} · {nf(lignes.length)} lignes</p></div>
+                </div>
+                {!enImport && <button onClick={recommencer} className="inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[12.5px] font-semibold text-slate-600 ring-1 ring-slate-200 hover:bg-slate-50"><RefreshCw className="h-3.5 w-3.5" />Autre fichier</button>}
+              </div>
+
+              <div className="mt-4 grid grid-cols-2 gap-3 md:grid-cols-5">
+                {[
+                  { l: "Lignes prêtes", v: nf(valides.length) },
+                  { l: "Lignes en erreur", v: nf(enErreur.length), alerte: enErreur.length > 0 },
+                  { l: "Provinces", v: nf(resume.provinces) },
+                  { l: "Territoires", v: nf(resume.territoires) },
+                  { l: "Avec GPS", v: valides.length ? `${pct(resume.gps, valides.length)} %` : "—" },
+                ].map((k) => (
+                  <div key={k.l} className={`rounded-xl px-3 py-2 ring-1 ${k.alerte ? "bg-rose-50 ring-rose-200" : "bg-slate-50 ring-slate-100"}`}>
+                    <p className="text-[11.5px] text-slate-500">{k.l}</p>
+                    <p className={`text-[18px] font-extrabold tabular-nums ${k.alerte ? "text-rose-700" : "text-slate-900"}`}>{k.v}</p>
+                  </div>
+                ))}
+              </div>
+
+              {lignes.length > 0 && (
+                <div className="mt-4">
+                  <div className="mb-2 flex flex-wrap items-center gap-2">
+                    <Pastille actif={voirErreurs && enErreur.length > 0} onClick={() => setVoirErreurs(true)}><XCircle className="h-3.5 w-3.5" />Erreurs ({nf(enErreur.length)})</Pastille>
+                    <Pastille actif={!voirErreurs || !enErreur.length} onClick={() => setVoirErreurs(false)}><CheckCircle2 className="h-3.5 w-3.5" />Aperçu des lignes</Pastille>
+                  </div>
+                  <div className="max-h-[360px] overflow-auto rounded-xl ring-1 ring-slate-100">
+                    <table className="w-full min-w-[760px] text-[12.5px]">
+                      <thead className="sticky top-0 bg-slate-50"><tr className="text-left text-[11px] uppercase tracking-wide text-slate-500">
+                        {["Ligne", "Province", "Territoire", "Chefferie", "Groupement", "Village", "GPS", "Problème"].map((h) => <th key={h} className="px-3 py-2 font-semibold">{h}</th>)}
+                      </tr></thead>
+                      <tbody>
+                        {(voirErreurs && enErreur.length ? enErreur : lignes).slice(0, 200).map((l) => (
+                          <tr key={l._ligne} className={`border-t border-slate-50 ${l._erreurs.length ? "bg-rose-50/50" : ""}`}>
+                            <td className="px-3 py-1.5 tabular-nums text-slate-400">{l._ligne}</td>
+                            <td className="px-3 py-1.5">{l.province_nom ?? "—"}</td>
+                            <td className="px-3 py-1.5">{l.territoire_nom ?? "—"}</td>
+                            <td className="px-3 py-1.5 text-slate-600">{l.chefferie_secteur ?? "—"}</td>
+                            <td className="px-3 py-1.5 text-slate-600">{l.groupement_nom ?? "—"}</td>
+                            <td className="px-3 py-1.5 font-semibold text-slate-900">{l.village_nom ?? "—"}</td>
+                            <td className="px-3 py-1.5"><Gps lat={l.latitude} lng={l.longitude} /></td>
+                            <td className="px-3 py-1.5 text-rose-700">{l._erreurs.join(", ")}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                  <p className="mt-1.5 text-[11.5px] text-slate-500">Numéros de ligne tels qu&apos;affichés dans Excel. {(voirErreurs && enErreur.length ? enErreur : lignes).length > 200 && "200 premières lignes affichées."} Les lignes en erreur seront ignorées : corrigez-les dans le fichier puis réimportez-le.</p>
+                </div>
+              )}
+
+              {!resultat && (
+                <div className="mt-4 flex flex-wrap items-center gap-3 border-t border-slate-100 pt-4">
+                  <button onClick={lancer} disabled={enImport || !valides.length} className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-700 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-800 disabled:opacity-50">
+                    {enImport ? <Spin size="small" /> : <Upload className="h-4 w-4" />}Importer {nf(valides.length)} ligne{valides.length > 1 ? "s" : ""}
+                  </button>
+                  <Tooltip title="Le fichier est traité en arrière-plan, par lots de 500 lignes. Restez sur la page pour suivre l'avancement.">
+                    <span className="text-[12px] text-slate-500 underline decoration-dotted">Comment ça se passe ?</span>
+                  </Tooltip>
+                </div>
+              )}
+
+              {progression && (progression.status === "pending" || progression.status === "processing") && (
+                <div className="mt-4 rounded-xl bg-emerald-50/50 p-3 ring-1 ring-emerald-100">
+                  <div className="flex justify-between text-[12.5px] text-slate-700"><span>Import en cours… lot {progression.currentBatch}/{progression.totalBatches || "?"}</span><span className="tabular-nums">{progression.elapsedSec} s</span></div>
+                  <Progress percent={progression.progress} status="active" strokeColor="#047857" />
+                  <p className="text-[12px] text-slate-500">{nf(progression.stats?.processedRows)} lignes traitées · {nf(progression.stats?.skippedRows)} ignorées</p>
+                </div>
+              )}
+              {progression?.status === "failed" && <p className="mt-4 rounded-lg bg-rose-50 px-3 py-2 text-[12.5px] text-rose-800 ring-1 ring-rose-200">L&apos;import a échoué : {progression.error}</p>}
+
+              {resultat && (
+                <div className="mt-4 border-t border-slate-100 pt-4">
+                  <p className={`flex items-center gap-2 text-[14px] font-bold ${resultat.success ? "text-emerald-800" : "text-rose-700"}`}>
+                    {resultat.success ? <CheckCircle2 className="h-5 w-5" /> : <XCircle className="h-5 w-5" />}
+                    {resultat.success ? `Import terminé : ${nf(resultat.stats.processedRows)} lignes sur ${nf(resultat.stats.totalRows)} traitées` : resultat.message}
+                  </p>
+                  <div className="mt-3 overflow-x-auto">
+                    <table className="w-full min-w-[480px] text-[12.5px]">
+                      <thead><tr className="text-left text-[11px] uppercase tracking-wide text-slate-500"><th className="py-1.5 font-semibold">Niveau</th><th className="py-1.5 text-right font-semibold">Créés</th><th className="py-1.5 text-right font-semibold">Mis à jour</th><th className="py-1.5 text-right font-semibold">Erreurs</th></tr></thead>
+                      <tbody>
+                        {NIVEAUX.map(({ cle, label }) => {
+                          const s = (resultat.stats as any)[cle] ?? { created: 0, updated: 0, errors: 0 };
+                          return (
+                            <tr key={cle} className="border-t border-slate-50">
+                              <td className="py-1.5 font-semibold text-slate-800">{label}</td>
+                              <td className="py-1.5 text-right tabular-nums text-emerald-700">{nf(s.created)}</td>
+                              <td className="py-1.5 text-right tabular-nums text-slate-700">{nf(s.updated)}</td>
+                              <td className={`py-1.5 text-right tabular-nums ${s.errors ? "font-semibold text-rose-700" : "text-slate-400"}`}>{nf(s.errors)}</td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                  <div className="mt-3 flex flex-wrap gap-2">
+                    <button onClick={() => setOnglet("couverture")} className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-700 px-3.5 py-1.5 text-sm font-semibold text-white hover:bg-emerald-800">Voir la couverture</button>
+                    <button onClick={recommencer} className="inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-sm font-semibold text-slate-600 ring-1 ring-slate-200 hover:bg-slate-50">Importer un autre fichier</button>
+                  </div>
+                </div>
+              )}
+            </section>
+          )}
+        </div>
+      )}
+    </div>
+  );
+};
+
+export default Localites;
