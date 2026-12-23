@@ -922,10 +922,12 @@ export const Services = {
     // `nature`), Configs.canal_notifications pour le reste. Avec WhatsApp
     // seul, le SMS prend le relais si WhatsApp échoue. Résout si au moins un
     // canal a réussi, rejette sinon (contrat inchangé).
-    onSendSMS: async ({ to, content, is_flash, contexte, reference, nature }: { to: string, content: string, is_flash: boolean, contexte?: string, reference?: string, nature?: NatureMessage }): Promise<{ code: number, message: string, data?: any }> => {
+    // `canal` impose le canal (messages groupés de l'administration, voir
+    // controller.diffusions.ts) au lieu du réglage.
+    onSendSMS: async ({ to, content, is_flash, contexte, reference, nature, canal: canalImpose }: { to: string, content: string, is_flash: boolean, contexte?: string, reference?: string, nature?: NatureMessage, canal?: Canal }): Promise<{ code: number, message: string, data?: any }> => {
         const genre = natureDuMessage(content, nature)
-        const canaux = await Services.lireCanauxMessagerie()
-        const canal: Canal = genre === 'otp' ? canaux.canal_otp : canaux.canal_notifications
+        const canaux = canalImpose ? null : await Services.lireCanauxMessagerie()
+        const canal: Canal = canalImpose || (genre === 'otp' ? canaux!.canal_otp : canaux!.canal_notifications)
 
         const { succes, tentatives } = await envoyerSelonCanal({
             canal,

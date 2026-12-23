@@ -263,6 +263,14 @@ export const messagesContact = {
   supprimer: (id: number) => `api/contact/admin/message/${id}`,
 }
 
+// Messages groupés WhatsApp/SMS (controller.diffusions.ts côté backend)
+export const diffusions = {
+  destinataires: `api/diffusions/destinataires`,
+  envoyer: `api/diffusions/envoyer`,
+  historique: `api/diffusions/historique`,
+  detail: (reference: string) => `api/diffusions/historique/${reference}`,
+}
+
 // Abonnés à la newsletter (pied de page de l'e-commerce)
 export const abonnesNewsletter = {
   lister: `api/services/newsletters/admin/list`,

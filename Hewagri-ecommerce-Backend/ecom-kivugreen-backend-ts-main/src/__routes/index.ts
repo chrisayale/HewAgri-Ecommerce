@@ -19,6 +19,7 @@ import { __routesAssets } from "./routes.assets";
 import { __routesBanks } from "./routes.banks";
 import { __routesPartenaires } from "./routes.partenaires";
 import { __routesTransporteurs } from "./routes.transporteurs";
+import { __routesDiffusions } from "./routes.diffusions";
 import { __routesPreparationsCommande } from "./routes.preparationscommande";
 import { __routesReversements } from "./routes.reversements";
 import { __routesRetributions } from "./routes.retributions";
@@ -67,6 +68,7 @@ routes.use('/typeslivraisons', __routesTypelivraison)
 routes.use('/banks', __routesBanks)
 routes.use('/partenaires', __routesPartenaires)
 routes.use('/transporteurs', __routesTransporteurs)
+routes.use('/diffusions', __routesDiffusions)
 routes.use('/preparationscommande', __routesPreparationsCommande)
 routes.use('/reversements', __routesReversements)
 routes.use('/retributions', __routesRetributions)

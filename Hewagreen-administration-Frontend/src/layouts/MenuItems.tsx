@@ -92,7 +92,7 @@ export const construireMenuAdmin = (b: Badges = {}) => {
     ] },
     { type: "group", key: "sec-plateforme", label: "Plateforme", children: [
       { key: "grp-communication", icon: I(Megaphone), label: groupe("Communication", somme("messages")), children: [
-        item("/parameters/messages", "Messages de contact", Mail, b.messages),
+        item("/parameters/messages", "Messagerie", Mail, b.messages),
         item("/parameters/newsletter", "Abonnés newsletter", Newspaper),
         item("/parameters/blog", "Blog", MessageSquareText),
         item("/parameters/carousel", "Carrousels", Images),
