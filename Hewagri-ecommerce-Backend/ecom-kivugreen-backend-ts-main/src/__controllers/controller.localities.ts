@@ -1054,6 +1054,12 @@ async function processAsyncImport(jobId: string) {
         job.error = error instanceof Error ? error.message : 'Erreur inconnue';
         job.endTime = Date.now();
         console.error(`❌ [${jobId}] Async import failed:`, error);
+    } finally {
+        // Seuls le statut et les compteurs restent consultables : les lignes
+        // et les caches d'un import terminé ne doivent pas rester en mémoire
+        // (le processus est redémarré au-delà de 500 Mo).
+        job.jsonData = [];
+        job.caches = initializeCaches();
     }
 }
 

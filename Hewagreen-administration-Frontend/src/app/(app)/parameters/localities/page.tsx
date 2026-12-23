@@ -17,6 +17,8 @@ import { LocalityRow, ImportResult, AsyncImportStatus, STATS_IMPORT_VIDES } from
 /* ------------------------------------------------------------------ */
 
 const PROVINCES_RDC = 26;
+/** Lignes envoyées par requête (voir lancer). */
+const TAILLE_PARTIE = 5000;
 const COLONNES_REQUISES = ["province_nom", "territoire_nom", "village_nom"] as const;
 const COLONNES_OPTION = ["pays_code", "pays_nom", "province_code", "chefferie_secteur", "chefferie_type", "groupement_nom", "type_localite", "zone_de_sante", "aire_de_sante"] as const;
 const NIVEAUX = [
@@ -173,19 +175,51 @@ const Localites = () => {
       a.href = url; a.download = "modele-localites-rdc.xlsx"; a.click(); URL.revokeObjectURL(url);
     } catch (err) { message.error(`Téléchargement impossible : ${(err as Error).message}`); }
   };
+  /**
+   * Envoi par parties : le serveur lit chaque fichier entièrement en mémoire
+   * et redémarre au-delà de 500 Mo (un classeur de 5 Mo suffisait). Les lignes
+   * déjà vérifiées ici partent donc en petits CSV successifs ; l'import étant
+   * idempotent, relancer après une coupure ne crée pas de doublons.
+   */
   const lancer = async () => {
     if (!fichier || !token || !valides.length) return;
-    setProgression({ progress: 0, status: "pending", currentBatch: 0, totalBatches: 0, stats: STATS_IMPORT_VIDES, elapsedMs: 0, elapsedSec: 0, jobId: "", success: true });
-    try {
-      const r = await importer({ token, file: fichier, onProgress: setProgression });
-      setProgression(r);
-      setResultat({ success: r.status === "completed", message: r.status === "completed" ? "Import terminé" : r.error || "Import échoué", stats: r.stats });
-      if (r.status === "completed") message.success(`Import terminé : ${nf(r.stats.processedRows)} lignes traitées.`); else message.error(r.error || "L'import a échoué.");
-    } catch (err) {
-      setProgression(null); message.error((err as Error).message);
-    } finally {
-      refetch(); qc.invalidateQueries("localities-hierarchy");
+    const colonnes = [...COLONNES_REQUISES, ...COLONNES_OPTION, "latitude", "longitude"];
+    const parties: LigneApercu[][] = [];
+    for (let i = 0; i < valides.length; i += TAILLE_PARTIE) parties.push(valides.slice(i, i + TAILLE_PARTIE));
+    const debut = Date.now();
+    const cumul: ImportResult["stats"] = JSON.parse(JSON.stringify(STATS_IMPORT_VIDES));
+    const ajouter = (s: ImportResult["stats"]) => {
+      NIVEAUX.map((n) => n.cle).concat(["pays"] as any).forEach((k) => {
+        const a = (cumul as any)[k], b = (s as any)?.[k] ?? {};
+        a.created += b.created ?? 0; a.updated += b.updated ?? 0; a.errors += b.errors ?? 0;
+      });
+      cumul.processedRows += s?.processedRows ?? 0; cumul.skippedRows += s?.skippedRows ?? 0;
+    };
+    const suivre = (i: number, r?: AsyncImportStatus) => {
+      const s = r?.stats;
+      setProgression({
+        progress: Math.round(((i + (r?.progress ?? 0) / 100) / parties.length) * 100), status: "processing",
+        currentBatch: i + 1, totalBatches: parties.length, elapsedMs: Date.now() - debut, elapsedSec: Math.round((Date.now() - debut) / 1000),
+        stats: { ...cumul, processedRows: cumul.processedRows + (s?.processedRows ?? 0), skippedRows: cumul.skippedRows + (s?.skippedRows ?? 0) }, jobId: r?.jobId ?? "", success: true,
+      });
+    };
+    let echec: string | null = null;
+    for (let i = 0; i < parties.length && !echec; i++) {
+      suivre(i);
+      const feuille = XLSX.utils.json_to_sheet(parties[i].map((l) => Object.fromEntries(colonnes.map((c) => [c, (l as any)[c] ?? ""]))), { header: colonnes });
+      const csv = new File([XLSX.utils.sheet_to_csv(feuille)], `localites-partie-${i + 1}.csv`, { type: "text/csv" });
+      try {
+        const r = await importer({ token, file: csv, onProgress: (p) => suivre(i, p) });
+        if (r.status !== "completed") echec = `partie ${i + 1} sur ${parties.length} : ${r.error || "échec"}`;
+        else ajouter(r.stats);
+      } catch (err) { echec = `partie ${i + 1} sur ${parties.length} : ${(err as Error).message}`; }
     }
+    cumul.totalRows = lignes.length; cumul.skippedRows += enErreur.length;
+    setProgression(null);
+    const reussi = !echec;
+    setResultat({ success: reussi, message: reussi ? "Import terminé" : `L'import s'est arrêté (${echec}). Les parties précédentes sont enregistrées : relancez le même fichier, rien ne sera dupliqué.`, stats: cumul });
+    if (reussi) message.success(`Import terminé : ${nf(cumul.processedRows)} lignes traitées.`); else message.error("L'import s'est arrêté avant la fin.");
+    refetch(); qc.invalidateQueries("localities-hierarchy");
   };
 
   if (isLoading) return <div className="flex justify-center py-16"><Spin /></div>;
@@ -426,7 +460,7 @@ const Localites = () => {
                   <button onClick={lancer} disabled={enImport || !valides.length} className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-700 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-800 disabled:opacity-50">
                     {enImport ? <Spin size="small" /> : <Upload className="h-4 w-4" />}Importer {nf(valides.length)} ligne{valides.length > 1 ? "s" : ""}
                   </button>
-                  <Tooltip title="Le fichier est traité en arrière-plan, par lots de 500 lignes. Restez sur la page pour suivre l'avancement.">
+                  <Tooltip title="Le fichier est envoyé par parties de 5 000 lignes, traitées l&apos;une après l&apos;autre. Restez sur la page jusqu&apos;à la fin.">
                     <span className="text-[12px] text-slate-500 underline decoration-dotted">Comment ça se passe ?</span>
                   </Tooltip>
                 </div>
@@ -434,7 +468,7 @@ const Localites = () => {
 
               {progression && (progression.status === "pending" || progression.status === "processing") && (
                 <div className="mt-4 rounded-xl bg-emerald-50/50 p-3 ring-1 ring-emerald-100">
-                  <div className="flex justify-between text-[12.5px] text-slate-700"><span>Import en cours… lot {progression.currentBatch}/{progression.totalBatches || "?"}</span><span className="tabular-nums">{progression.elapsedSec} s</span></div>
+                  <div className="flex justify-between text-[12.5px] text-slate-700"><span>Import en cours… partie {progression.currentBatch} sur {progression.totalBatches || "?"}</span><span className="tabular-nums">{progression.elapsedSec} s</span></div>
                   <Progress percent={progression.progress} status="active" strokeColor="#047857" />
                   <p className="text-[12px] text-slate-500">{nf(progression.stats?.processedRows)} lignes traitées · {nf(progression.stats?.skippedRows)} ignorées</p>
                 </div>
