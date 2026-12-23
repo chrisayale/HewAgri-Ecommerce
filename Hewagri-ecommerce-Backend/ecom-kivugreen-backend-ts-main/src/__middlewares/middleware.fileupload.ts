@@ -124,6 +124,10 @@ export const fileUploadMiddlewares = {
     allowedExtensions: ['.jpg', '.jpeg', '.png', '.webp', '.gif'],
     expectedFields: ['carousel'],
   }),
+  // Modification d'une bannière : image facultative (type vérifié dans le contrôleur).
+  carouselOptionnel: createFileUploadMiddleware({
+    maxFileSize: 5 * 1024 * 1024, // 5MB
+  }),
 
   // Pour cooperative (logo image + fichier doc)
   cooperative: createFileUploadMiddleware({

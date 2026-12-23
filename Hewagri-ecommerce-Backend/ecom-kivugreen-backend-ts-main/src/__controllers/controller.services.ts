@@ -25,7 +25,7 @@ export const __controllerServices = {
                     if (car instanceof Carousels) {
                         car.destroy()
                             .then(_ => Responder(res, HttpStatusCode.Ok, `Item:::${id_carousel} successfuly deleted !`))
-                            .catch(_ => Responder(res, HttpStatusCode.Ok, `Item:::${id_carousel} error occured !`))
+                            .catch(_ => Responder(res, HttpStatusCode.InternalServerError, "La bannière n'a pas pu être supprimée."))
                     } else {
                         return Responder(res, HttpStatusCode.NotFound, `Item:::${id_carousel} not found !`)
                     }
@@ -35,29 +35,35 @@ export const __controllerServices = {
             return Responder(res, HttpStatusCode.InternalServerError, error)
         }
     },
+    /**
+     * Modifie une bannière : titre, sous-titre, description (seuls champs
+     * modifiables) et, si un fichier « carousel » est joint, l'image.
+     */
     update: async (req: Request, res: Response, next: NextFunction) => {
         const { id_carousel } = req.params;
         if (!id_carousel || isNaN(id_carousel as any)) return Responder(res, HttpStatusCode.NotAcceptable, "This request must have at least id_carousel !")
-        if (Object.keys(req.body).length <= 0) return Responder(res, HttpStatusCode.NotAcceptable, "The body can not be empty")
+        const champs: Record<string, string> = {}
+        for (const k of ['title', 'sub_title', 'description']) {
+            if (req.body?.[k] !== undefined) champs[k] = String(req.body[k]).trim()
+        }
+        if (champs.title !== undefined && !champs.title) return Responder(res, HttpStatusCode.NotAcceptable, "Le titre est obligatoire.")
+        const fichier = (req.files as any)?.carousel
+        if (fichier && (Array.isArray(fichier) || !/^image\/(jpeg|png|webp|gif)$/.test(fichier.mimetype)))
+            return Responder(res, HttpStatusCode.NotAcceptable, "Image JPG, PNG, WEBP ou GIF attendue.")
+        if (!Object.keys(champs).length && !fichier) return Responder(res, HttpStatusCode.NotAcceptable, "Rien à modifier.")
         try {
-            Carousels.findOne({
-                where: {
-                    status: 1,
-                    id: id_carousel
-                }
-            })
-                .then(car => {
-                    if (car instanceof Carousels) {
-                        car.update({
-                            ...req.body as any
-                        })
-                            .then(_ => Responder(res, HttpStatusCode.Ok, `Item:::${id_carousel} successfuly deleted !`))
-                            .catch(_ => Responder(res, HttpStatusCode.Ok, `Item:::${id_carousel} error occured !`))
-                    } else {
-                        return Responder(res, HttpStatusCode.NotFound, `Item:::${id_carousel} not found !`)
-                    }
-                })
-                .catch(err => Responder(res, HttpStatusCode.InternalServerError, err))
+            const car = await Carousels.findOne({ where: { status: 1, id: id_carousel } })
+            if (!(car instanceof Carousels)) return Responder(res, HttpStatusCode.NotFound, `Item:::${id_carousel} not found !`)
+            if (fichier) {
+                const envoi: any = await new Promise((resolve) => ServiceImage.onUploadImage({
+                    inputs: { file: req, saveas: 'image', type: 'carousel' },
+                    callBack: (_err: any, done: any) => resolve(done),
+                }))
+                if (envoi?.code !== 200) return Responder(res, HttpStatusCode.InternalServerError, "L'image n'a pas pu être enregistrée.")
+                champs.carousel = envoi.data.fullpath
+            }
+            await car.update(champs as any)
+            return Responder(res, HttpStatusCode.Ok, car)
         } catch (error) {
             return Responder(res, HttpStatusCode.InternalServerError, error)
         }

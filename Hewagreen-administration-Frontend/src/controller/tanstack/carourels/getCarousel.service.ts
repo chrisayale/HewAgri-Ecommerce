@@ -55,3 +55,13 @@ export const _deleteCarousel = async (
       throw new Error("Une erreur est survenue. Veuillez réessayer.");
     }
   };
+/** Ajout (image obligatoire) ou modification (image facultative), en multipart. */
+export const _enregistrerCarousel = async (data: FormData, token: string, id?: number) => {
+  try {
+    const r = await apiRequest<any>({ method: id ? "PUT" : "POST", endpoint: id ? carousels.updateCarousel(id) : carousels.addCarousel, data, token });
+    return r?.data;
+  } catch (error) {
+    const d: any = axios.isAxiosError(error) ? error.response?.data : null;
+    throw new Error((typeof d?.data === "string" && d.data) || d?.message || "La bannière n'a pas pu être enregistrée.");
+  }
+};

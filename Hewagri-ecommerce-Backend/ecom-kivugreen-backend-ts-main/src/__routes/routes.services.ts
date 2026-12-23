@@ -22,6 +22,8 @@ __routesServices.get("/newsletters/admin/list", cooperativeIsolation.platformAdm
 __routesServices.delete("/newsletters/admin/:id", cooperativeIsolation.platformAdminOnly, __controllerServices.supprimernewsletter)
 __routesServices.get("/carousels", __controllerServices.listcarousels)
 // Upload carousel image - middleware fileUpload pour champ 'carousel'
-__routesServices.post("/carousel/add", ...fileUploadMiddlewares.carousel, __controllerServices.addcarousel)
-__routesServices.put("/carousel/:id_carousel", __controllerServices.update)
-__routesServices.delete("/carousel/:id_carousel", __controllerServices.deletecarousel)
+// Bannières de la page d'accueil : gestion réservée à l'admin plateforme.
+// La modification accepte un formulaire multipart, image facultative.
+__routesServices.post("/carousel/add", cooperativeIsolation.platformAdminOnly, ...fileUploadMiddlewares.carousel, __controllerServices.addcarousel)
+__routesServices.put("/carousel/:id_carousel", cooperativeIsolation.platformAdminOnly, ...fileUploadMiddlewares.carouselOptionnel, __controllerServices.update)
+__routesServices.delete("/carousel/:id_carousel", cooperativeIsolation.platformAdminOnly, __controllerServices.deletecarousel)
