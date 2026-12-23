@@ -342,14 +342,17 @@ export const _getAsyncImportStatus = async (
   jobId: string
 ): Promise<AsyncImportStatus> => {
   try {
-    const response = await apiRequest<{ data: AsyncImportStatus }>({
+    const response = await apiRequest<AsyncImportStatus | { data: AsyncImportStatus }>({
       method: "GET",
       endpoint: `${auth?.getAsyncImportStatus?.(jobId) || `api/localities/import-status/${jobId}`}`,
       token,
     });
 
-    const result = response?.data?.data;
-    if (result) {
+    // Le serveur renvoie l'état à la racine du corps ({ success, status, … }),
+    // sans enveloppe « data » ; on accepte les deux formes.
+    const corps: any = response?.data;
+    const result: AsyncImportStatus | undefined = corps?.status ? corps : corps?.data;
+    if (result?.status) {
       return result;
     }
 
@@ -378,8 +381,20 @@ export const _pollAsyncImport = async (
   const intervalMs = options?.intervalMs ?? 2000; // Poll every 2 seconds
   const maxRetries = options?.maxRetries ?? 900; // Max 30 minutes (900 * 2s)
 
+  let echecsDeSuite = 0;
   for (let retry = 0; retry < maxRetries; retry++) {
-    const status = await _getAsyncImportStatus(token, jobId);
+    let status: AsyncImportStatus;
+    try {
+      status = await _getAsyncImportStatus(token, jobId);
+      echecsDeSuite = 0;
+    } catch (e) {
+      // Coupure passagère (réseau, redémarrage) : on réessaie, sauf si le job
+      // a disparu ou si la session a expiré.
+      const msg = e instanceof Error ? e.message : '';
+      if (++echecsDeSuite >= 5 || /non trouvé|Session expirée/.test(msg)) throw e;
+      await new Promise(resolve => setTimeout(resolve, intervalMs * 2));
+      continue;
+    }
 
     // Call progress callback
     if (onProgress) {
