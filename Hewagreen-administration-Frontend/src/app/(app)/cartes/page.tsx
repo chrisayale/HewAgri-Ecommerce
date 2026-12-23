@@ -1,5 +1,6 @@
 "use client";
-import React, { useMemo, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import jsPDF from "jspdf";
 import { useQuery } from "react-query";
 import { Input, Pagination, Tooltip } from "antd";
 import { useScreenshot, createFileName } from "use-react-screenshot";
@@ -14,6 +15,8 @@ import { _categorieCooperative } from "@/controller/tanstack/categorieCooperativ
 import { useToast } from "@/components/ui/use-toast";
 import SpinLoader from "@/components/global/lazy/SpinLoader";
 import { ApercuCarte, CarteNative, type DonneesCarte } from "@/components/cartes/CarteMembre";
+import { ApercuVertical, RectoVertical, VersoVertical, type DonneesCarteVerticale } from "@/components/cartes/CarteVerticale";
+import { baseURL } from "@/controller/api/config/baseUrl";
 
 /**
  * Cartes de membres : tous les agriculteurs (GET /members/list) avec l'état
@@ -104,6 +107,62 @@ const Page = () => {
       validite: e === "qr" ? `Membre depuis ${jj(actif.date_adhesion || actif.createdAt)}` : `${jj(actif.date_achat_carte)} – ${jj(actif.date_expiration_carte)}`,
     };
   }, [actif, provinces, territoires, categories]);
+
+  // Photo du membre en data URL : l'export (html2canvas) ne peut pas lire une
+  // image d'un autre domaine ; sans photo lisible, la carte affiche les initiales.
+  const [photo, setPhoto] = useState<string | null>(null);
+  const avatar = actif?.__tbl_ecom_user?.avatar as string | undefined;
+  useEffect(() => {
+    setPhoto(null);
+    if (!avatar) return;
+    let annule = false;
+    const url = /^https?:/i.test(avatar) ? avatar : `${baseURL}/${String(avatar).replace(/^\/+/, "")}`;
+    fetch(url).then((r) => (r.ok ? r.blob() : Promise.reject()))
+      .then((b) => (b.type.startsWith("image/") ? new Promise<string>((ok) => { const f = new FileReader(); f.onload = () => ok(String(f.result)); f.readAsDataURL(b); }) : Promise.reject()))
+      .then((d) => { if (!annule) setPhoto(d); })
+      .catch(() => undefined);
+    return () => { annule = true; };
+  }, [avatar]);
+
+  const [format, setFormat] = useState<"vertical" | "horizontal">("vertical");
+  const donneesV: DonneesCarteVerticale | null = useMemo(() => {
+    if (!actif || !donnees) return null;
+    const c = actif.__tbl_ecom_cooperative || {};
+    const e = etatCarte(actif);
+    return {
+      qr: donnees.qr, numero: donnees.numero, nom: donnees.nom, photo, sexe: actif.__tbl_ecom_user?.sexe,
+      province: donnees.province, territoire: donnees.territoire, village: donnees.village,
+      cooperative: c.cooperative, sigle: c.sigle, categorie: donnees.categorie,
+      membreDepuis: jj(actif.date_adhesion || actif.createdAt) || null,
+      validite: e === "qr" ? null : `${jj(actif.date_achat_carte)} – ${jj(actif.date_expiration_carte)}`,
+      pvc: e !== "qr",
+    };
+  }, [actif, donnees, photo]);
+  const refRecto = useRef<HTMLDivElement | null>(null);
+  const refVerso = useRef<HTMLDivElement | null>(null);
+  const nomFichier = () => `carte-${(nomDe(actif?.__tbl_ecom_user) || "membre").replace(/\s+/g, "-").toLowerCase()}`;
+  const telechargerVertical = async (mode: "pdf" | "png") => {
+    if (!refRecto.current || !refVerso.current || !actif) return;
+    setExport(true);
+    try {
+      const recto = (await capturer(refRecto.current)) as string;
+      const verso = (await capturer(refVerso.current)) as string;
+      if (mode === "pdf") {
+        // Format CR80 exact (54 × 85,6 mm), une page par face, pour l'imprimante PVC.
+        const doc = new jsPDF({ orientation: "portrait", unit: "mm", format: [54, 85.6] });
+        doc.addImage(recto, "PNG", 0, 0, 54, 85.6);
+        doc.addPage([54, 85.6], "portrait");
+        doc.addImage(verso, "PNG", 0, 0, 54, 85.6);
+        doc.save(`${nomFichier()}-pvc.pdf`);
+        toast({ description: "Carte PVC téléchargée : PDF recto-verso au format CR80 (54 × 85,6 mm)." });
+      } else {
+        [[recto, "recto"], [verso, "verso"]].forEach(([img, face]) => { const a = document.createElement("a"); a.href = img; a.download = `${nomFichier()}-${face}.png`; a.click(); });
+        toast({ description: "Recto et verso téléchargés en PNG (638 × 1012 px, 300 dpi)." });
+      }
+    } catch {
+      toast({ description: "La carte n'a pas pu être générée. Réessayez." });
+    } finally { setExport(false); }
+  };
 
   // Export PNG depuis la carte native (hors écran), pas depuis l'aperçu réduit.
   const refNative = useRef<HTMLDivElement | null>(null);
@@ -220,14 +279,47 @@ const Page = () => {
                   <p className="flex items-center gap-2 text-[13px] font-bold text-slate-800"><Contact size={16} className="text-emerald-700" />Aperçu de la carte</p>
                   <span className={`inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11.5px] font-semibold ring-1 ${ETATS[e].classe}`}><CreditCard size={12} />{ETATS[e].libelle}</span>
                 </div>
-                <ApercuCarte d={donnees} />
-                <div className="mt-4 flex flex-wrap items-center gap-2">
-                  <button type="button" onClick={telecharger} disabled={export_}
-                    className="inline-flex items-center gap-2 rounded-xl bg-emerald-700 px-4 py-2 text-[13px] font-semibold text-white hover:bg-emerald-800 disabled:opacity-60">
-                    {export_ ? <Sparkles size={15} className="animate-pulse" /> : <Download size={15} />}Télécharger la carte (PNG)
-                  </button>
-                  <span className="text-[11.5px] text-slate-500">1004 × 650 px, prête à imprimer</span>
+                <div className="mb-3 inline-flex rounded-lg bg-white p-0.5 ring-1 ring-slate-200" role="tablist" aria-label="Format de la carte">
+                  {([["vertical", "PVC vertical · recto-verso"], ["horizontal", "Horizontale (modèle actuel)"]] as const).map(([k, l]) => (
+                    <button key={k} type="button" role="tab" aria-selected={format === k} onClick={() => setFormat(k)}
+                      className={`rounded-md px-3 py-1 text-[12.5px] font-semibold transition ${format === k ? "bg-emerald-700 text-white" : "text-slate-600 hover:bg-slate-50"}`}>{l}</button>
+                  ))}
                 </div>
+                {format === "vertical" && donneesV ? (
+                  <>
+                    <div className="mx-auto grid max-w-[560px] grid-cols-2 gap-4">
+                      {[["Recto", <RectoVertical key="r" d={donneesV} />], ["Verso", <VersoVertical key="v" d={donneesV} />]].map(([l, face]) => (
+                        <div key={l as string}>
+                          <p className="mb-1.5 text-center text-[11.5px] font-semibold uppercase tracking-wide text-slate-500">{l}</p>
+                          <ApercuVertical>{face}</ApercuVertical>
+                        </div>
+                      ))}
+                    </div>
+                    {!photo && <p className="mt-3 text-center text-[11.5px] text-amber-700">{avatar ? "La photo du membre n'a pas pu être chargée : les initiales la remplacent." : "Pas de photo pour ce membre : les initiales la remplacent. Ajoutez-la depuis le POS."}</p>}
+                    <div className="mt-4 flex flex-wrap items-center gap-2">
+                      <button type="button" onClick={() => telechargerVertical("pdf")} disabled={export_}
+                        className="inline-flex items-center gap-2 rounded-xl bg-emerald-700 px-4 py-2 text-[13px] font-semibold text-white hover:bg-emerald-800 disabled:opacity-60">
+                        {export_ ? <Sparkles size={15} className="animate-pulse" /> : <Download size={15} />}PDF recto-verso (CR80)
+                      </button>
+                      <button type="button" onClick={() => telechargerVertical("png")} disabled={export_}
+                        className="inline-flex items-center gap-2 rounded-xl px-4 py-2 text-[13px] font-semibold text-emerald-700 ring-1 ring-emerald-200 hover:bg-emerald-50 disabled:opacity-60">
+                        <Download size={15} />2 PNG
+                      </button>
+                      <span className="text-[11.5px] text-slate-500">54 × 85,6 mm, 300 dpi, prête pour l&apos;imprimante PVC</span>
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <ApercuCarte d={donnees} />
+                    <div className="mt-4 flex flex-wrap items-center gap-2">
+                      <button type="button" onClick={telecharger} disabled={export_}
+                        className="inline-flex items-center gap-2 rounded-xl bg-emerald-700 px-4 py-2 text-[13px] font-semibold text-white hover:bg-emerald-800 disabled:opacity-60">
+                        {export_ ? <Sparkles size={15} className="animate-pulse" /> : <Download size={15} />}Télécharger la carte (PNG)
+                      </button>
+                      <span className="text-[11.5px] text-slate-500">1004 × 650 px, prête à imprimer</span>
+                    </div>
+                  </>
+                )}
               </div>
 
               <div className="rounded-2xl border border-slate-200/80 bg-white p-4">
@@ -256,6 +348,8 @@ const Page = () => {
               {/* Carte native, hors écran, pour l'export PNG */}
               <div aria-hidden style={{ position: "fixed", left: -12000, top: 0, pointerEvents: "none" }}>
                 <CarteNative ref={refNative} d={donnees} pourExport />
+                {donneesV && <RectoVertical ref={refRecto} d={donneesV} impression />}
+                {donneesV && <VersoVertical ref={refVerso} d={donneesV} impression />}
               </div>
             </>
           ) : (
