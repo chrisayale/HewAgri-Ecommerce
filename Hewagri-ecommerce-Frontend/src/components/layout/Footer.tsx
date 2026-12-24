@@ -25,6 +25,7 @@ const LIENS: { titre: string; liens: [string, string][] }[] = [
       ["Mes commandes", "/orders"],
       ["Parcelles et matériel", "/annonces"],
       ["Demandes d'achat", "/demandes-achat"],
+      ["HewAgri AI", "/hewagri-ai"],
       ["Blog", "/blog"],
     ],
   },

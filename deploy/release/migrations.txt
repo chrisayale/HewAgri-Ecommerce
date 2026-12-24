@@ -43,3 +43,4 @@ migrate-parcelles-polygone.js
 migrate-formalisation-guichet.js
 migrate-productions-parcelles.js
 migrate-annonces.js
+migrate-hewagri-ai.js

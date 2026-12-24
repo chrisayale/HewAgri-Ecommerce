@@ -28,6 +28,8 @@ import { CONTACT } from "@/constants/contact";
 const navigation = [
   { name: "Home", href: "/", current: true, class: "notranslate" },
   { name: "Market", href: "/shop", current: true, class: "" },
+  // Diagnostic des plantes et des volailles par photo ou vidéo (voir app/hewagri-ai).
+  { name: "HewAgri AI", href: "/hewagri-ai", current: false, class: "notranslate" },
   // Parcelles et matériel agricole à vendre ou à louer (voir app/annonces).
   { name: "Annonces", href: "/annonces", current: false, class: "" },
   // Appels d'offres des acheteurs aux coopératives (voir app/demandes-achat).

@@ -30,12 +30,13 @@ const PHARES = [
     texte:
       "Nos outils d'intelligence artificielle analysent les données du terrain pour donner aux agriculteurs et aux coopératives des informations agricoles plus précises, au bon moment.",
     points: [
+      "HewAgri AI : la maladie d'une plante ou d'une volaille à partir d'une photo",
       "Conseils adaptés à chaque culture et à chaque saison",
       "Informations météo et de marché plus précises",
       "Des données de terrain qui guident de meilleures décisions",
     ],
     Icone: CpuChipIcon,
-    lien: { href: "/blog", libelle: "Lire nos conseils agricoles" },
+    lien: { href: "/hewagri-ai", libelle: "Essayer HewAgri AI" },
   },
   {
     badge: "Crédit agricole",

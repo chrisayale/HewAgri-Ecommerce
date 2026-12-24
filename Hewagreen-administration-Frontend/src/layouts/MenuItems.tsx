@@ -3,7 +3,7 @@ import {
   LayoutDashboard, Users, ShoppingBag, Truck, Package, Landmark, Megaphone, Settings2,
   Building2, Sprout, Contact, UserCog, ListOrdered, Clock3, Navigation, PackageCheck, XCircle,
   Search, Wallet, ClipboardCheck, MapPinned, Map as MapIcon, Boxes, Tags, Warehouse, Coins, HandCoins, Handshake,
-  Mail, Newspaper, Images, MessageSquareText, BellRing, Ruler, ShieldCheck, Globe2, Construction, LandPlot, FileCheck2,
+  Mail, Newspaper, Images, MessageSquareText, BellRing, Ruler, ShieldCheck, Globe2, Construction, LandPlot, FileCheck2, ScanSearch,
 } from "lucide-react";
 import { CreditCardOutlined } from "@ant-design/icons";
 import { BsBank2 } from "react-icons/bs";
@@ -18,7 +18,7 @@ import { MdAddShoppingCart } from "react-icons/md";
  * attend une action (GET /statistiques/stat/pilotage, champ a_traiter).
  */
 
-type Badges = Partial<Record<"cooperatives" | "livraisons" | "preparations" | "credits" | "transporteurs" | "messages" | "annonceurs", number>>;
+type Badges = Partial<Record<"cooperatives" | "livraisons" | "preparations" | "credits" | "transporteurs" | "messages" | "annonceurs" | "hewagriai", number>>;
 
 const I = (C: any) => <C size={16} strokeWidth={1.9} />;
 
@@ -70,6 +70,7 @@ export const construireMenuAdmin = (b: Badges = {}) => {
         item("/commande/reference", "Recherche par référence", Search),
         item("/payment", "Paiements", Wallet),
         item("/annonces", "Annonces", LandPlot, b.annonceurs),
+        item("/hewagri-ai", "HewAgri AI", ScanSearch, b.hewagriai),
       ] },
       { key: "grp-logistique", icon: I(Truck), label: groupe("Logistique", somme("preparations", "transporteurs")), children: [
         item("/preparationscommande", "Préparation des commandes", ClipboardCheck, b.preparations),

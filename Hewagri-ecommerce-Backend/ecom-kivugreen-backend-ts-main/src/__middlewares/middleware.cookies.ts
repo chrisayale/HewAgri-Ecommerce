@@ -178,6 +178,9 @@ export const isOptionalAuthRoute = ({ route }: { route: string }) => {
         /^\/annonces\/publiques(\/\d+)?\/?$/,
         /^\/annonces\/references$/,
         /^\/annonces\/demande$/,
+        // HewAgri AI : disponibilité, annuaire d'experts et traitements validés.
+        /^\/hewagriai\/etat$/,
+        /^\/hewagriai\/fiches$/,
         // Formulaire « Nous contacter » (envoi seulement ; la boîte de
         // réception, sous /contact/admin/..., reste protégée par JWT).
         /^\/contact\/message$/,
