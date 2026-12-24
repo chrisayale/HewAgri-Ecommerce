@@ -181,6 +181,8 @@ export const isOptionalAuthRoute = ({ route }: { route: string }) => {
         // HewAgri AI : disponibilité, annuaire d'experts et traitements validés.
         /^\/hewagriai\/etat$/,
         /^\/hewagriai\/fiches$/,
+        // Partenaires mis en ligne par l'administration (controller.vitrine.ts).
+        /^\/partenaires\/en-ligne$/,
         // Formulaire « Nous contacter » (envoi seulement ; la boîte de
         // réception, sous /contact/admin/..., reste protégée par JWT).
         /^\/contact\/message$/,

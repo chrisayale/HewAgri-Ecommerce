@@ -5,6 +5,7 @@ import Hero from "./Hero";
 import Filter from "./Filter";
 import ProductsGrid from "../ProductsGrid";
 import ChiffresMarche from "./ChiffresMarche";
+import BandeauPartenaires from "../Partenaires/BandeauPartenaires";
 import { SliderValue } from "@nextui-org/react";
 import { useAppSelector } from "@/lib/hook";
 
@@ -32,6 +33,7 @@ const Page = () => {
             <ProductsGrid />
           </div>
         </div>
+        <BandeauPartenaires className="mt-14" />
       </div>
     </section>
   );

@@ -1,5 +1,6 @@
 import React from "react";
 import Link from "next/link";
+import BandeauPartenaires from "@/components/Partenaires/BandeauPartenaires";
 import {
   ArrowRightIcon,
   BanknotesIcon,
@@ -188,6 +189,8 @@ const Services = () => {
             ))}
           </div>
         </section>
+
+        <BandeauPartenaires className="mt-14" />
 
         {/* Appel à l'action */}
         <section className="mt-14 rounded-3xl bg-slate-900 px-6 py-10 md:px-12 md:py-12">

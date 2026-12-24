@@ -1,8 +1,19 @@
 import { cooperativeIsolation } from '../__middlewares/middleware.cooperativeIsolation';
 import { __controllerPartenaires } from '../__controllers/controller.partenaires'
+import { __controllerVitrine } from '../__controllers/controller.vitrine'
+import { createFileUploadMiddleware } from '../__middlewares/middleware.fileupload'
+import { MAX_LOGO } from '../__helpers/helper.vitrine'
 import express from 'express'
 
 export const __routesPartenaires = express.Router();
+
+// Partenaires affichés sur l'e-commerce, banques comprises. /en-ligne est
+// ouverte sans compte : isOptionalAuthRoute dans middleware.cookies.ts.
+const logo = createFileUploadMiddleware({ maxFileSize: MAX_LOGO })
+__routesPartenaires.get("/en-ligne", __controllerVitrine.enLigne)
+__routesPartenaires.get("/vitrine", cooperativeIsolation.platformAdminOnly, __controllerVitrine.adminListe)
+__routesPartenaires.put("/vitrine/:genre/:id", cooperativeIsolation.platformAdminOnly, ...logo, __controllerVitrine.adminEnregistrer)
+__routesPartenaires.put("/vitrine/:genre/:id/visibilite", cooperativeIsolation.platformAdminOnly, __controllerVitrine.adminVisibilite)
 
 __routesPartenaires.get("/list", cooperativeIsolation.platformAdminOnly, __controllerPartenaires.list)
 __routesPartenaires.post("/partenaire/add", cooperativeIsolation.platformAdminOnly, __controllerPartenaires.add)

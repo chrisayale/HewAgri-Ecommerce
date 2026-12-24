@@ -3,7 +3,7 @@ import {
   LayoutDashboard, Users, ShoppingBag, Truck, Package, Landmark, Megaphone, Settings2,
   Building2, Sprout, Contact, UserCog, ListOrdered, Clock3, Navigation, PackageCheck, XCircle,
   Search, Wallet, ClipboardCheck, MapPinned, Map as MapIcon, Boxes, Tags, Warehouse, Coins, HandCoins, Handshake,
-  Mail, Newspaper, Images, MessageSquareText, BellRing, Ruler, ShieldCheck, Globe2, Construction, LandPlot, FileCheck2, ScanSearch,
+  Mail, Newspaper, Images, MessageSquareText, BellRing, Ruler, ShieldCheck, Globe2, Construction, LandPlot, FileCheck2, ScanSearch, AppWindow,
 } from "lucide-react";
 import { CreditCardOutlined } from "@ant-design/icons";
 import { BsBank2 } from "react-icons/bs";
@@ -97,6 +97,7 @@ export const construireMenuAdmin = (b: Badges = {}) => {
     { type: "group", key: "sec-plateforme", label: "Plateforme", children: [
       { key: "grp-communication", icon: I(Megaphone), label: groupe("Communication", somme("messages")), children: [
         item("/parameters/messages", "Messagerie", Mail, b.messages),
+        item("/partenaires-en-ligne", "Partenaires sur le site", AppWindow),
         item("/parameters/newsletter", "Abonnés newsletter", Newspaper),
         item("/parameters/blog", "Blog", MessageSquareText),
         item("/parameters/carousel", "Carrousels", Images),
