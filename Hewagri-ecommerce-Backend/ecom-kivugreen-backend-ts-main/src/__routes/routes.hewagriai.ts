@@ -21,7 +21,7 @@ const limite = (max: number) => rateLimit({
 // Sur le disque, pas en mémoire : une vidéo peut peser 40 Mo.
 const media = createFileUploadMiddleware({ maxFileSize: MAX_VIDEO, useTempFiles: true, tempFileDir: os.tmpdir() })
 const genre = (req: Request, _res: Response, next: NextFunction) => (['experts', 'traitements'].includes(req.params.genre) ? next() : next('route'))
-const { platformAdminOnly } = cooperativeIsolation
+const { platformAdminOnly, superAdminOnly } = cooperativeIsolation
 
 // Visiteurs
 __routesHewagriAI.get('/etat', C.etat)
@@ -40,6 +40,9 @@ __routesHewagriAI.put('/mesfiches/:genre/:id', limite(40), genre, C.proposerFich
 // Administration
 __routesHewagriAI.get('/admin/fiches', platformAdminOnly, C.adminFiches)
 __routesHewagriAI.get('/admin/suivi', platformAdminOnly, C.adminSuivi)
+__routesHewagriAI.get('/admin/cle', superAdminOnly, C.adminCle)
+__routesHewagriAI.put('/admin/cle', limite(20), superAdminOnly, C.adminEnregistrerCle)
+__routesHewagriAI.delete('/admin/cle', superAdminOnly, C.adminRetirerCle)
 __routesHewagriAI.post('/admin/:genre', platformAdminOnly, genre, C.adminEnregistrer)
 __routesHewagriAI.put('/admin/:genre/:id', platformAdminOnly, genre, C.adminEnregistrer)
 __routesHewagriAI.put('/admin/:genre/:id/moderation', platformAdminOnly, genre, C.adminModerer)

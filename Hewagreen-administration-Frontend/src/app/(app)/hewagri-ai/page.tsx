@@ -3,9 +3,9 @@
 import { Alert, Button, Drawer, Empty, Form, Input, Modal, Popconfirm, Select, Spin, Switch, message } from "antd";
 import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "react-query";
-import { Activity, Pill, Plus, Search, Stethoscope } from "lucide-react";
+import { Activity, KeyRound, Pill, Plus, Search, Stethoscope } from "lucide-react";
 import useAuth from "@/controller/hooks/useAuth";
-import { _enregistrerFiche, _fiches, _modererFiche, _suivi, Expert, Genre, StatutFiche, Traitement } from "@/controller/tanstack/hewagriai/hewagriai.service";
+import { _cle, _enregistrerCle, _enregistrerFiche, _fiches, _modererFiche, _retirerCle, _suivi, Expert, Genre, StatutFiche, Traitement } from "@/controller/tanstack/hewagriai/hewagriai.service";
 
 /* HewAgri AI : annuaire d'experts, catalogue de traitements proposés au diagnostic, utilisation. */
 
@@ -142,7 +142,7 @@ function OngletSuivi({ token }: { token: string }) {
   if (!s) return <Etat chargement={isLoading} erreur={error} vide="Aucune donnée." />;
   return (
     <div className="space-y-4">
-      {!s.disponible ? <Alert type="warning" showIcon message="L'analyse n'est pas ouverte" description="La clé Gemini (GEMINI_API_KEY) n'est pas encore renseignée sur le serveur." /> : null}
+      {!s.disponible ? <Alert type="warning" showIcon message="L'analyse n'est pas ouverte" description="Un super-administrateur doit renseigner la clé Gemini dans l'onglet « Clé Gemini »." /> : null}
       <dl className="grid grid-cols-2 gap-px overflow-hidden rounded-xl border border-slate-200 bg-slate-200 lg:grid-cols-4">
         {[["Analyses réussies", nb(s.termines), "30 derniers jours"], ["Analyses échouées", nb(s.echoues), "30 derniers jours"], ["Questions posées", nb(s.questions), "30 derniers jours"], ["Dernières 24 heures", `${nb(s.aujourdhui)} / ${nb(s.limites.analyses_total)}`, `${s.limites.analyses_compte} au plus par compte`]].map(([l, v, d]) => (
           <div key={l} className="bg-white p-4"><dt className="text-[13px] text-slate-600">{l}</dt><dd className="mt-1 text-[20px] font-bold tabular-nums text-slate-900">{v}</dd><dd className="text-[12px] text-slate-500">{d}</dd></div>
@@ -168,10 +168,38 @@ function OngletSuivi({ token }: { token: string }) {
   );
 }
 
+function OngletCle({ token }: { token: string }) {
+  const qc = useQueryClient();
+  const { data, isLoading, error } = useQuery(["hewagriai-admin", "cle"], () => _cle(token));
+  const [cle, setCle] = useState("");
+  const [envoi, setEnvoi] = useState(false);
+  const agir = async (f: () => Promise<any>, texte: string) => {
+    setEnvoi(true);
+    try { await f(); setCle(""); message.success(texte); qc.invalidateQueries("hewagriai-admin"); } catch (e: any) { message.error(e.message, 6); } finally { setEnvoi(false); }
+  };
+  if (!data) return <Etat chargement={isLoading} erreur={error} vide="Aucun réglage." />;
+  return (
+    <section className="max-w-2xl space-y-4 rounded-xl border border-slate-200 bg-white p-5 text-[13.5px] text-slate-700">
+      {data.source ? <Alert type="success" showIcon message="L'analyse est ouverte" description={data.source === "administration" ? `Clé enregistrée le ${date(data.modifiee_le)}, terminée par « ${data.fin} ».` : "La clé vient du fichier de réglages du serveur. Une clé enregistrée ici la remplacera."} />
+        : <Alert type="warning" showIcon message="L'analyse est fermée" description={data.illisible ? "La clé enregistrée ne peut plus être lue. Saisissez-la de nouveau." : "Enregistrez une clé Gemini pour l'ouvrir."} />}
+      <form className="space-y-2" onSubmit={(e) => { e.preventDefault(); agir(() => _enregistrerCle(cle.trim(), token), "Clé vérifiée et enregistrée."); }}>
+        <label htmlFor="cle-gemini" className="block font-semibold text-slate-900">{data.source === "administration" ? "Remplacer la clé" : "Clé API Gemini"}</label>
+        <div className="flex flex-wrap gap-2">
+          <Input.Password id="cle-gemini" className="min-w-[240px] flex-1" autoComplete="new-password" value={cle} onChange={(e) => setCle(e.target.value)} />
+          <Button type="primary" htmlType="submit" loading={envoi} disabled={cle.trim().length < 20}>Vérifier et enregistrer</Button>
+        </div>
+        <p className="text-[12.5px] text-slate-500">La clé est testée auprès de Google, puis chiffrée. Elle ne sera plus jamais affichée.</p>
+      </form>
+      <p>Créez la clé sur <a href="https://aistudio.google.com/apikey" target="_blank" rel="noreferrer" className="font-semibold text-emerald-700 underline">Google AI Studio</a>. Chaque analyse est facturée par Google : fixez-y un budget maximum.</p>
+      {data.source === "administration" ? <Popconfirm title="Retirer la clé ?" description="Les analyses s'arrêtent, sauf si une clé est aussi réglée sur le serveur." okText="Retirer" cancelText="Annuler" onConfirm={() => agir(() => _retirerCle(token), "Clé retirée.")}><Button danger disabled={envoi}>Retirer la clé</Button></Popconfirm> : null}
+    </section>
+  );
+}
+
 export default function PageHewagriAI() {
-  const { token } = useAuth();
-  const [onglet, setOnglet] = useState<Genre | "suivi">("experts");
-  const onglets = [{ cle: "experts", libelle: "Experts et pharmacies", Icone: Stethoscope }, { cle: "traitements", libelle: "Traitements", Icone: Pill }, { cle: "suivi", libelle: "Utilisation", Icone: Activity }] as const;
+  const { token, isSuperAdmin } = useAuth();
+  const [onglet, setOnglet] = useState<Genre | "suivi" | "cle">("experts");
+  const onglets = [{ cle: "experts", libelle: "Experts et pharmacies", Icone: Stethoscope }, { cle: "traitements", libelle: "Traitements", Icone: Pill }, { cle: "suivi", libelle: "Utilisation", Icone: Activity }, ...(isSuperAdmin ? [{ cle: "cle", libelle: "Clé Gemini", Icone: KeyRound } as const] : [])] as const;
   return (
     <div className="space-y-5 p-1">
       <div>
@@ -183,7 +211,7 @@ export default function PageHewagriAI() {
           <button key={o.cle} onClick={() => setOnglet(o.cle)} aria-pressed={onglet === o.cle} className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg px-3.5 py-2 text-[13px] font-semibold transition ${onglet === o.cle ? "bg-white text-emerald-800 shadow-sm" : "text-slate-600 hover:text-slate-900"}`}><o.Icone className="h-4 w-4" />{o.libelle}</button>
         ))}
       </div>
-      {!token ? <div className="grid h-48 place-items-center"><Spin /></div> : onglet === "suivi" ? <OngletSuivi token={token} /> : <OngletFiches key={onglet} genre={onglet} token={token} />}
+      {!token ? <div className="grid h-48 place-items-center"><Spin /></div> : onglet === "cle" ? <OngletCle token={token} /> : onglet === "suivi" ? <OngletSuivi token={token} /> : <OngletFiches key={onglet} genre={onglet} token={token} />}
     </div>
   );
 }

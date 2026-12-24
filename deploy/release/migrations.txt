@@ -44,3 +44,4 @@ migrate-formalisation-guichet.js
 migrate-productions-parcelles.js
 migrate-annonces.js
 migrate-hewagri-ai.js
+migrate-hewagri-ai-reglages.js

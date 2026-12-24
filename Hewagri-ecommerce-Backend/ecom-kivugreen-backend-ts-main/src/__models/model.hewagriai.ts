@@ -78,3 +78,11 @@ export const TraitementsIA = connect.define<Model<any, any>>('__tbl_ecom_ia_trai
     en_stock: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: true },
     ...validation,
 }, options)
+
+/** Une seule ligne (id 1) : clé Gemini saisie dans l'administration, chiffrée (helper.chiffrement.ts). */
+export const ReglagesIA = connect.define<Model<any, any>>('__tbl_ecom_ia_reglages', {
+    id: { type: DataTypes.INTEGER, primaryKey: true },
+    cle_chiffree: DataTypes.STRING(800),
+    cle_fin: DataTypes.STRING(4),
+    modifie_par: DataTypes.INTEGER,
+}, options)

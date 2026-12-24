@@ -22,6 +22,8 @@ export interface SuiviIA {
   recentes: { id: number; media: string; categorie: string | null; diagnostic: string | null; etat: string | null; statut: "en_cours" | "termine" | "echoue"; erreur: string | null; duree_ms: number | null; createdAt: string }[];
 }
 
+export interface CleIA { source: "administration" | "serveur" | null; fin: string | null; illisible: boolean; modifiee_le: string | null }
+
 const messageServeur = (error: unknown, defaut: string) => {
   if (axios.isAxiosError(error)) {
     const corps: any = error.response?.data;
@@ -51,3 +53,6 @@ export const _fiches = (token: string) => lire<Fiches>(`${base}/fiches`, token, 
 export const _suivi = (token: string) => lire<SuiviIA>(`${base}/suivi`, token, "Impossible de charger le suivi.");
 export const _enregistrerFiche = (genre: Genre, corps: any, token: string, id?: number) => ecrire(id ? "PUT" : "POST", `${base}/${genre}${id ? `/${id}` : ""}`, corps, token);
 export const _modererFiche = (genre: Genre, id: number, valider: boolean, motif: string, token: string) => ecrire("PUT", `${base}/${genre}/${id}/moderation`, { valider, motif }, token);
+export const _cle = (token: string) => lire<CleIA>(`${base}/cle`, token, "Impossible de charger le réglage.");
+export const _enregistrerCle = (cle_api: string, token: string) => ecrire("PUT", `${base}/cle`, { cle_api }, token);
+export const _retirerCle = (token: string) => ecrire("DELETE", `${base}/cle`, undefined, token);

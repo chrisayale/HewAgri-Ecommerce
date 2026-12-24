@@ -22,7 +22,7 @@ import {
     normaliserExpert, normaliserTraitement, statutDiagnostic, texteDiagnostic, texteQuestion, typeVideo,
 } from '../__helpers/helper.hewagriai'
 import { DiagnosticsIA, ExpertsIA, QuestionsIA, TraitementsIA } from '../__models/model.hewagriai'
-import { ErreurIA, analyserMedia, iaDisponible, modeleIA, repondreQuestion } from '../__services/service.hewagriai'
+import { ErreurIA, analyserMedia, enregistrerCle, etatCle, iaDisponible, modeleIA, repondreQuestion, retirerCle } from '../__services/service.hewagriai'
 
 const DOSSIER_IMAGES = 'src/__assets/as_assets'
 const FERME = "HewAgri AI n'est pas encore ouvert. Revenez bientôt."
@@ -93,7 +93,7 @@ async function conclureAnalyse(id: number, compte: number, entree: { photo?: Buf
 export const __controllerHewagriAI = {
     /* ---------------------------- Visiteurs ---------------------------- */
 
-    etat: (_req: Request, res: Response) => Responder(res, HttpStatusCode.Ok, { disponible: iaDisponible(), max_video_mo: MAX_VIDEO / 1024 / 1024, analyses_par_jour: limitesIA().analyses_compte }),
+    etat: async (_req: Request, res: Response) => Responder(res, HttpStatusCode.Ok, { disponible: await iaDisponible(), max_video_mo: MAX_VIDEO / 1024 / 1024, analyses_par_jour: limitesIA().analyses_compte }),
 
     fiches: async (_req: Request, res: Response) => {
         try {
@@ -111,7 +111,7 @@ export const __controllerHewagriAI = {
         const media = (req as any).files?.media, apercu = (req as any).files?.apercu
         let garde = false, videoGardee = false, image: string | null = null
         try {
-            if (!iaDisponible()) return Responder(res, HttpStatusCode.NotAcceptable, FERME)
+            if (!(await iaDisponible())) return Responder(res, HttpStatusCode.NotAcceptable, FERME)
             if (!compte) return Responder(res, HttpStatusCode.Unauthorized, 'Connectez-vous pour lancer une analyse.')
             if (!media || Array.isArray(media)) return Responder(res, HttpStatusCode.NotAcceptable, 'Choisissez une photo ou une vidéo.')
             if (enCours.has(compte)) return Responder(res, HttpStatusCode.Conflict, 'Une analyse est déjà en cours. Attendez son résultat.')
@@ -193,7 +193,7 @@ export const __controllerHewagriAI = {
     questionner: async (req: Request, res: Response) => {
         const compte = moi(req), question = String(req.body?.question ?? '').replace(/\s+/g, ' ').trim().slice(0, 600)
         try {
-            if (!iaDisponible()) return Responder(res, HttpStatusCode.NotAcceptable, FERME)
+            if (!(await iaDisponible())) return Responder(res, HttpStatusCode.NotAcceptable, FERME)
             if (question.length < 2) return Responder(res, HttpStatusCode.NotAcceptable, 'Écrivez votre question.')
             const d = (await monDiagnostic(req))?.toJSON() as any
             if (!d || d.statut !== 'termine') return Responder(res, HttpStatusCode.NotFound, 'Analyse introuvable.')
@@ -295,10 +295,30 @@ export const __controllerHewagriAI = {
             const N = Object.fromEntries((parStatut as any[]).map((x) => [x.statut, Number(x.count)]))
             const somme = (cle: string) => (jetons as any[]).reduce((s, x) => s + (Number(x?.[cle]) || 0), 0)
             return Responder(res, HttpStatusCode.Ok, {
-                disponible: iaDisponible(), modele: modeleIA(), limites: limitesIA(), termines: N.termine || 0, echoues: N.echoue || 0, aujourdhui: jour, questions,
+                disponible: await iaDisponible(), modele: modeleIA(), limites: limitesIA(), termines: N.termine || 0, echoues: N.echoue || 0, aujourdhui: jour, questions,
                 jetons_entree: somme('entree'), jetons_sortie: somme('sortie'), maladies: (maladies as any[]).map((m) => ({ ...m, nombre: Number(m.nombre) })),
                 recentes: (recentes as any[]).map((d) => ({ ...d, statut: statutDiagnostic(d) })), duree_max_ms: DUREE_MAX_ANALYSE_MS,
             })
         } catch (error) { return echec(res, error, "Le suivi ne peut pas être chargé.") }
+    },
+
+    /* Clé Gemini : super-administration. Elle s'écrit et se remplace, elle ne se relit jamais. */
+
+    adminCle: async (_req: Request, res: Response) => {
+        try { return Responder(res, HttpStatusCode.Ok, await etatCle()) } catch (error) { return echec(res, error, 'Le réglage ne peut pas être chargé.') }
+    },
+
+    adminEnregistrerCle: async (req: Request, res: Response) => {
+        try {
+            await enregistrerCle(String(req.body?.cle_api ?? '').trim(), moi(req))
+            return Responder(res, HttpStatusCode.Ok, await etatCle())
+        } catch (error) {
+            if (error instanceof ErreurIA) return Responder(res, HttpStatusCode.NotAcceptable, error.message)
+            return echec(res, error, "La clé n'a pas pu être enregistrée.")
+        }
+    },
+
+    adminRetirerCle: async (req: Request, res: Response) => {
+        try { await retirerCle(moi(req)); return Responder(res, HttpStatusCode.Ok, await etatCle()) } catch (error) { return echec(res, error, "La clé n'a pas pu être retirée.") }
     },
 }

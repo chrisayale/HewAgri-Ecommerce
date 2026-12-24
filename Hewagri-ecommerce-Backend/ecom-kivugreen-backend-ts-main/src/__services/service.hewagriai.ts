@@ -1,20 +1,64 @@
 /**
  * Appel du modèle Gemini pour HewAgri AI, depuis le serveur uniquement.
- * Clé : GEMINI_API_KEY (fichier .env du serveur, jamais dans le code ni dans
- * les journaux). Modèle : GEMINI_MODEL, par défaut celui de HewAgri-Detect-main.
+ * Clé : saisie dans l'administration (chiffrée en base) ou, à défaut,
+ * GEMINI_API_KEY du .env. Jamais dans le code, les journaux ni une réponse. Modèle : GEMINI_MODEL, par défaut celui de HewAgri-Detect-main.
  */
 import axios from 'axios'
 import fs from 'fs'
 import { log } from 'console'
+import { chiffrer, dechiffrer } from '../__helpers/helper.chiffrement'
+import { ReglagesIA } from '../__models/model.hewagriai'
 import { CONSIGNE_DIAGNOSTIC, CONSIGNE_QUESTION, SCHEMA_RAPPORT, normaliserRapport, normaliserReponse, Rapport } from '../__helpers/helper.hewagriai'
 
 const MODELE_DEFAUT = 'gemini-4-hydrogen'
 export const modeleIA = () => process.env.GEMINI_MODEL || MODELE_DEFAUT
-export const iaDisponible = () => Boolean(process.env.GEMINI_API_KEY)
 /** Client séparé : services.payements.ts pose sur l'axios commun un intercepteur qui change les refus (4xx, 5xx) en réponses normales. */
 const client = axios.create()
 const API = () => process.env.GEMINI_API_URL || 'https://generativelanguage.googleapis.com/v1beta'
-const entete = () => ({ 'x-goog-api-key': process.env.GEMINI_API_KEY || '' })
+let cle = '', lueLe = 0
+const entete = () => ({ 'x-goog-api-key': cle })
+
+/** Relit la clé, au plus toutes les 30 secondes. À appeler avant tout appel au modèle. */
+export async function iaDisponible(): Promise<boolean> {
+    if (!lueLe || Date.now() - lueLe > 30000) {
+        let enBase: string | null = null
+        try { enBase = dechiffrer(((await ReglagesIA.findOne({ where: { id: 1 }, raw: true })) as any)?.cle_chiffree) } catch (e: any) { log('HewAgri AI : réglages illisibles', e?.message) }
+        cle = enBase || process.env.GEMINI_API_KEY || ''
+        lueLe = Date.now()
+    }
+    return Boolean(cle)
+}
+
+/** Ce que l'administration peut voir : jamais la clé, seulement ses 4 derniers caractères. */
+export async function etatCle() {
+    const r = (await ReglagesIA.findOne({ where: { id: 1 }, raw: true })) as any
+    const lisible = Boolean(dechiffrer(r?.cle_chiffree))
+    return {
+        source: lisible ? 'administration' : process.env.GEMINI_API_KEY ? 'serveur' : null, fin: lisible ? r.cle_fin : null,
+        illisible: Boolean(r?.cle_chiffree) && !lisible, modifiee_le: lisible ? r.updatedAt : null,
+    }
+}
+
+/** Vérifie la clé auprès de Google (lecture du modèle, gratuite) avant de l'enregistrer. */
+export async function enregistrerCle(valeur: string, compte: number) {
+    if (!/^[\w.-]{20,300}$/.test(valeur)) throw new ErreurIA("Cette clé n'est pas valide. Copiez-la en entier depuis Google AI Studio.")
+    try {
+        await client.get(`${API()}/models/${modeleIA()}`, { headers: { 'x-goog-api-key': valeur }, timeout: 15000 })
+    } catch (e: any) {
+        const code = e?.response?.status
+        log('HewAgri AI : vérification de la clé refusée', code || e?.code || 'erreur')
+        if ([400, 401, 403].includes(code)) throw new ErreurIA("Google refuse cette clé. Vérifiez-la dans Google AI Studio, ainsi que ses restrictions.")
+        if (code === 404) throw new ErreurIA(`Cette clé ne donne pas accès au modèle ${modeleIA()}.`)
+        throw new ErreurIA("Google n'a pas répondu : la clé n'a pas été enregistrée. Réessayez dans un instant.")
+    }
+    await ReglagesIA.upsert({ id: 1, cle_chiffree: chiffrer(valeur), cle_fin: valeur.slice(-4), modifie_par: compte })
+    lueLe = 0
+}
+
+export async function retirerCle(compte: number) {
+    await ReglagesIA.update({ cle_chiffree: null, cle_fin: null, modifie_par: compte }, { where: { id: 1 } })
+    lueLe = 0
+}
 const attendre = (ms: number) => new Promise((ok) => setTimeout(ok, ms))
 
 /** Message affichable à l'utilisateur ; le détail technique reste dans les journaux. */
@@ -25,6 +69,7 @@ export interface ReponseIA { texte: string, entree: number, sortie: number, mode
 
 async function generer({ parts, consigne, schema, reflexion, maxJetons, delai }: { parts: any[], consigne: string, schema?: any, reflexion: 'LOW' | 'MEDIUM', maxJetons: number, delai: number }): Promise<ReponseIA> {
     const modele = modeleIA(), debut = Date.now()
+    if (!(await iaDisponible())) throw new ErreurIA(INDISPONIBLE)
     for (let essai = 1; ; essai++) {
         try {
             const { data } = await client.post(`${API()}/models/${modele}:generateContent`, {
