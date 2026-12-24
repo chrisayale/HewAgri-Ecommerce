@@ -21,6 +21,7 @@
     "html5-qrcode": "^2.3.9",
     "jspdf": "^4.2.1",
     "jspdf-autotable": "^5.0.9",
+    "leaflet": "^1.9.4",
     "next": "14.2.5",
     "next-themes": "^0.3.0",
     "nookies": "^2.5.2",
@@ -41,6 +42,7 @@
     "xlsx": "^0.18.5"
   },
   "devDependencies": {
+    "@types/leaflet": "^1.9.23",
     "@types/node": "^20",
     "@types/react": "^18",
     "@types/react-dom": "^18",

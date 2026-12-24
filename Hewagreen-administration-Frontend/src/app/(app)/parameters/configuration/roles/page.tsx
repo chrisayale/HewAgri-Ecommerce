@@ -33,6 +33,7 @@ const ACCES: Record<number, { groupe: Groupe; acces: string[] }> = {
   7: { groupe: "partenaire", acces: ["Espace partenaire (ONG, fournisseur…)"] },
   8: { groupe: "partenaire", acces: ["Espace transporteur", "Prise en charge des livraisons"] },
   9: { groupe: "partenaire", acces: ["Espace formalisation (Guichet unique)", "Demandes de formalisation des coopératives"] },
+  10: { groupe: "partenaire", acces: ["Espace annonceur", "Publie des parcelles et du matériel agricole, à vendre ou à louer"] },
 };
 
 const nf = (n?: number | null) => (n ?? 0).toLocaleString("fr-FR");

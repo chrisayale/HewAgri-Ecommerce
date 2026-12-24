@@ -22,6 +22,7 @@ const ProfileButton = () => {
         phone: string;
         bank?: { id: number; bank: string; statut: string };
         transporteur?: { id: number; nom: string; statut: string };
+        __tbl_ecom_roles?: { id: number }[];
       }
   );
 
@@ -104,6 +105,16 @@ const ProfileButton = () => {
             Mes demandes d&apos;achat
           </Link>
         </MenuItem>
+        {user?.__tbl_ecom_roles?.some((r: any) => Number(r?.id) === 10) && (
+          <MenuItem>
+            <Link
+              href={"/espace-annonceur"}
+              className="block px-4 py-2 text-sm text-gray-700 data-[focus]:bg-gray-100"
+            >
+              Espace Annonceur
+            </Link>
+          </MenuItem>
+        )}
         {user?.transporteur && user.transporteur.statut === "active" && (
           <MenuItem>
             <Link

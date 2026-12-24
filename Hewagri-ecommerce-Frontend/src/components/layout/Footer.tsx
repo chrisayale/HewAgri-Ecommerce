@@ -23,6 +23,7 @@ const LIENS: { titre: string; liens: [string, string][] }[] = [
     liens: [
       ["Acheter des produits", "/shop"],
       ["Mes commandes", "/orders"],
+      ["Parcelles et matériel", "/annonces"],
       ["Demandes d'achat", "/demandes-achat"],
       ["Blog", "/blog"],
     ],
@@ -34,6 +35,7 @@ const LIENS: { titre: string; liens: [string, string][] }[] = [
       ["Espace coopérative (POS)", "/cooperative"],
       ["Devenir banque partenaire", "/devenir-banque-partenaire"],
       ["Espace transporteur", "/espace-transporteur"],
+      ["Espace annonceur", "/espace-annonceur"],
     ],
   },
 ];

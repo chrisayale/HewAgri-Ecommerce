@@ -18,7 +18,7 @@ import { MdAddShoppingCart } from "react-icons/md";
  * attend une action (GET /statistiques/stat/pilotage, champ a_traiter).
  */
 
-type Badges = Partial<Record<"cooperatives" | "livraisons" | "preparations" | "credits" | "transporteurs" | "messages", number>>;
+type Badges = Partial<Record<"cooperatives" | "livraisons" | "preparations" | "credits" | "transporteurs" | "messages" | "annonceurs", number>>;
 
 const I = (C: any) => <C size={16} strokeWidth={1.9} />;
 
@@ -60,7 +60,7 @@ export const construireMenuAdmin = (b: Badges = {}) => {
         item("/formalisation", "Formalisation", FileCheck2),
         item("/identification", "Utilisateurs", UserCog),
       ] },
-      { key: "grp-ventes", icon: I(ShoppingBag), label: groupe("Ventes", somme("livraisons")), children: [
+      { key: "grp-ventes", icon: I(ShoppingBag), label: groupe("Ventes", somme("livraisons", "annonceurs")), children: [
         item("/commande/toutlecommande", "Toutes les commandes", ListOrdered),
         item("/commande/commandetraiter", "Payées, à livrer", PackageCheck, b.livraisons),
         item("/commande/commandeencours", "En livraison", Navigation),
@@ -69,6 +69,7 @@ export const construireMenuAdmin = (b: Badges = {}) => {
         item("/commande/commandeannuler", "Annulées", XCircle),
         item("/commande/reference", "Recherche par référence", Search),
         item("/payment", "Paiements", Wallet),
+        item("/annonces", "Annonces", LandPlot, b.annonceurs),
       ] },
       { key: "grp-logistique", icon: I(Truck), label: groupe("Logistique", somme("preparations", "transporteurs")), children: [
         item("/preparationscommande", "Préparation des commandes", ClipboardCheck, b.preparations),

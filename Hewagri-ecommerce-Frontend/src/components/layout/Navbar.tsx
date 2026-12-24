@@ -28,6 +28,8 @@ import { CONTACT } from "@/constants/contact";
 const navigation = [
   { name: "Home", href: "/", current: true, class: "notranslate" },
   { name: "Market", href: "/shop", current: true, class: "" },
+  // Parcelles et matériel agricole à vendre ou à louer (voir app/annonces).
+  { name: "Annonces", href: "/annonces", current: false, class: "" },
   // Appels d'offres des acheteurs aux coopératives (voir app/demandes-achat).
   { name: "Demande d'achat", href: "/demandes-achat", current: false, class: "" },
   { name: "Services", href: "/services", current: false, class: "" },
@@ -194,7 +196,7 @@ export default function Navbar() {
               <BreadCrumbs />
             </nav>
 
-            <nav className="hidden md:inline-flex items-center justify-start space-x-2 lg:space-x-5 xl:space-x-8 2xl:space-x-10 md:text-[12px] lg:text-[14px]">
+            <nav className="hidden md:flex flex-wrap items-center justify-start gap-y-2 gap-x-3 lg:gap-x-5 xl:gap-x-6 2xl:gap-x-8 md:text-[12px] lg:text-[14px]">
               {navigation.map((item) => (
                 <Link
                   key={item.name}

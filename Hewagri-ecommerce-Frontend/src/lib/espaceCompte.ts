@@ -6,10 +6,11 @@
  * - banque : connexion de l'espace banque (l'utilisateur porte id_bank, rôle 6) ;
  * - cooperative : connexion PIN de la coopérative (uuid « coop-pin-… ») ;
  * - transporteur : rôle 8 seul ;
+ * - annonceur : rôle 10 seul ;
  * - agriculteur : les autres comptes (membres, rôle 5 ; un responsable de
  *   coopérative peut aussi être membre d'une coopérative).
  */
-export type EspaceCompte = "agriculteur" | "banque" | "cooperative" | "transporteur";
+export type EspaceCompte = "agriculteur" | "banque" | "cooperative" | "transporteur" | "annonceur";
 
 export function espaceDuCompte(user: any): EspaceCompte {
   if (!user) return "agriculteur";
@@ -17,6 +18,7 @@ export function espaceDuCompte(user: any): EspaceCompte {
   if (user.id_bank != null || (roles.includes(6) && !roles.includes(5))) return "banque";
   if (String(user.uuid || "").startsWith("coop-pin-")) return "cooperative";
   if (roles.length && roles.every((r) => r === 8)) return "transporteur";
+  if (roles.length && roles.every((r) => r === 10)) return "annonceur";
   return "agriculteur";
 }
 
@@ -25,4 +27,5 @@ export const ESPACES: Record<EspaceCompte, { libelle: string; lien: string }> = 
   banque: { libelle: "l’espace banque", lien: "/espace-banque" },
   cooperative: { libelle: "l’espace coopérative", lien: "/cooperative" },
   transporteur: { libelle: "l’espace transporteur", lien: "/espace-transporteur" },
+  annonceur: { libelle: "l’espace annonceur", lien: "/espace-annonceur" },
 };

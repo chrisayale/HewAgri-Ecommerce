@@ -18,6 +18,8 @@ export interface EntreePilotage {
     apports: { qte: number | string | null, unite?: string | null, createdAt: Date | string }[]
     credits: { status?: number | string | null, statut_remboursement?: string | null, montant?: number | string | null, currency?: string | null }[]
     transporteurs: { statut?: string | null }[]
+    /** Demandes « Devenir annonceur » en attente. */
+    annonceurs_a_valider?: number
     preparations_a_valider: number
     messages_nouveaux: number
     demandes_ouvertes: number
@@ -127,6 +129,7 @@ export function calculerPilotage(e: EntreePilotage) {
         { code: 'preparations', libelle: 'Préparations à valider', nombre: e.preparations_a_valider, lien: '/preparationscommande' },
         { code: 'credits', libelle: 'Demandes de crédit en attente', nombre: credits.en_attente + credits.en_examen, lien: '/credit' },
         { code: 'transporteurs', libelle: 'Transporteurs à valider', nombre: transporteurs.en_attente, lien: '/transporteurs' },
+        { code: 'annonceurs', libelle: 'Annonceurs à valider', nombre: e.annonceurs_a_valider || 0, lien: '/annonces' },
         { code: 'messages', libelle: 'Messages de contact non lus', nombre: e.messages_nouveaux, lien: '/parameters/messages' },
     ]
 

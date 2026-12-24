@@ -1,3 +1,4 @@
+import { notifierPublication, trouverPaiementAnnonce, verifierPaiementAnnonce } from '../__services/service.annonces';
 import { Commande, Commandes } from './../__models/model.commandes';
 import { Paiements } from "../__models/model.payements";
 import { Op } from "sequelize";
@@ -122,6 +123,14 @@ export const __controllerPayements = {
                 || (body?.reference ? await Paiements.findOne({ where: { realref: body.reference } }) : null)
             if (!(p instanceof Paiements)) return Responder(res, HttpStatusCode.Ok, "paiement inconnu, ignoré.")
             const { status: statutActuel, realref, phone, customer_phone, amount, currency } = p.toJSON() as any
+
+            // Visibilité d'une annonce : FlexPay est interrogé avant de publier (service.annonces.ts).
+            const paiementAnnonce = await trouverPaiementAnnonce(realref).catch(() => null)
+            if (paiementAnnonce) {
+                const { etat, nouveau } = await verifierPaiementAnnonce(paiementAnnonce)
+                if (nouveau) notifierPublication(realref)
+                return Responder(res, HttpStatusCode.Ok, etat === 'paye' ? "traité." : "paiement non confirmé par FlexPay.")
+            }
 
             if (!doitTraiterPaiementConfirme({ status_actuel: statutActuel })) {
                 return Responder(res, HttpStatusCode.Ok, "déjà traité.")

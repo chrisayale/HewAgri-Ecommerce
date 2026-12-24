@@ -39,6 +39,7 @@ import { __routesPayements } from "./routes.payements";
 import { __routesStatistiques } from "./routes.statistiques";
 import { __routesParcelles } from "./routes.parcelles";
 import { __routesFormalisation } from "./routes.formalisation";
+import { __routesAnnonces } from "./routes.annonces";
 import __routesLocalities from "./routes.localities";
 import { __routesPays } from "./routes.pays";
 import { __routesChefferies } from "./routes.chefferies";
@@ -89,6 +90,7 @@ routes.use('/payements', __routesPayements)
 routes.use('/statistiques', __routesStatistiques)
 routes.use('/parcelles', __routesParcelles)
 routes.use('/formalisation', __routesFormalisation)
+routes.use('/annonces', __routesAnnonces)
 routes.use('/localities', __routesLocalities)
 routes.use('/pays', __routesPays)
 routes.use('/chefferies', __routesChefferies)

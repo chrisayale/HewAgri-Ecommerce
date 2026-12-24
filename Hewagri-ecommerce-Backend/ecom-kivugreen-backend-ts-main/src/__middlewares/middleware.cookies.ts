@@ -173,6 +173,11 @@ export const isOptionalAuthRoute = ({ route }: { route: string }) => {
         // rédaction, sous /blog/admin/..., reste protégée par JWT.
         /^\/blog\/?$/,
         /^\/blog\/article\/[^/]+$/,
+        // Annonces (parcelles, matériel agricole) : consultation publique et
+        // demande « Devenir annonceur » - controller.annonces.ts.
+        /^\/annonces\/publiques(\/\d+)?\/?$/,
+        /^\/annonces\/references$/,
+        /^\/annonces\/demande$/,
         // Formulaire « Nous contacter » (envoi seulement ; la boîte de
         // réception, sous /contact/admin/..., reste protégée par JWT).
         /^\/contact\/message$/,

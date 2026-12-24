@@ -20,6 +20,7 @@ import { Configs } from "../__models/model.configs";
 import { Hasmembers } from "../__models/model.hasmembers";
 import { Credits } from "../__models/model.credits";
 import { Transporteurs } from "../__models/model.transporteurs";
+import { Annonceurs } from "../__models/model.annonces";
 import { PreparationsCommande } from "../__models/model.preparationscommande";
 import { MessagesContact } from "../__models/model.messagescontact";
 import { DemandesAchat } from "../__models/model.demandesachat";
@@ -43,7 +44,7 @@ export const __controlerStatistics = {
             const unAn = new Date(Date.now() - 400 * 24 * 3600 * 1000)
             Users.belongsToMany(Roles, { through: Hasroles });
             Roles.belongsToMany(Users, { through: Hasroles });
-            const [config, commandes, produits, cooperatives, clients, utilisateurs, membres, apports, unites, credits, transporteurs, preparations, messages, demandes, abonnes] = await Promise.all([
+            const [config, commandes, produits, cooperatives, clients, utilisateurs, membres, apports, unites, credits, transporteurs, preparations, messages, demandes, abonnes, annonceurs] = await Promise.all([
                 sur(Configs.findOne({ attributes: ['taux_change'] }), null as any),
                 sur(Commandes.findAll({ attributes: ['transaction', 'state', 'prix_total', 'currency', 'id_produit', 'id_cooperative', 'createdby', 'createdAt'] }), [] as any[]),
                 sur(Produits.findAll({ attributes: ['id', 'produit'] }), [] as any[]),
@@ -59,6 +60,7 @@ export const __controlerStatistics = {
                 sur(MessagesContact.count({ where: { statut: 'nouveau' } }), 0),
                 sur(DemandesAchat.count({ where: { statut: 'ouverte', date_limite: { [Op.gte]: new Date() } } as any }), 0),
                 sur(Newsletters.count(), 0),
+                sur(Annonceurs.count({ where: { statut: 'en_attente' } }), 0),
             ])
             const unite = new Map((unites as any[]).map(brut).map((u: any) => [Number(u.id), u.unity]))
             const taux = Number(brut(config)?.taux_change) || 0
@@ -77,6 +79,7 @@ export const __controlerStatistics = {
                 messages_nouveaux: messages as number,
                 demandes_ouvertes: demandes as number,
                 abonnes_newsletter: abonnes as number,
+                annonceurs_a_valider: annonceurs as number,
             }))
         } catch (error) {
             log('Pilotage ==> ', error)
