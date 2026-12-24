@@ -4,6 +4,7 @@ import { Title } from '../../components/Title/Title';
 import { routes } from '../../assets/helper/helper.routes';
 import { onRunExternalRQST } from '../../services/communications';
 import { SafeIcon, Ionicons } from '../../components/Icon/Icon';
+import { texteOrigine } from '../Approvisionnement/ParcellesOrigine';
 
 // ---------------------------------------------------------------------------
 // Historique des livraisons (approvisionnements).
@@ -109,6 +110,16 @@ const CarteLivraison = ({ r, modeCooperative, onPress }) => {
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 12 }}>
           <SafeIcon IconComponent={Ionicons} name="person-outline" size={14} color={UI.muted} />
           <Text style={{ flex: 1, fontFamily: F.m, fontSize: 12.5, color: UI.ink }} numberOfLines={1}>{nomMembre(r.__tbl_ecom_user) || 'Membre'}</Text>
+        </View>
+      ) : null}
+
+      {/* Origine : null = lecture impossible, liste vide = livraison sans parcelle */}
+      {Array.isArray(r.parcelles) ? (
+        <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 6, marginTop: 10 }}>
+          <SafeIcon IconComponent={Ionicons} name="map-outline" size={14} color={UI.muted} />
+          <Text style={{ flex: 1, fontFamily: r.parcelles.length ? F.m : F.r, fontSize: 12.5, color: r.parcelles.length ? UI.ink : UI.muted }}>
+            {r.parcelles.length ? `Parcelle${r.parcelles.length > 1 ? 's' : ''} ${texteOrigine(r.parcelles, unite)}` : 'Parcelle non renseignée'}
+          </Text>
         </View>
       ) : null}
 

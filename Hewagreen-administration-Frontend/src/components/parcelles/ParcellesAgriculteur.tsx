@@ -62,6 +62,7 @@ export default function ParcellesAgriculteur({ idUser, surfaceDeclaree }: { idUs
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-[13px] font-bold text-slate-900">{x.code_parcelle}</p>
                     <p className="flex items-center gap-1 truncate text-[11.5px] text-slate-500"><Sprout size={11} className="text-emerald-700" />{libelleCulture(x)}{x.village?.village ? ` · ${x.village.village}` : ""}</p>
+                    {!!x.productions?.length && <p className="truncate text-[11.5px] font-medium text-emerald-800">Livré : {Array.from(new Set(x.productions.map((y) => y.produit))).join(", ")}</p>}
                   </div>
                   <BadgeMesure p={x} compact />
                   <span className="w-20 shrink-0 text-right text-[13px] font-bold text-slate-900">{formatHa(x.superficie_ha)}</span>

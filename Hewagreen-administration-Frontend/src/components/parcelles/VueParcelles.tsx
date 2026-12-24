@@ -4,7 +4,7 @@ import React from "react";
 import dynamic from "next/dynamic";
 import { CalendarDays, Crosshair, Footprints, LandPlot, MapPin, Ruler, Sprout, UserRound } from "lucide-react";
 import {
-  formatHa, formatM, libelleCulture, LIBELLES_AGRICULTURE, LIBELLES_STATUT, LIBELLES_TENURE, nomAgriculteur, Parcelle, ResumeParcelles,
+  formatHa, formatM, libelleCulture, libelleProduction, LIBELLES_AGRICULTURE, LIBELLES_STATUT, LIBELLES_TENURE, nomAgriculteur, Parcelle, ResumeParcelles,
 } from "@/controller/tanstack/parcelles/parcelles.service";
 import type { CarteParcellesProps } from "./CarteParcelles";
 
@@ -95,6 +95,25 @@ export function DetailParcelle({ p, avecAgriculteur = true, onFermer }: { p: Par
       )}
       {p.mode_mesure !== "polygone" && (
         <p className="mt-2 rounded-lg bg-slate-50 px-3 py-2 text-[12px] text-slate-600">Surface indiquée par l&apos;agriculteur, non vérifiée. Pour une surface réelle, l&apos;agent refait le tour de la parcelle avec le POS (« Mesurer la parcelle au GPS »).</p>
+      )}
+
+      {p.productions && (
+        <div className="mt-3 rounded-xl border border-slate-200/80 p-3">
+          <p className="flex items-center gap-1 text-[12.5px] font-bold text-slate-900"><Sprout size={13} className="text-emerald-700" />Productions livrées</p>
+          {!p.productions.length ? (
+            <p className="mt-1 text-[12px] text-slate-500">Aucune livraison n&apos;est encore rattachée à cette parcelle.</p>
+          ) : (
+            <ul className="mt-1 divide-y divide-slate-100">
+              {p.productions.map((x) => (
+                <li key={`${x.id_produit}-${x.unite}-${x.campagne}-${x.annee}`} className="flex items-baseline justify-between gap-3 py-1.5 text-[12.5px]">
+                  <span className="min-w-0 text-slate-700"><b className="font-semibold text-slate-900">{x.produit}</b>{x.campagne ? ` · saison ${x.campagne} ${x.annee ?? ""}` : ""} · {x.livraisons} livraison{x.livraisons > 1 ? "s" : ""}</span>
+                  <span className="shrink-0 font-bold text-slate-900">{libelleProduction(x)}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+          {p.productions.some((x) => x.estimee) && <p className="mt-1 text-[11px] text-slate-500">≈ : quantité estimée selon la surface des parcelles.</p>}
+        </div>
       )}
 
       <dl className="mt-3 divide-y divide-slate-100">

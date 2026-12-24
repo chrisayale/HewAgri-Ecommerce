@@ -2,6 +2,15 @@ import apiRequest from "@/controller/api/config/config";
 import { parcelles } from "@/controller/api/constant/apiLink";
 import axios from "axios";
 
+/** Produit récolté sur une parcelle et livré, cumulé par saison (helper.productionparcelles.ts). */
+export interface ProductionParcelle {
+  id_produit: number; produit: string; unite: string | null; campagne: string | null; annee: number | null;
+  qte: number; livraisons: number; estimee: boolean; derniere: string | null;
+}
+
+/** Parcelle d'origine d'une livraison (GET /stocks/.../historiques). */
+export interface OrigineLivraison { id_parcelle: number; code_parcelle: string | null; qte: number; repartition: "saisie" | "estimee" | string }
+
 /** Parcelle telle que renvoyée par controller.parcelles.ts (serialiser). */
 export interface Parcelle {
   id: number;
@@ -28,6 +37,7 @@ export interface Parcelle {
   rendement_observe?: number | string | null;
   unite_rendement?: string | null;
   observations?: string | null;
+  productions?: ProductionParcelle[];
   id_user: number;
   id_cooperative?: number | null;
   createdAt?: string;
@@ -97,4 +107,7 @@ export const formatHa = (ha?: number | null) => {
   if (ha > 0 && ha < 0.1) return `${Math.round(ha * 10000).toLocaleString("fr-FR")} m²`;
   return `${ha.toLocaleString("fr-FR", { minimumFractionDigits: 2, maximumFractionDigits: ha < 10 ? 3 : 2 })} ha`;
 };
+const qteFr = (n: number) => n.toLocaleString("fr-FR", { maximumFractionDigits: 2 });
+export const libelleProduction = (x: ProductionParcelle) => `${x.estimee ? "≈ " : ""}${qteFr(x.qte)}${x.unite ? ` ${x.unite}` : ""}`;
+export const libelleOrigine = (o: OrigineLivraison, unite?: string) => `${o.code_parcelle || "Parcelle supprimée"} : ${o.repartition === "estimee" ? "≈ " : ""}${qteFr(o.qte)}${unite ? ` ${unite}` : ""}`;
 export const formatM = (m?: number | null) => (m == null ? "—" : m >= 1000 ? `${(m / 1000).toLocaleString("fr-FR", { maximumFractionDigits: 2 })} km` : `${Math.round(m).toLocaleString("fr-FR")} m`);

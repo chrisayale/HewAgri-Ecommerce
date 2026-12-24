@@ -13,6 +13,7 @@ import { Button } from "@/components/ui/button";
 import { generateFicheHistoriqueApproPdf } from "@/components/docs/ficheapprovisionnement";
 import { FiPrinter } from "react-icons/fi";
 import { UIApprovisionnement } from "@/types";
+import { libelleOrigine } from "@/controller/tanstack/parcelles/parcelles.service";
 
 const { Option } = Select;
 
@@ -199,6 +200,13 @@ const Home = () => {
                                                         <strong>{qte}</strong> <span>{record.__tbl_ecom_unitesmesure.unity}</span>
                                                     </div>
                                                 ),
+                                            },
+                                            {
+                                                title: "Parcelle(s) d'origine",
+                                                key: "parcelles",
+                                                render: (_, record) => record.parcelles?.length ? (
+                                                    <>{record.parcelles.map((o) => <div key={o.id_parcelle}>{libelleOrigine(o, record.__tbl_ecom_unitesmesure?.unity)}</div>)}</>
+                                                ) : <span className="text-slate-400">{record.parcelles ? "Non renseignée" : "—"}</span>,
                                             },
                                             {
                                                 title: "Date de Production",

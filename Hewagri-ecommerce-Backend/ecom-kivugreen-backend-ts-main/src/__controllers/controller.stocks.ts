@@ -22,6 +22,9 @@ import { calculerDeductionsApprovisionnement } from '../__helpers/helper.deducti
 import { calculerPrixProposeAutomatique, calculerVentilationPrixVente, validerMiseEnLigne } from '../__helpers/helper.marketplacepricing';
 import { regrouperLotsParProduit, reconstituerQteRestante, indicateursProduitStock } from '../__helpers/helper.stockparproduit';
 import { analyserEcoulement } from '../__helpers/helper.ecoulementstock';
+import { idsParcellesDemandees, preparerRepartition, LigneRepartition } from '../__helpers/helper.productionparcelles';
+import { attacherParcelles, parcellesParId } from '../__services/service.productionparcelles';
+import { ProductionsParcelles } from '../__models/model.productionsparcelles';
 import { Op } from 'sequelize';
 
 export const __controllerStocks = {
@@ -77,8 +80,8 @@ export const __controllerStocks = {
                     // }
                 ]
             })
-                .then(({ rows, count }) => {
-                    return Responder(res, HttpStatusCode.Ok, { count, rows })
+                .then(async ({ rows, count }) => {
+                    return Responder(res, HttpStatusCode.Ok, { count, rows: await attacherParcelles(rows) })
                 })
                 .catch(err => {
                     log(err)
@@ -141,8 +144,8 @@ export const __controllerStocks = {
                     // }
                 ]
             })
-                .then(({ rows, count }) => {
-                    return Responder(res, HttpStatusCode.Ok, { count, rows })
+                .then(async ({ rows, count }) => {
+                    return Responder(res, HttpStatusCode.Ok, { count, rows: await attacherParcelles(rows) })
                 })
                 .catch(err => {
                     log(err)
@@ -208,8 +211,8 @@ export const __controllerStocks = {
                     // }
                 ]
             })
-                .then(({ rows, count }) => {
-                    return Responder(res, HttpStatusCode.Ok, { count, rows })
+                .then(async ({ rows, count }) => {
+                    return Responder(res, HttpStatusCode.Ok, { count, rows: await attacherParcelles(rows) })
                 })
                 .catch(err => {
                     log(err)
@@ -342,6 +345,19 @@ export const __controllerStocks = {
             const coopRow = await Cooperatives.findOne({ where: { id: id_cooperative }, attributes: ['id', 'taux_commission_vente'] });
             const { taux_commission_vente } = (coopRow?.toJSON() as any) || {};
 
+            // Origine des productions : parcelles du membre pour chaque ligne,
+            // contrôlées AVANT toute écriture (une erreur refuse l'ensemble,
+            // elle n'écarte pas la ligne en silence). Facultatif ici car les
+            // versions mobiles déjà installées n'envoient pas ce champ ; le
+            // POS à jour l'exige à la saisie.
+            const parcellesConnues = await parcellesParId(idsParcellesDemandees(items));
+            const repartitions = new Map<any, LigneRepartition[]>();
+            for (const item of items) {
+                const { erreur, lignes } = preparerRepartition({ qte: item?.qte, id_member: parseInt(item?.id_member), parcelles: item?.parcelles, connues: parcellesConnues });
+                if (erreur) return Responder(res, HttpStatusCode.NotAcceptable, erreur);
+                repartitions.set(item, lignes);
+            }
+
             // Début de la transaction
             const transaction = await connect.transaction();
 
@@ -363,6 +379,7 @@ export const __controllerStocks = {
 
                 const treated: any[] = [];
                 const notTreated: any[] = [];
+                const liensParcelles: any[] = [];
 
                 // Traitement des items
                 for (const item of items) {
@@ -471,7 +488,7 @@ export const __controllerStocks = {
                             taux_commission_vente,
                             retenue: item.retenue,
                         });
-                        await Historiquesmembersstocks.create(
+                        const historique = await Historiquesmembersstocks.create(
                             {
                                 TblEcomUserId: id_member,
                                 qte,
@@ -495,7 +512,21 @@ export const __controllerStocks = {
                             { transaction }
                         );
 
-                        treated.push({...item, total_price: value, produit, unity, deductions});
+                        const parcelles = repartitions.get(item) || [];
+                        for (const p of parcelles) liensParcelles.push({
+                            id_historique: (historique as any).id,
+                            id_parcelle: p.id_parcelle,
+                            id_produit,
+                            id_unite: id_unity,
+                            id_user: id_member,
+                            id_cooperative,
+                            qte: p.qte,
+                            repartition: p.repartition,
+                            campagne: campagne || null,
+                            annee: annee ? parseInt(annee) : null,
+                        });
+
+                        treated.push({...item, total_price: value, produit, unity, deductions, parcelles});
                     } catch (error) {
                         console.error("Error processing item:", item, error);
                         notTreated.push(item);
@@ -504,6 +535,8 @@ export const __controllerStocks = {
 
                 // Validation de la transaction
                 if (treated.length > 0) {
+                    // Hors du try par ligne : un échec ici annule toute la livraison.
+                    if (liensParcelles.length) await ProductionsParcelles.bulkCreate(liensParcelles, { transaction });
                     await transaction.commit();
                     const prices = calcPriceAsSomme({ array: treated, column: 'total_price' })
                     return Responder(res, HttpStatusCode.Ok, { ...stock.toJSON(), valorisation: prices, produits: treated });

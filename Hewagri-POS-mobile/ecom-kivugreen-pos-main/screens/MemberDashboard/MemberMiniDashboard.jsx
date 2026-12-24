@@ -547,6 +547,11 @@ export const MemberMiniDashboard = ({ route, navigation }) => {
             <Text style={{ fontFamily: F.r, fontSize: 12, color: UI.muted }} numberOfLines={1}>
               {[pa.tenure_fonciere ? libelle(pa.tenure_fonciere) : null, pa.campagne || null, pa.gps_latitude && pa.gps_longitude ? 'GPS relevé' : 'Sans GPS'].filter(Boolean).join(' · ')}
             </Text>
+            {(pa.productions || []).map((x, k) => (
+              <Text key={k} style={{ fontFamily: F.m, fontSize: 12, color: UI.vertFonce, marginTop: 2 }} numberOfLines={1}>
+                {x.produit} : {x.estimee ? '≈ ' : ''}{nombre(x.qte)} {x.unite || ''}{x.campagne ? ` · saison ${x.campagne} ${x.annee || ''}` : ''}
+              </Text>
+            ))}
           </View>
           <Text style={{ fontFamily: F.b, fontSize: 14, color: UI.ink }}>{nombre(pa.superficie_ha)} ha</Text>
         </View>

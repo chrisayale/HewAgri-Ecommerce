@@ -1617,6 +1617,8 @@ export interface RowData {
   TblEcomUnitesmesureId: number
   TblEcomCooperativeId: number
   TblEcomStockId: number
+  /** Parcelles d'origine ; vide = non renseignée, null = lecture impossible. */
+  parcelles?: { id_parcelle: number; code_parcelle: string | null; qte: number; repartition: string }[] | null
   createdAt: string
   updatedAt: string
   __tbl_ecom_cooperative: TblEcomCooperative

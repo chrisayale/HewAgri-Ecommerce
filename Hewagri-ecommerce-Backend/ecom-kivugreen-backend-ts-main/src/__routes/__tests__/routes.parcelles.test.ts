@@ -19,6 +19,11 @@ jest.mock('../../__models/model.cooperatives', () => ({ Cooperatives: { findAll:
 jest.mock('../../__models/model.provinces', () => ({ Provinces: {} }));
 jest.mock('../../__models/model.territoires', () => ({ Territoires: {} }));
 jest.mock('../../__models/model.villages', () => ({ Villages: {} }));
+const liens = jest.fn().mockResolvedValue([]);
+const nbLiens = jest.fn().mockResolvedValue(0);
+jest.mock('../../__models/model.productionsparcelles', () => ({ ProductionsParcelles: { findAll: (...a: any[]) => liens(...a), count: (...a: any[]) => nbLiens(...a) } }));
+jest.mock('../../__models/model.produits', () => ({ Produits: { findAll: jest.fn().mockResolvedValue([{ id: 7, produit: 'Maïs' }]) } }));
+jest.mock('../../__models/model.unitemesures', () => ({ Unites: { findAll: jest.fn().mockResolvedValue([{ id: 1, unity: 'kg' }]) } }));
 
 import { __routesParcelles } from '../routes.parcelles';
 
@@ -82,5 +87,24 @@ describe('routes.parcelles.ts', () => {
     expect(r.status).toBe(406);
     expect(update).not.toHaveBeenCalled();
     expect((await request(app()).delete('/parcelles/5').set('x-test-currentuser', client)).status).toBe(403);
+  });
+
+  it('productions de chaque parcelle, limitées à la coopérative qui consulte', async () => {
+    hasmembre.mockResolvedValue({ id: 1 });
+    findAll.mockResolvedValueOnce([{ id: 5, id_user: 42 }]);
+    liens.mockResolvedValueOnce([{ id_parcelle: 5, id_historique: 1, id_produit: 7, id_unite: 1, qte: '12.00' }]);
+    const r = await request(app()).get('/parcelles/byuser/42').set('x-test-currentuser', agentCoop7);
+    expect(r.body.data.rows[0].productions).toMatchObject([{ produit: 'Maïs', qte: 12, unite: 'kg' }]);
+    expect(liens.mock.calls[0][0].where).toEqual({ id_parcelle: [5], id_cooperative: 7 });
+  });
+
+  it('suppression : refusée quand des productions livrées viennent de la parcelle', async () => {
+    const destroy = jest.fn();
+    findByPk.mockResolvedValue({ id: 5, id_user: 42, id_cooperative: 7, destroy });
+    nbLiens.mockResolvedValueOnce(2);
+    expect((await request(app()).delete('/parcelles/5').set('x-test-currentuser', admin)).status).toBe(409);
+    expect(destroy).not.toHaveBeenCalled();
+    expect((await request(app()).delete('/parcelles/5').set('x-test-currentuser', admin)).status).toBe(200);
+    expect(destroy).toHaveBeenCalledTimes(1);
   });
 });

@@ -9,6 +9,7 @@ import PosPrinter from 'react-native-pos-printer'
 import { SafeIcon, Ionicons } from '../../components/Icon/Icon'
 import { UI, F, STATUT, nombre, montant, dateCourte, nomComplet, normaliser } from '../Credits/creditUI'
 import { Carte, EnTete, Alerte, Avatar, Etapes, unite } from './approUI'
+import { ParcellesOrigine, ORIGINE_VIDE, calculerOrigine, origineVersServeur, repartirAuProrata, texteOrigine } from './ParcellesOrigine'
 
 // Approvisionnement - étape 2 : saisie des produits livrés par un membre,
 // puis validation (POST /stocks/stock/in) et impression du reçu.
@@ -48,6 +49,9 @@ export const ApprovionnementScreen = ({ route, navigation }) => {
   const [saison, setSaison] = React.useState(saisonDuMois(new Date().getMonth()))
   const [anneeSaison, setAnneeSaison] = React.useState(String(ANNEE_COURANTE))
   const [form, setForm] = React.useState(FORM_VIDE())
+  const [origine, setOrigine] = React.useState(ORIGINE_VIDE())
+  const [parcelles, setParcelles] = React.useState([])
+  const [etatParcelles, setEtatParcelles] = React.useState('chargement')
   const [tente, setTente] = React.useState(false)
   const [rechercheProduit, setRechercheProduit] = React.useState('')
   const [items, setItems] = React.useState([])
@@ -57,6 +61,22 @@ export const ApprovionnementScreen = ({ route, navigation }) => {
   const [dateOuverte, setDateOuverte] = React.useState(false)
 
   const idMembre = customer?.id || id_customer
+
+  // Une seule parcelle : elle est proposée d'office.
+  const origineParDefaut = (liste) => ({ ...ORIGINE_VIDE(), ids: liste.length === 1 ? [Number(liste[0].id)] : [] })
+  const chargerParcelles = React.useCallback(() => {
+    if (!idMembre) return
+    setEtatParcelles('chargement')
+    onRunExternalRQST({ method: 'GET', url: `/parcelles/byuser/${idMembre}` }, (err, done) => {
+      if (!done || done.status !== 200) return setEtatParcelles('erreur')
+      // Parcelles exploitées d'abord ; les autres restent proposées (production d'une saison passée).
+      const liste = (done.data?.rows || []).slice().sort((a, b) => ((a.statut || 'active') === 'active' ? 0 : 1) - ((b.statut || 'active') === 'active' ? 0 : 1) || String(a.code_parcelle).localeCompare(String(b.code_parcelle)))
+      setParcelles(liste)
+      setEtatParcelles('pret')
+      setOrigine((o) => (o.ids.length ? o : origineParDefaut(liste)))
+    })
+  }, [idMembre])
+  React.useEffect(() => { chargerParcelles() }, [chargerParcelles])
 
   React.useEffect(() => {
     if (!customer?.nom && id_customer) {
@@ -108,7 +128,9 @@ export const ApprovionnementScreen = ({ route, navigation }) => {
 
   const qte = nombreSaisi(form.qte)
   const prix = nombreSaisi(form.prix)
+  const repartition = calculerOrigine(origine, parcelles, qte)
   const erreurs = {
+    parcelles: etatParcelles === 'pret' ? repartition.erreur : 'Les parcelles du membre ne sont pas encore chargées.',
     produit: !form.produit ? 'Choisissez le produit livré.' : null,
     qte: !form.qte ? 'Indiquez la quantité.' : !(qte > 0) ? 'La quantité doit être supérieure à 0.' : qte > QTE_MAX ? `Maximum ${nombre(QTE_MAX)} par ligne.` : null,
     prix: !form.prix ? 'Indiquez le prix unitaire.' : !(prix > 0) ? 'Le prix doit être supérieur à 0.' : null,
@@ -124,6 +146,12 @@ export const ApprovionnementScreen = ({ route, navigation }) => {
       parUnite[i.unity] = (parUnite[i.unity] || 0) + i.qte
     })
     return { parDevise, parUnite }
+  }, [items])
+  // Produits de cette livraison déjà rattachés à chaque parcelle.
+  const produitsParParcelle = React.useMemo(() => {
+    const r = {}
+    items.forEach((i) => i.parcelles.forEach((p) => { r[p.id_parcelle] = [...(r[p.id_parcelle] || []), i.produit_name] }))
+    return r
   }, [items])
   const texteTotaux = Object.entries(totaux.parDevise).map(([d, v]) => montant(v, d)).join(' + ') || montant(0)
   const texteQuantites = Object.entries(totaux.parUnite).map(([u, v]) => `${nombre(v, 2)} ${u}`).join(' · ')
@@ -154,14 +182,27 @@ export const ApprovionnementScreen = ({ route, navigation }) => {
       date_production: isoVersFr(form.date),
       unity: uniteChoisie,
       id_member: parseInt(idMembre),
+      parcelles: repartition.lignes,
+    }
+    // Deux lignes identiques ne fusionnent que si leur origine peut être cumulée
+    // (mêmes parcelles, sans quantités saisies à la main).
+    const cleOrigine = (x) => x.parcelles.map((p) => p.id_parcelle).sort((a, b) => a - b).join(',')
+    const cumulable = (x) => x.parcelles.length === 1 || x.parcelles.every((p) => p.repartition === 'estimee')
+    const surface = (id) => parcelles.find((p) => Number(p.id) === id)?.superficie_ha
+    const cumuler = (x) => {
+      const total = x.qte + ligne.qte
+      const parts = x.parcelles.length === 1 ? [total] : repartirAuProrata(total, x.parcelles.map((p) => surface(p.id_parcelle)))
+      return { ...x, qte: total, parcelles: x.parcelles.map((p, i) => ({ ...p, qte: parts[i] })) }
     }
     setItems((l) => {
-      const idem = l.find((x) => x.id_produit === ligne.id_produit && x.prix_unitaire === ligne.prix_unitaire && x.currency === ligne.currency && x.date_production === ligne.date_production)
-      if (idem) return l.map((x) => (x === idem ? { ...x, qte: x.qte + ligne.qte } : x))
+      const idem = l.find((x) => x.id_produit === ligne.id_produit && x.prix_unitaire === ligne.prix_unitaire && x.currency === ligne.currency && x.date_production === ligne.date_production && cumulable(x) && cumulable(ligne) && cleOrigine(x) === cleOrigine(ligne))
+      if (idem) return l.map((x) => (x === idem ? cumuler(x) : x))
       return [...l, ligne]
     })
     setMessage({ ton: 'bon', texte: `${ligne.produit_name} ajouté : ${nombre(qte, 2)} ${uniteChoisie} × ${prixU(prix, form.currency)}.` })
     setForm((f) => ({ ...FORM_VIDE(), currency: f.currency, date: f.date }))
+    // Les parcelles restent choisies : une parcelle donne souvent plusieurs produits.
+    setOrigine((o) => ({ ...ORIGINE_VIDE(), ids: o.ids }))
     setTente(false)
   }
   const retirer = (id) => setItems((l) => l.filter((x) => x.id !== id))
@@ -169,6 +210,8 @@ export const ApprovionnementScreen = ({ route, navigation }) => {
     retirer(ligne.id)
     const [d, m, y] = ligne.date_production.split('-')
     setForm({ produit: ligne.id_produit, qte: String(ligne.qte), prix: String(ligne.prix_unitaire), currency: ligne.currency, date: `${y}-${m}-${d}` })
+    const saisie = ligne.parcelles.length > 1 && ligne.parcelles[0].repartition === 'saisie'
+    setOrigine({ ids: ligne.parcelles.map((p) => p.id_parcelle), mode: saisie ? 'saisie' : 'estimee', qtes: saisie ? Object.fromEntries(ligne.parcelles.map((p) => [p.id_parcelle, String(p.qte)])) : {} })
   }
 
   const valider = () => {
@@ -191,7 +234,7 @@ export const ApprovionnementScreen = ({ route, navigation }) => {
       annee: parseInt(anneeSaison),
       approv_by: realid,
       description: `Approvisonnement par ${nom}-${postnom}-${phone} de ${items.length} produits pour le membre ${customer?.nom || ''} ${customer?.postnom || ''} en date du ${formatDate({ date: new Date() })}`,
-      items: items.map(({ id_produit, qte: q, prix_unitaire, currency, date_production, unity }) => ({ id_produit, qte: q, prix_unitaire, currency, date_production, unity, id_member: parseInt(idMembre) })),
+      items: items.map(({ id_produit, qte: q, prix_unitaire, currency, date_production, unity, parcelles: origines }) => ({ id_produit, qte: q, prix_unitaire, currency, date_production, unity, id_member: parseInt(idMembre), parcelles: origineVersServeur(origines) })),
       token,
     }
     setEnvoi(true)
@@ -204,7 +247,7 @@ export const ApprovionnementScreen = ({ route, navigation }) => {
         setItems([])
         confirmAndPrint({ item: recu }).catch(() => {})
       } else {
-        setMessage({ ton: 'critique', titre: 'Approvisionnement refusé', texte: done?.data?.message || done?.message || 'Le serveur n’a pas pu enregistrer l’approvisionnement. Vérifiez la connexion et réessayez.' })
+        setMessage({ ton: 'critique', titre: 'Approvisionnement refusé', texte: (typeof err?.data?.data === 'string' && err.data.data) || done?.data?.message || done?.message || 'Le serveur n’a pas pu enregistrer l’approvisionnement. Vérifiez la connexion et réessayez.' })
       }
     })
   }
@@ -331,7 +374,7 @@ export const ApprovionnementScreen = ({ route, navigation }) => {
       return `
         <tr>
           <td style="padding: 4px 8px; border-bottom: 1px solid #eee; text-align: center;">${idx + 1}</td>
-          <td style="padding: 4px 8px; border-bottom: 1px solid #eee;">${name}</td>
+          <td style="padding: 4px 8px; border-bottom: 1px solid #eee;">${name}${p.parcelles?.length ? `<br><span style="font-size:8px;">Parcelle${p.parcelles.length > 1 ? 's' : ''} ${texteOrigine(p.parcelles, unity)}</span>` : ''}</td>
           <td style="padding: 4px 8px; border-bottom: 1px solid #eee; text-align: center;">${qte} ${unity}</td>
           <td style="padding: 4px 8px; border-bottom: 1px solid #eee; text-align: right;">${unitPrice.toLocaleString()} ${p.currency || 'CDF'}</td>
           <td style="padding: 4px 8px; border-bottom: 1px solid #eee; text-align: right; font-weight: bold;">${total.toLocaleString()} ${p.currency || 'CDF'}</td>
@@ -695,8 +738,14 @@ export const ApprovionnementScreen = ({ route, navigation }) => {
         </View>
       ) : null}
 
+      <View style={{ marginTop: 14 }}>
+        <Label aide="une ou plusieurs">Parcelle(s) d’origine</Label>
+        <ParcellesOrigine etat={etatParcelles} parcelles={parcelles} origine={origine} onChange={setOrigine} qte={qte} unity={uniteChoisie} idMembre={idMembre}
+          onRecharger={chargerParcelles} onParcelleCreee={(p) => setParcelles((l) => [...l, p])} utilisees={produitsParParcelle} erreur={tente ? erreurs.parcelles : null} />
+      </View>
+
       <View style={{ flexDirection: 'row', gap: 10, marginTop: 14 }}>
-        <Pressable onPress={() => { setForm((f) => ({ ...FORM_VIDE(), currency: f.currency })); setTente(false) }} style={{ paddingVertical: 12, paddingHorizontal: 16, borderRadius: 12, borderWidth: 1, borderColor: UI.champ, alignItems: 'center' }}>
+        <Pressable onPress={() => { setForm((f) => ({ ...FORM_VIDE(), currency: f.currency })); setOrigine(origineParDefaut(parcelles)); setTente(false) }} style={{ paddingVertical: 12, paddingHorizontal: 16, borderRadius: 12, borderWidth: 1, borderColor: UI.champ, alignItems: 'center' }}>
           <Text style={{ fontFamily: F.m, fontSize: 13.5, color: UI.ink }}>Effacer</Text>
         </Pressable>
         <Pressable onPress={ajouter} style={{ flex: 1, flexDirection: 'row', gap: 8, alignItems: 'center', justifyContent: 'center', paddingVertical: 12, borderRadius: 12, backgroundColor: tente && !formValide ? UI.piste : UI.vert }}>
@@ -724,6 +773,7 @@ export const ApprovionnementScreen = ({ route, navigation }) => {
               <View style={{ flex: 1, minWidth: 0 }}>
                 <Text style={{ fontFamily: F.m, fontSize: 13.5, color: UI.ink }} numberOfLines={1}>{l.produit_name}</Text>
                 <Text style={{ fontFamily: F.r, fontSize: 12, color: UI.muted }}>{nombre(l.qte, 2)} {l.unity} × {prixU(l.prix_unitaire, l.currency)} · produit le {l.date_production.replace(/-/g, '/')}</Text>
+                <Text style={{ fontFamily: F.m, fontSize: 11.5, color: UI.vert, marginTop: 1 }}>Parcelle{l.parcelles.length > 1 ? 's' : ''} {texteOrigine(l.parcelles, l.unity)}</Text>
               </View>
               <Text style={{ fontFamily: F.b, fontSize: 13.5, color: UI.ink }}>{montant(l.qte * l.prix_unitaire, l.currency)}</Text>
               <Pressable onPress={() => modifier(l)} hitSlop={6} style={{ padding: 7, borderRadius: 8, backgroundColor: UI.piste }}><SafeIcon IconComponent={Ionicons} name="create-outline" size={16} color={UI.ink} /></Pressable>
@@ -767,7 +817,10 @@ export const ApprovionnementScreen = ({ route, navigation }) => {
         {resultat.rejetees ? <View style={{ marginBottom: 12 }}><Alerte ton="attention" texte={`${resultat.rejetees} ligne(s) n’ont pas été acceptées par le serveur (produit ou données invalides). Vérifiez le reçu.`} /></View> : null}
         {produits.map((p, i) => (
           <View key={i} style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 8, paddingVertical: 8, borderBottomWidth: 1, borderBottomColor: UI.line }}>
-            <Text style={{ flex: 1, fontFamily: F.m, fontSize: 13, color: UI.ink }} numberOfLines={1}>{p.produit_name || p.produit?.produit || p.produit || `Produit #${p.id_produit}`}</Text>
+            <View style={{ flex: 1, minWidth: 0 }}>
+              <Text style={{ fontFamily: F.m, fontSize: 13, color: UI.ink }} numberOfLines={1}>{p.produit_name || p.produit?.produit || p.produit || `Produit #${p.id_produit}`}</Text>
+              {p.parcelles?.length ? <Text style={{ fontFamily: F.r, fontSize: 11.5, color: UI.muted }}>Parcelle{p.parcelles.length > 1 ? 's' : ''} {texteOrigine(p.parcelles, p.unity)}</Text> : null}
+            </View>
             <Text style={{ fontFamily: F.r, fontSize: 12.5, color: UI.muted }}>{nombre(p.qte, 2)} {p.unity || ''} · {montant((Number(p.qte) || 0) * (Number(p.prix_unitaire) || 0), p.currency || devise)}</Text>
           </View>
         ))}

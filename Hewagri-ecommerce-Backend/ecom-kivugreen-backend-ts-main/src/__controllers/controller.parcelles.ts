@@ -10,6 +10,8 @@ import { Cooperatives } from "../__models/model.cooperatives";
 import { NextFunction, Response, Request } from "express";
 import { Op } from "sequelize";
 import { lirePolygoneStocke, mesurerParcelle, preparerParcelle, PRECISION_FIABLE_M, SURFACE_MAX_HA } from "../__helpers/helper.parcellesgeo";
+import { ProductionsParcelles } from "../__models/model.productionsparcelles";
+import { productionsDesParcelles } from "../__services/service.productionparcelles";
 
 /**
  * Parcelles des agriculteurs. Accès :
@@ -52,7 +54,7 @@ const LIEUX = [
 const AGRICULTEUR = { model: Users, as: 'user', required: false, attributes: ['id', 'nom', 'postnom', 'prenom', 'phone', 'sexe', 'avatar'] };
 
 /** Parcelle telle que renvoyée aux interfaces : contour en tableau, nombres en nombres. */
-function serialiser(p: any, coops?: Map<number, any>) {
+function serialiser(p: any, coops?: Map<number, any>, productions?: Map<number, any[]>) {
     const j = typeof p?.toJSON === 'function' ? p.toJSON() : p;
     const n = (v: any) => (v === null || v === undefined || v === '' ? null : Number(v));
     const precision = n(j.gps_precision_moy);
@@ -66,9 +68,15 @@ function serialiser(p: any, coops?: Map<number, any>) {
         gps_precision_moy: precision,
         gps_polygone: lirePolygoneStocke(j.gps_polygone),
         mesure_fiable: j.mode_mesure === 'polygone' ? precision === null || precision <= PRECISION_FIABLE_M : null,
+        // Produits récoltés sur la parcelle et livrés (approvisionnements).
+        productions: productions ? productions.get(Number(j.id)) || [] : undefined,
         cooperative: coops && j.id_cooperative ? coops.get(Number(j.id_cooperative)) ?? null : undefined,
     };
 }
+
+/** Une coopérative ne voit que les productions qui lui ont été livrées. */
+const productionsDe = (req: Request, rows: any[], idMembre?: number) =>
+    productionsDesParcelles(rows.map((r) => r.id), estAdminPlateforme(req) || (idMembre && moi(req) === idMembre) ? null : maCoop(req));
 
 async function coopsDe(rows: any[]) {
     const ids = [...new Set(rows.map((r) => Number(r.id_cooperative)).filter(Boolean))];
@@ -132,8 +140,8 @@ export const __controllerParcelles = {
                     { '$user.nom$': like }, { '$user.postnom$': like }, { '$user.prenom$': like }, { '$user.phone$': like }];
             }
             const rows = await Parcelles.findAll({ where, include, order: [['id', 'DESC']], limit: limite, subQuery: false });
-            const coops = await coopsDe(rows);
-            return Responder(res, HttpStatusCode.Ok, { count: rows.length, resume: resumer(rows), rows: rows.map((r) => serialiser(r, coops)) });
+            const [coops, productions] = await Promise.all([coopsDe(rows), productionsDe(req, rows)]);
+            return Responder(res, HttpStatusCode.Ok, { count: rows.length, resume: resumer(rows), rows: rows.map((r) => serialiser(r, coops, productions)) });
         } catch (error) {
             console.error('[parcelles.list]', error);
             return Responder(res, HttpStatusCode.InternalServerError, "Liste des parcelles indisponible.")
@@ -145,7 +153,7 @@ export const __controllerParcelles = {
             const parcelle = await Parcelles.findOne({ where: { id: Number(req.params.id) }, include: [{ ...AGRICULTEUR }, ...LIEUX] });
             if (!parcelle) return Responder(res, HttpStatusCode.NotFound, "Parcelle non trouvée")
             if (!(await peutVoirMembre(req, Number(parcelle.id_user)))) return Responder(res, HttpStatusCode.Forbidden, "Accès refusé à cette parcelle.")
-            return Responder(res, HttpStatusCode.Ok, serialiser(parcelle, await coopsDe([parcelle])))
+            return Responder(res, HttpStatusCode.Ok, serialiser(parcelle, await coopsDe([parcelle]), await productionsDe(req, [parcelle], Number(parcelle.id_user))))
         } catch (error) {
             return Responder(res, HttpStatusCode.InternalServerError, "Parcelle indisponible.")
         }
@@ -225,6 +233,10 @@ export const __controllerParcelles = {
             const parcelle: any = await Parcelles.findByPk(req.params.id);
             if (!parcelle) return Responder(res, HttpStatusCode.NotFound, "Parcelle non trouvée")
             if (!(await peutGererParcelle(req, parcelle))) return Responder(res, HttpStatusCode.Forbidden, "Accès refusé à cette parcelle.")
+            // Garder l'origine des productions déjà livrées.
+            if (await ProductionsParcelles.count({ where: { id_parcelle: parcelle.id } })) {
+                return Responder(res, HttpStatusCode.Conflict, "Des productions livrées viennent de cette parcelle : changez son statut (vendue, abandonnée) au lieu de la supprimer.")
+            }
             await parcelle.destroy();
             return Responder(res, HttpStatusCode.Ok, "Parcelle supprimée avec succès")
         } catch (error) {
@@ -238,8 +250,8 @@ export const __controllerParcelles = {
             const idUser = Number(req.params.id_user);
             if (!(await peutVoirMembre(req, idUser))) return Responder(res, HttpStatusCode.Forbidden, "Accès refusé aux parcelles de ce membre.")
             const parcelles = await Parcelles.findAll({ where: { id_user: idUser }, order: [['createdAt', 'DESC']], include: LIEUX });
-            const coops = await coopsDe(parcelles);
-            return Responder(res, HttpStatusCode.Ok, { count: parcelles.length, resume: resumer(parcelles), rows: parcelles.map((p) => serialiser(p, coops)) })
+            const [coops, productions] = await Promise.all([coopsDe(parcelles), productionsDe(req, parcelles, idUser)]);
+            return Responder(res, HttpStatusCode.Ok, { count: parcelles.length, resume: resumer(parcelles), rows: parcelles.map((p) => serialiser(p, coops, productions)) })
         } catch (error) {
             return Responder(res, HttpStatusCode.InternalServerError, "Parcelles indisponibles.")
         }
