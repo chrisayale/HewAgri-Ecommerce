@@ -28,6 +28,14 @@ describe('validerNouveauDocument', () => {
   it('accepte un document valide, type optionnel', () => {
     expect(validerNouveauDocument('statuts', undefined, 'x.pdf')).toBeNull();
     expect(validerNouveauDocument('statuts', 'additionnel', 'x.pdf')).toBeNull();
+    expect(validerNouveauDocument('statuts', undefined, { mimetype: 'application/pdf', name: 'Statuts.PDF' })).toBeNull();
+    expect(validerNouveauDocument('statuts', undefined, { mimetype: 'image/jpeg', name: 'photo.jpeg' })).toBeNull();
+  });
+  it('rejette un fichier qui n\'est ni PDF ni image, même avec un type MIME falsifié', () => {
+    expect(validerNouveauDocument('statuts', undefined, { mimetype: 'text/html', name: 'a.html' })).toMatch(/PDF ou une image/);
+    expect(validerNouveauDocument('statuts', undefined, { mimetype: 'application/pdf', name: 'a.html' })).toMatch(/PDF ou une image/);
+    expect(validerNouveauDocument('statuts', undefined, { mimetype: 'application/pdf', name: '' })).toMatch(/PDF ou une image/);
+    expect(validerNouveauDocument('statuts', undefined, [{ name: 'a.pdf' }, { name: 'b.pdf' }])).toMatch(/Un seul fichier/);
   });
 });
 
@@ -53,7 +61,7 @@ describe('calculerIndiceFormalisation', () => {
   it('calcule la complétude des documents obligatoires (société: 4 catégories)', () => {
     const r = calculerIndiceFormalisation({
       isformel: true, forme_juridique: 'societe',
-      documents: [{ categorie: 'statuts', fichier: 'a.pdf' }, { categorie: 'rccm', fichier: 'b.pdf' }],
+      documents: [{ categorie: 'statuts', fichier: 'a.pdf', statut: 'valide' }, { categorie: 'rccm', fichier: 'b.pdf', statut: 'valide' }],
     });
     expect(r.documents_obligatoires).toHaveLength(4);
     expect(r.documents_obligatoires.filter(d => d.satisfait)).toHaveLength(2);
@@ -63,7 +71,7 @@ describe('calculerIndiceFormalisation', () => {
   it('ajoute 10 pts bonus dès qu\'un document additionnel existe', () => {
     const r = calculerIndiceFormalisation({
       isformel: true, forme_juridique: 'gie',
-      documents: [{ categorie: 'autre', type: 'additionnel', fichier: 'x.pdf' }],
+      documents: [{ categorie: 'autre', type: 'additionnel', fichier: 'x.pdf', statut: 'valide' }],
     });
     expect(r.score_documents).toBe(10); // 0 obligatoire + 10 bonus
     expect(r.nb_documents_additionnels).toBe(1);
@@ -71,7 +79,7 @@ describe('calculerIndiceFormalisation', () => {
 
   it('attribue 15 pts import-export dès qu\'un document de ce type existe', () => {
     const r = calculerIndiceFormalisation({
-      isformel: false, documents: [{ categorie: 'certificat_origine', type: 'import_export', fichier: 'x.pdf' }],
+      isformel: false, documents: [{ categorie: 'certificat_origine', type: 'import_export', fichier: 'x.pdf', statut: 'valide' }],
     });
     expect(r.score_import_export).toBe(15);
     expect(r.nb_documents_import_export).toBe(1);
@@ -97,11 +105,11 @@ describe('calculerIndiceFormalisation', () => {
       isformel: true,
       forme_juridique: 'asbl_ong',
       documents: [
-        { categorie: 'statuts', fichier: 'a.pdf' },
-        { categorie: 'arrete_ministeriel', fichier: 'b.pdf' },
-        { categorie: 'id_nat', fichier: 'c.pdf' },
-        { categorie: 'autre', type: 'additionnel', fichier: 'd.pdf' },
-        { categorie: 'certificat_origine', type: 'import_export', fichier: 'e.pdf' },
+        { categorie: 'statuts', fichier: 'a.pdf', statut: 'valide' },
+        { categorie: 'arrete_ministeriel', fichier: 'b.pdf', statut: 'valide' },
+        { categorie: 'id_nat', fichier: 'c.pdf', statut: 'valide' },
+        { categorie: 'autre', type: 'additionnel', fichier: 'd.pdf', statut: 'valide' },
+        { categorie: 'certificat_origine', type: 'import_export', fichier: 'e.pdf', statut: 'valide' },
       ],
       comptes_bancaires: [{ banque: 'Equity' }],
     });
@@ -138,14 +146,14 @@ describe('formes coopératives OHADA (SNCOOP) et document légal de création', 
   });
 
   it('SCOOPS : liste les pièces RSCOOP et recommande les pièces manquantes', () => {
-    const r = calc({ isformel: 1, forme_juridique: 'scoops', documents: [{ categorie: 'statuts', type: 'obligatoire', fichier: 'x' }] });
+    const r = calc({ isformel: 1, forme_juridique: 'scoops', documents: [{ categorie: 'statuts', type: 'obligatoire', fichier: 'x', statut: 'valide' }] });
     expect(r.documents_obligatoires.map((d: any) => d.categorie)).toEqual(['statuts', 'pv_ag_constitutive', 'liste_comite_gestion', 'liste_cooperateurs', 'certificat_rscoop']);
     expect(r.score_documents).toBe(6); // 1/5 × 30
     expect(r.recommandations.some((t: string) => /Certificat d'immatriculation/.test(t))).toBe(true);
   });
 
   it('informelle avec un document légal : 5 pts de statut et recommandation d\'immatriculation', () => {
-    const r = calc({ isformel: 0, documents: [{ categorie: 'attestation_reconnaissance', type: 'additionnel', fichier: 'x' }] });
+    const r = calc({ isformel: 0, documents: [{ categorie: 'attestation_reconnaissance', type: 'additionnel', fichier: 'x', statut: 'valide' }] });
     expect(r.score_statut).toBe(5);
     expect(r.recommandations[0]).toMatch(/SNCOOP/);
   });

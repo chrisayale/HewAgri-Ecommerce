@@ -164,7 +164,8 @@ export function piecesJointesCooperative(c: any): PieceJointe[] {
     const liste: Array<Omit<PieceJointe, 'code'>> = []
     if (typeof c?.file === 'string' && c.file.trim()) liste.push({ libelle: 'Document légal déposé à l’inscription', categorie: 'document_creation', format: formatFichier(c.file), date_ajout: c.createdAt ? String(c.createdAt).slice(0, 10) : null, fichier: c.file })
     for (const d of docs) {
-        if (!d?.fichier) continue
+        // Pièce rejetée par l'administration : jamais transmise à la banque.
+        if (!d?.fichier || d.statut === 'rejete') continue
         liste.push({ libelle: d.libelle || LIBELLES_CATEGORIES_DOCUMENTS[d.categorie] || d.categorie, categorie: d.categorie, format: formatFichier(d.fichier), date_ajout: d.date_ajout || null, fichier: d.fichier })
     }
     return liste.map((x, i) => ({ code: `A${i + 1}`, ...x }))

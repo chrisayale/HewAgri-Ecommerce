@@ -12,10 +12,11 @@ import { Services } from '../__services/serives.all';
  * 2=admin, 3=manager, 4=agent, 5=client - voir controller.users.ts ;
  * 6=banque_partenaire controller.banks.ts ; 7=partenaire
  * controller.partenaires.ts ; 8=transporteur_partenaire
- * controller.transporteurs.ts). Les renommer ou les supprimer casserait les
+ * controller.transporteurs.ts ; 9=guichet_unique, agents du Guichet unique,
+ * controller.formalisation.ts). Les renommer ou les supprimer casserait les
  * contrôles d'accès : seule leur description reste modifiable.
  */
-export const ROLES_SYSTEME = [1, 2, 3, 4, 5, 6, 7, 8];
+export const ROLES_SYSTEME = [1, 2, 3, 4, 5, 6, 7, 8, 9];
 
 /** Nom de rôle au format du catalogue : minuscules, sans accents, mots séparés par « _ ». */
 export const normaliserNomRole = (brut: unknown): string =>

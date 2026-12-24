@@ -3,7 +3,7 @@ import {
   LayoutDashboard, Users, ShoppingBag, Truck, Package, Landmark, Megaphone, Settings2,
   Building2, Sprout, Contact, UserCog, ListOrdered, Clock3, Navigation, PackageCheck, XCircle,
   Search, Wallet, ClipboardCheck, MapPinned, Map as MapIcon, Boxes, Tags, Warehouse, Coins, HandCoins, Handshake,
-  Mail, Newspaper, Images, MessageSquareText, BellRing, Ruler, ShieldCheck, Globe2, Construction, LandPlot,
+  Mail, Newspaper, Images, MessageSquareText, BellRing, Ruler, ShieldCheck, Globe2, Construction, LandPlot, FileCheck2,
 } from "lucide-react";
 import { CreditCardOutlined } from "@ant-design/icons";
 import { BsBank2 } from "react-icons/bs";
@@ -57,6 +57,7 @@ export const construireMenuAdmin = (b: Badges = {}) => {
         item("/agriculteurs", "Agriculteurs", Sprout),
         item("/parcelles", "Parcelles", LandPlot),
         item("/cartes", "Cartes de membres", Contact),
+        item("/formalisation", "Formalisation", FileCheck2),
         item("/identification", "Utilisateurs", UserCog),
       ] },
       { key: "grp-ventes", icon: I(ShoppingBag), label: groupe("Ventes", somme("livraisons")), children: [

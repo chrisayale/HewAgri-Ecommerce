@@ -6,6 +6,7 @@ import { Colors } from '../../assets/colors/Colors';
 import { Title } from '../../components/Title/Title';
 import { onRunExternalRQST } from '../../services/communications';
 import { endpoint } from '../../assets/configs/configs';
+import { routes } from '../../assets/helper/helper.routes';
 import Snackbar from 'react-native-snackbar';
 import { Spacing, btnPrimary, btnPrimaryLg, btnOutline } from '../../assets/styles/Styles';
 import { CooperativeCardPreview, generateCooperativeCardHTML } from '../../components/CooperativeCard/CooperativeCardComponent';
@@ -635,6 +636,17 @@ export const AboutcoopScreen = ({ navigation }) => {
                         </Text>
                     </View>
                 ) : null}
+
+                <Pressable onPress={() => navigation.navigate(routes['formalisation'])} style={({ pressed }) => [{ flexDirection: 'row', alignItems: 'center', gap: 12, padding: 14, borderRadius: 16, backgroundColor: '#EEF0FF', borderWidth: 1, borderColor: '#DCDFFB' }, pressed && { opacity: 0.85 }]}>
+                    <View style={{ width: 38, height: 38, borderRadius: 12, backgroundColor: '#FFFFFF', alignItems: 'center', justifyContent: 'center' }}>
+                        <SafeIcon IconComponent={Ionicons} name="document-text-outline" size={19} color="#3730A3" />
+                    </View>
+                    <View style={{ flex: 1 }}>
+                        <Text style={{ fontFamily: F.b, fontSize: 14, color: UI.ink }}>Documents légaux et formalisation</Text>
+                        <Text style={{ fontFamily: F.r, fontSize: 12, color: UI.muted }}>Joindre un document, suivre sa vérification, demander des documents au Guichet unique</Text>
+                    </View>
+                    <SafeIcon IconComponent={Ionicons} name="chevron-forward" size={18} color="#3730A3" />
+                </Pressable>
 
                 {/* Santé */}
                 <Text style={{ fontFamily: F.b, fontSize: 15, color: UI.ink, marginTop: 4 }}>Santé de la coopérative</Text>

@@ -965,7 +965,7 @@ describe('controller.cooperatives.getonebyid (taux_digitalisation_membres)', () 
     (Cooperatives as any).findOne.mockResolvedValue(fakeCoop({
       isformel: true,
       forme_juridique: 'societe',
-      documents: [{ categorie: 'statuts', fichier: 'a.pdf' }, { categorie: 'rccm', fichier: 'b.pdf' }],
+      documents: [{ categorie: 'statuts', fichier: 'a.pdf', statut: 'valide' }, { categorie: 'rccm', fichier: 'b.pdf', statut: 'valide' }],
       comptes_bancaires: [{ banque: 'Equity' }],
     }));
     const req = { params: { idcooperative: '1' } } as unknown as Request;
@@ -979,6 +979,28 @@ describe('controller.cooperatives.getonebyid (taux_digitalisation_membres)', () 
     expect(body.formalisation.score_total).toBe(60);
     expect(body.formalisation.palier).toBe('Partiellement formalisé');
     expect(body.formalisation.documents_obligatoires).toHaveLength(4);
+  });
+
+  it('ne compte pas dans l\'indice les pièces en attente, sans statut ou rejetées', async () => {
+    (Cooperatives as any).findOne.mockResolvedValue(fakeCoop({
+      isformel: true,
+      forme_juridique: 'societe',
+      documents: [
+        { categorie: 'statuts', fichier: 'a.pdf' },
+        { categorie: 'rccm', fichier: 'b.pdf', statut: 'en_attente' },
+        { categorie: 'id_nat', fichier: 'c.pdf', statut: 'rejete' },
+      ],
+      comptes_bancaires: [{ banque: 'Equity' }],
+    }));
+    const req = { params: { idcooperative: '1' } } as unknown as Request;
+    const res = mockRes();
+
+    await __controllerCooperatives.getonebyid(req, res, (() => {}) as any);
+    await new Promise(process.nextTick);
+
+    const body = (res.json as jest.Mock).mock.calls[0][0].data;
+    expect(body.formalisation.score_documents).toBe(0);
+    expect(body.formalisation.score_total).toBe(45);
   });
 });
 

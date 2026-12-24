@@ -450,6 +450,7 @@ async function seedRoles(): Promise<void> {
         { id: 6, role: 'banque_partenaire', description: 'Responsable banque partenaire' },
         { id: 7, role: 'partenaire', description: 'Responsable autre partenaire (ONG, fournisseur, etc.)' },
         { id: 8, role: 'transporteur_partenaire', description: 'Responsable transporteur partenaire' },
+        { id: 9, role: 'guichet_unique', description: 'Agent du Guichet unique (formalisation des coopératives)' },
     ];
 
     for (const roleData of defaultRoles) {

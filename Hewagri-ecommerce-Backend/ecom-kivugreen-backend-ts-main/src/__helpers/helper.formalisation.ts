@@ -61,6 +61,19 @@ export const CATEGORIES_DOCUMENT_LEGAL_CREATION = [
     'agrement_tutelle', 'rccm', 'attestation_enregistrement', 'arrete_ministeriel', 'id_nat',
 ]
 const MIMES_DOCUMENT_LEGAL = ['application/pdf', 'image/jpeg', 'image/png', 'image/webp']
+const EXTENSIONS_DOCUMENT_LEGAL = /\.(pdf|jpe?g|png|webp)$/i
+
+/**
+ * Format d'une pièce : PDF ou image. L'extension est contrôlée en plus du type
+ * MIME (déclaré par le client) car le fichier est enregistré puis servi avec
+ * l'extension d'origine : un .html s'exécuterait chez l'administrateur.
+ */
+export function validerFormatDocument(fichier: any): string | null {
+    if (Array.isArray(fichier)) return 'Un seul fichier à la fois.'
+    const mimeRefuse = fichier?.mimetype && !MIMES_DOCUMENT_LEGAL.includes(fichier.mimetype)
+    const extensionRefusee = typeof fichier?.name === 'string' && !EXTENSIONS_DOCUMENT_LEGAL.test(fichier.name)
+    return mimeRefuse || extensionRefusee ? 'Le document légal doit être un PDF ou une image (jpg, png, webp) !' : null
+}
 
 /** Validation du document légal obligatoire joint à la demande de création. */
 export function validerDocumentLegalCreation(categorie: any, fichier: any): string | null {
@@ -68,8 +81,7 @@ export function validerDocumentLegalCreation(categorie: any, fichier: any): stri
     if (!categorie || !CATEGORIES_DOCUMENT_LEGAL_CREATION.includes(categorie)) {
         return `Type de document légal invalide (${CATEGORIES_DOCUMENT_LEGAL_CREATION.join(', ')}) !`
     }
-    if (fichier.mimetype && !MIMES_DOCUMENT_LEGAL.includes(fichier.mimetype)) return "Le document légal doit être un PDF ou une image (jpg, png, webp) !"
-    return null
+    return validerFormatDocument(fichier)
 }
 
 /** Nombre minimum de membres imposé par la forme coopérative (SCOOPS 5, SCOOP-CA 15). */
@@ -84,12 +96,26 @@ export function validerMembresMinimum(isformel: any, forme_juridique: any, nombr
 
 export type TypeDocument = 'obligatoire' | 'additionnel' | 'import_export' | 'bancaire'
 
+export type StatutDocument = 'en_attente' | 'valide' | 'rejete'
+
 export interface DocumentCooperative {
+    id?: string
     categorie: string
     type?: TypeDocument
     libelle?: string
     fichier: string
     date_ajout?: string
+    // Vérification par l'administration (voir verifierDocument()). Un document
+    // sans statut (déposé avant la vérification) est « en_attente ».
+    statut?: StatutDocument
+    motif_rejet?: string | null
+    date_verification?: string | null
+    verifie_par?: number | null
+    // 'cooperative' (POS / demande) ou 'guichet' (délivré par le Guichet unique,
+    // validé d'office) ; demande_reference relie la pièce à sa demande.
+    source?: 'cooperative' | 'guichet'
+    demande_reference?: string | null
+    ajoute_par?: number | null
 }
 
 export interface DetailDocumentObligatoire {
@@ -133,7 +159,10 @@ export function calculerIndiceFormalisation({
     compte_mobile_money_business?: boolean | null
 }): IndiceFormalisation {
     const estFormel = isformel === true || isformel === 1
-    const docs = Array.isArray(documents) ? documents : []
+    // Seules les pièces VALIDÉES par l'administration (ou délivrées par le
+    // Guichet unique) comptent : une pièce en attente ou rejetée n'améliore
+    // pas l'indice.
+    const docs = (Array.isArray(documents) ? documents : []).filter(estDocumentValide)
 
     // 30 pts : statut formel + forme juridique définie (15 pts si formel
     // mais forme juridique non encore choisie - ne devrait pas arriver si
@@ -211,5 +240,80 @@ export function validerNouveauDocument(categorie: any, type: any, fichier: any):
     if (!categorie || typeof categorie !== 'string' || !categorie.trim()) return "`categorie` est requis !"
     if (type !== undefined && !TYPES_DOCUMENTS.includes(type)) return `\`type\` doit être l'un de : ${TYPES_DOCUMENTS.join(', ')} !`
     if (!fichier) return "Le fichier du document est requis !"
-    return null
+    return validerFormatDocument(fichier)
+}
+
+// ---------------------------------------------------------------------------
+// Vérification des documents (administration)
+// ---------------------------------------------------------------------------
+
+export const LIBELLES_STATUTS_DOCUMENT: Record<StatutDocument, string> = {
+    en_attente: 'En attente de vérification',
+    valide: 'Validé',
+    rejete: 'Rejeté',
+}
+
+/** Statut effectif : une pièce déposée avant la vérification est « en_attente ». */
+export function statutDocument(d: any): StatutDocument {
+    return d?.statut === 'valide' || d?.statut === 'rejete' ? d.statut : 'en_attente'
+}
+
+export function estDocumentValide(d: any): boolean {
+    return statutDocument(d) === 'valide'
+}
+
+/**
+ * Identifiant stable d'une pièce. Les nouvelles pièces reçoivent un uuid ; une
+ * pièce plus ancienne est identifiée par son fichier (nom tiré au hasard à
+ * l'upload, donc unique) - aucune migration des données nécessaire.
+ */
+export function idDocument(d: any): string {
+    if (typeof d?.id === 'string' && d.id) return d.id
+    const f = String(d?.fichier || '')
+    let h = 5381
+    for (let i = 0; i < f.length; i++) h = ((h << 5) + h + f.charCodeAt(i)) >>> 0
+    return `f${h.toString(36)}${f.length.toString(36)}`
+}
+
+/** Pièces avec id, statut et libellé toujours renseignés (lecture). */
+export function normaliserDocuments(documents: any): Array<DocumentCooperative & { id: string, statut: StatutDocument, libelle: string }> {
+    const docs = Array.isArray(documents) ? documents : []
+    return docs.filter((d) => d && d.fichier).map((d) => ({
+        ...d,
+        id: idDocument(d),
+        statut: statutDocument(d),
+        libelle: d.libelle || LIBELLES_CATEGORIES_DOCUMENTS[d.categorie] || d.categorie,
+    }))
+}
+
+/**
+ * Décision de l'administration sur une pièce : renvoie la nouvelle liste ou
+ * une erreur. Une pièce peut être revue (rejetée puis validée après
+ * vérification, par exemple) ; le motif est obligatoire pour un rejet.
+ */
+export function appliquerVerification(documents: any, iddocument: string, { decision, motif, par, date }: { decision: any, motif?: any, par?: number | null, date?: string }): { documents?: any[], document?: any, erreur?: string, code?: number } {
+    if (decision !== 'valide' && decision !== 'rejete') return { erreur: "La décision doit être « valide » ou « rejete ».", code: 406 }
+    const motifPropre = typeof motif === 'string' ? motif.trim() : ''
+    if (decision === 'rejete' && motifPropre.length < 3) return { erreur: 'Précisez le motif du rejet : la coopérative le verra pour corriger son document.', code: 406 }
+    const docs = Array.isArray(documents) ? documents : []
+    const index = docs.findIndex((d) => d && idDocument(d) === iddocument)
+    if (index < 0) return { erreur: 'Document introuvable pour cette coopérative.', code: 404 }
+    const document = {
+        ...docs[index],
+        id: idDocument(docs[index]),
+        statut: decision,
+        motif_rejet: decision === 'rejete' ? motifPropre.slice(0, 500) : null,
+        date_verification: date || new Date().toISOString(),
+        verifie_par: par ?? null,
+    }
+    const copie = [...docs]
+    copie[index] = document
+    return { documents: copie, document }
+}
+
+/** Compte des pièces par statut (tableaux de bord). */
+export function compterDocuments(documents: any): Record<StatutDocument, number> {
+    const r: Record<StatutDocument, number> = { en_attente: 0, valide: 0, rejete: 0 }
+    for (const d of normaliserDocuments(documents)) r[d.statut]++
+    return r
 }

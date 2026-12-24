@@ -34,6 +34,7 @@ export const routes = {
     about: 'app-about',
     tabs: 'app-tabs',
     aboutcoop: 'app-about-cooperative',
+    formalisation: 'app-formalisation',
     demandecooperative: 'app-demande-cooperative',
     aboutapp: 'app-about-app',
     detailscommande: 'app-detail-commande',

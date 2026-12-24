@@ -414,6 +414,7 @@ export const HomeScreen = ({ navigation }) => {
         { id: 'addmember', label: 'Ajouter un membre', hint: 'Nouvelle adhésion', icon: 'account-plus', route: routes['addmember'] },
         { id: 'members', label: 'Liste des membres', hint: 'Consulter / rechercher', icon: 'account-group', route: routes['members'] },
         { id: 'aboutcoop', label: 'Profil coopérative', hint: 'Informations et documents', icon: 'domain', route: routes['aboutcoop'] },
+        { id: 'formalisation', label: 'Formalisation', hint: 'Documents légaux et Guichet unique', icon: 'file-certificate-outline', route: routes['formalisation'] },
       ],
     },
   ];

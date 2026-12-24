@@ -1,3 +1,4 @@
+import { v4 as uuidv4 } from "uuid"
 import { Cooperatives } from "../__models/model.cooperatives"
 import { libelleCentre } from "../__helpers/helper.centres"
 import { Centres } from "../__models/model.centres"
@@ -997,6 +998,9 @@ export const __controllerCooperatives = {
                 libelle: (typeof document_libelle === 'string' && document_libelle.trim()) || LIBELLES_CATEGORIES_DOCUMENTS[document_categorie] || undefined,
                 fichier: upDoc.data.fullpath,
                 date_ajout: new Date().toISOString().slice(0, 10),
+                id: uuidv4(),
+                statut: 'en_attente',
+                source: 'cooperative',
             }]
 
             const pin_hash = pin ? await hashPWD({ plaintext: pin }) : undefined
@@ -1389,12 +1393,19 @@ export const __controllerCooperatives = {
             const { fullpath } = data
 
             const documentsActuels = Array.isArray((coop.toJSON() as any).documents) ? (coop.toJSON() as any).documents : []
+            // Chaque pièce attend la vérification de l'administration
+            // (controller.formalisation.ts verifierDocument()) avant de compter
+            // dans l'indice de formalisation.
             const documents = [...documentsActuels, {
+                id: uuidv4(),
                 categorie,
                 type: type || 'additionnel',
-                libelle: libelle || undefined,
+                libelle: libelle || LIBELLES_CATEGORIES_DOCUMENTS[categorie] || undefined,
                 fichier: fullpath,
                 date_ajout: new Date().toISOString().slice(0, 10),
+                statut: 'en_attente',
+                source: 'cooperative',
+                ajoute_par: (req as any).currentuser?.__id ?? null,
             }]
             await coop.update({ documents })
             return Responder(res, HttpStatusCode.Ok, { documents })

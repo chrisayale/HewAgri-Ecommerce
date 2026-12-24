@@ -42,6 +42,8 @@ const navigation = [
   { name: "Banque", href: "/espace-banque", current: false, class: "" },
   // Espace des transporteurs : missions de livraison (voir app/espace-transporteur).
   { name: "Transporteur", href: "/espace-transporteur", current: false, class: "" },
+  // Espace du Guichet unique (service de l'État) : demandes de formalisation des coopératives (voir app/espace-formalisation).
+  { name: "Formalisation", href: "/espace-formalisation", current: false, class: "" },
   { name: "Panier", href: "/cart", current: false, class: "" },
 ];
 

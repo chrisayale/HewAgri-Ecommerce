@@ -4,7 +4,7 @@
  *   1/2, avec titulaires, attributions récentes, aperçu et comptes sans rôle ;
  * - ajout : nom normalisé (minuscules, « _ »), doublon refusé, rôle supprimé
  *   restauré au lieu d'une erreur d'unicité ;
- * - rôles système (1 à 8) : nom figé, suppression refusée ;
+ * - rôles système (1 à 9) : nom figé, suppression refusée ;
  * - suppression refusée tant que des comptes ont le rôle.
  */
 import express from 'express';
@@ -40,7 +40,7 @@ const admin = JSON.stringify({ __id: 2, roles: [2] });
 const manager = JSON.stringify({ __id: 3, roles: [3] });
 
 const ROLES = [
-  { id: 9, role: 'auditeur', description: 'Audit' },
+  { id: 12, role: 'auditeur', description: 'Audit' },
   { id: 5, role: 'client', description: 'E-commerce client' },
   { id: 1, role: 'super_admin', description: 'Platform super administrator' },
 ];
@@ -83,7 +83,7 @@ describe('routes.roles.ts', () => {
     expect(parId[5].stats).toMatchObject({ titulaires: 2, nouveaux_30j: 1, multi_roles: 1, derniere_attribution: recent });
     expect(parId[5].systeme).toBe(true);
     expect(parId[5].apercu.map((a: any) => a.nom)).toEqual(['Awa Kahindo', 'Compte n° 11']);
-    expect(parId[9]).toMatchObject({ systeme: false, stats: { titulaires: 0, derniere_attribution: null }, apercu: [] });
+    expect(parId[12]).toMatchObject({ systeme: false, stats: { titulaires: 0, derniere_attribution: null }, apercu: [] });
     expect(res.body.data.comptes).toEqual({ total: 3, avec_role: 2, sans_role: 1, multi_roles: 1 });
   });
 
@@ -97,7 +97,7 @@ describe('routes.roles.ts', () => {
     expect(ok.status).toBe(200);
     expect(R.create).toHaveBeenCalledWith({ role: 'controleur_qualite', description: 'Contrôle des lots' });
 
-    R.findOne.mockResolvedValueOnce({ id: 9, role: 'auditeur', deletedAt: null });
+    R.findOne.mockResolvedValueOnce({ id: 12, role: 'auditeur', deletedAt: null });
     expect((await request(app).post('/roles/role/add').set('x-test-currentuser', superAdmin).send({ role: 'Auditeur', description: 'd' })).status).toBe(409);
 
     const supprime = { id: 12, role: 'stagiaire', deletedAt: ancien, restore: jest.fn(), update: jest.fn() };
@@ -122,14 +122,14 @@ describe('routes.roles.ts', () => {
 
   it('suppression refusée tant que des comptes ont le rôle', async () => {
     const app = buildApp();
-    const auditeur = { id: 9, role: 'auditeur', destroy: jest.fn() };
+    const auditeur = { id: 12, role: 'auditeur', destroy: jest.fn() };
     R.findOne.mockResolvedValue(auditeur);
     H.count.mockResolvedValueOnce(2);
-    const refus = await request(app).delete('/roles/role/9').set('x-test-currentuser', superAdmin);
+    const refus = await request(app).delete('/roles/role/12').set('x-test-currentuser', superAdmin);
     expect(refus.status).toBe(409);
     expect(refus.body.data).toContain('2 comptes');
     H.count.mockResolvedValueOnce(0);
-    expect((await request(app).delete('/roles/role/9').set('x-test-currentuser', superAdmin)).status).toBe(200);
+    expect((await request(app).delete('/roles/role/12').set('x-test-currentuser', superAdmin)).status).toBe(200);
     expect(auditeur.destroy).toHaveBeenCalled();
   });
 });

@@ -26,6 +26,7 @@ import { Memberslist } from './screens/Members/Listmembers';
 import { AddmemberScreen } from './screens/Members/Addmember';
 import { RNPrintExampleOut } from './screens/Print/Printout';
 import { AboutcoopScreen } from './screens/Aboutcoop/AboutcoopScreen';
+import { FormalisationScreen } from './screens/Formalisation/FormalisationScreen';
 import { DemandeCooperativeScreen } from './screens/DemandeCooperative/DemandeCooperativeScreen';
 import { StockScreen } from './screens/Stock/Stocklisteproduits';
 import { DetailsApproviionnement } from './screens/Stock/DetailsStockItem';
@@ -73,6 +74,7 @@ export default function App() {
           <Stack.Screen name={routes['about']} component={AboutScreen} />
           <Stack.Screen name={routes['aboutapp']} component={AboutScreen} />
           <Stack.Screen name={routes['aboutcoop']} component={AboutcoopScreen} />
+          <Stack.Screen name={routes['formalisation']} component={FormalisationScreen} />
           <Stack.Screen name={routes['demandecooperative']} component={DemandeCooperativeScreen} />
           <Stack.Screen name={routes['bonentree']} component={ApprovisionnemtScreen} />
           <Stack.Screen name={routes['bonsortie']} component={ApprovisionnemtOutScreen} />

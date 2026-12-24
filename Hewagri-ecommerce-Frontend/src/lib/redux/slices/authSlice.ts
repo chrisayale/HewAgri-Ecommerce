@@ -127,6 +127,35 @@ export const loginBanque = createAsyncThunk(
   }
 );
 
+// Connexion de l'espace formalisation : agent du Guichet unique (service de
+// l'État), identifiant + code PIN reçu par SMS (voir controller.formalisation.ts
+// connexion()). Même forme d'état que loginBanque.
+export const loginGuichet = createAsyncThunk(
+  "auth/loginGuichet",
+  async (credentials: { identifiant: string; pin: string }, { rejectWithValue }) => {
+    try {
+      const response = await axios.post(`${baseUrl}/api/formalisation/connexion`, credentials);
+      const { status, message, data } = response.data;
+      if (status !== 200) return rejectWithValue({ status, message: typeof data === "string" ? data : message });
+
+      const { token, expires_in, user, agent } = data;
+      const compte = { ...user, agent_guichet: agent };
+      const expirationTime = Date.now() + (expires_in || 0) * 1000;
+      localStorage.setItem("token", token);
+      localStorage.setItem("tokenExpiration", expirationTime.toString());
+      localStorage.setItem("user", JSON.stringify(compte));
+      axios.defaults.headers.common["x-ecommerce-kgreen-api"] = `Bearer ${token}`;
+      return { status, message, user: compte, token, tokenExpiration: expirationTime };
+    } catch (error: any) {
+      const r = error.response?.data;
+      return rejectWithValue({
+        status: r?.status || 500,
+        message: typeof r?.data === "string" ? r.data : r?.message || "Connexion impossible. Vérifiez votre connexion internet.",
+      });
+    }
+  }
+);
+
 // Connexion agriculteur par scan de carte + code PIN (voir
 // controller.users.ts loginparcarte()) - alternative à loginUser (phone+
 // password), même forme de réponse/état.
@@ -470,6 +499,26 @@ const authSlice = createSlice({
         state.message = action.payload.message;
       })
       .addCase(loginBanque.rejected, (state, action: any) => {
+        state.loading = false;
+        state.error = action.payload?.message || action.error.message;
+        state.status = action.payload?.status || 500;
+        state.message = action.payload?.message || "Connexion impossible.";
+      })
+
+      .addCase(loginGuichet.pending, (state) => {
+        state.loading = true;
+        state.error = null;
+      })
+      .addCase(loginGuichet.fulfilled, (state, action: any) => {
+        state.loading = false;
+        state.user = action.payload.user;
+        state.token = action.payload.token;
+        state.tokenExpiration = action.payload.tokenExpiration;
+        state.isAuthenticated = true;
+        state.status = action.payload.status;
+        state.message = action.payload.message;
+      })
+      .addCase(loginGuichet.rejected, (state, action: any) => {
         state.loading = false;
         state.error = action.payload?.message || action.error.message;
         state.status = action.payload?.status || 500;
