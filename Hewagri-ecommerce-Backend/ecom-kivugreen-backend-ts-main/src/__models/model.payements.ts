@@ -1,7 +1,6 @@
 import { DataTypes, Model } from 'sequelize'
 import { connect } from '../__databases/connecte'
 import { ICategorie, IPayement } from '../__enums/enum.interfacemodels';
-import { now } from '../__helpers/helper.moment';
 
 export interface Payement extends Model<IPayement>, IPayement { }
 
@@ -32,7 +31,7 @@ export const Paiements = connect.define<Payement>('__tbl_ecom_payements', {
     createdby: DataTypes.INTEGER,
     createdAt: {
         type: DataTypes.DATE,
-        defaultValue: new Date() || now({ options: {} }),
+        defaultValue: DataTypes.NOW, // et non new Date() : la date serait figée au démarrage du serveur
         allowNull: true
     }
 

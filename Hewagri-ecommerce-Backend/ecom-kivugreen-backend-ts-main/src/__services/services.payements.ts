@@ -6,6 +6,7 @@ import { randomLongNumber } from '../__helpers/helper.random';
 import { Paiements } from '../__models/model.payements';
 import { log } from 'console';
 import { Commandes } from '../__models/model.commandes';
+import { STATUT_PAIEMENT } from '../__helpers/helper.paiementwebhook';
 
 dotenv.config();
 
@@ -250,7 +251,7 @@ export const Payements = {
                                         return reject({ code: 500, message: "An error occured when trying to resolve payement !", data: data })
                                     })
                             }
-                            p.update({ status: 2 })
+                            p.update({ status: STATUT_PAIEMENT.PAYE })
                                 .then(__ => { })
                                 .catch(__ => { })
                             Services.onSendSMS({

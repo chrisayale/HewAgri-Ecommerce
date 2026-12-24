@@ -11,8 +11,7 @@ import { Users } from "../__models/model.users";
 import { Produits } from "__models/model.produits";
 import { Hasproducts } from "../__models/model.hasproducts";
 import { randomLongNumber } from '../__helpers/helper.random';
-import { fillphone } from '../__helpers/helper.fillphone';
-import { Services } from '../__services/serives.all';
+import { traiterSignalementPaiement } from '../__services/service.paiementcommande';
 import { doitTraiterPaiementConfirme, paiementEstConfirme } from '../__helpers/helper.paiementwebhook';
 
 export const __controllerPayements = {
@@ -101,11 +100,13 @@ export const __controllerPayements = {
      * FlexPay renvoie le même callback plusieurs fois (retries réseau).
      * Toujours répondre 200 à FlexPay (même référence inconnue/déjà
      * traitée) pour éviter des retries infinis de leur côté.
+     * Rien n'est validé sur la seule foi de cet appel : voir
+     * service.paiementcommande.ts.
      */
     webhookFlexPay: async (req: Request, res: Response) => {
         const body = req.body as any
-        // Callback FlexPay (serveur-à-serveur, seule source de vérité du
-        // statut réel) : {code, reference, orderNumber, provider_reference,
+        // Callback FlexPay (public et non signé : un simple signalement,
+        // vérifié ensuite auprès de FlexPay) : {code, reference, orderNumber, provider_reference,
         // message}. `orderNumber` est ce que Paiements.reference stocke
         // (voir services.payements.ts pay() : reference=orderNumber,
         // realref=notre référence marchande) - donc la recherche DOIT se
@@ -122,7 +123,7 @@ export const __controllerPayements = {
             const p = (await Paiements.findOne({ where: { reference: orderNumber } }))
                 || (body?.reference ? await Paiements.findOne({ where: { realref: body.reference } }) : null)
             if (!(p instanceof Paiements)) return Responder(res, HttpStatusCode.Ok, "paiement inconnu, ignoré.")
-            const { status: statutActuel, realref, phone, customer_phone, amount, currency } = p.toJSON() as any
+            const { status: statutActuel, realref } = p.toJSON() as any
 
             // Visibilité d'une annonce : FlexPay est interrogé avant de publier (service.annonces.ts).
             const paiementAnnonce = await trouverPaiementAnnonce(realref).catch(() => null)
@@ -139,21 +140,10 @@ export const __controllerPayements = {
                 return Responder(res, HttpStatusCode.Ok, "paiement non confirmé par FlexPay.")
             }
 
-            const cmds = await Commandes.findAll({ where: { transaction: realref } })
-            for (const cmd of cmds) {
-                await cmd.update({ state: 3 }).catch(() => { })
-            }
-            await p.update({ status: 2, ...(providerReference ? { provider_reference: providerReference } : {}) })
-
-            Services.onSendSMS({
-                is_flash: false,
-                to: fillphone({ phone: customer_phone || phone }),
-                content: `Félicitations votre paiement de ${amount}${currency} a été reçu avec succès ID:${realref}`
-            }).then(() => { }).catch(() => { })
-            // Transporteurs choisis au panier : trajet, prix convenu, délai, lieu de remise.
-            Services.notifierTransporteursCommande({ transaction: realref }).then(() => { }).catch(() => { })
-
-            return Responder(res, HttpStatusCode.Ok, "traité.")
+            // Le « code » reçu n'est qu'une annonce : FlexPay est interrogé avant toute
+            // validation (service.paiementcommande.ts).
+            const resultat = await traiterSignalementPaiement(String(realref ?? ''), providerReference)
+            return Responder(res, HttpStatusCode.Ok, resultat === 'traite' ? "traité." : resultat === 'deja_traite' ? "déjà traité." : "paiement non confirmé par FlexPay.")
         } catch (error) {
             log(error)
             // Toujours 200 : une erreur de notre côté ne doit pas déclencher

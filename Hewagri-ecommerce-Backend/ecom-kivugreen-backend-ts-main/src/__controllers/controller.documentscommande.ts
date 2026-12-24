@@ -1,3 +1,4 @@
+import { STATUT_PAIEMENT } from "../__helpers/helper.paiementwebhook";
 import { Request, Response } from "express";
 import { Op } from "sequelize";
 import { log } from "console";
@@ -29,11 +30,12 @@ const json = (r: any) => (r?.toJSON ? r.toJSON() : r)
 const parId = <T extends { id?: any }>(rows: any[]) => new Map<number, T>(rows.map((r) => [Number(json(r).id), json(r)]))
 const arrondi = (n: number) => Math.round((Number(n) || 0) * 1000) / 1000
 
-/** Statut du paiement FlexPay (Paiements.status, cf. controller.payements.ts : 2 = confirmé par le webhook). */
+/** Statut du paiement FlexPay (Paiements.status, voir STATUT_PAIEMENT). */
 function statutPaiement(p: any, etatCommande: number) {
     if (Number(etatCommande) >= 2 && Number(etatCommande) !== 1) return { code: 'paye', libelle: 'Payé' }
     if (!p) return { code: 'non_initie', libelle: 'Non initié' }
-    if (Number(p.status) === 2) return { code: 'paye', libelle: 'Payé' }
+    if (Number(p.status) === STATUT_PAIEMENT.PAYE) return { code: 'paye', libelle: 'Payé' }
+    if (Number(p.status) === STATUT_PAIEMENT.ECHOUE) return { code: 'echoue', libelle: 'Paiement échoué' }
     return { code: 'en_attente', libelle: 'En attente de confirmation' }
 }
 

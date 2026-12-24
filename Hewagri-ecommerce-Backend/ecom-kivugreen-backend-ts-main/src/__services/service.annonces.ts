@@ -9,7 +9,7 @@ import { connect } from '../__databases/connecte'
 import { log } from 'console'
 import { Annonces, Annonceurs, PaiementsAnnonces } from '../__models/model.annonces'
 import { calculerPeriode } from '../__helpers/helper.annonces'
-import { paiementEstConfirme } from '../__helpers/helper.paiementwebhook'
+import { paiementEstConfirme, paiementEstEchoue, STATUT_PAIEMENT } from '../__helpers/helper.paiementwebhook'
 import { Payements } from './services.payements'
 import { Services } from './serives.all'
 
@@ -45,10 +45,11 @@ export async function verifierPaiementAnnonce(paiement: { reference: string, sta
     if (code !== 200) return { etat: 'en_attente', nouveau: false }
     if (paiementEstConfirme({ statut_transaction: data.asstatut })) {
         const nouveau = await appliquerPaiementAnnonce(paiement.reference)
-        if (nouveau) await data.paiement?.update?.({ status: 2 }).catch(() => { })
+        if (nouveau) await data.paiement?.update?.({ status: STATUT_PAIEMENT.PAYE }).catch(() => { })
         return { etat: 'paye', nouveau }
     }
-    if (String(data.asstatut) === '1') {
+    if (paiementEstEchoue({ statut_transaction: data.asstatut })) {
+        await data.paiement?.update?.({ status: STATUT_PAIEMENT.ECHOUE }).catch(() => { })
         await PaiementsAnnonces.update({ statut: 'echoue' }, { where: { reference: paiement.reference, statut: 'en_attente' } })
         return { etat: 'echoue', nouveau: false }
     }

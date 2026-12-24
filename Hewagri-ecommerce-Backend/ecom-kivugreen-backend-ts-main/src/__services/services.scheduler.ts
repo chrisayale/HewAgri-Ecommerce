@@ -1,219 +1,65 @@
-import { Services } from './serives.all';
-import schedule from 'node-schedule';
-import moment from 'moment';
-import { Paiements } from '../__models/model.payements';
-import { enTetesFlexPay } from './services.payements';
-import axios from 'axios';
-import dotenv from 'dotenv';
-import { now } from '../__helpers/helper.moment';
-import { log } from 'console';
-import { Commandes } from '../__models/model.commandes';
-import { fillphone } from '../__helpers/helper.fillphone';
+/**
+ * Vérification différée des paiements encore en attente : rattrape les
+ * confirmations que le webhook FlexPay n'aurait pas transmises. Un paiement
+ * que FlexPay n'a pas tranché RESTE en attente (le client peut encore valider
+ * sur son téléphone) ; seul un refus explicite le marque échoué.
+ */
+import { log } from 'console'
+import { Op } from 'sequelize'
+import { Paiements } from '../__models/model.payements'
+import { STATUT_PAIEMENT } from '../__helpers/helper.paiementwebhook'
+import { notifierPublication, trouverPaiementAnnonce, verifierPaiementAnnonce } from './service.annonces'
+import { confirmerPaiementCommande } from './service.paiementcommande'
 
-dotenv.config()
+const MINUTE = 60_000
+const RELANCE_MS = 3 * MINUTE
+/** Au-delà, FlexPay ne tranchera plus : on ne l'interroge plus. */
+const AGE_MAX_MS = 24 * 60 * MINUTE
+/** Tant qu'un paiement a moins d'une heure, une nouvelle vérification est prévue. */
+const AGE_SUIVI_MS = 60 * MINUTE
 
-const { APP_FLEXPAYURLCHECK, APP_FLEXPAYTOKEN } = process.env;
+let prochaine: { a: number, minuterie: ReturnType<typeof setTimeout> } | null = null
+
+/** Une seule vérification prévue à la fois : la plus proche l'emporte. */
+function planifier(delai: number) {
+    const a = Date.now() + delai
+    if (prochaine && prochaine.a <= a) return
+    if (prochaine) clearTimeout(prochaine.minuterie)
+    const minuterie = setTimeout(async () => {
+        prochaine = null
+        try {
+            if (await verifierPaiementsEnAttente()) planifier(RELANCE_MS)
+        } catch (error) { log('Vérification des paiements en attente impossible ==> ', error) }
+    }, delai)
+    minuterie.unref()
+    prochaine = { a, minuterie }
+}
+
+/** Relit chaque paiement en attente auprès de FlexPay. Renvoie true s'il reste un paiement récent à suivre. */
+export async function verifierPaiementsEnAttente(maintenant = Date.now()): Promise<boolean> {
+    const paiements = await Paiements.findAll({
+        where: { status: STATUT_PAIEMENT.EN_ATTENTE, createdAt: { [Op.gte]: new Date(maintenant - AGE_MAX_MS) } } as any,
+    })
+    let aSuivre = false
+    for (const p of paiements) {
+        const { realref, createdAt } = p.toJSON() as any
+        let enAttente = true
+        try {
+            const annonce = await trouverPaiementAnnonce(realref)
+            if (annonce) {
+                const { etat, nouveau } = await verifierPaiementAnnonce(annonce)
+                if (nouveau) notifierPublication(realref)
+                enAttente = etat === 'en_attente'
+            } else enAttente = (await confirmerPaiementCommande(realref)) === 'non_confirme'
+        } catch (error: any) {
+            // Un paiement en erreur n'empêche pas de vérifier les suivants.
+            log('Vérification FlexPay impossible ==> ', realref, error?.message || error)
+        }
+        if (enAttente && maintenant - new Date(createdAt).getTime() < AGE_SUIVI_MS) aSuivre = true
+    }
+    return aSuivre
+}
 
 export const Scheduler = {
-    checkPayement: async ({ munites, secondes }: { munites: number, secondes: number }): Promise<{ code: number, message: string, data: any }> => {
-        const rule: any = new schedule.RecurrenceRule();
-        const cb: Function = () => { }
-
-        rule.tz = 'Etc/GMT-2';
-        var date = new Date(
-            moment().year(),
-            moment().month(),
-            moment().date(),
-            moment().hours(),
-            moment().minutes() + (munites),
-            moment().seconds() + (secondes),
-            0
-        );
-
-        return new Promise(async (resolve, reject) => {
-            try {
-                const j = schedule.scheduleJob(date, async () => {
-                    const p = await Paiements.findAll({
-                        where: {
-                            status: 0, // means where paiement est encore en attente
-                        },
-                    });
-
-                    const __treated: any[] = [];
-
-                    for (let index = 0; index < p.length; index++) {
-                        const { reference: idtransaction, amount, currency, realref, phone, customer_phone, description, category, createdby, createdAt, deletedAt, id, status: asstatus, updatedAt } = p[index].toJSON();
-                        const _p = p[index];
-                        const chk = await axios({
-                            method: 'GET',
-                            timeout: 0,
-                            headers: enTetesFlexPay(),
-                            url: APP_FLEXPAYURLCHECK + "/" + idtransaction,
-                        })
-
-                        let { status, data } = chk as any;
-                        if (status === 200) {
-                            const { code, message, transaction } = data || {};
-                            // « Aucune transaction trouvée » : transaction null, on réessaiera plus tard.
-                            const { status } = (transaction || {}) as any;
-                            console.log('====================================');
-                            console.log("Message from Flexpay =======> ", data);
-                            console.log('====================================');
-                            // console.log("Message from transacrion is ==> ", message, transaction, "The value of the state is ===> ", status);
-                            if (status === '0' || status === 0) {
-                                //status === '0' || status === 0
-                                const {
-                                    currency,
-                                    amountCustomer: amount,
-                                    reference,
-                                    channel,
-                                    createdAt,
-                                    // amount,
-                                } = transaction;
-                                try {
-                                    Paiements.findOne({
-                                        where: {
-                                            reference: idtransaction,
-                                            // ispending: 1
-                                        },
-                                    })
-                                        .then((_s) => {
-                                            if (_s instanceof Paiements) {
-                                                _s.update({
-                                                    status: 1 // ie. paiement effectuer avec succes
-                                                })
-                                                Commandes.update({
-                                                    state: 3
-                                                }, {
-                                                    where: {
-                                                        transaction: realref
-                                                    }
-                                                })
-                                                    .then(__ => {
-                                                        // p.update({ status: 2 })
-                                                        Services.onSendSMS({
-                                                            is_flash: false,
-                                                            to: fillphone({ phone: customer_phone || phone }),
-                                                            content: `Félicitations votre paiement de ${amount}${currency} a été reçu avec succès !ID:${realref}`
-                                                        })
-                                                            .then(_ => { })
-                                                            .catch(_ => { })
-                                                        // Transporteurs choisis au panier (jamais prévenus deux fois).
-                                                        Services.notifierTransporteursCommande({ transaction: String(realref ?? "") }).then(_ => { }).catch(_ => { })
-                                                        // return resolve({ code: 200, message: "Transaction done resolved !", data: data })
-                                                    })
-                                                    .catch(err => {
-                                                        Services.onSendSMS({
-                                                            is_flash: false,
-                                                            to: fillphone({ phone: customer_phone || phone }),
-                                                            content: `Désolé votre paiement de ${amount}${currency} est en cours de traietement !ID:${idtransaction}`
-                                                        })
-                                                            .then(_ => { })
-                                                            .catch(_ => { })
-                                                        // return reject({ code: 500, message: "An error occured when trying to resolve payement !", data: data })
-                                                    })
-                                                __treated.push(_p.toJSON())
-                                                // return cb(undefined, {
-                                                //     code: 200,
-                                                //     message: 'We can not process with the request right now',
-                                                //     data: data,
-                                                // })
-                                            } else {
-                                                console.log(' Updating pending paiement failed ==>  ', _s);
-                                                // reject({
-                                                //     code: 400,
-                                                //     message: 'We can not process with the request right now',
-                                                //     data: data,
-                                                // })
-                                                // return cb(undefined, {
-                                                //     code: 400,
-                                                //     message: 'We can not process with the request right now',
-                                                //     data: data,
-                                                // });
-                                            }
-                                        })
-                                        .catch((err) => {
-                                            console.log(' Updating pending paiement failed ==>  ', err);
-                                            // reject({
-                                            //     code: 400,
-                                            //     message: 'We can not process with the request right now',
-                                            //     data: data,
-                                            // })
-                                            // return cb(undefined, {
-                                            //     code: 400,
-                                            //     message: 'We can not process with the request right now',
-                                            //     data: data,
-                                            // });
-                                        });
-                                } catch (error) {
-                                    console.log(' Updating pending paiement failed ==>  ', error);
-                                    // reject({
-                                    //     code: 400,
-                                    //     message: 'We can not process with the request right now',
-                                    //     data: data,
-                                    // })
-                                    // return cb(undefined, {
-                                    //     code: 400,
-                                    //     message: 'We can not process with the request right now',
-                                    //     data: data,
-                                    // });
-                                }
-                            } else {
-                                _p.update({
-                                    status: 2, // mis  ajour du status de payement
-                                });
-                                Services.onSendSMS({
-                                    is_flash: false,
-                                    to: phone,
-                                    content: `votre paiement de ${amount}${currency} a echoué, ID transaction ${realref}, veillez réessayer un peu plus tard, en date du ${now({ options: {} })}`,
-                                })
-                                    .then(d => { })
-                                    .catch(er => { })
-                                console.log(' Paiement succeded ! ', _p.toJSON());
-                                // reject({
-                                //     code: 400,
-                                //     message: 'Paiement still pending',
-                                //     data: data,
-                                // })
-                                // return cb(undefined, {
-                                //     code: 400,
-                                //     message: 'Paiement still pending',
-                                //     data: data,
-                                // });
-                            }
-                        } else {
-                            console.log(chk['data']);
-                            // reject({
-                            //     code: 400,
-                            //     message: 'We can not process with the request right now, cause is still pending',
-                            //     data: data,
-                            // })
-                            // return cb(undefined, {
-                            //     code: 400,
-                            //     message: 'We can not process with the request right now, cause is still pending',
-                            //     data: data,
-                            // });
-                        }
-                    }
-
-                    resolve({
-                        code: 200,
-                        message: "Succeded paiement",
-                        data: __treated
-                    })
-                });
-            } catch (error: any) {
-                reject({
-                    code: 500,
-                    message: error.toString(),
-                    data: error
-                })
-                return cb(undefined, ({
-                    code: 500,
-                    message: error.toString(),
-                    data: error
-                }))
-            }
-        })
-    }
+    checkPayement: ({ munites, secondes }: { munites: number, secondes: number }) => planifier(munites * MINUTE + secondes * 1000),
 }
