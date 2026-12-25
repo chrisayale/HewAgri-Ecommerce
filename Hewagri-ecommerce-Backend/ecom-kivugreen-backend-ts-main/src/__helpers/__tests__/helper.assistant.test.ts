@@ -1,4 +1,4 @@
-import { criteresDe, ecrituresNumero, estQuestion, ficheProduit, intentionDe, listeCommandes, menu, texteRapport, texteWhatsApp } from '../helper.assistant'
+import { avancerCoop, criteresDe, debutCoop, ecrituresNumero, estQuestion, ficheProduit, ficheRecolte, filtrerRecoltes, intentionDe, listeCommandes, listeRecoltes, menu, motsUtiles, regrouperRecoltes, texteRapport, texteWhatsApp, veutAcheter, veutSemer } from '../helper.assistant'
 
 const categories = [{ id: 1, nom: 'Maïs', famille: 'semence' }, { id: 2, nom: 'Haricot', famille: 'semence' }, { id: 3, nom: 'Pomme de terre', famille: 'semence' }, { id: 4, nom: 'Fongicides', famille: 'phyto' }, { id: 5, nom: 'Riz', famille: 'semence' }]
 const lire = (t: string) => criteresDe(t, categories)
@@ -46,5 +46,48 @@ describe('réponses', () => {
     it('commande introuvable et mise en forme WhatsApp', () => {
         expect(listeCommandes([], 'SE1234567890123')).toMatch(/Je ne trouve pas/)
         expect(texteWhatsApp('# Titre\n**gras**\n- un')).toBe('Titre\n*gras*\n• un')
+    })
+})
+
+describe("inscription d'une coopérative", () => {
+    const geo = { provinces: [{ id: 1, nom: 'Nord-Kivu' }, { id: 2, nom: 'Haut-Lomami' }, { id: 3, nom: 'Tanganyika' }, { id: 4, nom: 'Lomami' }, { id: 5, nom: 'Kinshasa' }], territoires: [{ id: 10, nom: 'Masisi', id_province: 1 }, { id: 11, nom: 'Manono', id_province: 2 }, { id: 12, nom: 'Manono', id_province: 3 }, { id: 13, nom: 'Lomami', id_province: 4 }, { id: 14, nom: 'Nord-Kivu', id_province: 1 }] }
+    const NUM = '0990000001'
+    const suivre = (...r: string[]) => r.reduce((x: any, rep) => avancerCoop(x.fiche, rep, geo, NUM), debutCoop(NUM) as any)
+    it('six réponses donnent une demande complète', () => {
+        const x = suivre('Coopérative *Umoja*', 'Masisi, Kitchanga', 'environ 1 200 membres', '2', 'Kahindo Mbale Alice', '1')
+        expect(x.fiche).toMatchObject({ etape: 'verification', nom: 'Coopérative Umoja', id_province: 1, id_territoire: 10, adresse: 'Masisi, Kitchanga', membres: 1200, formelle: false, responsable: 'Kahindo Mbale Alice', telephone: NUM })
+        expect(avancerCoop(x.fiche, '1', geo, NUM).envoyer).toBe(true)
+        expect(avancerCoop(x.fiche, '2', geo, NUM).fiche.etape).toBe('nom')
+    })
+    it('lieu : homonyme à choisir, ville sans territoire, lieu inconnu, province composée', () => {
+        expect(suivre('Umoja', 'Manono').fiche.choix).toHaveLength(2)
+        expect(suivre('Umoja', 'Manono', '2').fiche).toMatchObject({ etape: 'membres', id_territoire: 12 })
+        expect(suivre('Umoja', 'Goma, quartier Himbi').fiche).toMatchObject({ etape: 'membres', id_province: 1, id_territoire: null, lieu: 'Goma, Nord-Kivu' })
+        expect(suivre('Umoja', 'Kibati centre').fiche.etape).toBe('province')
+        expect(suivre('Umoja', 'Kibati centre', 'haut lomami').fiche).toMatchObject({ etape: 'membres', id_province: 2, adresse: 'Kibati centre' })
+    })
+    it('réponse invalide : la question est reposée', () => {
+        expect(suivre('12').fiche.etape).toBe('nom')
+        expect(suivre('Umoja', 'Masisi', 'beaucoup').fiche.etape).toBe('membres')
+        expect(suivre('Umoja', 'Masisi', '40', 'je ne sais pas').fiche.etape).toBe('statut')
+        expect(suivre('Umoja', 'Masisi', '40', 'informelle').fiche.formelle).toBe(false)
+        expect(suivre('Umoja', 'Masisi', '40', '1', 'Alice', '+250788123456').fiche.etape).toBe('telephone')
+        expect(suivre('Umoja', 'Masisi', '40', '1', 'Alice', '+243 81 234 56 78').fiche.telephone).toBe('0812345678')
+    })
+    it('reconnaît la demande', () => { expect(intentionDe('je veux créer une coopérative').type).toBe('cooperative'); expect(intentionDe('coopérative de Masisi').type).toBe('autre') })
+})
+
+describe('produits agricoles', () => {
+    const o = (id: number, nom: string, prix: number, cooperative: string, province = 'Nord-Kivu') => ({ id, nom, categorie: 'Céréales', prix, devise: 'CDF', unite: 'kg', quantite: 50, cooperative, province })
+    const offres = [o(1, 'Maïs grain blanc', 900, 'A'), o(2, 'Maïs grain blanc', 800, 'B', 'Sud-Kivu'), o(3, 'Riz paddy long grain', 1200, 'A')]
+    it('regroupe les vendeurs, le moins cher en premier', () => {
+        const g = regrouperRecoltes(filtrerRecoltes(offres, { mots: motsUtiles('je veux acheter du maïs') }))
+        expect(g).toHaveLength(1); expect(g[0].offres.map((x) => x.id)).toEqual([2, 1])
+        expect(listeRecoltes({ groupes: g, page: 1, titre: 'maïs' })).toMatch(/dès 800 CDF \/ kg, 2 vendeurs/)
+        expect(ficheRecolte(g[0].nom, g[0].offres)).toMatch(/\/produits\/2[\s\S]*\/produits\/1/)
+    })
+    it('filtre par province et distingue récolte et semence', () => {
+        expect(filtrerRecoltes(offres, { mots: ['mai'], province: 'sud-kivu' }).map((x) => x.id)).toEqual([2])
+        expect(veutSemer('semences de maïs')).toBe(true); expect(veutAcheter('acheter 2 sacs de riz')).toBe(true); expect(veutSemer('maïs')).toBe(false)
     })
 })

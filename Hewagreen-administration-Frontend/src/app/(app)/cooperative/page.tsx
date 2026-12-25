@@ -641,7 +641,7 @@ const Home = () => {
   const { mutateAsync: _posAccessCoop } = usePosAccessCooperative();
   const handlePosAccess = async (id: number) => {
     const result = await _posAccessCoop({ useid: id, token: token! });
-    if (result?.url) window.open(result.url, '_blank');
+    if (result?.data?.url) window.open(result.data.url, '_blank');
   };
 
   const handleImageUpload = (event: any) => {

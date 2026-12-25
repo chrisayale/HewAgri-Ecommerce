@@ -13,15 +13,15 @@ import { routes } from '../../assets/helper/helper.routes';
 // (validerMoyensPaiement, validerComiteGestion, validerCulturesCultivees,
 // validerParcellesCommunautaires, validerFormalisation).
 
-const OPERATEURS = ['Airtel Money', 'M-Pesa', 'Orange Money', 'Afrimoney'];
+export const OPERATEURS = ['Airtel Money', 'M-Pesa', 'Orange Money', 'Afrimoney'];
 const BANQUES = ['Equity BCDC', 'Rawbank', 'Trust Merchant Bank (TMB)', 'FIBANK', 'Ecobank', 'Autre'];
-const ROLES = ['Président/Coordonnateur', 'Vice-président/Vice-coordonnateur', 'Secrétaire général', 'Comptable/Trésorerie', 'Conseiller/Conseillère', 'Opérateur POS/Informaticien', 'Autre'];
-const CULTURES = ['Manioc', 'Maïs', 'Haricot', 'Riz', 'Café', 'Cacao', 'Banane', 'Arachide', 'Palmier à huile', 'Légumes maraîchers'];
+export const ROLES = ['Président/Coordonnateur', 'Vice-président/Vice-coordonnateur', 'Secrétaire général', 'Comptable/Trésorerie', 'Conseiller/Conseillère', 'Opérateur POS/Informaticien', 'Autre'];
+export const CULTURES = ['Manioc', 'Maïs', 'Haricot', 'Riz', 'Café', 'Cacao', 'Banane', 'Arachide', 'Palmier à huile', 'Légumes maraîchers'];
 // Formes juridiques - Acte uniforme OHADA sur les sociétés coopératives
 // (AUSCOOP) et Manuel des procédures du SNCOOP (Ministère du Développement
 // Rural, Registre des Sociétés Coopératives). Mêmes clés et mêmes pièces que
 // helper.formalisation.ts (CATEGORIES_DOCUMENTS) côté backend.
-const FORMES = [
+export const FORMES = [
   { id: 'scoops', label: 'Coopérative simplifiée (SCOOPS)', desc: 'Gérée par un comité de gestion. Constituée en assemblée générale constitutive.', min: 5, obligatoires: ['statuts', 'pv_ag_constitutive', 'liste_comite_gestion', 'liste_cooperateurs', 'certificat_rscoop'] },
   { id: 'scoop_ca', label: "Coopérative avec conseil d'administration (SCOOP-CA)", desc: "Administrée par un conseil d'administration ; apports déposés dans une institution financière.", min: 15, obligatoires: ['statuts', 'pv_ag_constitutive', 'liste_conseil_administration', 'liste_cooperateurs', 'attestation_depot_apports', 'certificat_rscoop'] },
   { id: 'faitiere', label: 'Coopérative faîtière', desc: 'Union, fédération ou confédération regroupant plusieurs coopératives.', obligatoires: ['statuts', 'pv_ag_constitutive', 'liste_cooperatives_membres', 'certificat_rscoop'] },
@@ -85,17 +85,17 @@ const MUTED = '#6B7770';
 const LINE = '#E1E8E4';
 const SOFT = '#F5F8F6';
 
-const telValide = (t) => /^\+?\d{9,15}$/.test(String(t || '').replace(/[\s.-]/g, ''));
-const emailValide = (e) => !e || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e);
+export const telValide = (t) => /^\+?\d{9,15}$/.test(String(t || '').replace(/[\s.-]/g, ''));
+export const emailValide = (e) => !e || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e);
 
 // ---------- Petits composants de présentation ----------
-const Label = ({ children, requis }) => (
+export const Label = ({ children, requis }) => (
   <Text style={{ fontFamily: F.m, fontSize: 13, lineHeight: 18, color: '#2F3A35', marginBottom: 8 }}>
     {children}{requis ? <Text style={{ color: '#D92D20' }}> *</Text> : null}
   </Text>
 );
 
-const Champ = ({ label, requis, icon, erreur, hint, multiline, style, ...props }) => {
+export const Champ = ({ label, requis, icon, erreur, hint, multiline, style, ...props }) => {
   const [focus, setFocus] = React.useState(false);
   return (
     <View style={[{ marginBottom: 16 }, style]}>
@@ -125,7 +125,7 @@ const Champ = ({ label, requis, icon, erreur, hint, multiline, style, ...props }
   );
 };
 
-const Puce = ({ label, actif, onPress, icon }) => (
+export const Puce = ({ label, actif, onPress, icon }) => (
   <Pressable
     onPress={onPress}
     role="checkbox"
@@ -140,9 +140,9 @@ const Puce = ({ label, actif, onPress, icon }) => (
   </Pressable>
 );
 
-const Puces = ({ children }) => <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>{children}</View>;
+export const Puces = ({ children }) => <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>{children}</View>;
 
-const Bloc = ({ titre, onSupprimer, children }) => (
+export const Bloc = ({ titre, onSupprimer, children }) => (
   <View style={{ borderWidth: 1, borderColor: LINE, borderRadius: 14, padding: 14, marginBottom: 12, backgroundColor: '#FBFCFB' }}>
     <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
       <Text style={{ fontFamily: F.s, fontSize: 14, lineHeight: 20, color: INK }}>{titre}</Text>
@@ -156,7 +156,7 @@ const Bloc = ({ titre, onSupprimer, children }) => (
   </View>
 );
 
-const BoutonAjout = ({ label, onPress }) => (
+export const BoutonAjout = ({ label, onPress }) => (
   <Pressable onPress={onPress} style={({ pressed }) => [{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, minHeight: 46, borderRadius: 12, borderWidth: 1.5, borderStyle: 'dashed', borderColor: '#9ED3B4', backgroundColor: '#F4FBF7' }, pressed && { opacity: 0.75 }]}>
     <SafeIcon IconComponent={Ionicons} name="add-circle-outline" size={18} color={VERT} />
     <Text style={{ fontFamily: F.m, fontSize: 14, lineHeight: 20, color: VERT }}>{label}</Text>

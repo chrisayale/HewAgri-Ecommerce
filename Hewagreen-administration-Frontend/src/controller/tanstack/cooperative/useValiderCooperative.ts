@@ -12,7 +12,12 @@ const useValiderCooperative = () => {
     {
       onSuccess: (data) => {
         toast({
-          description: data?.message || "Coopérative validée",
+          ...(data?.data?.code_envoye === false ? { variant: "destructive" as const } : {}),
+          description: data?.data?.code_envoye === true
+            ? `Coopérative validée. Son code d'accès a été envoyé au ${data.data.phone}.`
+            : data?.data?.code_envoye === false
+              ? `Coopérative validée, mais le code d'accès n'a pas pu être envoyé au ${data.data.phone}. Réessayez depuis sa fiche, avec « Envoyer un code d'accès ».`
+              : "Coopérative validée.",
         });
         queryClient.invalidateQueries("auth-profil");
       },

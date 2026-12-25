@@ -4,7 +4,7 @@ import { useParams, useRouter } from "next/navigation";
 import { useQuery } from "react-query";
 import { Breadcrumb, Tabs, Tag, Avatar, Empty, Spin, DatePicker, Popconfirm, Table, Progress } from "antd";
 import useAuth from "@/controller/hooks/useAuth";
-import { _cooperativeDashboard, _rejeterCooperative } from "@/controller/tanstack/cooperative/getCooperative.service";
+import { _codeAccesCooperative, _cooperativeDashboard, _rejeterCooperative } from "@/controller/tanstack/cooperative/getCooperative.service";
 import { _recapitulatifReversements, _reversementManuel, _reversementAutomatique } from "@/controller/tanstack/reversements/getReversements.service";
 import { _listerFraisTransfert, _configurerFraisTransfert } from "@/controller/tanstack/fraistransfert/getFraisTransfert.service";
 import useValiderCooperative from "@/controller/tanstack/cooperative/useValiderCooperative";
@@ -179,7 +179,7 @@ export default function CooperativeDashboardPage() {
 
   const handlePosAccess = async () => {
     const result = await posAccess({ useid: id, token: token! });
-    if (result?.url) window.open(result.url, "_blank");
+    if (result?.data?.url) window.open(result.data.url, "_blank");
   };
 
   if (!isSuperAdmin) {
@@ -360,6 +360,15 @@ export default function CooperativeDashboardPage() {
                     )}
                     {data.profil?.statut === "active" && (
                       <Button onClick={handlePosAccess}>Se connecter (POS mobile)</Button>
+                    )}
+                    {data.profil?.statut === "active" && (
+                      <Popconfirm
+                        title="Envoyer un nouveau code d'accès ?" okText="Envoyer" cancelText="Annuler"
+                        description={`Le code partira au ${data.profil?.phone || "numéro de la coopérative"}. L'ancien ne marchera plus.`}
+                        onConfirm={() => _codeAccesCooperative(id, token!).then((m) => { toast({ description: m }); }).catch((e) => { toast({ variant: "destructive", description: e.message }); })}
+                      >
+                        <Button variant="outline">Envoyer un code d&apos;accès</Button>
+                      </Popconfirm>
                     )}
                     <Button variant="outline" onClick={() => router.push("/cooperative")}>Modifier (depuis la liste)</Button>
                     {rejectOpen && (

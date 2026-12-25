@@ -96,6 +96,17 @@ export const _updateCooperative = async (
 
 // Réservées au super_admin côté backend (superAdminOnly sur ces routes) -
 // voir controller.cooperatives.ts valider()/rejeter().
+/** Nouveau code PIN du POS, envoyé au numéro de la coopérative. */
+export const _codeAccesCooperative = async (id: number, token: string): Promise<string> => {
+  try {
+    const r = await apiRequest<any>({ method: "PUT", endpoint: cooperative.codeAccesCooperative(id), token });
+    return r?.data?.data;
+  } catch (error) {
+    const d = axios.isAxiosError(error) ? (error.response?.data as any)?.data : null;
+    throw new Error(typeof d === "string" ? d : "Le code n'a pas pu être envoyé. Réessayez.");
+  }
+};
+
 export const _validerCooperative = async (
   itemId: number,
   itemToke: string
@@ -235,7 +246,8 @@ export const _cooperativeDashboard = async (
       endpoint: `${cooperative?.dashboardCooperative(itemId, qs.toString())}`,
       token: itemToke,
     });
-    return response?.data;
+    // Réponse de l'API : { status, message, data }.
+    return response?.data?.data;
   } catch (error) {
     if (axios.isAxiosError(error)) {
       if (error.response) {

@@ -7,12 +7,23 @@
  */
 import { log } from 'console'
 import { Op } from 'sequelize'
+import { Categories } from '../__models/model.categories'
+import { Cooperatives } from '../__models/model.cooperatives'
+import { Hasproducts } from '../__models/model.hasproducts'
+import { Produits } from '../__models/model.produits'
+import { Provinces } from '../__models/model.provinces'
+import { Territoires } from '../__models/model.territoires'
+import { Unites } from '../__models/model.unitemesures'
+import { randomLongNumber } from '../__helpers/helper.random'
+import { Services } from './serives.all'
 import { ConversationsAssistant, ReglagesAssistant } from '../__models/model.assistant'
 import { Users } from '../__models/model.users'
+import { PROVINCES_CULTURE } from '../__helpers/helper.intrants'
 import { lireObjetJSON } from '../__helpers/helper.annonces'
 import { limitesIA } from '../__helpers/helper.hewagriai'
 import {
-    CONSIGNE_ASSISTANT, Criteres, MAX_MESSAGES_JOUR, MAX_PHOTOS_JOUR, MAX_QUESTIONS_JOUR, PAR_LISTE, PAUSE_HUMAIN_MS, T, criteresDe, ecrituresNumero, estQuestion, ficheProduit,
+    DUREE_INSCRIPTION_MS, FicheCoop, Geographie, Recolte, avancerCoop, debutCoop, ficheRecolte, filtrerRecoltes, listeRecoltes, motsUtiles, numeroCongolais, plat, rappelCoop, regrouperRecoltes, veutAcheter, veutSemer,
+    CONSIGNE_ASSISTANT, Criteres, MAX_MESSAGES_JOUR, MAX_PHOTOS_JOUR, MAX_QUESTIONS_JOUR, PAR_LISTE, PAUSE_HUMAIN_MS, T, criteresDe, ecrituresNumero, estQuestion, estVille, ficheProduit,
     intentionDe, libelleCriteres, listeCommandes, listeProduits, menu, texteAssistant, texteRapport, texteWhatsApp,
 } from '../__helpers/helper.assistant'
 import { catalogue, commandesDuNumero, produitPublic } from '../__controllers/controller.intrants'
@@ -89,6 +100,7 @@ async function decider(m: MessageRecu): Promise<Decision> {
 }
 
 async function repondre(m: MessageRecu, i: ReturnType<typeof intentionDe>, contexte: any, etat: any, c: any): Promise<Decision> {
+    if (contexte.etape === 'coop' && i.type !== 'stop') { const r = await suivreInscription(m, contexte.fiche, etat); if (r) return r }
     if (m.genre === 'photo') return recevoirPhoto(m, etat)
     if (m.genre === 'autre') return dire(T.autre)
 
@@ -103,9 +115,10 @@ async function repondre(m: MessageRecu, i: ReturnType<typeof intentionDe>, conte
         case 'humain': return humain()
         case 'commande': return commandes(i.reference)
         case 'vendre': return dire(T.vendre)
+        case 'cooperative': return inscrire(m, etat)
         case 'diagnostic': return photo()
         case 'politesse': return /merci|asante|matondo|melesi/i.test(m.texte!) ? dire(T.merci) : RIEN
-        case 'suite': if (contexte.etape === 'liste') return lister(contexte.criteres, contexte.page + 1, etat); break
+        case 'suite': if (contexte.etape === 'liste') return lister(contexte.criteres, contexte.page + 1, etat); if (contexte.etape === 'recoltes') return listerRecoltes(contexte.filtre, contexte.page + 1, etat); break
         case 'nombre': {
             const x = i.nombre!
             if (contexte.etape === 'liste') {
@@ -118,15 +131,119 @@ async function repondre(m: MessageRecu, i: ReturnType<typeof intentionDe>, conte
                 const id = contexte.ids?.[x - 1]
                 return id ? lister({ categorie: id, famille: contexte.famille }, 1, etat) : dire(T.choixInvalide(contexte.ids?.length || 1))
             }
-            if (x === 1 || x === 2) return choisirCulture(x === 1 ? 'semence' : 'phyto', etat)
-            if (x === 3) return photo()
-            if (x === 4) return commandes()
-            if (x === 5) return dire(T.vendre)
-            if (x === 6) return humain()
+            if (contexte.etape === 'rayons') { const categorie = contexte.noms?.[x - 1]; return categorie ? listerRecoltes({ categorie }, 1, etat) : dire(T.choixInvalide(contexte.noms?.length || 1)) }
+            if (contexte.etape === 'recoltes') {
+                const nom = contexte.noms?.[x - 1]
+                if (!nom) return dire(T.choixInvalide(contexte.noms?.length || 1))
+                const g = regrouperRecoltes(filtrerRecoltes(await recoltes(), contexte.filtre)).find((y) => y.nom === nom)
+                return dire(g ? ficheRecolte(g.nom, g.offres) : "Ce produit n'est plus en vente.")
+            }
+            if (contexte.etape === 'deux_sens') {
+                if (x === 1) return listerRecoltes(contexte.filtre, 1, etat)
+                if (x === 2) return lister(contexte.criteres, 1, etat)
+                return dire(T.choixInvalide(2))
+            }
+            if (x === 1) return choisirRayon(etat)
+            if (x === 2 || x === 3) return choisirCulture(x === 2 ? 'semence' : 'phyto', etat)
+            if (x === 4) return photo()
+            if (x === 5) return commandes()
+            if (x === 6) return inscrire(m, etat)
+            if (x === 7) return dire(T.vendre)
+            if (x === 8) return humain()
             return accueil()
         }
     }
     return chercher(m.texte || '', contexte, etat, c)
+}
+
+/* --------------------------- Produits agricoles --------------------------- */
+
+/** Offres des coopératives actives réellement en vente sur le site, au prix du site ; relues au plus une fois par minute. */
+let vente: { lu: number, offres: Recolte[] } | null = null
+async function recoltes(): Promise<Recolte[]> {
+    if (vente && Date.now() - vente.lu < 60000) return vente.offres
+    const lignes = await Hasproducts.findAll({ where: { est_en_ligne: true, qte_en_ligne: { [Op.gt]: 0 }, qte: { [Op.gt]: 0 } } as any, limit: 3000, raw: true }) as any[]
+    const lire = async (M: any, cle: string, attributes: string[], where: any = {}) => new Map<number, any>((await M.findAll({ where: { ...where, id: Array.from(new Set(lignes.map((l) => l[cle]).filter(Boolean))) }, attributes, raw: true }) as any[]).map((x) => [x.id, x]))
+    const [P, C, U, K, V] = await Promise.all([
+        lire(Produits, 'TblEcomProduitId', ['id', 'produit', 'id_category'], { actif_marketplace: true }), lire(Cooperatives, 'TblEcomCooperativeId', ['id', 'cooperative', 'id_province'], { statut: 'active' }), lire(Unites, 'TblEcomUnitesmesureId', ['id', 'unity']),
+        Categories.findAll({ raw: true }).then((l: any[]) => new Map(l.map((x) => [x.id, x.category]))), Provinces.findAll({ raw: true }).then((l: any[]) => new Map(l.map((x) => [x.id, x.province]))),
+    ])
+    const visibles = lignes.filter((l) => P.has(l.TblEcomProduitId) && C.has(l.TblEcomCooperativeId) && U.has(l.TblEcomUnitesmesureId))
+    const offres = (await Services.appliquerFraisTransfert({ produits: visibles })).map((l: any) => {
+        const p = P.get(l.TblEcomProduitId), k = C.get(l.TblEcomCooperativeId)
+        return { id: l.id, nom: p.produit, categorie: K.get(l.TblEcomCategoryId || p.id_category) || null, prix: Number(l.prix_ecommerce ?? l.prix_plus_commission), devise: l.currency || 'CDF', unite: U.get(l.TblEcomUnitesmesureId).unity, quantite: Math.min(l.qte, l.qte_en_ligne), cooperative: k.cooperative, province: V.get(k.id_province) || null } as Recolte
+    }).filter((o) => o.prix > 0)
+    vente = { lu: Date.now(), offres }
+    return offres
+}
+async function choisirRayon(etat: any): Promise<Decision> {
+    const noms = Array.from(new Set((await recoltes()).map((o) => o.categorie).filter(Boolean) as string[])).sort((a, b) => a.localeCompare(b, 'fr'))
+    if (!noms.length) return dire(T.ferme)
+    etat.contexte = { etape: 'rayons', noms }
+    return dire(T.rayons(noms))
+}
+async function listerRecoltes(filtre: any, page: number, etat: any): Promise<Decision> {
+    const groupes = regrouperRecoltes(filtrerRecoltes(await recoltes(), filtre)), vus = page * PAR_LISTE
+    if ((page - 1) * PAR_LISTE >= groupes.length) return dire(page > 1 ? "C'est tout pour cette recherche. Répondez avec un numéro de la liste, ou *0* pour le menu." : T.ferme)
+    etat.contexte = { etape: 'recoltes', filtre, page, noms: groupes.slice(0, vus).map((g) => g.nom) }
+    return dire(listeRecoltes({ groupes, page, titre: [filtre.categorie || (filtre.mots?.length ? filtre.mots.join(' ') : 'Produits agricoles'), filtre.province && PROVINCES_CULTURE[filtre.province]].filter(Boolean).join(' · ') }))
+}
+/** Filtre qui donne au moins un produit agricole, ou null. La province s'efface si elle ne donne rien. */
+async function chercherRecoltes(message: string, lu: Criteres, contexte: any): Promise<any | null> {
+    if (veutSemer(message) || ['liste', 'cultures'].includes(contexte.etape)) return null
+    const offres = await recoltes(), province = lu.aire, enCours = ['recoltes', 'rayons'].includes(contexte.etape)
+    const lieu = province ? plat(PROVINCES_CULTURE[province]).split(' ') : []
+    const mots = motsUtiles(message).filter((x) => !lieu.includes(x) && !(province && estVille(x)))
+    const essais = mots.length ? [{ mots, province }, { mots }] : province && enCours ? [{ ...(contexte.filtre || {}), province }] : veutAcheter(message) ? [{ province }] : []
+    return essais.find((f) => filtrerRecoltes(offres, f).length) || null
+}
+
+/* ----------------------- Inscription d'une coopérative ----------------------- */
+
+let lieux: { lu: number, geo: Geographie } | null = null
+async function geographie(): Promise<Geographie> {
+    if (lieux && Date.now() - lieux.lu < 3600000) return lieux.geo
+    const [p, t] = await Promise.all([Provinces.findAll({ raw: true }), Territoires.findAll({ raw: true })]) as any[][]
+    lieux = { lu: Date.now(), geo: { provinces: p.map((x) => ({ id: x.id, nom: x.province })), territoires: t.map((x) => ({ id: x.id, nom: x.territoire, id_province: x.idprovince })) } }
+    return lieux.geo
+}
+const MAX_INSCRIPTIONS_JOUR = 3
+const inscriptions = new Map<string, number>()
+const cleJour = (telephone: string) => `${aujourdhui()}:${telephone}`
+
+async function inscrire(m: MessageRecu, etat: any): Promise<Decision> {
+    if ((inscriptions.get(cleJour(m.telephone)) || 0) >= MAX_INSCRIPTIONS_JOUR) return dire(T.coopTrop)
+    const { fiche, texte } = debutCoop(numeroCongolais(m.telephone))
+    etat.contexte = { etape: 'coop', fiche }
+    return dire(texte)
+}
+/** Tant que l'inscription est ouverte, chaque message est une réponse ; null si elle est trop ancienne. */
+async function suivreInscription(m: MessageRecu, fiche: FicheCoop, etat: any): Promise<Decision | null> {
+    if (!fiche || Date.now() - fiche.debut > DUREE_INSCRIPTION_MS) { etat.contexte = {}; return null }
+    const numero = numeroCongolais(m.telephone), texte = m.texte || '', t = plat(texte)
+    if (m.genre !== 'texte') return dire(`Répondez par écrit, s'il vous plaît.\n\n${rappelCoop(fiche, numero)}`)
+    if (/^(annuler|annule|quitter)$/.test(t)) { etat.contexte = {}; return dire(T.coopAnnulee) }
+    if (/^(0|menu|conseiller)$/.test(t)) { etat.contexte = {}; return null }
+    if (/^(bonjour|bonsoir|salut|bjr|jambo|mbote|hello|merci|ok|aide)$/.test(t) && !(fiche.etape === 'verification' && t === 'ok')) return dire(rappelCoop(fiche, numero))
+    const r = avancerCoop(fiche, texte, await geographie(), numero)
+    if (!r.envoyer) { etat.contexte = { etape: 'coop', fiche: r.fiche }; return dire(r.texte) }
+    const numeroDemande = await creerCooperative(r.fiche)
+    etat.contexte = {}
+    if (!numeroDemande) return dire(T.coopDeja)
+    inscriptions.forEach((_, k) => { if (!k.startsWith(aujourdhui())) inscriptions.delete(k) })
+    inscriptions.set(cleJour(m.telephone), (inscriptions.get(cleJour(m.telephone)) || 0) + 1)
+    return dire(T.coopEnvoyee(numeroDemande, r.fiche.telephone!))
+}
+/** Même demande que le formulaire du site, en plus court : toujours « en attente », validée par le super administrateur. */
+async function creerCooperative(f: FicheCoop): Promise<string | null> {
+    if (await Cooperatives.findOne({ where: { phone: ecrituresNumero(`243${f.telephone!.slice(1)}`), statut: ['en_attente', 'active', 'inactive'] } as any, attributes: ['id'] })) return null
+    const num_enregistrement = String(randomLongNumber({ length: 12 }))
+    await Cooperatives.create({
+        cooperative: f.nom, phone: f.telephone, adresse: f.adresse, id_province: f.id_province, id_territoire: f.id_territoire || undefined, isformel: f.formelle ? 1 : 0, nombre_membres_declares: f.membres,
+        comite_gestion: [{ nom: f.responsable, role: 'Autre', autre_role: 'Responsable', telephone: f.telephone }], mobile_money: [], comptes_bancaires: [], cultures_cultivees: [], documents: [], parcelles_communautaires: [],
+        num_enregistrement, statut: 'en_attente', createdAt: new Date(),
+    } as any)
+    return num_enregistrement
 }
 
 async function choisirCulture(famille: string, etat: any): Promise<Decision> {
@@ -151,6 +268,14 @@ async function chercher(message: string, contexte: any, etat: any, c: any): Prom
     const { categories, total } = await catalogue({})
     const lu = criteresDe(message, categories), ia = await iaDisponible()
     const question = estQuestion(message)
+    const trouvees = !question || !ia ? await chercherRecoltes(message, lu, contexte) : null
+    if (trouvees) {
+        // « haricot » seul peut être une récolte à acheter ou une semence : on demande.
+        const semences = total && !veutAcheter(message) && contexte.etape !== 'recoltes' && contexte.etape !== 'rayons' && Object.keys(lu).length ? (await catalogue(lu)).rows.length : 0
+        if (!semences) return listerRecoltes(trouvees, 1, etat)
+        etat.contexte = { etape: 'deux_sens', filtre: trouvees, criteres: lu }
+        return dire(T.deuxSens(message))
+    }
     if (total && !(question && ia)) {
         // « Nord-Kivu » seul précise la recherche en cours.
         const precise = !lu.categorie && !lu.q && (lu.aire || lu.altitude) && ['liste', 'cultures'].includes(contexte.etape)
@@ -167,10 +292,11 @@ async function chercher(message: string, contexte: any, etat: any, c: any): Prom
     if (ia && etat.questions_jour < MAX_QUESTIONS_JOUR && await sousPlafond()) {
         const { q, ...large } = lu
         const produits = Object.keys(large).length ? (await catalogue(large)).rows.slice(0, 8) : []
+        const mots = motsUtiles(message), vente = (await recoltes()).filter((o) => mots.some((x) => plat(o.nom).includes(x))).slice(0, 6)
         const e = echanges.get(c.telephone), liste = e && Date.now() - e.quand < 1800000 ? e.liste : []
         etat.questions_jour++
         try {
-            const r = texteWhatsApp((await repondreAssistant(CONSIGNE_ASSISTANT, texteAssistant({ message, produits, echange: liste }))).texte)
+            const r = texteWhatsApp((await repondreAssistant(CONSIGNE_ASSISTANT, texteAssistant({ message, produits, recoltes: vente, echange: liste }))).texte)
             if (echanges.size > 500) echanges.clear()
             echanges.set(c.telephone, { quand: Date.now(), liste: [...liste, { q: message.slice(0, 300), r: r.slice(0, 400) }].slice(-3) })
             etat.contexte = {}

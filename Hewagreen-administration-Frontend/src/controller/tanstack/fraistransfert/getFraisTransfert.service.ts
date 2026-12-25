@@ -10,7 +10,7 @@ export const _listerFraisTransfert = async (
     endpoint: `${fraistransfert.lister(idcooperative)}`,
     token: itemToke,
   });
-  return response?.data;
+  return response?.data?.data;
 };
 
 export const _configurerFraisTransfert = async (

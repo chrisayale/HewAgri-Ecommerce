@@ -108,6 +108,7 @@ export const cooperative = {
   deleteCooperative : (id: number) => `/api/cooperatives/cooperative/${id}`,
   getDemandes: `/api/cooperatives/list?statut=en_attente`,
   validerCooperative: (id: number) => `/api/cooperatives/cooperative/${id}/valider`,
+  codeAccesCooperative: (id: number) => `/api/cooperatives/cooperative/${id}/code-acces`,
   rejeterCooperative: (id: number) => `/api/cooperatives/cooperative/${id}/rejeter`,
   desactiverCooperative: (id: number) => `/api/cooperatives/cooperative/${id}/desactiver`,
   posAccessCooperative: (id: number) => `/api/cooperatives/cooperative/${id}/pos-access`,

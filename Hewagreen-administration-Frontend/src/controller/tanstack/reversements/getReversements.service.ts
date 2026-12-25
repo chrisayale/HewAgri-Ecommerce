@@ -12,7 +12,7 @@ export const _recapitulatifReversements = async (
       endpoint: `${reversements.recapitulatif(idcooperative)}`,
       token: itemToke,
     });
-    return response?.data;
+    return response?.data?.data;
   } catch (error) {
     if (axios.isAxiosError(error) && error.response) {
       throw new Error(error.response.data.message || "Erreur lors du chargement du récapitulatif.");

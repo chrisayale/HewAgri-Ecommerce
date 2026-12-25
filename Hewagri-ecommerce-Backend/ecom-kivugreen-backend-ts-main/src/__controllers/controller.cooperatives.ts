@@ -23,6 +23,8 @@ import { agregerExploitationCooperative } from "../__helpers/helper.exploitation
 import { ServiceImage } from "../__services/services.images"
 import { checkFileType, calcPriceAsSomme } from "../__helpers/helper.all"
 import { hashPWD, comparePWD, isValidPin4 } from "../__helpers/helper.passwords"
+import { genererCodeChiffres } from "../__helpers/helper.verroupin"
+import { messageCoopActivee } from "../__helpers/helper.assistant"
 import { Middleware } from "../__middlewares/middleware.cookies"
 import { Op } from "sequelize"
 import { Commandes } from "../__models/model.commandes"
@@ -184,7 +186,34 @@ async function chargerExploitation(membres: any[], id_cooperative: number) {
     }
 }
 
+/** Nouveau code PIN envoyé au numéro de la coopérative, jamais affiché ailleurs ; l'ancien reste valable si l'envoi échoue. */
+async function envoyerCodeAcces(coop: any): Promise<boolean> {
+    const c = coop.toJSON() as any, pin = genererCodeChiffres(4)
+    const pos = /^https:/.test(POS_WEB_BASE_URL || '') ? POS_WEB_BASE_URL! : 'https://pos.kivugreen.cd'
+    const envoi = await Services.onSendSMS({
+        is_flash: false, to: c.phone, nature: 'otp', contexte: 'code_acces_cooperative',
+        content: messageCoopActivee({ responsable: parseJSONField(c.comite_gestion)?.[0]?.nom, cooperative: c.cooperative, phone: c.phone, pin, pos }),
+    }).catch(() => null)
+    if (envoi?.code !== 200) return false
+    await coop.update({ pin_hash: await hashPWD({ plaintext: pin }) })
+    return true
+}
+
 export const __controllerCooperatives = {
+    /** Super administrateur : envoie un nouveau code d'accès au POS (code oublié, ou jamais reçu). */
+    codeAcces: async (req: Request, res: Response) => {
+        try {
+            const coop = await Cooperatives.findOne({ where: { id: req.params.idcooperative } })
+            if (!(coop instanceof Cooperatives)) return Responder(res, HttpStatusCode.NotFound, "Coopérative introuvable.")
+            const c = coop.toJSON() as any
+            if (c.statut !== 'active' || !c.phone) return Responder(res, HttpStatusCode.NotAcceptable, "La coopérative doit être active et avoir un numéro de téléphone.")
+            if (!(await envoyerCodeAcces(coop))) return Responder(res, HttpStatusCode.FailedDependency, `Le code n'a pas pu être envoyé au ${c.phone}. Vérifiez que ce numéro a WhatsApp.`)
+            return Responder(res, HttpStatusCode.Ok, `Un nouveau code d'accès a été envoyé au ${c.phone}.`)
+        } catch (error) {
+            log(error)
+            return Responder(res, HttpStatusCode.InternalServerError, "Le code n'a pas pu être envoyé.")
+        }
+    },
     /**
      * Vitrine publique (page e-commerce /cooperatives/:id) : production sur
      * HewAgri, ventes livrées, moyens de paiement déclarés (oui / non) et
@@ -1037,6 +1066,45 @@ export const __controllerCooperatives = {
         }
     },
 
+    /**
+     * La coopérative complète elle-même son profil (POS, après validation).
+     * Les comptes de paiement ne s'ajoutent que s'il n'y en a aucun : les
+     * changer ensuite passe par l'administration (détournement de fonds).
+     */
+    completerProfil: async (req: Request, res: Response) => {
+        const b = (req.body || {}) as any
+        try {
+            const coop = await Cooperatives.findOne({ where: { id: req.params.idcooperative } })
+            if (!(coop instanceof Cooperatives)) return Responder(res, HttpStatusCode.NotFound, "Coopérative introuvable.")
+            const c = coop.toJSON() as any, maj: Record<string, any> = {}
+            const texte = (v: any, max: number) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, max)
+            for (const [k, max] of [['sigle', 40], ['description', 250], ['adresse', 250]] as const) if (b[k] !== undefined) maj[k] = texte(b[k], max)
+            if (maj.adresse === '') return Responder(res, HttpStatusCode.NotAcceptable, "Indiquez l'adresse de la coopérative.")
+            if (b.email !== undefined) { maj.email = texte(b.email, 160); if (maj.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(maj.email)) return Responder(res, HttpStatusCode.NotAcceptable, "L'adresse e-mail n'est pas valide.") }
+            if (b.date_creation) { if (!/^\d{4}-\d{2}-\d{2}$/.test(b.date_creation) || isNaN(Date.parse(b.date_creation)) || Date.parse(b.date_creation) > Date.now()) return Responder(res, HttpStatusCode.NotAcceptable, 'La date de création doit être passée, au format AAAA-MM-JJ.'); maj.date_creation = b.date_creation }
+            if (b.nombre_membres_declares !== undefined) { const n = Number(b.nombre_membres_declares); if (!Number.isInteger(n) || n < 1 || n > 100000) return Responder(res, HttpStatusCode.NotAcceptable, 'Le nombre de membres doit être un nombre entier.'); maj.nombre_membres_declares = n }
+            if (b.forme_juridique) {
+                const erreur = validerFormalisation(1, b.forme_juridique) || validerMembresMinimum(1, b.forme_juridique, maj.nombre_membres_declares ?? c.nombre_membres_declares)
+                if (!c.isformel || erreur) return Responder(res, HttpStatusCode.NotAcceptable, erreur || 'Votre coopérative est déclarée informelle : la forme juridique se demande par la formalisation.')
+                maj.forme_juridique = b.forme_juridique
+            }
+            if (b.cultures_cultivees !== undefined) { const erreur = validerCulturesCultivees(b.cultures_cultivees); if (erreur) return Responder(res, HttpStatusCode.NotAcceptable, erreur); maj.cultures_cultivees = (b.cultures_cultivees || []).slice(0, 40).map((x: string) => texte(x, 60)) }
+            if (b.comite_gestion !== undefined) { const erreur = validerComiteGestion(b.comite_gestion); if (erreur) return Responder(res, HttpStatusCode.NotAcceptable, erreur); maj.comite_gestion = (b.comite_gestion || []).slice(0, 30).map((m: any) => ({ nom: texte(m.nom, 100), role: m.role, ...(m.role === 'Autre' ? { autre_role: texte(m.autre_role, 60) } : {}), ...(m.telephone ? { telephone: texte(m.telephone, 20) } : {}) })) }
+            if (b.mobile_money !== undefined) {
+                if ((parseJSONField(c.mobile_money) || []).length) return Responder(res, HttpStatusCode.NotAcceptable, "Vos comptes de paiement sont déjà enregistrés. Contactez HewAgri pour les changer.")
+                const erreur = validerMoyensPaiement(b.mobile_money, undefined)
+                if (erreur) return Responder(res, HttpStatusCode.NotAcceptable, erreur)
+                maj.mobile_money = b.mobile_money.map((x: any) => ({ operateur: x.operateur, numero: texte(x.numero, 20), nom_compte: texte(x.nom_compte, 100) }))
+            }
+            if (!Object.keys(maj).length) return Responder(res, HttpStatusCode.NotAcceptable, 'Aucune information à enregistrer.')
+            await coop.update(maj)
+            return Responder(res, HttpStatusCode.Ok, maj)
+        } catch (error) {
+            log(error)
+            return Responder(res, HttpStatusCode.InternalServerError, "Le profil n'a pas été enregistré. Réessayez.")
+        }
+    },
+
     // Réservé au super_admin (superAdminOnly, voir routes.cooperatives.ts).
     // body optionnel : permet de compléter des champs manquants (ex. id_category,
     // logo déjà uploadé séparément) en même temps que l'activation.
@@ -1046,8 +1114,15 @@ export const __controllerCooperatives = {
             const coop = await Cooperatives.findOne({ where: { id: idcooperative } })
             if (!(coop instanceof Cooperatives)) return Responder(res, HttpStatusCode.NotFound, "Coopérative introuvable !")
             if ((coop.toJSON() as any).statut === 'active') return Responder(res, HttpStatusCode.NotAcceptable, "Cette coopérative est déjà active !")
-            await coop.update({ ...req.body, statut: 'active', motif_rejet: null })
-            return Responder(res, HttpStatusCode.Ok, coop)
+            // Une demande déposée sans code PIN (assistant WhatsApp, formulaire du
+            // site) ne pourrait jamais se connecter au POS : un code lui est envoyé.
+            const c = coop.toJSON() as any
+            const { pin: _pin, pin_hash: _hash, ...complements } = (req.body || {}) as any
+            const sansPin = ['en_attente', 'rejetee'].includes(c.statut) && c.phone && !(await Cooperatives.unscoped().findOne({ where: { id: c.id }, attributes: ['pin_hash'], raw: true }) as any)?.pin_hash
+            await coop.update({ ...complements, statut: 'active', motif_rejet: null })
+            const code_envoye = sansPin ? await envoyerCodeAcces(coop) : null
+            const { pin_hash, ...vue } = coop.toJSON() as any
+            return Responder(res, HttpStatusCode.Ok, { ...vue, code_envoye })
         } catch (error) {
             return Responder(res, HttpStatusCode.InternalServerError, error)
         }

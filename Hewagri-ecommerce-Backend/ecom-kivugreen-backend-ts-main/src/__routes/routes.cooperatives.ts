@@ -19,6 +19,7 @@ __routesCooperatives.post("/cooperative/demande", limiterSignup as any, ...fileU
 __routesCooperatives.put("/cooperative/:idcooperative/valider", cooperativeIsolation.superAdminOnly, __controllerCooperatives.valider)
 __routesCooperatives.put("/cooperative/:idcooperative/rejeter", cooperativeIsolation.superAdminOnly, __controllerCooperatives.rejeter)
 __routesCooperatives.put("/cooperative/:idcooperative/desactiver", cooperativeIsolation.superAdminOnly, __controllerCooperatives.desactiver)
+__routesCooperatives.put("/cooperative/:idcooperative/code-acces", cooperativeIsolation.superAdminOnly, __controllerCooperatives.codeAcces)
 // Accès direct au POS mobile sans mot de passe/PIN - réservé au super_admin.
 __routesCooperatives.post("/cooperative/:idcooperative/pos-access", cooperativeIsolation.superAdminOnly, __controllerCooperatives.posAccess)
 // Vérification du PIN coopérative (authentification/accès) - publique,
@@ -31,6 +32,8 @@ __routesCooperatives.put("/cooperative/:idcooperative", cooperativeIsolation.sup
 // update() ci-dessus (superAdminOnly).
 // Centre de collecte / d'embarquement (POS) : gestionnaire de SA coopérative.
 __routesCooperatives.put("/cooperative/:idcooperative/centrecollecte", cooperativeIsolation.requireManagementRole, cooperativeIsolation.ownCooperativeParam('idcooperative'), __controllerCooperatives.updateCentreCollecte)
+// Profil complété par la coopérative elle-même après validation (POS).
+__routesCooperatives.put("/cooperative/:idcooperative/profil", cooperativeIsolation.requireManagementRole, cooperativeIsolation.ownCooperativeParam('idcooperative'), __controllerCooperatives.completerProfil)
 __routesCooperatives.put("/cooperative/:idcooperative/logo", cooperativeIsolation.requireManagementRole, cooperativeIsolation.ownCooperativeParam('idcooperative'), ...fileUploadMiddlewares.cooperativeLogoOptionnel, __controllerCooperatives.updateLogo)
 __routesCooperatives.delete("/cooperative/:idcooperative", cooperativeIsolation.superAdminOnly, __controllerCooperatives.delete)
 __routesCooperatives.get("/cooperative/:idcooperative", __controllerCooperatives.getonebyid)

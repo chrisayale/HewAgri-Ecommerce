@@ -8,6 +8,7 @@ import { onRunExternalRQST } from '../../services/communications';
 import { endpoint } from '../../assets/configs/configs';
 import { routes } from '../../assets/helper/helper.routes';
 import Snackbar from 'react-native-snackbar';
+import { CompleterProfil, manquants } from './CompleterProfil';
 import { Spacing, btnPrimary, btnPrimaryLg, btnOutline } from '../../assets/styles/Styles';
 import { CooperativeCardPreview, generateCooperativeCardHTML } from '../../components/CooperativeCard/CooperativeCardComponent';
 
@@ -318,6 +319,7 @@ export const AboutcoopScreen = ({ navigation }) => {
         return !q || `${c.nom} ${c.ville} ${c.province || ''} ${c.adresse}`.toLowerCase().includes(q)
     })
 
+    const [showProfil, setShowProfil] = React.useState(false)
     const [isUploadingLogo, setIsUploadingLogo] = React.useState(false)
 
     const __onChangerLogo = async () => {
@@ -354,6 +356,7 @@ export const AboutcoopScreen = ({ navigation }) => {
 
     const { width } = useWindowDimensions()
     const large = width >= 900
+    const aCompleter = isLoading ? [] : manquants(profil)
     const responsable = profil.__tbl_ecom_user
     const statutCoop = STATUT_COOP[profil.statut] || null
     const declares = Number(nombre_membres_declares) || 0
@@ -628,6 +631,17 @@ export const AboutcoopScreen = ({ navigation }) => {
                     {isLoading ? <ActivityIndicator color={UI.vert} style={{ marginTop: 12 }} /> : null}
                 </Carte>
 
+                {!isLoading ? (
+                    <Pressable onPress={() => setShowProfil(true)} accessibilityRole="button" style={({ pressed }) => [{ flexDirection: 'row', alignItems: 'center', gap: 12, padding: 14, borderRadius: 16, backgroundColor: aCompleter.length ? STATUT.attention.bg : UI.blanc, borderWidth: 1, borderColor: aCompleter.length ? '#F5D9B0' : UI.line }, pressed && { opacity: 0.85 }]}>
+                        <SafeIcon IconComponent={Ionicons} name="create-outline" size={20} color={aCompleter.length ? STATUT.attention.fg : UI.vert} />
+                        <View style={{ flex: 1 }}>
+                            <Text style={{ fontFamily: F.b, fontSize: 14, color: UI.ink }}>{aCompleter.length ? 'Compléter le profil' : 'Modifier le profil'}</Text>
+                            <Text style={{ fontFamily: F.r, fontSize: 12.5, color: aCompleter.length ? STATUT.attention.fg : UI.muted }}>{aCompleter.length ? `Il manque : ${aCompleter.join(', ')}.` : 'Identité, cultures, comité de gestion'}</Text>
+                        </View>
+                        <SafeIcon IconComponent={Ionicons} name="chevron-forward" size={18} color={aCompleter.length ? STATUT.attention.fg : UI.muted} />
+                    </Pressable>
+                ) : null}
+
                 {isformel && (form.score_statut || 0) < 30 ? (
                     <View style={{ flexDirection: 'row', gap: 10, padding: 12, borderRadius: 12, backgroundColor: STATUT.attention.bg }}>
                         <SafeIcon IconComponent={Ionicons} name="information-circle-outline" size={17} color={STATUT.attention.fg} />
@@ -662,6 +676,12 @@ export const AboutcoopScreen = ({ navigation }) => {
                     <View style={{ flex: large ? 1 : undefined, gap: 14 }}>{blocIdentite}{blocContact}{blocCollecte}{blocCarte}</View>
                 </View>
             </ScrollView>
+
+            <CompleterProfil visible={showProfil} profil={profil} idcooperative={idcooperative} onFermer={() => setShowProfil(false)} onEnregistre={() => {
+                setShowProfil(false)
+                fetchProfil()
+                Snackbar.show({ text: 'Profil enregistré.', duration: Snackbar.LENGTH_LONG, backgroundColor: Colors.successColor || '#2E7D32' })
+            }} />
 
             {/* Centre de collecte / d'embarquement */}
             <Modal visible={showCollecte} transparent animationType="slide" onRequestClose={() => setShowCollecte(false)}>
