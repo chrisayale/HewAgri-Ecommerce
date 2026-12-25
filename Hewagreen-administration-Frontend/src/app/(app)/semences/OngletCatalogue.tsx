@@ -205,7 +205,7 @@ export default function OngletCatalogue({ token }: { token: string }) {
         </>
       )}
       <Categories token={token} categories={categories} ouvert={gerer} onFermer={() => setGerer(false)} />
-      <EditeurProduit token={token} id={edition} categories={categories} onFermer={() => setEdition(null)} onCree={(id) => setEdition(id)} />
+      <EditeurProduit token={token} id={edition} categories={categories} produits={data || []} onFermer={() => setEdition(null)} onCree={(id) => setEdition(id)} />
     </div>
   );
 }
