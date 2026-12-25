@@ -40,6 +40,7 @@ import { __routesStatistiques } from "./routes.statistiques";
 import { __routesParcelles } from "./routes.parcelles";
 import { __routesFormalisation } from "./routes.formalisation";
 import { __routesAnnonces } from "./routes.annonces";
+import { __routesIntrants } from "./routes.intrants";
 import { __routesHewagriAI } from "./routes.hewagriai";
 import __routesLocalities from "./routes.localities";
 import { __routesPays } from "./routes.pays";
@@ -92,6 +93,7 @@ routes.use('/statistiques', __routesStatistiques)
 routes.use('/parcelles', __routesParcelles)
 routes.use('/formalisation', __routesFormalisation)
 routes.use('/annonces', __routesAnnonces)
+routes.use('/intrants', __routesIntrants)
 routes.use('/hewagriai', __routesHewagriAI)
 routes.use('/localities', __routesLocalities)
 routes.use('/pays', __routesPays)

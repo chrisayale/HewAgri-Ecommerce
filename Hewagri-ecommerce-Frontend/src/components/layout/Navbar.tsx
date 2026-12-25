@@ -28,6 +28,8 @@ import { CONTACT } from "@/constants/contact";
 const navigation = [
   { name: "Home", href: "/", current: true, class: "notranslate" },
   { name: "Market", href: "/shop", current: true, class: "" },
+  // Semences et produits phytosanitaires, avec fiches techniques (voir app/semences).
+  { name: "Semences", href: "/semences", current: false, class: "" },
   // Diagnostic des plantes et des volailles par photo ou vidéo (voir app/hewagri-ai).
   { name: "HewAgri AI", href: "/hewagri-ai", current: false, class: "notranslate" },
   // Parcelles et matériel agricole à vendre ou à louer (voir app/annonces).

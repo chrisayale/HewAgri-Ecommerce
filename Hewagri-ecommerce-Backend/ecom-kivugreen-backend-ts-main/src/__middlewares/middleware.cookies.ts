@@ -178,6 +178,11 @@ export const isOptionalAuthRoute = ({ route }: { route: string }) => {
         /^\/annonces\/publiques(\/\d+)?\/?$/,
         /^\/annonces\/references$/,
         /^\/annonces\/demande$/,
+        // Semences et produits phytosanitaires : catalogue, panier, commande et
+        // suivi par référence, demande des semenciers - controller.intrants.ts.
+        /^\/intrants\/(references|panier|demande|commandes)$/,
+        /^\/intrants\/publics(\/[^/]+)?\/?$/,
+        /^\/intrants\/commandes\/[^/]+(\/payer)?$/,
         // HewAgri AI : disponibilité, annuaire d'experts et traitements validés.
         /^\/hewagriai\/etat$/,
         /^\/hewagriai\/fiches$/,

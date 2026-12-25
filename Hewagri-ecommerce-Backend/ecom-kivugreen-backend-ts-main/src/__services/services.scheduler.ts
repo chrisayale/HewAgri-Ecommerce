@@ -9,6 +9,7 @@ import { Op } from 'sequelize'
 import { Paiements } from '../__models/model.payements'
 import { STATUT_PAIEMENT } from '../__helpers/helper.paiementwebhook'
 import { notifierPublication, trouverPaiementAnnonce, verifierPaiementAnnonce } from './service.annonces'
+import { notifierPaiementIntrant, trouverPaiementIntrant, verifierPaiementIntrant } from './service.intrants'
 import { confirmerPaiementCommande } from './service.paiementcommande'
 
 const MINUTE = 60_000
@@ -46,9 +47,14 @@ export async function verifierPaiementsEnAttente(maintenant = Date.now()): Promi
         let enAttente = true
         try {
             const annonce = await trouverPaiementAnnonce(realref)
+            const intrant = annonce ? null : await trouverPaiementIntrant(realref)
             if (annonce) {
                 const { etat, nouveau } = await verifierPaiementAnnonce(annonce)
                 if (nouveau) notifierPublication(realref)
+                enAttente = etat === 'en_attente'
+            } else if (intrant) {
+                const { etat, nouveau } = await verifierPaiementIntrant(intrant)
+                if (nouveau) notifierPaiementIntrant(realref)
                 enAttente = etat === 'en_attente'
             } else enAttente = (await confirmerPaiementCommande(realref)) === 'non_confirme'
         } catch (error: any) {

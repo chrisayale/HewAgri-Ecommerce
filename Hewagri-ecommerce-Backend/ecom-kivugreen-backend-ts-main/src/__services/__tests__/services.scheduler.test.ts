@@ -1,10 +1,12 @@
 /** Vérification différée : un paiement en attente reste en attente. */
 jest.mock('../../__models/model.payements', () => ({ Paiements: { findAll: jest.fn() } }))
 jest.mock('../service.annonces', () => ({ trouverPaiementAnnonce: jest.fn(), verifierPaiementAnnonce: jest.fn(), notifierPublication: jest.fn() }))
+jest.mock('../service.intrants', () => ({ trouverPaiementIntrant: jest.fn(), verifierPaiementIntrant: jest.fn(), notifierPaiementIntrant: jest.fn() }))
 jest.mock('../service.paiementcommande', () => ({ confirmerPaiementCommande: jest.fn() }))
 
 import { Paiements } from '../../__models/model.payements'
 import { notifierPublication, trouverPaiementAnnonce, verifierPaiementAnnonce } from '../service.annonces'
+import { notifierPaiementIntrant, trouverPaiementIntrant, verifierPaiementIntrant } from '../service.intrants'
 import { confirmerPaiementCommande } from '../service.paiementcommande'
 import { Scheduler, verifierPaiementsEnAttente } from '../services.scheduler'
 
@@ -12,7 +14,7 @@ const liste = Paiements.findAll as jest.Mock, confirmer = confirmerPaiementComma
 const trouver = trouverPaiementAnnonce as jest.Mock, verifier = verifierPaiementAnnonce as jest.Mock
 const paiement = (realref: string, ageMin = 2) => ({ toJSON: () => ({ realref, createdAt: new Date(Date.now() - ageMin * 60000) }), update: jest.fn() })
 
-beforeEach(() => { jest.resetAllMocks(); trouver.mockResolvedValue(null) })
+beforeEach(() => { jest.resetAllMocks(); trouver.mockResolvedValue(null); (trouverPaiementIntrant as jest.Mock).mockResolvedValue(null) })
 
 it("en attente chez FlexPay : rien n'est modifié, il reste à suivre", async () => {
     const p = paiement('T1'); liste.mockResolvedValue([p]); confirmer.mockResolvedValue('non_confirme')
@@ -36,6 +38,13 @@ it("paiement d'une annonce : publié par le service des annonces, pas comme une 
     liste.mockResolvedValue([paiement('AN1')]); trouver.mockResolvedValue({ reference: 'AN1' }); verifier.mockResolvedValue({ etat: 'paye', nouveau: true })
     expect(await verifierPaiementsEnAttente()).toBe(false)
     expect(notifierPublication).toHaveBeenCalledWith('AN1'); expect(confirmer).not.toHaveBeenCalled()
+})
+it("commande de semences : suivie par son service, pas comme une commande de récoltes", async () => {
+    liste.mockResolvedValue([paiement('SP1')]); (trouverPaiementIntrant as jest.Mock).mockResolvedValue({ reference: 'SP1' });
+    (verifierPaiementIntrant as jest.Mock).mockResolvedValueOnce({ etat: 'en_attente', nouveau: false }).mockResolvedValueOnce({ etat: 'paye', nouveau: true })
+    expect(await verifierPaiementsEnAttente()).toBe(true); expect(notifierPaiementIntrant).not.toHaveBeenCalled()
+    expect(await verifierPaiementsEnAttente()).toBe(false); expect(notifierPaiementIntrant).toHaveBeenCalledWith('SP1')
+    expect(confirmer).not.toHaveBeenCalled()
 })
 it('relances toutes les 3 minutes tant que le paiement attend, une seule minuterie pour plusieurs commandes', async () => {
     jest.useFakeTimers()

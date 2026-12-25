@@ -1,4 +1,5 @@
 import { notifierPublication, trouverPaiementAnnonce, verifierPaiementAnnonce } from '../__services/service.annonces';
+import { notifierPaiementIntrant, trouverPaiementIntrant, verifierPaiementIntrant } from '../__services/service.intrants';
 import { Commande, Commandes } from './../__models/model.commandes';
 import { Paiements } from "../__models/model.payements";
 import { Op } from "sequelize";
@@ -130,6 +131,14 @@ export const __controllerPayements = {
             if (paiementAnnonce) {
                 const { etat, nouveau } = await verifierPaiementAnnonce(paiementAnnonce)
                 if (nouveau) notifierPublication(realref)
+                return Responder(res, HttpStatusCode.Ok, etat === 'paye' ? "traité." : "paiement non confirmé par FlexPay.")
+            }
+
+            // Semences et produits phytosanitaires : même règle (service.intrants.ts).
+            const paiementIntrant = await trouverPaiementIntrant(realref).catch(() => null)
+            if (paiementIntrant) {
+                const { etat, nouveau } = await verifierPaiementIntrant(paiementIntrant)
+                if (nouveau) notifierPaiementIntrant(realref)
                 return Responder(res, HttpStatusCode.Ok, etat === 'paye' ? "traité." : "paiement non confirmé par FlexPay.")
             }
 

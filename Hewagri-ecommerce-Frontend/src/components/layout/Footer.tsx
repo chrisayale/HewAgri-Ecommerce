@@ -23,6 +23,7 @@ const LIENS: { titre: string; liens: [string, string][] }[] = [
     liens: [
       ["Acheter des produits", "/shop"],
       ["Mes commandes", "/orders"],
+      ["Semences et phytosanitaires", "/semences"],
       ["Parcelles et matériel", "/annonces"],
       ["Demandes d'achat", "/demandes-achat"],
       ["HewAgri AI", "/hewagri-ai"],
@@ -38,6 +39,7 @@ const LIENS: { titre: string; liens: [string, string][] }[] = [
       ["Devenir banque partenaire", "/devenir-banque-partenaire"],
       ["Espace transporteur", "/espace-transporteur"],
       ["Espace annonceur", "/espace-annonceur"],
+      ["Espace semencier", "/espace-semencier"],
     ],
   },
 ];

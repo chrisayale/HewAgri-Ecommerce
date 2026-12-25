@@ -115,6 +115,16 @@ const ProfileButton = () => {
             </Link>
           </MenuItem>
         )}
+        {user?.__tbl_ecom_roles?.some((r: any) => Number(r?.id) === 11) && (
+          <MenuItem>
+            <Link
+              href={"/espace-semencier"}
+              className="block px-4 py-2 text-sm text-gray-700 data-[focus]:bg-gray-100"
+            >
+              Espace Semencier
+            </Link>
+          </MenuItem>
+        )}
         {user?.transporteur && user.transporteur.statut === "active" && (
           <MenuItem>
             <Link
