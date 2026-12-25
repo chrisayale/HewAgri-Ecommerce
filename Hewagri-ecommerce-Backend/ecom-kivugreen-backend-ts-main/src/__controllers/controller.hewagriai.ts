@@ -19,7 +19,7 @@ import { generateFilename } from '../__helpers/helper.random'
 import { lireObjetJSON } from '../__helpers/helper.annonces'
 import {
     CATEGORIES_TRAITEMENT, DUREE_MAX_ANALYSE_MS, MAX_PHOTO, MAX_QUESTIONS_PAR_DIAGNOSTIC, MAX_VIDEO, TYPES_EXPERT, catalogueUtile, limitesIA, normaliserDemande,
-    normaliserExpert, normaliserTraitement, statutDiagnostic, texteDiagnostic, texteQuestion, typeVideo,
+    normaliserExpert, normaliserTraitement, statutDiagnostic, texteDiagnostic, texteQuestion, typeVideo, Rapport,
 } from '../__helpers/helper.hewagriai'
 import { DiagnosticsIA, ExpertsIA, QuestionsIA, TraitementsIA } from '../__models/model.hewagriai'
 import { ErreurIA, analyserMedia, enregistrerCle, etatCle, iaDisponible, modeleIA, repondreQuestion, retirerCle } from '../__services/service.hewagriai'
@@ -88,6 +88,41 @@ async function conclureAnalyse(id: number, compte: number, entree: { photo?: Buf
         enCours.delete(compte)
         if (entree.video) fs.unlink(entree.video.chemin, () => { })
     }
+}
+
+/** Compte technique des photos WhatsApp envoyées par un numéro sans compte : personne ne peut s'y connecter. */
+const SANS_COMPTE = -1
+/**
+ * Diagnostic d'une photo reçue par l'assistant WhatsApp : mêmes plafonds que le site. Avec un compte,
+ * l'analyse rejoint son historique ; sans compte, la photo n'est pas gardée.
+ */
+export async function diagnostiquerPhoto({ compte, source, notes }: { compte: number | null, source: Buffer, notes: string }): Promise<{ erreur: string } | { rapport: Rapport }> {
+    const cle = compte || SANS_COMPTE - enCours.size - Math.floor(Math.random() * 1e9), L = limitesIA()
+    if (compte && enCours.has(compte)) return { erreur: 'Une analyse est déjà en cours. Attendez son résultat.' }
+    if (enCours.size >= MAX_SIMULTANEES) return { erreur: "Beaucoup d'analyses sont en cours. Renvoyez votre photo dans une minute." }
+    enCours.add(cle)
+    let image: string | null = null
+    try {
+        const [miennes, toutes] = await Promise.all([
+            compte ? DiagnosticsIA.count({ where: { id_user: compte, statut: { [Op.ne]: 'echoue' }, createdAt: depuisHier() } as any }) : 0,
+            DiagnosticsIA.count({ where: { createdAt: depuisHier() } as any }),
+        ])
+        if (miennes >= L.analyses_compte) return { erreur: `Vous avez utilisé vos ${L.analyses_compte} analyses des dernières 24 heures. Réessayez plus tard.` }
+        if (toutes >= L.analyses_total) return { erreur: "HewAgri AI a atteint son nombre d'analyses pour aujourd'hui. Réessayez plus tard." }
+        const photo = await sharp(source).rotate().resize(1600, 1600, { fit: 'inside', withoutEnlargement: true }).flatten({ background: '#ffffff' }).jpeg({ quality: 82 }).toBuffer().catch(() => null)
+        if (!photo) return { erreur: "Cette photo n'est pas lisible. Envoyez-en une autre." }
+        if (compte) {
+            const nom = generateFilename({ prefix: 'ia', tempname: 'photo.jpg' })
+            await fs.promises.writeFile(path.join(DOSSIER_IMAGES, nom), photo)
+            image = `__assets/as_assets/${nom}`
+        }
+        const demande = normaliserDemande({ notes })
+        const d = (await DiagnosticsIA.create({ id_user: compte || SANS_COMPTE, media: 'photo', image, ...demande, statut: 'en_cours' })).toJSON() as any
+        image = null
+        await conclureAnalyse(d.id, cle, { photo, domaine: demande.domaine, espece: null, notes: demande.notes })
+        const fini = (await DiagnosticsIA.findOne({ where: { id: d.id }, raw: true })) as any
+        return fini?.statut === 'termine' ? { rapport: lireObjetJSON(fini.rapport) as Rapport } : { erreur: fini?.erreur || "L'analyse n'a pas abouti. Renvoyez votre photo." }
+    } finally { enCours.delete(cle); supprimerImage(image) }
 }
 
 export const __controllerHewagriAI = {

@@ -284,6 +284,8 @@ export const messagerie = {
   connecter: `api/configurations/messagerie/whatsapp/connecter`,
   deconnecter: `api/configurations/messagerie/whatsapp/deconnecter`,
   tester: `api/configurations/messagerie/whatsapp/test`,
+  assistant: `api/assistant/admin`,
+  traiterDemande: (id: number) => `api/assistant/admin/demandes/${id}/traiter`,
 };
 
 // Mode maintenance du site public (e-commerce) : lecture publique,

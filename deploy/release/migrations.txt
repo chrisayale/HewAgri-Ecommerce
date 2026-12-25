@@ -47,3 +47,4 @@ migrate-hewagri-ai.js
 migrate-hewagri-ai-reglages.js
 migrate-partenaires-vitrine.js
 migrate-intrants.js
+migrate-assistant.js

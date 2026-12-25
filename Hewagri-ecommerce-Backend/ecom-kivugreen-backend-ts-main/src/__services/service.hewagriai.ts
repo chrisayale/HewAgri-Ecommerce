@@ -141,6 +141,9 @@ export async function analyserMedia({ photo, video, texte, catalogue }: { photo?
     } finally { if (depot) oublierVideo(depot.nom) }
 }
 
+/** Question libre posée à l'assistant WhatsApp (helper.assistant.ts). */
+export const repondreAssistant = (consigne: string, texte: string) => generer({ parts: [{ text: texte }], consigne, reflexion: 'LOW', maxJetons: 4096, delai: 40000 })
+
 export async function repondreQuestion(texte: string): Promise<ReponseIA> {
     const r = await generer({ parts: [{ text: texte }], consigne: CONSIGNE_QUESTION, reflexion: 'LOW', maxJetons: 8192, delai: 50000 })
     return { ...r, texte: normaliserReponse(r.texte) }

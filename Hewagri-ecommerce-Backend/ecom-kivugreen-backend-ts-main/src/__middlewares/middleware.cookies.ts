@@ -186,6 +186,8 @@ export const isOptionalAuthRoute = ({ route }: { route: string }) => {
         // HewAgri AI : disponibilité, annuaire d'experts et traitements validés.
         /^\/hewagriai\/etat$/,
         /^\/hewagriai\/fiches$/,
+        // Messages reçus par le service WhatsApp local : clé partagée exigée par la route (routes.assistant.ts).
+        /^\/assistant\/message$/,
         // Partenaires mis en ligne par l'administration (controller.vitrine.ts).
         /^\/partenaires\/en-ligne$/,
         // Formulaire « Nous contacter » (envoi seulement ; la boîte de

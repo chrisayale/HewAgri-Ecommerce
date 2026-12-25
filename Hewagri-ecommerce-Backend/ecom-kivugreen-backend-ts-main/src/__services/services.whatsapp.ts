@@ -1,4 +1,5 @@
 import axios from 'axios';
+import crypto from 'crypto';
 import fs from 'fs';
 import dotenv from 'dotenv';
 import { log } from 'console';
@@ -30,6 +31,14 @@ function cleService(): string {
     try { valeur = fs.readFileSync(FICHIER_CLE, 'utf8').trim() } catch { valeur = '' }
     cleEnCache = { valeur, lueLe: Date.now() }
     return valeur
+}
+
+/** Vérifie la clé présentée par le service WhatsApp quand c'est lui qui appelle l'API (assistant). */
+export function cleServiceValide(presentee: unknown): boolean {
+    const cle = cleService()
+    if (cle.length < 32 || typeof presentee !== 'string') return false
+    const empreinte = (v: string) => crypto.createHash('sha256').update(v).digest()
+    return crypto.timingSafeEqual(empreinte(cle), empreinte(presentee))
 }
 
 export type StatutWhatsApp = {

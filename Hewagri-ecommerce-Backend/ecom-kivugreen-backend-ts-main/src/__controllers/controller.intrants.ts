@@ -124,6 +124,36 @@ async function marche(where: any = {}) {
     return { produits: visibles, C, S, offres }
 }
 
+/** Catalogue en vente, pour le site et l'assistant WhatsApp : les produits disponibles d'abord ; les compteurs suivent la recherche, pas la catégorie. */
+export async function catalogue(q: any) {
+    const { produits, C, S, offres } = await marche(FAMILLES[q.famille] ? { famille: q.famille } : {})
+    const taux = Number(((await Configs.findOne({ order: [['id', 'DESC']] }))?.toJSON() as any)?.taux_change) || 2800
+    const usd = (o: any) => Number(o.prix) / (o.devise === 'CDF' ? taux : 1)
+    const parProduit = new Map<number, any[]>()
+    const province = entier(q.province)
+    for (const o of offres) if (!province || S.get(o.id_semencier).id_province === province) parProduit.set(o.id_intrant, [...(parProduit.get(o.id_intrant) || []), o])
+    const mots = plat(texte(q.q, 80)).split(' ').filter(Boolean)
+    let rows = produits.map((p) => {
+        const siennes = (parProduit.get(p.id) || []).sort((a, b) => usd(a) - usd(b)), m = siennes[0]
+        return { ...produitVue(p, C), offres: siennes.length, vendeurs: new Set(siennes.map((o) => o.id_semencier)).size, a_partir_de: m ? { prix: Number(m.prix), devise: m.devise, conditionnement: libelleConditionnement(m) } : null, fiche: p.fiche }
+    }).filter((p) => (!mots.length || mots.every((x) => plat([p.nom, p.code, p.categorie, p.type_variete, p.resume, p.matiere_active, typeof p.fiche === 'string' ? p.fiche : JSON.stringify(p.fiche)].join(' ')).includes(x)))
+        && (!q.aire || p.aires.provinces.includes(String(q.aire))) && (!q.altitude || p.aires.altitudes.includes(String(q.altitude)))
+        && (!(province || q.dispo === '1') || p.offres > 0))
+    const compteurs: Record<number, number> = {}
+    rows.forEach((p) => { compteurs[p.id_categorie] = (compteurs[p.id_categorie] || 0) + 1 })
+    const toutes = rows.length
+    if (entier(q.categorie)) rows = rows.filter((p) => p.id_categorie === entier(q.categorie))
+    rows.sort((a, b) => Number(b.offres > 0) - Number(a.offres > 0) || (C.get(a.id_categorie)?.ordre ?? 0) - (C.get(b.id_categorie)?.ordre ?? 0) || a.nom.localeCompare(b.nom, 'fr', { numeric: true }))
+    const actives = Array.from(C.values()).filter((c) => c.actif).sort((a, b) => a.ordre - b.ordre).map((c) => ({ id: c.id as number, nom: c.nom as string, famille: c.famille as string }))
+    return { rows: rows.map(({ fiche, ...p }) => p), total: rows.length, toutes, compteurs, categories: actives }
+}
+export async function produitPublic(slug: string) {
+    const { produits, C, S, offres } = await marche({ slug })
+    if (!produits.length) return null
+    const L = await lieuxDe(offres.map((o) => S.get(o.id_semencier)))
+    return { ...produitDetail(produits[0], C), offres: offres.sort((a, b) => Number(a.contenance) - Number(b.contenance)).map((o) => ({ ...offreVue(o), semencier: vendeurPublic(S.get(o.id_semencier), L) })) }
+}
+
 async function vuesCommandes(rows: any[]) {
     if (!rows.length) return []
     const ids = rows.map((c) => c.id)
@@ -150,6 +180,12 @@ async function vuesCommandes(rows: any[]) {
 const commandePublique = async (c: any) => {
     const { taux_commission, commission, net, verse_le, versement_reference, stock_insuffisant, suites, a_rembourser, acheteur_phone, ...v } = (await vuesCommandes([c]))[0]
     return { ...v, acheteur_phone: `${acheteur_phone.slice(0, 4)}••••${acheteur_phone.slice(-2)}` }
+}
+
+/** Commandes passées avec ce numéro (assistant WhatsApp) : la référence d'une autre personne ne donne rien. */
+export async function commandesDuNumero(numeros: string[], reference?: string) {
+    if (!numeros.length) return []
+    return vuesCommandes(await CommandesIntrants.findAll({ where: { acheteur_phone: numeros, ...(reference ? { reference } : {}) }, order: [['id', 'DESC']], limit: 3, raw: true }) as any[])
 }
 
 /** Réserve la suite à un semencier validé et actif ; le place dans req.semencier. */
@@ -183,36 +219,15 @@ export const __controllerIntrants = {
         categories: (await CategoriesIntrants.findAll({ where: { actif: true }, order: [['ordre', 'ASC'], ['nom', 'ASC']], raw: true }) as any[]).map(categorieVue),
     })),
 
-    /** Catalogue : les produits disponibles d'abord ; les compteurs suivent la recherche, pas la catégorie. */
     publics: action('Le catalogue ne peut pas être chargé. Réessayez dans un instant.', async (req) => {
-        const q = req.query as any
-        const { produits, C, S, offres } = await marche(FAMILLES[q.famille] ? { famille: q.famille } : {})
-        const taux = Number(((await Configs.findOne({ order: [['id', 'DESC']] }))?.toJSON() as any)?.taux_change) || 2800
-        const usd = (o: any) => Number(o.prix) / (o.devise === 'CDF' ? taux : 1)
-        const parProduit = new Map<number, any[]>()
-        const province = entier(q.province)
-        for (const o of offres) if (!province || S.get(o.id_semencier).id_province === province) parProduit.set(o.id_intrant, [...(parProduit.get(o.id_intrant) || []), o])
-        const mots = plat(texte(q.q, 80)).split(' ').filter(Boolean)
-        let rows = produits.map((p) => {
-            const siennes = (parProduit.get(p.id) || []).sort((a, b) => usd(a) - usd(b)), m = siennes[0]
-            return { ...produitVue(p, C), offres: siennes.length, vendeurs: new Set(siennes.map((o) => o.id_semencier)).size, a_partir_de: m ? { prix: Number(m.prix), devise: m.devise, conditionnement: libelleConditionnement(m) } : null, fiche: p.fiche }
-        }).filter((p) => (!mots.length || mots.every((x) => plat([p.nom, p.code, p.categorie, p.type_variete, p.resume, p.matiere_active, typeof p.fiche === 'string' ? p.fiche : JSON.stringify(p.fiche)].join(' ')).includes(x)))
-            && (!q.aire || p.aires.provinces.includes(String(q.aire))) && (!q.altitude || p.aires.altitudes.includes(String(q.altitude)))
-            && (!(province || q.dispo === '1') || p.offres > 0))
-        const compteurs: Record<number, number> = {}
-        rows.forEach((p) => { compteurs[p.id_categorie] = (compteurs[p.id_categorie] || 0) + 1 })
-        const toutes = rows.length
-        if (entier(q.categorie)) rows = rows.filter((p) => p.id_categorie === entier(q.categorie))
-        rows.sort((a, b) => Number(b.offres > 0) - Number(a.offres > 0) || (C.get(a.id_categorie)?.ordre ?? 0) - (C.get(b.id_categorie)?.ordre ?? 0) || a.nom.localeCompare(b.nom, 'fr', { numeric: true }))
-        const page = entier(q.page) || 1
-        return { rows: rows.slice((page - 1) * PAR_PAGE, page * PAR_PAGE).map(({ fiche, ...p }) => p), total: rows.length, toutes, page, pages: Math.max(1, Math.ceil(rows.length / PAR_PAGE)), compteurs }
+        const { categories: _, rows, ...r } = await catalogue(req.query as any), page = entier(req.query.page) || 1
+        return { ...r, rows: rows.slice((page - 1) * PAR_PAGE, page * PAR_PAGE), page, pages: Math.max(1, Math.ceil(rows.length / PAR_PAGE)) }
     }),
 
     public: action('Cette fiche ne peut pas être chargée. Réessayez dans un instant.', async (req) => {
-        const { produits, C, S, offres } = await marche({ slug: String(req.params.slug) })
-        if (!produits.length) throw new Refus(H.NotFound, "Ce produit n'est plus proposé.")
-        const L = await lieuxDe(offres.map((o) => S.get(o.id_semencier)))
-        return { ...produitDetail(produits[0], C), offres: offres.sort((a, b) => Number(a.contenance) - Number(b.contenance)).map((o) => ({ ...offreVue(o), semencier: vendeurPublic(S.get(o.id_semencier), L) })) }
+        const p = await produitPublic(String(req.params.slug))
+        if (!p) throw new Refus(H.NotFound, "Ce produit n'est plus proposé.")
+        return p
     }),
 
     /** Offres du panier : prix et stocks à jour ; celles qui ne se vendent plus sont absentes. */

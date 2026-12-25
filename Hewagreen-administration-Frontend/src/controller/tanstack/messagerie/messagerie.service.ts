@@ -66,3 +66,31 @@ export const _testerWhatsApp = async (telephone: string, token: string): Promise
     erreur(e, "Envoi du message de test impossible.");
   }
 };
+
+export interface AssistantWhatsApp {
+  actif: boolean;
+  ia: boolean;
+  personnes_semaine: number;
+  aujourdhui: { messages: number; photos: number; questions: number };
+  attente: { id: number; telephone: string; nom: string | null; demande: string | null; attend_humain_depuis: string }[];
+}
+
+export const _assistant = async (token: string): Promise<AssistantWhatsApp> => {
+  try {
+    const r = await apiRequest<any>({ method: "GET", endpoint: messagerie.assistant, token });
+    return r?.data?.data;
+  } catch (e) {
+    erreur(e, "L'assistant ne peut pas être chargé.");
+  }
+};
+
+const modifierAssistant = async (endpoint: string, data: any, token: string): Promise<string> => {
+  try {
+    const r = await apiRequest<any>({ method: "PUT", endpoint, data, token });
+    return r?.data?.data;
+  } catch (e) {
+    erreur(e, "Le réglage n'a pas été enregistré.");
+  }
+};
+export const _reglerAssistant = (actif: boolean, token: string) => modifierAssistant(messagerie.assistant, { actif }, token);
+export const _traiterDemande = (id: number, token: string) => modifierAssistant(messagerie.traiterDemande(id), {}, token);

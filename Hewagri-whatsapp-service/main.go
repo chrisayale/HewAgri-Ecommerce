@@ -17,6 +17,7 @@
 //	WA_DONNEES      dossier de la session (défaut ./donnees)
 //	WA_CLE          clé partagée, ou à défaut
 //	WA_CLE_FICHIER  fichier contenant la clé (défaut ./donnees/.cle)
+//	WA_ASSISTANT_URL  API qui répond aux messages reçus (« non » pour l'ignorer)
 package main
 
 import (
@@ -88,6 +89,8 @@ type Service struct {
 
 	numerosMu sync.Mutex
 	numeros   map[string]numeroConnu
+
+	assistant *assistant // nil : messages reçus ignorés (assistant.go)
 }
 
 func nouveauService(ctx context.Context, dossier string) (*Service, error) {
@@ -114,6 +117,8 @@ func nouveauService(ctx context.Context, dossier string) (*Service, error) {
 func (s *Service) installerClient(c *whatsmeow.Client) {
 	c.AddEventHandler(func(evt interface{}) {
 		switch e := evt.(type) {
+		case *events.Message:
+			s.recevoir(c, e)
 		case *events.Connected:
 			s.mu.Lock()
 			s.etat, s.qr, s.derniereErreur = etatConnecte, "", ""
@@ -480,6 +485,9 @@ func main() {
 	service, err := nouveauService(ctx, dossier)
 	if err != nil {
 		log.Fatal(err)
+	}
+	if url := valeur("WA_ASSISTANT_URL", "http://127.0.0.1:3002/api/assistant/message"); url != "non" {
+		service.assistant = nouvelAssistant(url, cle)
 	}
 	go service.demarrer()
 

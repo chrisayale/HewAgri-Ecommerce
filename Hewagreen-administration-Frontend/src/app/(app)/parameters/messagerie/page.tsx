@@ -7,6 +7,7 @@ import {
 import { useToast } from "@/components/ui/use-toast";
 import { Alert, Button, Input, Popconfirm, Radio, Spin, Tag } from "antd";
 import { KeyRound, MessageCircle, Send, Smartphone, Unplug, BellRing, RefreshCw } from "lucide-react";
+import AssistantWhatsApp from "./AssistantWhatsApp";
 import React, { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "react-query";
 
@@ -190,6 +191,8 @@ const MessageriePage = () => {
           </p>
         )}
       </div>
+
+      <AssistantWhatsApp token={token!} connecte={wa?.etat === "connecte"} numero={wa?.numero} />
 
       {/* Canaux */}
       <div className="grid gap-4 md:grid-cols-2">

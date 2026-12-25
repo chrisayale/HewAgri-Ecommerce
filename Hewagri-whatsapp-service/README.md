@@ -44,3 +44,11 @@ WhatsApp n'autorise pas officiellement les clients non officiels : utilisez
 un **numéro dédié** à HewAgri (pas un numéro personnel), envoyez seulement des
 messages attendus (codes, suivi de commande), jamais de publicité en masse.
 Le service espace les envois et ne contacte que des numéros qui ont WhatsApp.
+
+## Assistant automatique
+
+`assistant.go` transmet à l'API (`POST /api/assistant/message`, en-tête `X-Cle-Service`) les messages
+privés reçus depuis moins de 10 minutes et envoie ses réponses. Groupes, statuts et réactions sont
+ignorés ; le contenu n'est jamais journalisé. Les règles sont dans l'API (`service.assistant.ts`) ;
+l'assistant est éteint tant qu'il n'est pas allumé dans l'administration (Communication > OTP et
+notifications). `WA_ASSISTANT_URL` change l'adresse de l'API ; `non` coupe la réception.
