@@ -4,8 +4,9 @@ import React, { useEffect } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { useAppDispatch, useAppSelector } from "@/lib/hook";
 import { fetchProductById } from "@/lib/redux/slices/productsSlice";
-import { ArrowLeftIcon } from "@heroicons/react/24/solid";
-import { EmptyData, ErrorComponent } from "@/components/shared";
+import { ArchiveBoxXMarkIcon, ArrowLeftIcon } from "@heroicons/react/24/solid";
+import Link from "next/link";
+import { ErrorComponent } from "@/components/shared";
 
 const Product = () => {
   const params = useParams();
@@ -76,10 +77,21 @@ const Product = () => {
     );
   if (!product)
     return (
-      <EmptyData
-        title="Opps, Ce produit n'est pas disponible"
-        message="Retournez à la page précédente"
-      />
+      <section className="section-container px-5 py-16 md:py-24 text-center">
+        <ArchiveBoxXMarkIcon className="w-14 h-14 mx-auto text-primary-green" aria-hidden="true" />
+        <h1 className="mt-5 text-2xl font-semibold text-black/80">Ce produit n&apos;est plus en vente</h1>
+        <p className="mt-2 max-w-md mx-auto text-base text-black/70">
+          La coopérative l&apos;a retiré, ou son stock est épuisé.
+        </p>
+        <div className="mt-8 flex flex-col sm:flex-row items-stretch sm:items-center justify-center gap-3">
+          <Link href="/" className="px-6 py-3 rounded-lg bg-primary-green text-white font-medium hover:opacity-90">
+            Voir les produits en vente
+          </Link>
+          <Link href="/demandes-achat" className="px-6 py-3 rounded-lg border border-primary-green text-primary-green font-medium hover:bg-black/5">
+            Faire une demande d&apos;achat
+          </Link>
+        </div>
+      </section>
     );
 
   return (

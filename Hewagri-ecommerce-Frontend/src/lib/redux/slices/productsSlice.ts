@@ -2,6 +2,9 @@ import { MARKETPLACE_URL } from "@/constants";
 import { createSlice, createAsyncThunk } from "@reduxjs/toolkit";
 import axios from "axios";
 
+/** Produit inconnu ou retiré de la vente : ce n'est pas une panne. */
+const PRODUIT_RETIRE = "PRODUIT_RETIRE";
+
 interface ProductsType {
   products: any;
   loading: boolean;
@@ -37,6 +40,8 @@ export const fetchProductById = createAsyncThunk(
       );
       return response.data.data;
     } catch (error: any) {
+      if (error.response?.status === 404)
+        throw Object.assign(new Error("Produit retiré de la vente"), { code: PRODUIT_RETIRE });
       throw Error(error.response?.data?.error || error.message);
     }
   }
@@ -73,6 +78,11 @@ const productsSlice = createSlice({
       })
       .addCase(fetchProductById.rejected, (state: any, action) => {
         state.loading = false;
+        if (action.error.code === PRODUIT_RETIRE) {
+          // La page affiche « plus en vente », même si le produit était déjà chargé.
+          delete state.products[action.meta.arg];
+          return;
+        }
         state.error = action.error.message;
       });
   },
