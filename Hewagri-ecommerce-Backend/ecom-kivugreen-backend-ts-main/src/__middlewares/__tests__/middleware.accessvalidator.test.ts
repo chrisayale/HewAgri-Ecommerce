@@ -1,7 +1,9 @@
+jest.mock('../../__models/model.cooperatives', () => ({ Cooperatives: { findOne: jest.fn(), findAll: jest.fn() } }));
 import express, { Express } from 'express';
 import request from 'supertest';
 import jwt from 'jsonwebtoken';
 import base64 from 'base-64';
+import { Cooperatives } from '../../__models/model.cooperatives';
 import { accessValidator } from '../middleware.accessvalidator';
 import { tries } from '../middleware.cookies';
 
@@ -62,6 +64,53 @@ function buildApp(): Express {
   });
   return app;
 }
+
+const statut = (id: number, valeur: string) => ({ toJSON: () => ({ id, statut: valeur }) });
+beforeEach(() => {
+  (Cooperatives.findOne as jest.Mock).mockReset().mockResolvedValue(statut(7, 'active'));
+  (Cooperatives.findAll as jest.Mock).mockReset().mockResolvedValue([]);
+});
+
+describe('accessValidator - coopérative désactivée', () => {
+  const lire = (payload: object, header = WEB_HEADER) => request(buildApp()).get('/api/stocks/list').set(header, `Bearer ${encodeToken(payload, REAL_SECRET)}`);
+
+  it.each([['site et administration', WEB_HEADER], ['POS', MOB_HEADER]])('jeton émis avant la désactivation : refusé (%s)', async (_n, header) => {
+    (Cooperatives.findOne as jest.Mock).mockResolvedValue(statut(7, 'inactive'));
+    const res = await lire({ __id: null, roles: [3], id_cooperative: 7 }, header);
+    expect(res.status).toBe(403);
+    expect(JSON.stringify(res.body)).toMatch(/désactivée/);
+  });
+  it('jeton sans coopérative (site, banque) : refusé aussi', async () => {
+    (Cooperatives.findAll as jest.Mock).mockResolvedValue([statut(7, 'inactive')]);
+    expect((await lire({ __id: 4, roles: [3] })).status).toBe(403);
+  });
+  it('une autre coopérative active : rattachée', async () => {
+    (Cooperatives.findAll as jest.Mock).mockResolvedValue([statut(7, 'inactive'), statut(8, 'active')]);
+    expect((await lire({ __id: 4, roles: [3] })).body.currentuser.id_cooperative).toBe(8);
+  });
+  it('administrateur : garde son accès, sans la coopérative', async () => {
+    (Cooperatives.findOne as jest.Mock).mockResolvedValue(statut(7, 'inactive'));
+    const res = await lire({ __id: 1, roles: [1], id_cooperative: 7 });
+    expect(res.status).toBe(200);
+    expect(res.body.currentuser.id_cooperative).toBeUndefined();
+  });
+  it('page publique : reste ouverte, sans la coopérative', async () => {
+    (Cooperatives.findOne as jest.Mock).mockResolvedValue(statut(7, 'inactive'));
+    const res = await request(buildApp()).post('/marketplace/command').set(WEB_HEADER, `Bearer ${encodeToken({ __id: 4, roles: [3], id_cooperative: 7 }, REAL_SECRET)}`).send({});
+    expect(res.status).toBe(200);
+    expect(res.body.currentuser.id_cooperative).toBeUndefined();
+  });
+  it('client ou banque : aucune lecture de coopérative', async () => {
+    expect((await lire({ __id: 9, roles: [5] })).status).toBe(200);
+    expect((await lire({ __id: 9, roles: [6] })).status).toBe(200);
+    expect(Cooperatives.findOne).not.toHaveBeenCalled();
+    expect(Cooperatives.findAll).not.toHaveBeenCalled();
+  });
+  it('statut illisible : on ne laisse pas passer', async () => {
+    (Cooperatives.findOne as jest.Mock).mockRejectedValue(new Error('base coupée'));
+    expect((await lire({ __id: 4, roles: [3], id_cooperative: 7 })).status).toBe(503);
+  });
+});
 
 describe('accessValidator - mobile header', () => {
   it('rejects a forged token (wrong signing secret) sent on the mobile header', async () => {

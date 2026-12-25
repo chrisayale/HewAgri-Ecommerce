@@ -4,7 +4,7 @@ import { exludedRoutes, isMarketplaceRoute, isOptionalAuthRoute, onDecodeJWT, on
 import { Responder } from '../__helpers/helper.responseserver';
 import { HttpStatusCode } from '../__enums/enum.httpsstatuscode';
 import { log } from 'console';
-import { Cooperatives } from '../__models/model.cooperatives';
+import { COOP_DESACTIVEE, cooperativeDuJeton, cooperativeDuResponsable, estAdministrateur } from '../__helpers/helper.cooperativeactive';
 
 dotenv.config();
 
@@ -19,16 +19,29 @@ if (!APP_CONNEXIONTOAPPMOB || !APP_CONNEXIONTOAPPWEB)
 // lit dans currentuser. Pour un responsable (rôles 1/2/3) sans coopérative
 // dans son jeton, on la résout côté serveur (coopérative dont il est
 // id_responsable) - jamais depuis une valeur fournie par le client.
-const completerCooperative = (req: Request, next: NextFunction) => {
+//
+// Le statut est relu à chaque requête : un jeton émis avant la désactivation
+// d'une coopérative ne doit plus rien permettre. On refuse la requête plutôt
+// que de retirer seulement id_cooperative, car certaines listes ne seraient
+// alors plus filtrées. `publique` : la page reste consultable, comme un invité.
+const completerCooperative = async (req: Request, res: Response, next: NextFunction, publique = false) => {
     const currentuser = (req as any).currentuser;
     const roles: number[] = Array.isArray(currentuser?.roles) ? currentuser.roles : [];
-    if (!currentuser || currentuser.id_cooperative || !currentuser.__id || !roles.some((r: number) => [1, 2, 3].includes(r))) return next();
-    Cooperatives.findOne({ where: { id_responsable: currentuser.__id }, attributes: ['id'] })
-        .then((coop) => {
-            if (coop) currentuser.id_cooperative = (coop.toJSON() as any).id;
-            next();
-        })
-        .catch(() => next());
+    const responsable = Boolean(currentuser?.__id) && roles.some((r: number) => [1, 2, 3].includes(r));
+    if (!currentuser || (!currentuser.id_cooperative && !responsable)) return next();
+    try {
+        const coop = currentuser.id_cooperative
+            ? await cooperativeDuJeton(currentuser.id_cooperative)
+            : await cooperativeDuResponsable(currentuser.__id);
+        if (coop.desactivee) {
+            if (!publique && !estAdministrateur(roles)) return Responder(res, HttpStatusCode.Forbidden, COOP_DESACTIVEE);
+            delete currentuser.id_cooperative;
+        } else if (coop.id) currentuser.id_cooperative = coop.id;
+    } catch (error) {
+        log('Statut de la coopérative non vérifié :', (error as any)?.message);
+        return Responder(res, HttpStatusCode.ServiceUnavailable, "Service momentanément indisponible. Réessayez dans un instant.");
+    }
+    next();
 };
 
 export const accessValidator = (req: Request, res: Response, next: NextFunction) => {
@@ -55,7 +68,7 @@ export const accessValidator = (req: Request, res: Response, next: NextFunction)
                 const { decoded, token: astoken } = onDecodeJWT({ encoded: token });
                 if (astoken !== null && decoded !== null) {
                     (req as any).currentuser = { ...decoded as any };
-                    return completerCooperative(req, next);
+                    return completerCooperative(req, res, next, true);
                 }
                 return Responder(res, HttpStatusCode.Unauthorized, "Your Token has expired !")
             }
@@ -67,7 +80,7 @@ export const accessValidator = (req: Request, res: Response, next: NextFunction)
                 }, (err: any, done: any) => {
                     if (done) {
                         (req as any).currentuser = { ...done };
-                        return completerCooperative(req, next);
+                        return completerCooperative(req, res, next, true);
                     }
                     return Responder(res, HttpStatusCode.Unauthorized, "Your Token has expired !")
                 })
@@ -97,7 +110,7 @@ export const accessValidator = (req: Request, res: Response, next: NextFunction)
                     const { decoded, token: astoken } = onDecodeJWT({ encoded: token });
                     if (astoken !== null && decoded !== null) {
                         (req as any).currentuser = { ...decoded as any };
-                        return completerCooperative(req, next);
+                        return completerCooperative(req, res, next);
                     } else {
                         return Responder(res, HttpStatusCode.Unauthorized, "Your Token has expired !")
                     }
@@ -112,7 +125,7 @@ export const accessValidator = (req: Request, res: Response, next: NextFunction)
                     }, (err: any, done: any) => {
                         if (done) {
                             (req as any).currentuser = { ...done };
-                            return completerCooperative(req, next);
+                            return completerCooperative(req, res, next);
                         } else {
                             return Responder(res, HttpStatusCode.Unauthorized, "Your Token has expired !")
                         }

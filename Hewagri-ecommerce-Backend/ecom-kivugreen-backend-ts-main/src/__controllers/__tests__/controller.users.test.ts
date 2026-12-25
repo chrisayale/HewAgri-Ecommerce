@@ -45,6 +45,7 @@ jest.mock('../../__services/serives.all', () => ({ Services: { onSendSMS: jest.f
 import { __controllerUsers } from '../controller.users';
 import { Users } from '../../__models/model.users';
 import { Cooperatives } from '../../__models/model.cooperatives';
+import { Roles } from '../../__models/model.roles';
 import { Hasroles } from '../../__models/model.hasroles';
 import { Hasmembers } from '../../__models/model.hasmembers';
 import { Extras } from '../../__models/model.extras';
@@ -77,6 +78,7 @@ describe('controller.users.auth (POST /user/auth - admin + POS login)', () => {
   beforeEach(() => {
     ((Users as any).findOne as jest.Mock).mockReset();
     ((Cooperatives as any).findOne as jest.Mock).mockReset().mockResolvedValue(null);
+    ((Cooperatives as any).findAll as jest.Mock).mockReset().mockResolvedValue([]);
     (comparePWD as jest.Mock).mockReset();
     (Middleware.onSignin as jest.Mock).mockReset().mockImplementation((opts: any, cb: Function) => cb(null, 'fake.jwt.token'));
   });
@@ -123,6 +125,49 @@ describe('controller.users.auth (POST /user/auth - admin + POS login)', () => {
 
     expect(res.status).toHaveBeenCalledWith(403);
     expect(Middleware.onSignin).not.toHaveBeenCalled();
+  });
+});
+
+describe("connexion du responsable d'une coopérative désactivée", () => {
+  const coops = (...statuts: string[]) => ((Cooperatives as any).findAll as jest.Mock).mockReset().mockResolvedValue(statuts.map((statut, i) => ({ toJSON: () => ({ id: 70 + i, statut }) })));
+  const connecter = async (voie: 'auth' | 'authbank', roles: number[]) => {
+    ((Users as any).findOne as jest.Mock).mockReset().mockResolvedValue(fakeDbUser({ roles }));
+    (comparePWD as jest.Mock).mockReset().mockResolvedValue(true);
+    (Middleware.onSignin as jest.Mock).mockReset().mockImplementation((_o: any, cb: Function) => cb(null, 'jeton'));
+    const res = mockRes();
+    await (__controllerUsers as any)[voie]({ body: { phone: '+243810000000', password: 'pwd' } }, res, jest.fn());
+    await new Promise((r) => setTimeout(r, 5));
+    return { res, signe: (Middleware.onSignin as jest.Mock).mock.calls[0]?.[0].data };
+  };
+
+  it('gérant : refusé, aucun jeton', async () => {
+    coops('inactive');
+    const { res, signe } = await connecter('auth', [3]);
+    expect(res.status).toHaveBeenCalledWith(406);
+    expect(signe).toBeUndefined();
+  });
+  it.each([1, 2])('administrateur (rôle %i) : connecté, sans la coopérative désactivée', async (role) => {
+    coops('inactive');
+    const { res, signe } = await connecter('auth', [role, 3]);
+    expect(res.status).toHaveBeenCalledWith(200);
+    expect(signe.id_cooperative).toBeUndefined();
+  });
+  it('coopérative active, ou une autre encore active : connecté avec la bonne', async () => {
+    coops('active');
+    expect((await connecter('auth', [3])).signe.id_cooperative).toBe(70);
+    coops('inactive', 'active');
+    expect((await connecter('auth', [3])).signe.id_cooperative).toBe(71);
+  });
+  it("la connexion banque ne donne pas accès à la coopérative désactivée", async () => {
+    coops('inactive');
+    (Roles as any).findAll = jest.fn().mockResolvedValue([]);
+    const { signe } = await connecter('authbank', [3]);
+    expect(signe).toBeDefined();
+    expect(signe.id_cooperative).toBeUndefined();
+  });
+  it('compte sans coopérative (livreur) : inchangé', async () => {
+    coops();
+    expect((await connecter('auth', [4])).res.status).toHaveBeenCalledWith(200);
   });
 });
 

@@ -18,7 +18,9 @@ export const _signIn = async (
     if (axios.isAxiosError(error)) {
       if (error.response) {
         throw new Error(
-          error.response.data.message || "Erreur lors de l'authentification"
+          // 406 : compte non validé ou coopérative désactivée, le motif est dans data.
+          (error.response.status === 406 && typeof error.response.data?.data === "string" && error.response.data.data) ||
+            error.response.data.message || "Erreur lors de l'authentification"
         );
       } else if (error.request) {
         throw new Error(
@@ -45,7 +47,9 @@ export const _signInBanque = async (
     if (axios.isAxiosError(error)) {
       if (error.response) {
         throw new Error(
-          error.response.data.message || "Erreur lors de l'authentification"
+          // 406 : compte non validé ou coopérative désactivée, le motif est dans data.
+          (error.response.status === 406 && typeof error.response.data?.data === "string" && error.response.data.data) ||
+            error.response.data.message || "Erreur lors de l'authentification"
         );
       } else if (error.request) {
         throw new Error(

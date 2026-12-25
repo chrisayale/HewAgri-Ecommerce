@@ -21,6 +21,7 @@ import { Services } from '../__services/serives.all';
 import { Extras } from '../__models/model.extras';
 import { Hasmembers } from '../__models/model.hasmembers';
 import { Cooperatives } from '../__models/model.cooperatives';
+import { COOP_DESACTIVEE, cooperativeDuResponsable, estAdministrateur } from "../__helpers/helper.cooperativeactive";
 import { now } from '../__helpers/helper.moment';
 import { Banks } from '../__models/model.banks';
 import { Transporteurs } from '../__models/model.transporteurs';
@@ -69,6 +70,12 @@ const chargerCompteConnexion = (identifiant: string) => Users.findOne({
 /** Le compte renvoyé au navigateur, sans aucun secret (mot de passe, PIN). */
 const compteSansSecrets = (user: any) => {
     const { password, pin_hash, isvalidated, ...reste } = (user?.toJSON ? user.toJSON() : user) as any
+    return reste
+}
+
+/** Réponse de connexion sans mot de passe ni PIN hachés : `delete` sur une instance Sequelize ne les retire pas. */
+const sansHachages = (user: any) => {
+    const { password, pin_hash, ...reste } = (user?.toJSON ? user.toJSON() : user) as any
     return reste
 }
 
@@ -348,7 +355,7 @@ export const __controllerUsers = {
                         if (user.hasOwnProperty('password')) delete user.password;
 
                         await transaction.commit();
-                        return Responder(res, HttpStatusCode.Ok, { token, user });
+                        return Responder(res, HttpStatusCode.Ok, { token, user: sansHachages(user) });
                     });
                 })
                 .catch(async err => {
@@ -426,7 +433,7 @@ export const __controllerUsers = {
                 if (user.hasOwnProperty('isvalidated')) delete user.isvalidated
                 if (user.hasOwnProperty('password')) delete user.password
                 if (user.hasOwnProperty('pin_hash')) delete user.pin_hash
-                return Responder(res, HttpStatusCode.Ok, { token, user })
+                return Responder(res, HttpStatusCode.Ok, { token, user: sansHachages(user) })
             })
         } catch (error) {
             log(error)
@@ -1058,7 +1065,12 @@ export const __controllerUsers = {
                                 if (verified) {
                                     if (isvalidated === 1) {
                                         if (Array.from(roles).some(r => role.includes(r))) {
-                                            const coopResponsable = await Cooperatives.findOne({ where: { id_responsable: (user as any)['id'] } })
+                                            const coop = await cooperativeDuResponsable((user as any)['id'])
+                                            // Les administrateurs (rôles 1 et 2) gardent leur accès, sans cette coopérative.
+                                            if (coop.desactivee && !estAdministrateur(roles)) {
+                                                transaction.rollback()
+                                                return Responder(res, HttpStatusCode.NotAcceptable, COOP_DESACTIVEE)
+                                            }
                                             Middleware.onSignin({
                                                 expiresIn: APP_EXIPRES_IN_ADMIN || '45m',
                                                 data: {
@@ -1073,17 +1085,11 @@ export const __controllerUsers = {
                                                     roles,
                                                     // Coopérative dont l'utilisateur est responsable, signée dans le jeton : les
                                                     // contrôles d'isolation (cooperativeIsolation, cartesmembres...) lisent currentuser.id_cooperative.
-                                                    id_cooperative: coopResponsable ? (coopResponsable.toJSON() as any).id : undefined
+                                                    id_cooperative: coop.id
                                                 }
                                             },
                                                 async (reject: string, token: string) => {
                                                     if (token) {
-                                                        const { id } = (user as any).toJSON() as any || {}
-                                                        const coopec = await Cooperatives.findOne({
-                                                            where: {
-                                                                id_responsable: id
-                                                            }
-                                                        })
                                                         // user = formatUserModel({ model: user })
                                                         if (user !== null) {
                                                             if (user.hasOwnProperty('isvalidated')) {
@@ -1093,15 +1099,14 @@ export const __controllerUsers = {
                                                                 delete user['password']
                                                             }
                                                         }
-                                                        if (coopec instanceof Cooperatives && user instanceof Users) {
-                                                            const { id } = coopec.toJSON()
+                                                        if (coop.id && user instanceof Users) {
                                                             user = user.toJSON() as any
                                                             if (user !== null) {
-                                                                (user as any)['id_cooperative'] = id as number
+                                                                (user as any)['id_cooperative'] = coop.id
                                                             }
                                                         }
                                                         transaction.commit()
-                                                        return Responder(res, HttpStatusCode.Ok, { token, user })
+                                                        return Responder(res, HttpStatusCode.Ok, { token, user: sansHachages(user) })
                                                     } else {
                                                         transaction.rollback()
                                                         return Responder(res, HttpStatusCode.Forbidden, "Your refresh token already expired ! you must login to get a new one !")
@@ -1199,7 +1204,7 @@ export const __controllerUsers = {
                                 if (verified) {
                                     if (isvalidated === 1) {
                                         if (Array.from(roles).some(r => role.includes(r))) {
-                                            const coopResponsable = await Cooperatives.findOne({ where: { id_responsable: (user as any)['id'] } })
+                                            const coop = await cooperativeDuResponsable((user as any)['id'])
                                             Middleware.onSignin({
                                                 expiresIn: APP_EXIPRES_IN_ADMIN || '45m',
                                                 data: {
@@ -1209,17 +1214,11 @@ export const __controllerUsers = {
                                                     roles,
                                                     // Coopérative dont l'utilisateur est responsable, signée dans le jeton : les
                                                     // contrôles d'isolation (cooperativeIsolation, cartesmembres...) lisent currentuser.id_cooperative.
-                                                    id_cooperative: coopResponsable ? (coopResponsable.toJSON() as any).id : undefined
+                                                    id_cooperative: coop.id
                                                 }
                                             },
                                                 async (reject: string, token: string) => {
                                                     if (token) {
-                                                        const { id } = (user as any).toJSON() as any || {}
-                                                        const coopec = await Cooperatives.findOne({
-                                                            where: {
-                                                                id_responsable: id
-                                                            }
-                                                        })
                                                         // user = formatUserModel({ model: user })
                                                         if (user !== null) {
                                                             if (user.hasOwnProperty('isvalidated')) {
@@ -1229,15 +1228,14 @@ export const __controllerUsers = {
                                                                 delete user['password']
                                                             }
                                                         }
-                                                        if (coopec instanceof Cooperatives && user instanceof Users) {
-                                                            const { id } = coopec.toJSON()
+                                                        if (coop.id && user instanceof Users) {
                                                             user = user.toJSON() as any
                                                             if (user !== null) {
-                                                                (user as any)['id_cooperative'] = id as number
+                                                                (user as any)['id_cooperative'] = coop.id
                                                             }
                                                         }
                                                         transaction.commit()
-                                                        return Responder(res, HttpStatusCode.Ok, { token, user })
+                                                        return Responder(res, HttpStatusCode.Ok, { token, user: sansHachages(user) })
                                                     } else {
                                                         transaction.rollback()
                                                         return Responder(res, HttpStatusCode.Forbidden, "Your refresh token already expired ! you must login to get a new one !")
