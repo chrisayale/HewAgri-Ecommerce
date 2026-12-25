@@ -11,6 +11,7 @@ export interface Categorie { id: number; famille: Famille; nom: string; slug: st
 export interface Produit {
   id: number; famille: Famille; id_categorie: number; categorie: string | null; nom: string; code: string | null; slug: string; type_variete: string | null; resume: string | null;
   images: string[]; matiere_active: string | null; classe_toxicite: string | null; en_vente: boolean; blocage: string | null; offres: number;
+  aires: { provinces: string[]; tout_le_pays: boolean; altitudes: string[] };
 }
 export interface ProduitDetail extends Produit { fiche: SectionFiche[]; source: string | null; numero_homologation: string | null; homologation_expire_le: string | null }
 export interface Semencier {
@@ -27,7 +28,7 @@ export interface Commande {
   taux_commission: number; commission: number; net: number; stock_insuffisant: boolean; motif_annulation: string | null; createdAt: string; date_paiement: string | null; verse_le: string | null; versement_reference: string | null; a_rembourser: number;
   lignes: { id: number; nom: string; conditionnement: string; numero_lot: string | null; qte: number; total: number }[]; semencier: { nom: string; phone: string } | null;
 }
-export interface References { familles: Record<Famille, string>; classes_toxicite: Liste; modeles_fiche: Record<Famille, [string, string[]][]>; lignes_phyto_obligatoires: string[]; max_images: number }
+export interface References { familles: Record<Famille, string>; classes_toxicite: Liste; modeles_fiche: Record<Famille, [string, string[]][]>; lignes_phyto_obligatoires: string[]; max_images: number; provinces_culture: Liste; altitudes: Liste }
 
 const messageServeur = (error: unknown, defaut: string) => {
   if (axios.isAxiosError(error)) {

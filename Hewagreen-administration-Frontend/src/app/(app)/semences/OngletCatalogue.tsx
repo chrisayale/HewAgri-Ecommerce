@@ -4,7 +4,7 @@ import { Button, Checkbox, Input, Modal, Popconfirm, Select, Switch } from "antd
 import { useMemo, useState } from "react";
 import { useQuery } from "react-query";
 import { FlaskConical, FolderCog, Plus, Search, Sprout, Trash2 } from "lucide-react";
-import { _basculerVente, _categories, _enregistrerCategorie, _produits, _supprimerCategorie, Categorie, Famille } from "@/controller/tanstack/intrants/intrants.service";
+import { _basculerVente, _categories, _enregistrerCategorie, _produits, _references, _supprimerCategorie, Categorie, Famille } from "@/controller/tanstack/intrants/intrants.service";
 import EditeurProduit from "./EditeurProduit";
 import { CLE, Etat, norm, photo, Pastille, Tableau, td, useAction, AMBRE, GRIS, VERT } from "./commun";
 
@@ -39,8 +39,11 @@ function Categories({ token, categories, ouvert, onFermer }: { token: string; ca
 export default function OngletCatalogue({ token }: { token: string }) {
   const { data, isLoading, error } = useQuery([CLE, "produits"], () => _produits(token));
   const { data: categories = [] } = useQuery([CLE, "categories"], () => _categories(token));
+  const { data: refs } = useQuery("semences-references", () => _references(token), { staleTime: 600000 });
   const action = useAction();
   const [q, setQ] = useState("");
+  const [aire, setAire] = useState("");
+  const [altitude, setAltitude] = useState("");
   const [cat, setCat] = useState<string>("");
   const [etat, setEtat] = useState("");
   const [choisis, setChoisis] = useState<Set<number>>(new Set());
@@ -50,8 +53,8 @@ export default function OngletCatalogue({ token }: { token: string }) {
 
   const rows = useMemo(() => {
     const m = norm(q).split(" ").filter(Boolean);
-    return (data || []).filter((p) => (!cat || cat === p.famille || cat === String(p.id_categorie)) && (!etat || (etat === "vente" ? p.en_vente : etat === "pret" ? !p.en_vente && !p.blocage : Boolean(p.blocage))) && m.every((x) => norm([p.nom, p.code, p.categorie, p.matiere_active].join(" ")).includes(x)));
-  }, [data, q, cat, etat]);
+    return (data || []).filter((p) => (!cat || cat === p.famille || cat === String(p.id_categorie)) && (!etat || (etat === "vente" ? p.en_vente : etat === "pret" ? !p.en_vente && !p.blocage : Boolean(p.blocage))) && (!aire || p.aires.provinces.includes(aire)) && (!altitude || p.aires.altitudes.includes(altitude)) && m.every((x) => norm([p.nom, p.code, p.categorie, p.matiere_active].join(" ")).includes(x)));
+  }, [data, q, cat, etat, aire, altitude]);
   const n = (f: (p: NonNullable<typeof data>[number]) => boolean) => (data || []).filter(f).length;
   const selection = rows.filter((p) => choisis.has(p.id));
   const basculer = (ids: number[], v: boolean) => action.mutate(() => _basculerVente(ids, v, token), { onSuccess: () => setChoisis(new Set()) });
@@ -64,6 +67,8 @@ export default function OngletCatalogue({ token }: { token: string }) {
         <Input allowClear prefix={<Search className="h-4 w-4 text-slate-400" />} placeholder="Nom, code, matière active…" className="max-w-xs" value={q} onChange={(e) => filtrer(() => setQ(e.target.value))} />
         <Select value={cat} onChange={(v) => filtrer(() => setCat(v))} className="w-60" options={[{ value: "", label: "Toutes les catégories" }, { value: "semence", label: "Toutes les semences" }, { value: "phyto", label: "Tous les phytosanitaires" }, ...categories.map((c) => ({ value: String(c.id), label: c.nom }))]} />
         <Select value={etat} onChange={(v) => filtrer(() => setEtat(v))} className="w-44" options={[{ value: "", label: "Tous les états" }, { value: "vente", label: "En vente" }, { value: "pret", label: "Prêts, hors vente" }, { value: "incomplet", label: "À compléter" }]} />
+        <Select showSearch optionFilterProp="label" value={aire} onChange={(v) => filtrer(() => setAire(v))} className="w-56" aria-label="Aire de culture" options={[{ value: "", label: "Toutes les aires de culture" }, ...Object.entries(refs?.provinces_culture || {}).map(([value, label]) => ({ value, label }))]} />
+        <Select value={altitude} onChange={(v) => filtrer(() => setAltitude(v))} className="w-56" aria-label="Altitude" options={[{ value: "", label: "Toutes les altitudes" }, ...Object.entries(refs?.altitudes || {}).map(([value, label]) => ({ value, label }))]} />
         <span className="flex-1" />
         <Button icon={<FolderCog className="inline h-4 w-4" />} onClick={() => setGerer(true)}>Catégories</Button>
         <Button type="primary" icon={<Plus className="inline h-4 w-4" />} onClick={() => setEdition("nouveau")}>Nouveau produit</Button>

@@ -1,6 +1,6 @@
 import fs from 'fs'
 import path from 'path'
-import { calculerMontants, libelleConditionnement, normaliserCommande, normaliserDemande, normaliserFiche, normaliserIntrant, normaliserOffre, offreDisponible, raisonNonVendable } from '../helper.intrants'
+import { airesDe, calculerMontants, libelleConditionnement, normaliserCommande, normaliserDemande, normaliserFiche, normaliserIntrant, normaliserOffre, offreDisponible, raisonNonVendable } from '../helper.intrants'
 
 const JOUR = '2026-12-25'
 const demande = { nom: 'Semences Kivu', structure: 'entreprise', phone: '0991234567', numero_agrement: 'SENASEM 12', id_province: 18, adresse: 'Goma', vend_semences: true }
@@ -80,6 +80,28 @@ describe('catalogue national importé', () => {
         varietes.forEach((v: any) => { n[v.culture] = (n[v.culture] || 0) + 1; expect(raisonNonVendable({ famille: 'semence', fiche: v.fiche })).toBeNull() })
         expect(n).toEqual({ 'Maïs': 27, Riz: 23, Haricot: 54, Arachide: 15, 'Niébé': 15, Soja: 6, Manioc: 35, 'Patate douce': 10, 'Pomme de terre': 8, Bananier: 21 })
         expect(new Set(varietes.map((v: any) => v.slug)).size).toBe(214)
+    })
+    it('classe chaque variété par aire de culture, sans rien supposer', () => {
+        const a = (slug: string) => airesDe(varietes.find((v: any) => v.slug === slug).fiche)
+        expect(a('mais-amani')).toEqual({ provinces: ['nord-kivu', 'sud-kivu'], tout_le_pays: false, altitudes: ['basse', 'moyenne', 'haute'] })
+        expect(a('mais-kipopo-1')).toEqual({ provinces: ['haut-katanga'], tout_le_pays: false, altitudes: ['moyenne'] })
+        expect(a('niebe-muyaya').provinces).toEqual(['kasai', 'kasai-central', 'kasai-oriental', 'kongo-central', 'lomami', 'sankuru'])
+        expect(a('mais-mus-angana-1').provinces).toEqual(expect.arrayContaining(['haut-uele', 'bas-uele', 'nord-ubangi', 'sud-ubangi', 'mai-ndombe', 'lomami']))
+        expect(a('mais-babungo-3').provinces).not.toContain('lomami')
+        expect(a('arachide-cg-7').provinces).toEqual(['haut-katanga', 'haut-lomami', 'lualaba', 'tanganyika'])
+        expect(a('haricot-ndonambah').altitudes).toEqual(['moyenne', 'haute'])
+        expect(a('haricot-m-mafutala').altitudes).toEqual(['moyenne'])
+        expect(a('haricot-binja').altitudes).toEqual(['haute'])
+        expect(a('patate-douce-kabare-2').altitudes).toEqual(['moyenne', 'haute'])
+        expect(a('patate-douce-japon')).toMatchObject({ altitudes: ['moyenne', 'haute'] })
+        expect(a('pomme-de-terre-gahinga').altitudes).toEqual(['haute'])
+        expect(a('pomme-de-terre-seszeni').altitudes).toEqual(['haute'])
+        expect(a('manioc-mayombe').altitudes).toEqual(['basse', 'moyenne', 'haute'])
+        expect(a('riz-yangambi-1').altitudes).toEqual(['basse'])
+        expect(a('manioc-kizimbani').altitudes).toEqual(['basse', 'haute'])
+        expect(a('manioc-butamu').altitudes).toEqual([]) // 1000 mm de pluie n'est pas une altitude
+        for (const s of ['arachide-a-65', 'arachide-sivi', 'riz-jasmine', 'manioc-vimpi', 'arachide-bubanji']) expect(a(s).tout_le_pays).toBe(true)
+        expect(a('manioc-lumonu')).toEqual({ provinces: [], tout_le_pays: false, altitudes: [] })
     })
     it('aucune fiche phytosanitaire de départ n’est vendable sans être complétée', () => {
         const { PRODUITS } = require('../../../catalogues/phytosanitaires')

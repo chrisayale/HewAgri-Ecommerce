@@ -32,8 +32,8 @@ import { Provinces } from '../__models/model.provinces'
 import { Territoires } from '../__models/model.territoires'
 import { CategoriesIntrants, CommandesIntrants, Intrants, LignesIntrants, OffresIntrants, PaiementsIntrants, Semenciers } from '../__models/model.intrants'
 import {
-    CLASSES_SEMENCE, CLASSES_TOXICITE, FAMILLES, LIBELLES_COMMANDE, LIGNES_PHYTO_OBLIGATOIRES, MAX_IMAGES, MINIMUM, MODELES_FICHE, STRUCTURES, SUITE_COMMANDE, UNITES,
-    calculerMontants, libelleConditionnement, lireListe, messageCompte, normaliserCommande, normaliserDemande, normaliserIntrant, normaliserOffre, offreDisponible,
+    ALTITUDES, CLASSES_SEMENCE, CLASSES_TOXICITE, FAMILLES, LIBELLES_COMMANDE, LIGNES_PHYTO_OBLIGATOIRES, MAX_IMAGES, MINIMUM, MODELES_FICHE, PROVINCES_CULTURE, STRUCTURES, SUITE_COMMANDE, UNITES,
+    airesDe, calculerMontants, libelleConditionnement, lireListe, messageCompte, normaliserCommande, normaliserDemande, normaliserIntrant, normaliserOffre, offreDisponible,
     raisonNonVendable, slugifier,
 } from '../__helpers/helper.intrants'
 
@@ -78,6 +78,7 @@ const categorieVue = (c: any) => ({ id: c.id, famille: c.famille, nom: c.nom, sl
 const produitVue = (p: any, C: Map<number, any>) => ({
     id: p.id, famille: p.famille, id_categorie: p.id_categorie, categorie: C.get(p.id_categorie)?.nom || null, nom: p.nom, code: p.code, slug: p.slug,
     type_variete: p.type_variete, resume: p.resume, images: lireListe(p.images), matiere_active: p.matiere_active, classe_toxicite: p.classe_toxicite, en_vente: Boolean(p.en_vente),
+    aires: airesDe(p.fiche),
 })
 const produitDetail = (p: any, C: Map<number, any>) => ({
     ...produitVue(p, C), fiche: lireListe(p.fiche), source: p.source, numero_homologation: p.numero_homologation, homologation_expire_le: p.homologation_expire_le,
@@ -178,7 +179,7 @@ export const __controllerIntrants = {
 
     references: action('Les informations du formulaire sont indisponibles. Réessayez.', async () => ({
         familles: FAMILLES, structures: STRUCTURES, classes_semence: CLASSES_SEMENCE, classes_toxicite: CLASSES_TOXICITE, unites: UNITES, modeles_fiche: MODELES_FICHE,
-        lignes_phyto_obligatoires: LIGNES_PHYTO_OBLIGATOIRES, statuts_commande: LIBELLES_COMMANDE, max_images: MAX_IMAGES,
+        lignes_phyto_obligatoires: LIGNES_PHYTO_OBLIGATOIRES, statuts_commande: LIBELLES_COMMANDE, max_images: MAX_IMAGES, provinces_culture: PROVINCES_CULTURE, altitudes: ALTITUDES,
         categories: (await CategoriesIntrants.findAll({ where: { actif: true }, order: [['ordre', 'ASC'], ['nom', 'ASC']], raw: true }) as any[]).map(categorieVue),
     })),
 
@@ -196,6 +197,7 @@ export const __controllerIntrants = {
             const siennes = (parProduit.get(p.id) || []).sort((a, b) => usd(a) - usd(b)), m = siennes[0]
             return { ...produitVue(p, C), offres: siennes.length, vendeurs: new Set(siennes.map((o) => o.id_semencier)).size, a_partir_de: m ? { prix: Number(m.prix), devise: m.devise, conditionnement: libelleConditionnement(m) } : null, fiche: p.fiche }
         }).filter((p) => (!mots.length || mots.every((x) => plat([p.nom, p.code, p.categorie, p.type_variete, p.resume, p.matiere_active, typeof p.fiche === 'string' ? p.fiche : JSON.stringify(p.fiche)].join(' ')).includes(x)))
+            && (!q.aire || p.aires.provinces.includes(String(q.aire))) && (!q.altitude || p.aires.altitudes.includes(String(q.altitude)))
             && (!(province || q.dispo === '1') || p.offres > 0))
         const compteurs: Record<number, number> = {}
         rows.forEach((p) => { compteurs[p.id_categorie] = (compteurs[p.id_categorie] || 0) + 1 })

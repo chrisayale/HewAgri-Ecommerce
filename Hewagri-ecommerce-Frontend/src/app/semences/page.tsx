@@ -23,7 +23,7 @@ function Catalogue() {
   const [essai, setEssai] = useState(0);
   const [saisie, setSaisie] = useState(params.get("q") || "");
   const lu = (k: string) => params.get(k) || "";
-  const f = { famille: lu("famille"), categorie: lu("categorie"), province: lu("province"), dispo: lu("dispo"), q: lu("q"), page: lu("page") };
+  const f = { famille: lu("famille"), categorie: lu("categorie"), province: lu("province"), dispo: lu("dispo"), aire: lu("aire"), altitude: lu("altitude"), q: lu("q"), page: lu("page") };
   const cle = JSON.stringify(f);
 
   useEffect(() => { document.title = "Semences et produits phytosanitaires | HewAgri"; }, []);
@@ -40,7 +40,7 @@ function Catalogue() {
     Object.entries({ ...f, page: "", ...v }).forEach(([k, x]) => { if (x) p.set(k, String(x)); });
     router.push(`${chemin}${p.size ? `?${p}` : ""}`, { scroll: "page" in v });
   };
-  const filtre = Boolean(f.categorie || f.province || f.dispo || f.q || f.famille);
+  const filtre = Boolean(f.categorie || f.province || f.dispo || f.q || f.famille || f.aire || f.altitude);
   const cats = (refs?.categories || []).filter((c) => (!f.famille || c.famille === f.famille) && ((donnees?.compteurs[c.id] || 0) > 0 || String(c.id) === f.categorie));
   const pastille = (actif: boolean) => `shrink-0 rounded-xl px-3.5 py-2 text-[14px] font-semibold transition ${actif ? "bg-primary-green text-white shadow-sm" : "bg-white text-slate-700 ring-1 ring-inset ring-slate-300 hover:bg-slate-50"}`;
 
@@ -60,15 +60,27 @@ function Catalogue() {
       </section>
 
       <div className="section-container px-5 md:px-10 lg:px-20">
-        <div className="mt-6 grid gap-3 rounded-2xl bg-white p-4 shadow-sm ring-1 ring-slate-200 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="mt-6 grid gap-3 rounded-2xl bg-white p-4 shadow-sm ring-1 ring-slate-200 sm:grid-cols-2 lg:grid-cols-3">
           <form className="relative" onSubmit={(e) => { e.preventDefault(); changer({ q: saisie.trim() }); }}>
             <MagnifyingGlassIcon className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
             <input className={`${saisieCls} pl-9`} type="search" placeholder="Variété, maladie, zone…" aria-label="Rechercher" value={saisie} onChange={(e) => { setSaisie(e.target.value); if (!e.target.value && f.q) changer({ q: "" }); }} />
           </form>
-          <select className={saisieCls} aria-label="Famille" value={f.famille} onChange={(e) => changer({ famille: e.target.value, categorie: "" })}>
+          <select className={saisieCls} aria-label="Famille" value={f.famille} onChange={(e) => changer({ famille: e.target.value, categorie: "", ...(e.target.value === "phyto" ? { aire: "", altitude: "" } : {}) })}>
             <option value="">Semences et phytosanitaires</option>
             {Object.entries(refs?.familles || {}).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
           </select>
+          {f.famille !== "phyto" ? (
+            <>
+              <select className={saisieCls} aria-label="Aire de culture" value={f.aire} onChange={(e) => changer({ aire: e.target.value })}>
+                <option value="">Aire de culture : toutes</option>
+                {Object.entries(refs?.provinces_culture || {}).map(([k, l]) => <option key={k} value={k}>Se cultive : {l}</option>)}
+              </select>
+              <select className={saisieCls} aria-label="Altitude de culture" value={f.altitude} onChange={(e) => changer({ altitude: e.target.value })}>
+                <option value="">Altitude : toutes</option>
+                {Object.entries(refs?.altitudes || {}).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+              </select>
+            </>
+          ) : null}
           <select className={saisieCls} aria-label="Province du vendeur" value={f.province} onChange={(e) => changer({ province: e.target.value })}>
             <option value="">Vendeurs de toutes les provinces</option>
             {(Array.isArray(provinces) ? provinces : []).map((p: any) => <option key={p.id} value={p.id}>{p.province}</option>)}
@@ -77,6 +89,8 @@ function Catalogue() {
             <input type="checkbox" checked={f.dispo === "1"} onChange={(e) => changer({ dispo: e.target.checked ? "1" : "" })} className="h-5 w-5 rounded border-slate-300 text-primary-green focus:ring-primary-green" />En stock seulement
           </label>
         </div>
+
+        {f.aire || f.altitude ? <p className="mt-3 text-[14px] text-slate-600">D&apos;après le catalogue national. Les variétés dont l&apos;aire de culture n&apos;y est pas précisée ne sont pas affichées.</p> : null}
 
         {cats.length ? (
           <div className="-mx-5 mt-4 flex gap-2 overflow-x-auto px-5 pb-1 md:mx-0 md:flex-wrap md:px-0" role="group" aria-label="Catégories">

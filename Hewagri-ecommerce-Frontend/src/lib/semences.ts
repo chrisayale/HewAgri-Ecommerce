@@ -9,10 +9,11 @@ export type Devise = "USD" | "CDF";
 type Liste = Record<string, string>;
 export interface SectionFiche { titre: string; lignes: { label: string; valeur: string }[] }
 export interface Categorie { id: number; famille: Famille; nom: string; slug: string; description: string | null }
-export interface References { familles: Record<Famille, string>; structures: Liste; classes_semence: Liste; classes_toxicite: Liste; unites: Record<string, [string, string]>; categories: Categorie[] }
+export interface References { familles: Record<Famille, string>; structures: Liste; classes_semence: Liste; classes_toxicite: Liste; unites: Record<string, [string, string]>; provinces_culture: Liste; altitudes: Liste; categories: Categorie[] }
 export interface Produit {
   id: number; famille: Famille; id_categorie: number; categorie: string | null; nom: string; code: string | null; slug: string; type_variete: string | null; resume: string | null;
   images: string[]; matiere_active: string | null; classe_toxicite: string | null; en_vente: boolean;
+  aires: { provinces: string[]; tout_le_pays: boolean; altitudes: string[] };
 }
 export interface ProduitCarte extends Produit { offres: number; vendeurs: number; a_partir_de: { prix: number; devise: Devise; conditionnement: string } | null }
 export interface Vendeur { id: number; nom: string; libelle_structure: string; province: string | null; territoire: string | null; adresse: string | null; presentation: string | null; phone?: string }

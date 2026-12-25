@@ -117,6 +117,42 @@ export const valeurFiche = (fiche: SectionFiche[], label: string): string | null
     return null
 }
 
+/* ----------------------------- Aire de culture ----------------------------- */
+
+/** Les 26 provinces, avec les écritures du catalogue national (texte sans accents ni tirets). */
+const PROVINCES: [string, string, RegExp][] = [
+    ['bas-uele', 'Bas-Uélé', /\bbas uele\b/], ['equateur', 'Équateur', /\bequateur\b/], ['haut-katanga', 'Haut-Katanga', /\bhaut katanga\b/], ['haut-lomami', 'Haut-Lomami', /\bhaut lomami\b/],
+    ['haut-uele', 'Haut-Uélé', /\bhaut uele\b/], ['ituri', 'Ituri', /\bituri\b/], ['kasai', 'Kasaï', /\bkasai\b(?! (central|oriental))/], ['kasai-central', 'Kasaï-Central', /\bkasai central\b/],
+    ['kasai-oriental', 'Kasaï-Oriental', /\bkasai oriental\b/], ['kinshasa', 'Kinshasa', /\bkinshasa\b/], ['kongo-central', 'Kongo-Central', /\bkongo central\b/], ['kwango', 'Kwango', /\bkwango\b/],
+    ['kwilu', 'Kwilu', /\bkwilu\b/], ['lomami', 'Lomami', /(?<!haut )\blomami\b/], ['lualaba', 'Lualaba', /\blualaba\b/], ['mai-ndombe', 'Maï-Ndombe', /\bma(i|yi) ?ndombe\b/],
+    ['maniema', 'Maniema', /\bmaniema\b/], ['mongala', 'Mongala', /\bmongala\b/], ['nord-kivu', 'Nord-Kivu', /\bnord kivu\b/], ['nord-ubangi', 'Nord-Ubangi', /\bnord ubangi\b/],
+    ['sankuru', 'Sankuru', /\bsankuru\b/], ['sud-kivu', 'Sud-Kivu', /\bsud kivu\b/], ['sud-ubangi', 'Sud-Ubangi', /\bsud ubangi\b/], ['tanganyika', 'Tanganyika', /\btanganyika\b/],
+    ['tshopo', 'Tshopo', /\btshopo\b/], ['tshuapa', 'Tshuapa', /\btshuapa\b/],
+]
+export const PROVINCES_CULTURE: Record<string, string> = Object.fromEntries(PROVINCES.map(([k, l]) => [k, l]))
+/** Les bornes en mètres ne servent que si la fiche donne un chiffre sans dire basse, moyenne ou haute. */
+export const ALTITUDES: Record<string, string> = { basse: 'Basse (moins de 1 000 m)', moyenne: 'Moyenne (1 000 à 1 500 m)', haute: 'Haute (plus de 1 500 m)' }
+const BORNES: [string, number, number][] = [['basse', 0, 1000], ['moyenne', 1000, 1500], ['haute', 1500, 9999]]
+
+export interface Aires { provinces: string[], tout_le_pays: boolean, altitudes: string[] }
+/** Lit la section « Aires de culture » de la fiche. Ce qu'elle ne dit pas reste vide : rien n'est supposé. */
+export function airesDe(fiche: any): Aires {
+    const brut = lireListe(fiche).filter((s) => /^aires? /i.test(String(s?.titre))).flatMap((s) => lireListe(s.lignes).map((l) => `${l?.label ?? ''} ${l?.valeur ?? ''}`)).join(' . ')
+    const t = brut.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/(\d)[. ](\d{3})(?!\d)/g, '$1$2').replace(/\d+\s*(-\s*\d+\s*)?mm\b/g, ' ').replace(/[^a-z0-9]+/g, ' ')
+        .replace(/\bnord (et )?sud (kivu|ubangi)\b/g, 'nord $2 sud $2').replace(/\bhaut et bas uele\b/g, 'haut uele bas uele').replace(/\bgrand katanga\b/g, 'haut katanga haut lomami lualaba tanganyika')
+    const tout_le_pays = /\btoutes les (provinces|ecologies|zones rizicoles) (de la |en )(rdc|rd congo|r d congo|republique)/.test(t)
+    const provinces = tout_le_pays ? PROVINCES.map(([k]) => k) : PROVINCES.filter(([, , r]) => r.test(t)).map(([k]) => k)
+    let altitudes = [['basse', /(?<!plus )\bbasses?\b|\bbase altitude/], ['moyenne', /\bmoyennes?\b/], ['haute', /\bhautes?\b/]].filter(([, r]) => (r as RegExp).test(t)).map(([k]) => k as string)
+    if (!altitudes.length && /altitude|\d{3,4} ?m\b/.test(t)) {
+        const plage = t.match(/(\d{3,4}) ?m? (?:a|et|jusqu a) (\d{3,4}) ?m\b/), seul = t.match(/(\d{3,4}) ?(?:m|metres)\b/)
+        let bas = 0, haut = 0
+        if (plage) { bas = Number(plage[1]); haut = Number(plage[2]) }
+        else if (seul) { if (/jusqu a|moins de/.test(t)) haut = Number(seul[1]); else { bas = Number(seul[1]); haut = 9999 } }
+        altitudes = BORNES.filter(([, min, max]) => bas < max && haut > min).map(([k]) => k)
+    }
+    return { provinces, tout_le_pays, altitudes }
+}
+
 /** `famille` vient de la catégorie choisie, jamais du navigateur. */
 export function normaliserIntrant(body: any, famille: string): { erreur?: string, champs?: Record<string, any> } {
     const nom = texte(body?.nom, 140)
