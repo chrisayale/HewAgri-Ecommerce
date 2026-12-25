@@ -21,9 +21,9 @@ export const Etat = ({ chargement, erreur, vide }: { chargement: boolean; erreur
     {chargement ? <Spin /> : erreur ? <p className="font-semibold text-rose-700">{erreur.message}</p> : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={vide} />}
   </div>
 );
-export const Tableau = ({ colonnes, min, children }: { colonnes: ReactNode[]; min: number; children: ReactNode }) => (
+export const Tableau = ({ colonnes, min, milieu, children }: { colonnes: ReactNode[]; min: number; milieu?: boolean; children: ReactNode }) => (
   <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
-    <table className="w-full" style={{ minWidth: min }}><thead className="border-b border-slate-200 bg-slate-50"><tr>{colonnes.map((c, i) => <th key={i} className={th}>{c}</th>)}</tr></thead><tbody className="divide-y divide-slate-100">{children}</tbody></table>
+    <table className="w-full" style={{ minWidth: min }}><thead className="border-b border-slate-200 bg-slate-50"><tr>{colonnes.map((c, i) => <th key={i} className={th}>{c}</th>)}</tr></thead><tbody className={`divide-y divide-slate-100 ${milieu ? "[&_td]:align-middle" : ""}`}>{children}</tbody></table>
   </div>
 );
 
