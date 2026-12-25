@@ -27,6 +27,7 @@ const LIENS: { titre: string; liens: [string, string][] }[] = [
       ["Parcelles et matériel", "/annonces"],
       ["Demandes d'achat", "/demandes-achat"],
       ["HewAgri AI", "/hewagri-ai"],
+      ["Météo agricole", "/meteo"],
       ["Blog", "/blog"],
     ],
   },

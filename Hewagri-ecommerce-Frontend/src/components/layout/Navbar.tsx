@@ -32,6 +32,8 @@ const navigation = [
   { name: "Semences", href: "/semences", current: false, class: "" },
   // Diagnostic des plantes et des volailles par photo ou vidéo (voir app/hewagri-ai).
   { name: "HewAgri AI", href: "/hewagri-ai", current: false, class: "notranslate" },
+  // Prévisions et conseils par village ou par parcelle (voir app/meteo).
+  { name: "Météo", href: "/meteo", current: false, class: "" },
   // Parcelles et matériel agricole à vendre ou à louer (voir app/annonces).
   { name: "Annonces", href: "/annonces", current: false, class: "" },
   // Appels d'offres des acheteurs aux coopératives (voir app/demandes-achat).

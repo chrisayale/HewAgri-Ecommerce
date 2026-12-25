@@ -54,11 +54,12 @@ const PHARES = [
   },
 ];
 
-const SERVICES = [
+const SERVICES: { titre: string; texte: string; Icone: typeof CloudIcon; lien?: { href: string; libelle: string } }[] = [
   {
     titre: "Météo agricole",
-    texte: "Des prévisions envoyées par SMS pour planifier semis, arrosage et récolte, sans gaspiller ressources ni énergie.",
+    texte: "Les prévisions de votre village sur 9 jours, avec des conseils pour semer, traiter, arroser et sécher la récolte.",
     Icone: CloudIcon,
+    lien: { href: "/meteo", libelle: "Voir la météo de mon village" },
   },
   {
     titre: "Prix du marché",
@@ -178,13 +179,14 @@ const Services = () => {
             </h2>
           </div>
           <div className="mt-6 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
-            {SERVICES.map(({ titre, texte, Icone }) => (
+            {SERVICES.map(({ titre, texte, Icone, lien }) => (
               <article key={titre} className="group rounded-2xl bg-white p-6 shadow-sm ring-1 ring-slate-200 transition hover:-translate-y-0.5 hover:shadow-md">
                 <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-emerald-50 text-primary-green transition group-hover:bg-primary-green group-hover:text-white">
                   <Icone className="h-6 w-6" />
                 </span>
                 <h3 className="mt-4 text-[17px] font-bold text-slate-900">{titre}</h3>
                 <p className="mt-2 text-[14.5px] leading-relaxed text-slate-600">{texte}</p>
+                {lien ? <Link href={lien.href} className="mt-3 inline-flex items-center gap-1.5 text-[14.5px] font-semibold text-primary-green hover:underline">{lien.libelle} <ArrowRightIcon className="h-4 w-4" /></Link> : null}
               </article>
             ))}
           </div>

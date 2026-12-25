@@ -186,6 +186,8 @@ export const isOptionalAuthRoute = ({ route }: { route: string }) => {
         // HewAgri AI : disponibilité, annuaire d'experts et traitements validés.
         /^\/hewagriai\/etat$/,
         /^\/hewagriai\/fiches$/,
+        // Météo agricole : recherche d'un lieu et prévisions (une parcelle exige le jeton de son propriétaire).
+        /^\/meteo\/(lieux|previsions)$/,
         // Messages reçus par le service WhatsApp local : clé partagée exigée par la route (routes.assistant.ts).
         /^\/assistant\/message$/,
         // Partenaires mis en ligne par l'administration (controller.vitrine.ts).
