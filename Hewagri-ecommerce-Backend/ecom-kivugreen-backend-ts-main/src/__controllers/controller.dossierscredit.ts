@@ -29,6 +29,8 @@ import {
     calculerCompositionCooperative, calculerTauxRemboursementInterne,
     appliquerCompletion, verifierCompletudeGeneration,
 } from "../__helpers/helper.dossierscredit";
+import { ventesDirectesValidees, ventesDirectesEnCdf } from "../__services/service.encaissements";
+import { repartirEncaissements, ilYADouzeMois } from "../__helpers/helper.encaissements";
 import { projeterDemandeDossier } from "../__helpers/helper.creditmotifs";
 import { genererDossier, GenerationDossierError, FormatDossier } from "../__helpers/helper.kivugreenRapport";
 
@@ -145,19 +147,23 @@ async function construireDossierCooperative(id_cooperative: string | number): Pr
     }
     const cooperative = coop.toJSON() as any
 
-    const [commandesRows, creditsCoopRows, creditsMembreRows, hasmembersRows, configs] = await Promise.all([
+    const [commandesRows, creditsCoopRows, creditsMembreRows, hasmembersRows, configs, ventesDirectes] = await Promise.all([
         Commandes.findAll({ where: { id_cooperative } }),
         Credits.findAll({ where: { id_cooperative, type_credit: 'cooperative' }, order: [['id', 'ASC']] }),
         Credits.findAll({ where: { id_cooperative, type_credit: 'member' } }),
         Hasmembers.findAll({ where: { TblEcomCooperativeId: id_cooperative } }),
         Configs.findOne({ where: { id: 1 } }),
+        ventesDirectesValidees(id_cooperative),
     ])
 
     const userIds = hasmembersRows.map(h => (h.toJSON() as any).TblEcomUserId).filter(Boolean)
     const usersRows = userIds.length ? await Users.findAll({ where: { id: userIds }, attributes: ['id', 'sexe'] }) : []
 
     const taux_usd_cdf = configs instanceof Configs ? (configs.toJSON() as any).taux_change : undefined
-    const saisons = agregerSaisonsCooperative(commandesRows.map(c => c.toJSON() as any))
+    const commandes = commandesRows.map(c => c.toJSON() as any)
+    // Vente au comptoir : vérifiable (4) si payée par Mobile Money, seulement déclarée (3) si payée en espèces.
+    const comptoir = ventesDirectesEnCdf(ventesDirectes, taux_usd_cdf).map((v, i) => ({ date: v.date, prix_total: v.montant, state: ventesDirectes[i].mode === 'mobile_money' ? 4 : 3 }))
+    const saisons = agregerSaisonsCooperative([...commandes.map((c: any) => ({ ...c, date: c.date ?? c.createdAt })), ...comptoir])
     const credits_anterieurs = mapCreditsAnterieurs(creditsCoopRows.map(c => c.toJSON() as any))
     const taux_remboursement_interne_pct = calculerTauxRemboursementInterne(creditsMembreRows.map(c => c.toJSON() as any))
     const composition = calculerCompositionCooperative(usersRows.map(u => u.toJSON() as any))
@@ -178,7 +184,7 @@ async function construireDossierCooperative(id_cooperative: string | number): Pr
         _a_completer.unshift('cooperative.date_creation')
     }
     if (saisons.length === 0) {
-        _a_completer.push('saisons (aucune commande enregistrée pour cette coopérative)')
+        _a_completer.push('saisons (aucune vente enregistrée pour cette coopérative)')
     }
     if (taux_remboursement_interne_pct === null) {
         _a_completer.push('cooperative.taux_remboursement_interne_pct (aucun crédit membre encore clôturé)')
@@ -213,6 +219,7 @@ async function construireDossierCooperative(id_cooperative: string | number): Pr
             taux_digitalisation_membres,
             taux_remboursement_interne_pct,
         },
+        encaissements: repartirEncaissements({ commandes, ventes: ventesDirectes, taux_change: taux_usd_cdf, depuis: ilYADouzeMois() }),
         saisons,
         credits_anterieurs,
         pieces_disponibles: {

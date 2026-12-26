@@ -480,8 +480,29 @@ export async function exporterDossierPDF({ detail, banque }: { detail: any; banq
       ["Produits en stock", fmt(detail.stock?.produits), `${fmt(detail.stock?.en_ligne)} en ligne sur le marché`],
       ["Valeur du stock", `${fmt(detail.stock?.valeur_cdf)} CDF`, "au prix de vente de la coopérative"],
       ["Commandes reçues", fmt(detail.ventes?.commandes), (detail.ventes?.par_etat || []).map((x: any) => `${x.libelle} : ${x.nombre}`).join(" · ")],
-      ["Ventes encaissées (brut)", `${fmt(detail.ventes?.montant_encaisse_cdf)} CDF`, `${fmt(detail.ventes?.encaissees)} commande(s) payée(s) ou livrée(s)`],
+      ["Ventes en ligne encaissées (brut)", `${fmt(detail.ventes?.montant_encaisse_cdf)} CDF`, `${fmt(detail.ventes?.encaissees)} commande(s) payée(s) ou livrée(s)`],
     ], { columnStyles: { 0: { fontStyle: "bold" }, 1: { halign: "right" } } });
+  }
+
+  const enc = detail.encaissements;
+  if (estCoop && enc) {
+    besoin(60);
+    titreSection("Encaissements par mode de paiement (12 derniers mois)");
+    if (enc.total?.nombre) {
+      const part = (v: any) => (v == null ? "—" : `${fmt(v, 1)} %`);
+      const rang = (lib: string, x: any, preuve: string) => [lib, fmt(x.nombre), fmt(x.montant_cdf), part(x.pct), preuve];
+      tableau(["Mode de paiement", "Ventes", "Montant (CDF)", "Part", "Preuve"], [
+        rang("Boutique en ligne (Mobile Money)", enc.detail.en_ligne, "Confirmé par l’opérateur"),
+        rang("Vente directe, Mobile Money", enc.detail.comptoir_mobile_money, "N° de transaction saisi par la coopérative"),
+        rang("Total Mobile Money", enc.mobile_money, ""),
+        rang("Total espèces (vente directe)", enc.cash, "Déclaré, sans preuve d’un opérateur"),
+        ["Total encaissé", fmt(enc.total.nombre), fmt(enc.total.montant_cdf), "100 %", ""],
+      ], {
+        columnStyles: { 0: { fontStyle: "bold" }, 1: { halign: "right" }, 2: { halign: "right" }, 3: { halign: "right" } },
+        didParseCell: (h: any) => { if (h.section === "body" && h.row.index >= 2) { h.cell.styles.fillColor = FOND_VERT; h.cell.styles.fontStyle = "bold"; } },
+      });
+      paragraphe("Lecture : le Mobile Money rapporte plus de points que les espèces dans le score, car l’opérateur garde la trace du paiement.", 7.8, GRIS);
+    } else paragraphe("Aucune vente encaissée sur 12 mois.", 8.3, GRIS);
   }
 
   besoin(80); // titre, tableau et lecture sur la même page
@@ -541,7 +562,7 @@ export async function exporterDossierPDF({ detail, banque }: { detail: any; banq
   const autresPoints: string[] = (s.points_attention || []).slice(3);
   if (autresPoints.length) paragraphe(`Autres points de vigilance : ${autresPoints.map((x) => x.replace(/\.$/, "")).join(" ; ")}.`, 8, ORANGE);
 
-  titreSection("Détail du score (modèle v1.0, indicatif)");
+  titreSection(`Détail du score (modèle v${estCoop ? "1.1" : "1.0"}, indicatif)`);
   for (const k of s.detail_score || []) {
     besoin(10);
     police(8.6, "bold", ENCRE); doc.text(t(k.critere), M, y);

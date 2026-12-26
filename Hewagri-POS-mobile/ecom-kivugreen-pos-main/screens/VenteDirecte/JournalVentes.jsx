@@ -17,6 +17,8 @@ const debut = (p) => {
 };
 // Une carte par devise vendue, pour que les montants restent lisibles sur téléphone.
 const cartes = (devises, cle) => { const d = ['CDF', 'USD'].filter((x) => devises?.[x]?.[cle] > 0); return (d.length ? d : ['CDF']).map((x) => ({ x, valeur: montant(devises?.[x]?.[cle] || 0, x), plusieurs: d.length > 1 })); };
+// Part du mode dans les ventes de la devise : « 62 % des ventes en CDF. »
+const part = (devises, cle, x) => { const d = devises?.[x]; return d?.total > 0 ? `${nombre((d[cle] / d.total) * 100, 1)} % des ventes en ${x}. ` : ''; };
 
 export const DetailVente = ({ vente: v, cooperative }) => {
   const [info, setInfo] = React.useState('');
@@ -85,10 +87,10 @@ export const JournalVentes = ({ idCoop, cooperative, onStockChange }) => {
         <>
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
             {[
-              ['total', 'trending-up-outline', 'Total vendu', `${nombre(donnees.nb_ventes)} vente${donnees.nb_ventes > 1 ? 's' : ''} en tout${donnees.nb_annulees ? `, ${donnees.nb_annulees} annulée${donnees.nb_annulees > 1 ? 's' : ''}` : ''}`],
-              ['cash', 'cash-outline', 'Espèces', 'À retrouver en caisse'],
-              ['mobile_money', 'phone-portrait-outline', 'Mobile Money', 'Sur vos comptes'],
-            ].flatMap(([cle, icone, label, detail]) => cartes(donnees.devises, cle).map(({ x, valeur, plusieurs }) => <Kpi key={cle + x} icone={icone} label={plusieurs ? `${label} en ${x}` : label} valeur={valeur} detail={detail} />))}
+              ['total', 'trending-up-outline', 'Total vendu', () => `${nombre(donnees.nb_ventes)} vente${donnees.nb_ventes > 1 ? 's' : ''} en tout${donnees.nb_annulees ? `, ${donnees.nb_annulees} annulée${donnees.nb_annulees > 1 ? 's' : ''}` : ''}`],
+              ['cash', 'cash-outline', 'Espèces', (x) => `${part(donnees.devises, 'cash', x)}À retrouver en caisse`],
+              ['mobile_money', 'phone-portrait-outline', 'Mobile Money', (x) => `${part(donnees.devises, 'mobile_money', x)}Sur vos comptes`],
+            ].flatMap(([cle, icone, label, detail]) => cartes(donnees.devises, cle).map(({ x, valeur, plusieurs }) => <Kpi key={cle + x} icone={icone} label={plusieurs ? `${label} en ${x}` : label} valeur={valeur} detail={detail(x)} />))}
           </View>
           {donnees.produits.length ? (
             <Carte>

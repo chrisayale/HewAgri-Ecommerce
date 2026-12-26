@@ -1,5 +1,6 @@
 import { Request, Response } from 'express';
 
+jest.mock('../../__services/service.encaissements', () => ({ ...jest.requireActual('../../__services/service.encaissements'), ventesDirectesValidees: jest.fn().mockResolvedValue([]) }));
 jest.mock('../../__databases/connecte', () => ({
   connect: {
     define: jest.fn(() => class {}),

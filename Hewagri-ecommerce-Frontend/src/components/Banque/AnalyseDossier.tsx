@@ -254,6 +254,43 @@ export function Production({ p, cooperative }: { p: any; cooperative?: boolean }
   );
 }
 
+// Mêmes couleurs que l'écran Finance du POS.
+const MODES_ENCAISSEMENT: [string, string, string, string][] = [
+  ["en_ligne", "Boutique en ligne (Mobile Money)", "Confirmé par l’opérateur", "bg-emerald-600"],
+  ["comptoir_mobile_money", "Vente directe, Mobile Money", "Numéro de transaction saisi par la coopérative", "bg-sky-500"],
+  ["comptoir_cash", "Vente directe, espèces", "Déclaré par la coopérative, sans preuve d’un opérateur", "bg-amber-500"],
+];
+
+export function Encaissements({ e }: { e: any }) {
+  if (!e) return null;
+  const pct = (v: number | null) => (v == null ? "—" : `${nombre(v, 1)} %`);
+  return (
+    <Bloc id="encaissements" titre="Encaissements par mode de paiement" sousTitre="Ventes payées des 12 derniers mois, en CDF. Le Mobile Money rapporte plus de points que les espèces dans le score.">
+      {!e.total?.nombre ? <p className="text-[13px] text-slate-500">Aucune vente encaissée sur 12 mois.</p> : (
+        <>
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+            <Mini label="Total encaissé" valeur={montant(e.total.montant_cdf)} detail={`${nombre(e.total.nombre)} vente(s)`} />
+            <Mini label="Part Mobile Money" valeur={pct(e.mobile_money.pct)} detail={montant(e.mobile_money.montant_cdf)} />
+            <Mini label="Part espèces" valeur={pct(e.cash.pct)} detail={montant(e.cash.montant_cdf)} />
+          </div>
+          <div className="mt-3 flex h-2.5 gap-0.5 overflow-hidden rounded-full bg-slate-100">
+            {MODES_ENCAISSEMENT.map(([cle, , , couleur]) => e.detail[cle].montant_cdf > 0 ? <div key={cle} className={couleur} style={{ flex: e.detail[cle].montant_cdf }} /> : null)}
+          </div>
+          <ul className="mt-2 divide-y divide-slate-100">
+            {MODES_ENCAISSEMENT.map(([cle, label, preuve, couleur]) => (
+              <li key={cle} className="flex items-center gap-3 py-2 text-[13px]">
+                <span className={`h-2.5 w-2.5 shrink-0 rounded-full ${couleur}`} />
+                <span className="min-w-0 flex-1"><span className="font-medium text-slate-800">{label}</span><span className="block text-[11.5px] text-slate-500">{preuve} · {nombre(e.detail[cle].nombre)} vente(s)</span></span>
+                <span className="text-right tabular-nums notranslate"><b className="text-slate-900">{pct(e.detail[cle].pct)}</b><span className="block text-[11.5px] text-slate-500">{montant(e.detail[cle].montant_cdf)}</span></span>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+    </Bloc>
+  );
+}
+
 export function StockVentes({ stock, ventes }: { stock: any; ventes: any }) {
   if (!stock && !ventes) return null;
   return (
@@ -262,7 +299,7 @@ export function StockVentes({ stock, ventes }: { stock: any; ventes: any }) {
         <Mini label="Produits en stock" valeur={nombre(stock?.produits)} detail={`${nombre(stock?.en_ligne)} en ligne sur le marché`} />
         <Mini label="Valeur du stock" valeur={montant(stock?.valeur_cdf)} detail="au prix de vente coopérative" />
         <Mini label="Commandes reçues" valeur={nombre(ventes?.commandes)} />
-        <Mini label="Ventes encaissées" valeur={montant(ventes?.montant_encaisse_cdf)} detail={`${nombre(ventes?.encaissees)} commande(s) payée(s) ou livrée(s)`} ton={ventes?.montant_encaisse_cdf ? "vert" : "ambre"} />
+        <Mini label="Ventes en ligne encaissées" valeur={montant(ventes?.montant_encaisse_cdf)} detail={`${nombre(ventes?.encaissees)} commande(s) payée(s) ou livrée(s)`} ton={ventes?.montant_encaisse_cdf ? "vert" : "ambre"} />
       </div>
       {ventes?.par_etat?.length ? (
         <div className="mt-3 flex flex-wrap gap-2 text-[12px]">
@@ -312,7 +349,7 @@ export function ScoreDetaille({ s, confiance }: { s: any; confiance?: { pct: num
   if (!s?.detail_score) return null;
   const tonBarre = (pct: number) => (pct >= 75 ? "bg-emerald-600" : pct >= 50 ? "bg-lime-500" : pct >= 30 ? "bg-amber-500" : "bg-rose-500");
   return (
-    <Bloc id="score" titre="Détail du score (modèle indicatif)" sousTitre="Six critères pondérés : remboursement 30, ratios financiers 25, production 15, coopérative 10, garanties 10, KYC et documents 10.">
+    <Bloc id="score" titre="Détail du score (modèle indicatif)" sousTitre={`Critères pondérés : ${s.detail_score.map((c: any) => `${c.critere.toLowerCase().replace("kyc", "KYC")} ${c.max}`).join(", ")}.`}>
       <div className="flex flex-wrap items-center gap-5 rounded-xl bg-[#14281d] p-4 text-white">
         <div>
           <p className="text-[11px] font-semibold uppercase tracking-wider text-amber-300">Score de crédit indicatif</p>

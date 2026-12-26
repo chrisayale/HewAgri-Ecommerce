@@ -24,6 +24,8 @@ import { Villages } from '../__models/model.villages'
 import { Services } from './serives.all'
 import { calculerDSCRBancable } from '../__helpers/helper.cashflowbancable'
 import { resumerLivraisons, enCDF, moisEcoules, comportementRemboursement, syntheseDecision, LivraisonAnalyse, confianceDossier, echeancier, risquesDossier, tableauSaisonsCredit, echeanceParSaison, LivraisonSaisonCredit, DepenseSaisonCredit } from '../__helpers/helper.analysecredit'
+import { ventesDirectesValidees, lignesVentesDirectes } from './service.encaissements'
+import { repartirEncaissements, ilYADouzeMois, dueProducteurs } from '../__helpers/helper.encaissements'
 import { determinerSaison, lireDateProduction } from '../__helpers/helper.dossierscredit'
 import { LIBELLES_POSTES_DEPENSE } from '../__helpers/helper.cashflowsaison'
 import { calculerIndiceFormalisation, CATEGORIES_DOCUMENTS, LIBELLES_CATEGORIES_DOCUMENTS } from '../__helpers/helper.formalisation'
@@ -401,7 +403,7 @@ function complements({ credit, type, montant_cdf, periode, resume, synthese, gar
 export async function analyserDossierCooperative(credit: any) {
     const id_cooperative = credit.id_cooperative
     const taux = await tauxChange()
-    const [coopRow, membresRows, creditsCoopRows, creditsMembresRows, stockRows, commandesRows, livraisons, cashflowActuel, parcellesRows, depensesCoopRows] = await Promise.all([
+    const [coopRow, membresRows, creditsCoopRows, creditsMembresRows, stockRows, commandesRows, livraisons, cashflowActuel, parcellesRows, depensesCoopRows, ventesDirectes] = await Promise.all([
         Cooperatives.findOne({ where: { id: id_cooperative } }),
         Hasmembers.findAll({ where: { TblEcomCooperativeId: id_cooperative } }),
         Credits.findAll({ where: { id_cooperative, type_credit: 'cooperative' }, order: [['id', 'DESC']] }),
@@ -413,6 +415,7 @@ export async function analyserDossierCooperative(credit: any) {
         Parcelles.findAll({ where: { id_cooperative, id_user: { [Op.is]: null } } as any }).catch(() => []),
         // Charges propres de la coopérative (dépenses sans membre rattaché).
         DepensesProduction.findAll({ where: { TblEcomCooperativeId: id_cooperative, TblEcomUserId: { [Op.is]: null } } as any }).catch(() => []),
+        ventesDirectesValidees(id_cooperative),
     ])
     const c = json(coopRow) || {}
     const membres = membresRows.map(json)
@@ -438,6 +441,9 @@ export async function analyserDossierCooperative(credit: any) {
     }, {})).map(([etat, v]) => ({ etat: Number(etat), libelle: ETATS_COMMANDE[Number(etat)] || `État ${etat}`, nombre: v.nombre, montant_cdf: Math.round(v.montant_cdf) }))
     const encaissees = commandes.filter((x: any) => ETATS_VENTE_ENCAISSEE.includes(Number(x.state)))
     const ventesEncaissees = encaissees.reduce((s: number, x: any) => s + (enCDF(Number(x.prix_total) || 0, x.currency, taux) || 0), 0)
+
+    const encaissements = repartirEncaissements({ commandes, ventes: ventesDirectes, taux_change: taux, depuis: ilYADouzeMois() })
+    const duProducteurs = dueProducteurs(await lignesVentesDirectes(ventesDirectes.map((v) => v.id)), livraisons.lignes)
 
     const creditsCoop = creditsCoopRows.map(json)
     const creditsMembres = creditsMembresRows.map(json)
@@ -491,12 +497,14 @@ export async function analyserDossierCooperative(credit: any) {
         anciennete_mois: moisEcoules(debutActivite),
         formelle,
         membres_actifs: actifs,
-        remboursement,
+        remboursement, encaissements,
     })
     pointsSaisons(synthese, saisons, dette.nombre, demandesEnAttente(creditsCoop, credit.id, taux))
     if (tauxCommission <= 0) synthese.donnees_manquantes.push('Taux de commission de la coopérative non renseigné : sa marge sur les ventes ne peut pas être estimée.')
     if (ventesEncaissees > 0) synthese.points_forts.push(`Ventes encaissées sur la plateforme : ${Math.round(ventesEncaissees).toLocaleString('fr-FR').replace(/[\u00a0\u202f]/g, ' ')} CDF.`)
-    else synthese.points_attention.push('Aucune vente encaissée sur la plateforme.')
+    else if (!ventesDirectes.length) synthese.points_attention.push('Aucune vente encaissée sur la plateforme.')
+    const verseMembres = ((cashflowActuel as any)?.par_saison || []).reduce((s: number, x: any) => s + (Number(x.decaissements_detail_cdf?.['Rétributions versées aux membres']) || 0), 0)
+    if (duProducteurs > verseMembres) synthese.points_attention.push(`Ventes au comptoir : ${fmtCdf(duProducteurs)} CDF reviennent aux producteurs, ${fmtCdf(verseMembres)} CDF de paiements aux membres enregistrés. Le cash flow peut être surestimé.`)
     if (remboursementMembres.defauts > 0) synthese.points_attention.push(`${remboursementMembres.defauts} crédit(s) de membres en défaut dans cette coopérative.`)
     if (remboursementMembres.taux_remboursement_pct != null) synthese.points_forts.push(`Taux de remboursement des membres : ${remboursementMembres.taux_remboursement_pct} %.`)
 
@@ -527,6 +535,7 @@ export async function analyserDossierCooperative(credit: any) {
             valeur_cdf: Math.round(valeurStock),
         },
         ventes: { commandes: commandes.length, par_etat: parEtat.sort((a, b) => a.etat - b.etat), encaissees: encaissees.length, montant_encaisse_cdf: Math.round(ventesEncaissees) },
+        encaissements,
         cashflow_bancable: cashflow,
         cashflow_source: snapshot ? 'demande' : cashflow ? 'calcul_du_jour' : null,
         dscr: d.reel ? { valeur: d.reel.dscr, niveau: d.reel.niveau, echeance_par_saison_cdf: d.reel.echeance_par_saison_cdf, source: 'reel' } : null,
@@ -566,7 +575,7 @@ export async function analyserDossierCooperative(credit: any) {
                 { libelle: 'Compte bancaire ou mobile money business', present: indice.score_rib > 0 },
                 { libelle: 'Historique de crédit', present: remboursement.accordes > 0 },
                 { libelle: 'Garanties chiffrées', present: (garanties.couverture_pct || 0) > 0 },
-                { libelle: 'Ventes encaissées', present: ventesEncaissees > 0 },
+                { libelle: 'Ventes encaissées', present: ventesEncaissees > 0 || ventesDirectes.length > 0 },
                 { libelle: 'Livraisons sur 3 saisons', present: livraisons.resume.saisons_actives >= 3 },
             ],
         }),

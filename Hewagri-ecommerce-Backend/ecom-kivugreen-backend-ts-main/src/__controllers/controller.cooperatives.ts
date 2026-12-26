@@ -47,6 +47,8 @@ import { Hasproducts } from "../__models/model.hasproducts"
 import { Unites } from "../__models/model.unitemesures"
 import { agregerProduction, agregerVentes, calculerReputation } from "../__helpers/helper.vitrinecooperative"
 import { calculerCashFlowCooperative } from "../__helpers/helper.cashflowengine"
+import { ventesDirectesValidees, ventesDirectesEnCdf } from "../__services/service.encaissements"
+import { repartirEncaissements, ilYADouzeMois } from "../__helpers/helper.encaissements"
 import { calculerCashFlowBancableCooperative } from "../__helpers/helper.cashflowbancable"
 import { determinerStatutCarte, calculerPrixCarteDevise } from "../__helpers/helper.cartemembre"
 
@@ -455,7 +457,7 @@ export const __controllerCooperatives = {
                 }
             }
 
-            const [hasmembersRows, commandesRows, approRows, stocksRows, creditsCoopRows, creditsMembreRows, dernierDossier, paiementsAdhesionRows, retributionsRows, controlesRows, configRow] = await Promise.all([
+            const [hasmembersRows, commandesRows, approRows, stocksRows, creditsCoopRows, creditsMembreRows, dernierDossier, paiementsAdhesionRows, retributionsRows, controlesRows, configRow, ventesDirectes] = await Promise.all([
                 Hasmembers.findAll({ where: { TblEcomCooperativeId: idcooperative } }),
                 Commandes.findAll({ where: { id_cooperative: idcooperative, ...whereDate } }),
                 Historiquesmembersstocks.findAll({ where: { TblEcomCooperativeId: idcooperative, ...whereDate } }),
@@ -467,6 +469,7 @@ export const __controllerCooperatives = {
                 Retributions.findAll({ where: { id_cooperative: idcooperative, statut: 'reussi' } }),
                 ControleQualites.findAll({ where: { id_cooperative: idcooperative } }),
                 Configs.findOne({ order: [['id', 'DESC']] }),
+                ventesDirectesValidees(idcooperative, whereDate),
             ])
 
             const userIds = hasmembersRows.map(h => (h.toJSON() as any).TblEcomUserId).filter(Boolean)
@@ -510,7 +513,7 @@ export const __controllerCooperatives = {
             const taux_change = (configRow?.toJSON() as any)?.taux_change
             const creditsCoopActifs = creditsCoopJson.filter((cr: any) => cr.status === 1 && cr.statut_remboursement === 'en_cours')
             const cashflow = calculerCashFlowCooperative({
-                ventes_nettes: commandesPayees.map((c: any) => ({ date: c.createdAt, montant: Number(c.montant_net_cooperative) || 0 })),
+                ventes_nettes: [...commandesPayees.map((c: any) => ({ date: c.createdAt, montant: Number(c.montant_net_cooperative) || 0 })), ...ventesDirectesEnCdf(ventesDirectes, taux_change)],
                 adhesions: paiementsAdhesionJson.map((p: any) => ({ date: p.createdAt, montant: Number(p.montant) || 0 })),
                 retributions_versees: retributionsRows.map(r => { const d = r.toJSON() as any; return { date: d.createdAt, montant: Number(d.montant) || 0 } }),
                 penalites: controlesRows.map(r => { const d = r.toJSON() as any; return { date: d.createdAt, montant: Number(d.penalite_montant) || 0 } }),
@@ -524,7 +527,7 @@ export const __controllerCooperatives = {
             // saisonnière - utilisé notamment quand ce dashboard est consulté
             // via controller.banks.ts scanQr() sur une carte coopérative.
             const cashflow_bancable = calculerCashFlowBancableCooperative({
-                ventes_nettes: commandesPayees.map((c: any) => ({ date: c.createdAt, montant: Number(c.montant_net_cooperative) || 0 })),
+                ventes_nettes: [...commandesPayees.map((c: any) => ({ date: c.createdAt, montant: Number(c.montant_net_cooperative) || 0 })), ...ventesDirectesEnCdf(ventesDirectes, taux_change)],
                 adhesions: paiementsAdhesionJson.map((p: any) => ({ date: p.createdAt, montant: Number(p.montant) || 0 })),
                 retributions_versees: retributionsRows.map(r => { const d = r.toJSON() as any; return { date: d.createdAt, montant: Number(d.montant) || 0 } }),
                 penalites: controlesRows.map(r => { const d = r.toJSON() as any; return { date: d.createdAt, montant: Number(d.penalite_montant) || 0 } }),
@@ -1317,7 +1320,7 @@ export const __controllerCooperatives = {
                 }
             }
 
-            const [hasmembersRows, paiementsRows, approRows, commandesRows, configRow] = await Promise.all([
+            const [hasmembersRows, paiementsRows, approRows, commandesRows, configRow, ventesDirectes] = await Promise.all([
                 Hasmembers.findAll({ where: { TblEcomCooperativeId: idcooperative } }),
                 periodeFiltre
                     ? PaiementsAdhesion.findAll({
@@ -1337,6 +1340,7 @@ export const __controllerCooperatives = {
                 }),
                 Commandes.findAll({ where: whereCommande, order: [['id', 'DESC']] }),
                 Configs.findOne({ order: [['id', 'DESC']] }),
+                ventesDirectesValidees(idcooperative, whereCommande.createdAt ? { createdAt: whereCommande.createdAt } : {}),
             ])
 
             // --- Frais d'adhésion : cumul par membre pour déterminer à jour/en attente ---
@@ -1399,9 +1403,14 @@ export const __controllerCooperatives = {
                 },
             }
 
+            // --- Ventes encaissées par moyen de paiement (en ligne + comptoir) ---
+            const debutMois = new Date(new Date().getFullYear(), new Date().getMonth(), 1)
+            const repartir = (depuis: Date | null) => repartirEncaissements({ commandes: commandesJson, ventes: ventesDirectes, taux_change, depuis })
+
             return Responder(res, HttpStatusCode.Ok, {
                 taux_change, commission_price,
                 cartes,
+                encaissements: { mois: repartir(debutMois), douze_mois: repartir(ilYADouzeMois()), tout: repartir(null) },
                 profil: { id: c.id, cooperative: c.cooperative, sigle: c.sigle, taux_commission_vente: c.taux_commission_vente },
                 filtre: { campagne: campagne || null, annee: annee ? parseInt(annee) : null, periode_adhesion: periodeFiltre || null, date_debut: date_debut || null, date_fin: date_fin || null },
                 adhesions: {

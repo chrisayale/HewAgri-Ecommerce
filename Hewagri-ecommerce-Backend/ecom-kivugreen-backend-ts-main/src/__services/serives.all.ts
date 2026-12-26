@@ -16,6 +16,7 @@ function ventesNettesCooperative(rows: any[], configRow: any) {
 }
 import { tries } from './../__middlewares/middleware.cookies';
 import dotenv from 'dotenv';
+import { ventesDirectesValidees, ventesDirectesEnCdf } from './service.encaissements';
 import axios from 'axios';
 import { Hasroles } from '../__models/model.hasroles';
 import { generateFilename, randomLongNumber } from '../__helpers/helper.random';
@@ -758,7 +759,7 @@ export const Services = {
     },
     /** Cash flow COOPÉRATIVE actuel - voir helper.cashflowengine.ts. */
     calculerCashFlowActuelCooperative: async ({ id_cooperative }: { id_cooperative: number }) => {
-        const [commandesPayeesRows, adhesionsRows, retributionsRows, controlesRows, creditsRows, configRow] = await Promise.all([
+        const [commandesPayeesRows, adhesionsRows, retributionsRows, controlesRows, creditsRows, configRow, ventesDirectes] = await Promise.all([
             // Ventes encaissées : payées (3) ET livrées (4) - une commande payée qui
             // passe à « livrée » reste un encaissement (avant : seul l'état 3 comptait).
             Commandes.findAll({ where: { id_cooperative, state: [3, 4] } }),
@@ -767,10 +768,11 @@ export const Services = {
             ControleQualites.findAll({ where: { id_cooperative } }),
             Credits.findAll({ where: { id_cooperative, type_credit: 'cooperative' } }),
             Configs.findOne({ order: [['id', 'DESC']] }),
+            ventesDirectesValidees(id_cooperative),
         ])
         const creditsActifs = creditsRows.map(c => c.toJSON() as any).filter((c: any) => c.status === 1 && c.statut_remboursement === 'en_cours')
         return calculerCashFlowCooperative({
-            ventes_nettes: ventesNettesCooperative(commandesPayeesRows, configRow),
+            ventes_nettes: [...ventesNettesCooperative(commandesPayeesRows, configRow), ...ventesDirectesEnCdf(ventesDirectes, (configRow?.toJSON() as any)?.taux_change)],
             adhesions: adhesionsRows.map(p => { const d = p.toJSON() as any; return { date: d.createdAt, montant: Number(d.montant) || 0 } }),
             retributions_versees: retributionsRows.map(r => { const d = r.toJSON() as any; return { date: d.createdAt, montant: Number(d.montant) || 0 } }),
             penalites: controlesRows.map(r => { const d = r.toJSON() as any; return { date: d.createdAt, montant: Number(d.penalite_montant) || 0 } }),
@@ -800,15 +802,16 @@ export const Services = {
     },
     /** Cash Flow BANCABLE coopérative actuel - voir helper.cashflowbancable.ts. */
     calculerCashFlowBancableActuelCooperative: async ({ id_cooperative }: { id_cooperative: number }) => {
-        const [commandesPayeesRows, adhesionsRows, retributionsRows, controlesRows, configRow] = await Promise.all([
+        const [commandesPayeesRows, adhesionsRows, retributionsRows, controlesRows, configRow, ventesDirectes] = await Promise.all([
             Commandes.findAll({ where: { id_cooperative, state: [3, 4] } }),
             PaiementsAdhesion.findAll({ where: { TblEcomCooperativeId: id_cooperative } }),
             Retributions.findAll({ where: { id_cooperative, statut: 'reussi' } }),
             ControleQualites.findAll({ where: { id_cooperative } }),
             Configs.findOne({ order: [['id', 'DESC']] }),
+            ventesDirectesValidees(id_cooperative),
         ])
         return calculerCashFlowBancableCooperative({
-            ventes_nettes: ventesNettesCooperative(commandesPayeesRows, configRow),
+            ventes_nettes: [...ventesNettesCooperative(commandesPayeesRows, configRow), ...ventesDirectesEnCdf(ventesDirectes, (configRow?.toJSON() as any)?.taux_change)],
             adhesions: adhesionsRows.map(p => { const d = p.toJSON() as any; return { date: d.createdAt, montant: Number(d.montant) || 0 } }),
             retributions_versees: retributionsRows.map(r => { const d = r.toJSON() as any; return { date: d.createdAt, montant: Number(d.montant) || 0 } }),
             penalites: controlesRows.map(r => { const d = r.toJSON() as any; return { date: d.createdAt, montant: Number(d.penalite_montant) || 0 } }),

@@ -12,6 +12,7 @@
  * part du cash flow et du DSCR officiels.
  */
 import { determinerSaison } from './helper.dossierscredit'
+import { pointsEncaissements, POINTS_ENCAISSEMENTS, RepartitionEncaissements } from './helper.encaissements'
 
 const arrondi = (n: number, d = 2) => Math.round((Number(n) || 0) * 10 ** d) / 10 ** d
 const MS_JOUR = 24 * 3600 * 1000
@@ -234,6 +235,8 @@ export interface EntreeIndicateurs {
     couverture_garanties_pct?: number | null
     /** Garanties déclarées sans valeur (caution, domiciliation...). */
     garanties_non_chiffrees?: number
+    /** Coopérative : ventes encaissées des 12 derniers mois par moyen de paiement. */
+    encaissements?: RepartitionEncaissements | null
 }
 
 export interface CritereScore { critere: string, poids: number, points: number, max: number, justification: string }
@@ -262,7 +265,10 @@ const fr = (n: number, d = 1) => String(arrondi(n, d)).replace('.', ',')
 /**
  * Synthèse lisible : score sur 100 en 6 critères pondérés (remboursement 30,
  * ratios financiers 25, production 15, coopérative 10, garanties 10, KYC et
- * documents 10), classe A à E et justification. C'est une aide à l'analyse,
+ * documents 10), classe A à E et justification. Pour une coopérative, les 25
+ * points financiers se partagent entre les ratios (20) et la traçabilité des
+ * encaissements (5) : le Mobile Money rapporte plus que les espèces, car
+ * l'opérateur en garde la trace. C'est une aide à l'analyse,
  * jamais une décision automatique : la banque décide.
  */
 export function syntheseDecision(e: EntreeIndicateurs): SyntheseDecision {
@@ -304,6 +310,19 @@ export function syntheseDecision(e: EntreeIndicateurs): SyntheseDecision {
         else if (ratio > 60) { attention.push(`Montant élevé : ${fr(ratio)} % du revenu annuel estimé.`); pF -= 4 }
     }
     if (e.type === 'membre' && !e.depenses_declarees) { manquantes.push('Dépenses de production non déclarées : le cash flow peut être surestimé.'); jF += ' · charges non déclarées' }
+
+    // 2 bis. Encaissements et traçabilité (5, coopérative seulement)
+    let jE = 'Aucune vente encaissée sur 12 mois'
+    const enc = e.encaissements
+    if (e.type === 'cooperative') {
+        if (!enc || enc.mobile_money.pct == null) manquantes.push('Aucune vente encaissée sur 12 mois : la part Mobile Money / espèces est inconnue.')
+        else {
+            const mm = enc.mobile_money.pct, cash = enc.cash.pct as number
+            jE = `Mobile Money ${fr(mm)} % · espèces ${fr(cash)} % · ${enc.total.nombre} vente(s) sur 12 mois`
+            if (mm >= 60) forts.push(`${fr(mm)} % des ventes payées par Mobile Money : encaissements traçables chez l’opérateur.`)
+            if (cash > 40) attention.push(`${fr(cash)} % des ventes payées en espèces : montants déclarés par la coopérative, sans preuve d’un opérateur.`)
+        }
+    }
 
     // 3. Production agricole (15)
     // Régularité jugée sur les 2 dernières années (6 saisons) quand elle est
@@ -387,7 +406,10 @@ export function syntheseDecision(e: EntreeIndicateurs): SyntheseDecision {
 
     const detail: CritereScore[] = [
         { critere: 'Comportement de remboursement', poids: 30, max: 30, points: borne(pR, 30), justification: jR },
-        { critere: 'Ratios financiers', poids: 25, max: 25, points: borne(pF, 25), justification: jF },
+        ...(e.type === 'cooperative' ? [
+            { critere: 'Ratios financiers', poids: 20, max: 20, points: borne(pF * 20 / 25, 20), justification: jF },
+            { critere: 'Encaissements et traçabilité', poids: POINTS_ENCAISSEMENTS, max: POINTS_ENCAISSEMENTS, points: borne(pointsEncaissements(enc), POINTS_ENCAISSEMENTS), justification: jE },
+        ] : [{ critere: 'Ratios financiers', poids: 25, max: 25, points: borne(pF, 25), justification: jF }]),
         { critere: 'Production agricole', poids: 15, max: 15, points: borne(pP, 15), justification: jP },
         { critere: e.type === 'membre' ? 'Vie coopérative' : 'Coopérative et gouvernance', poids: 10, max: 10, points: borne(pC, 10), justification: jC },
         { critere: 'Garanties', poids: 10, max: 10, points: borne(pG, 10), justification: jG },

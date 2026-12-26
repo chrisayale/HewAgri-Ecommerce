@@ -15,10 +15,18 @@ import { UI, F, ombre, STATUT, Pastille, nombre, montant, dateCourte, nomComplet
 
 const ONGLETS = [
   { id: 'adhesions', label: 'Adhésions', icone: 'people-outline' },
+  { id: 'encaissements', label: 'Ventes encaissées', icone: 'cash-outline' },
   { id: 'commission_coop', label: 'Commission coopérative', icone: 'pie-chart-outline' },
   { id: 'commission_kivugreen', label: 'Commission KivuGreen', icone: 'shield-checkmark-outline' },
   { id: 'reversements', label: 'Reversements', icone: 'wallet-outline' },
 ]
+const PERIODES_ENC = [['mois', 'Ce mois'], ['douze_mois', '12 mois'], ['tout', 'Tout']]
+const MODES_ENC = [
+  { cle: 'en_ligne', label: 'Boutique en ligne', detail: 'Mobile Money, payé à KivuGreen', icone: 'cart-outline', couleur: '#079455' },
+  { cle: 'comptoir_mobile_money', label: 'Comptoir, Mobile Money', detail: 'Payé sur vos comptes', icone: 'phone-portrait-outline', couleur: '#2E90FA' },
+  { cle: 'comptoir_cash', label: 'Comptoir, espèces', detail: 'Payé en caisse', icone: 'cash-outline', couleur: '#F79009' },
+]
+const pctFr = (v) => (v == null ? '—' : `${nombre(v, 1)} %`)
 const SAISONS = ['A', 'B', 'C']
 const ANNEE = new Date().getFullYear()
 const ANNEES = [0, 1, 2, 3, 4].map((o) => ANNEE - o)
@@ -143,6 +151,8 @@ export const FinanceCooperativeScreen = ({ navigation }) => {
   const [campagne, setCampagne] = React.useState(null)
   const [annee, setAnnee] = React.useState(null)
   const [recap, setRecap] = React.useState(null)
+
+  const [periodeEnc, setPeriodeEnc] = React.useState('douze_mois')
 
   // Adhésions : filtre de la liste + encaissement.
   const [filtreMembres, setFiltreMembres] = React.useState('tous')
@@ -563,6 +573,48 @@ export const FinanceCooperativeScreen = ({ navigation }) => {
     )
   }
 
+  // ---------- Onglet Ventes encaissées ----------
+  const renderEncaissements = () => {
+    const e = data?.encaissements?.[periodeEnc]
+    if (!e) return null
+    return (
+      <View style={{ gap: 14 }}>
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+          {PERIODES_ENC.map(([id, l]) => <Puce key={id} label={l} actif={periodeEnc === id} onPress={() => setPeriodeEnc(id)} />)}
+        </View>
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
+          <Kpi icone="trending-up-outline" label="Total encaissé" valeur={montant(e.total.montant_cdf)} detail={`${nombre(e.total.nombre)} vente${e.total.nombre > 1 ? 's' : ''}`} />
+          <Kpi icone="phone-portrait-outline" label="Part Mobile Money" valeur={pctFr(e.mobile_money.pct)} detail={montant(e.mobile_money.montant_cdf)} />
+          <Kpi icone="cash-outline" label="Part espèces" valeur={pctFr(e.cash.pct)} detail={montant(e.cash.montant_cdf)} />
+        </View>
+        <Carte>
+          <EnTete icone="stats-chart-outline" titre="Répartition par mode de paiement" sousTitre="Montants en CDF ; les ventes en USD sont converties au taux du jour" />
+          {!e.total.nombre ? <Vide icone="cash-outline" titre="Aucune vente encaissée sur cette période" texte="Les commandes payées en ligne et les ventes directes au comptoir apparaîtront ici." /> : (
+            <>
+              <View style={{ flexDirection: 'row', height: 12, borderRadius: 999, overflow: 'hidden', backgroundColor: UI.piste, gap: 2, marginBottom: 6 }}>
+                {MODES_ENC.filter((m) => e.detail[m.cle].montant_cdf > 0).map((m) => <View key={m.cle} style={{ flex: e.detail[m.cle].montant_cdf, backgroundColor: m.couleur }} />)}
+              </View>
+              {MODES_ENC.map((m, i) => (
+                <View key={m.cle} style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 11, borderBottomWidth: i === MODES_ENC.length - 1 ? 0 : 1, borderBottomColor: UI.line }}>
+                  <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: m.couleur }} />
+                  <View style={{ flex: 1, minWidth: 0 }}>
+                    <Text style={{ fontFamily: F.m, fontSize: 13.5, color: UI.ink }}>{m.label}</Text>
+                    <Text style={{ fontFamily: F.r, fontSize: 12, color: UI.muted }}>{`${m.detail} · ${nombre(e.detail[m.cle].nombre)} vente${e.detail[m.cle].nombre > 1 ? 's' : ''}`}</Text>
+                  </View>
+                  <View style={{ alignItems: 'flex-end' }}>
+                    <Text style={{ fontFamily: F.b, fontSize: 13.5, color: UI.ink }}>{pctFr(e.detail[m.cle].pct)}</Text>
+                    <Text style={{ fontFamily: F.r, fontSize: 12, color: UI.muted }}>{montant(e.detail[m.cle].montant_cdf)}</Text>
+                  </View>
+                </View>
+              ))}
+            </>
+          )}
+        </Carte>
+        <Alerte ton="info" titre="Pour votre dossier de crédit" texte="La banque voit cette répartition sur les 12 derniers mois. Une vente payée par Mobile Money rapporte plus de points qu’une vente en espèces, car l’opérateur en garde la trace." />
+      </View>
+    )
+  }
+
   // ---------- Onglet Reversements ----------
   const renderReversements = () => {
     const r = recap?.recapitulatif || {}
@@ -614,7 +666,7 @@ export const FinanceCooperativeScreen = ({ navigation }) => {
 
   return (
     <View style={{ flex: 1, backgroundColor: UI.bg }}>
-      <Title navigation={navigation} title="Finance coopérative" subtitle="Adhésions, commissions et reversements" />
+      <Title navigation={navigation} title="Finance coopérative" subtitle="Adhésions, ventes, commissions et reversements" />
       <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 60 }} refreshControl={<RefreshControl refreshing={chargement} onRefresh={rafraichir} colors={[UI.vert]} />}>
         <View style={{ width: '100%', maxWidth: 1120, alignSelf: 'center', gap: 14 }}>
           {data?.profil ? (
@@ -638,6 +690,7 @@ export const FinanceCooperativeScreen = ({ navigation }) => {
           {chargement && !data ? <Loader /> : data ? (
             <>
               {onglet === 'adhesions' && renderAdhesions()}
+              {onglet === 'encaissements' && renderEncaissements()}
               {onglet === 'commission_coop' && renderCommissionCoop()}
               {onglet === 'commission_kivugreen' && renderCommissionKivugreen()}
               {onglet === 'reversements' && renderReversements()}
