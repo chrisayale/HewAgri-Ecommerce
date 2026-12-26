@@ -10,7 +10,7 @@ import { _listerFraisTransfert, _configurerFraisTransfert } from "@/controller/t
 import useValiderCooperative from "@/controller/tanstack/cooperative/useValiderCooperative";
 import useRejeterCooperative from "@/controller/tanstack/cooperative/useRejeterCooperative";
 import useDesactiverCooperative from "@/controller/tanstack/cooperative/useDesactiverCooperative";
-import usePosAccessCooperative from "@/controller/tanstack/cooperative/usePosAccessCooperative";
+import { useOuvrirPos } from "@/controller/tanstack/cooperative/usePosAccessCooperative";
 import { baseURL } from "@/controller/api/config/baseUrl";
 import { Button } from "@/components/ui/button";
 import dayjs from "dayjs";
@@ -168,7 +168,7 @@ export default function CooperativeDashboardPage() {
 
   const { mutateAsync: valider } = useValiderCooperative();
   const { mutateAsync: desactiver } = useDesactiverCooperative();
-  const { mutateAsync: posAccess } = usePosAccessCooperative();
+  const ouvrirPos = useOuvrirPos();
 
   const handleRejeter = async () => {
     await _rejeterCooperative(id, motifRejet, token!);
@@ -177,10 +177,7 @@ export default function CooperativeDashboardPage() {
     refetch();
   };
 
-  const handlePosAccess = async () => {
-    const result = await posAccess({ useid: id, token: token! });
-    if (result?.data?.url) window.open(result.data.url, "_blank");
-  };
+  const handlePosAccess = () => ouvrirPos(id, token!);
 
   if (!isSuperAdmin) {
     return <Empty description="Réservé au super_admin" className="mt-20" />;

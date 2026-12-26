@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { CheckCircleIcon, ExclamationTriangleIcon, XCircleIcon } from "@heroicons/react/24/solid";
+import { CheckCircleIcon, ExclamationTriangleIcon, MegaphoneIcon, XCircleIcon } from "@heroicons/react/24/solid";
 import { WiCloudy, WiDayCloudy, WiDaySunny, WiFog, WiNightAltCloudy, WiNightClear, WiRain, WiShowers, WiThunderstorm } from "react-icons/wi";
 import { Avis, Ciel, Conseil, Jour, mm, nomJour, Previsions as Donnees } from "@/lib/meteo";
 import { dateFr } from "@/components/Banque/ui";
@@ -69,6 +69,17 @@ export default function Previsions({ d }: { d: Donnees }) {
           </div>
         ) : null}
       </section>
+
+      {d.messages?.length ? (
+        <section aria-label="Messages de HewAgri" className="space-y-2">
+          {d.messages.map((x) => (
+            <div key={x.id} className={`flex gap-3 rounded-xl px-4 py-3 ring-1 ring-inset ${x.niveau === "danger" ? "bg-rose-50 text-rose-950 ring-rose-200" : x.niveau === "attention" ? "bg-amber-50 text-amber-950 ring-amber-200" : "bg-sky-50 text-sky-950 ring-sky-200"}`}>
+              <MegaphoneIcon className={`h-6 w-6 shrink-0 ${x.niveau === "danger" ? "text-rose-700" : x.niveau === "attention" ? "text-amber-700" : "text-sky-700"}`} aria-hidden />
+              <div className="min-w-0"><p className="text-[14px]">Message de HewAgri</p><p className="text-[15.5px] font-bold">{x.titre}</p><p className="whitespace-pre-line break-words text-[15px]">{x.message}</p></div>
+            </div>
+          ))}
+        </section>
+      ) : null}
 
       {d.alertes.length ? (
         <section aria-label="Alertes" className="space-y-2">

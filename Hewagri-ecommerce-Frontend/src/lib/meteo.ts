@@ -13,6 +13,8 @@ export interface AlerteMeteo { cle: string; niveau: "attention" | "danger"; date
 export interface Previsions {
   lieu: Lieu & { province: string | null; altitude: number | null }; publiee_le: string | null; libelles: Record<Ciel, string>;
   maintenant: Heure | null; heures: Heure[]; jours: Jour[]; alertes: AlerteMeteo[]; conseils: Conseil[];
+  /** Messages de l'équipe HewAgri (administration). */
+  messages?: { id: number; titre: string; message: string; niveau: "info" | "attention" | "danger" }[];
 }
 
 /** Lieux proposés à l'ouverture, avant toute recherche. */

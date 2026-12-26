@@ -203,7 +203,7 @@ const ICONE_CIEL: Record<Ciel, string> = { orage: '⛈️', forte_pluie: '🌧�
 const ICONE_AVIS: Record<Avis, string> = { favorable: '✅', prudence: '🟡', defavorable: '⛔' }
 const JOURS_SEMAINE = ['dimanche', 'lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi']
 const virgule = (n: number) => String(n).replace('.', ',')
-export function texteMeteo({ lieu, demande, altitude, heures, jours, alertes, conseils }: { demande?: string, lieu: { id: string, nom: string, detail: string }, altitude: number | null, heures: Heure[], jours: Jour[], alertes: Alerte[], conseils: Conseil[] }) {
+export function texteMeteo({ lieu, demande, altitude, heures, jours, alertes, conseils, messages = [] }: { messages?: { titre: string, message: string }[], demande?: string, lieu: { id: string, nom: string, detail: string }, altitude: number | null, heures: Heure[], jours: Jour[], alertes: Alerte[], conseils: Conseil[] }) {
     const rang = (date: string) => jours.findIndex((j) => j.date === date)
     const quand = (date: string) => (rang(date) === 0 ? "aujourd'hui" : rang(date) === 1 ? 'demain' : `${JOURS_SEMAINE[new Date(`${date}T00:00:00Z`).getUTCDay()]} ${Number(date.slice(8))}`)
     const titre = (date: string) => { const q = quand(date); return q[0].toUpperCase() + q.slice(1) }
@@ -213,6 +213,7 @@ export function texteMeteo({ lieu, demande, altitude, heures, jours, alertes, co
         `🌦️ *Météo : ${net(lieu.nom, 80)}*\n${[net(lieu.detail, 120), altitude ? `${Math.round(altitude)} m` : ''].filter(Boolean).join(' · ')}`,
         h ? `Maintenant : ${h.temp} °C, ${LIBELLE_CIEL[h.ciel].toLowerCase()}, vent ${h.vent} km/h` : '',
         jours.slice(0, 5).map((j) => `${ICONE_CIEL[j.ciel]} *${titre(j.date)}* : ${j.min} à ${j.max} °C, ${j.pluie >= 0.5 ? `pluie ${virgule(j.pluie)} mm` : 'sans pluie'}`).join('\n'),
+        messages.map((x) => `📢 *${net(x.titre, 120)}*\n${net(x.message, 600)}`).join('\n'),
         alertes.map((a) => `⚠️ *${a.titre}*${a.dates.length ? ` (${a.dates.map(quand).join(', ')})` : ''}\n${a.conseil}`).join('\n'),
         utiles.length ? `*Au champ*\n${utiles.map((c) => `${ICONE_AVIS[c.avis]} ${c.titre} : ${c.resume}${c.creneaux?.length ? ` ${c.creneaux.slice(0, 2).map((x, i, l) => `${i && x.date === l[i - 1].date ? ' et' : i ? `, ${quand(x.date)}` : titre(x.date)} de ${x.de} h à ${x.a} h`).join('')}.` : ''}`).join('\n')}` : '',
         `Heure par heure et 9 jours :\n${SITE}/meteo?lieu=${encodeURIComponent(lieu.id)}`,

@@ -49,3 +49,4 @@ migrate-partenaires-vitrine.js
 migrate-intrants.js
 migrate-assistant.js
 migrate-ventes-directes.js
+migrate-meteo-reglages.js

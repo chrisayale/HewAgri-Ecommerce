@@ -141,13 +141,16 @@ export type Avis = 'favorable' | 'prudence' | 'defavorable'
 export interface Conseil { cle: 'traitement' | 'semis' | 'eau' | 'sechage' | 'maladies', titre: string, avis: Avis, resume: string, detail: string, creneaux?: { date: string, de: number, a: number }[] }
 export interface Alerte { cle: string, niveau: 'attention' | 'danger', dates: string[], titre: string, conseil: string }
 
-const VENT_MAX = 15, TEMP_MAX = 30, SANS_PLUIE_H = 4
+/** Seuils réglables dans l'administration (helper.reglagesmeteo.ts) : mm par jour, km/h et °C. */
+export interface Seuils { pluie_attention: number, pluie_danger: number, vent: number, chaleur: number, froid: number, traitement_vent: number, traitement_temp: number }
+export const SEUILS_DEFAUT: Seuils = { pluie_attention: 30, pluie_danger: 50, vent: 40, chaleur: 35, froid: 5, traitement_vent: 15, traitement_temp: 30 }
+const SANS_PLUIE_H = 4
 
 /** Heures de jour où pulvériser : vent faible, pas trop chaud, pas de pluie dans les 4 heures. Au moins 2 heures de suite. */
-export function creneauxTraitement(heures: Heure[]): { date: string, de: number, a: number }[] {
+export function creneauxTraitement(heures: Heure[], s: Seuils = SEUILS_DEFAUT): { date: string, de: number, a: number }[] {
     const bon = heures.map((h, i) => {
         const suite = heures.slice(i, i + SANS_PLUIE_H)
-        return suite.length === SANS_PLUIE_H && h.heure >= 6 && h.heure < 18 && h.vent <= VENT_MAX && h.temp <= TEMP_MAX && somme(suite.map((x) => x.pluie)) < 0.5
+        return suite.length === SANS_PLUIE_H && h.heure >= 6 && h.heure < 18 && h.vent <= s.traitement_vent && h.temp <= s.traitement_temp && somme(suite.map((x) => x.pluie)) < 0.5
     })
     const creneaux: { date: string, de: number, a: number }[] = []
     for (let i = 0; i < heures.length; i++) {
@@ -166,10 +169,10 @@ export function risqueMildiou(heures: Heure[]): boolean | null {
     return [heures.slice(0, 24), heures.slice(24, 48)].every((j) => Math.min(...j.map((h) => h.temp)) >= 10 && moyenne(j.map((h) => h.temp)) <= 24 && j.filter((h) => h.hr >= 90).length >= 6)
 }
 
-export function conseilsDe(heures: Heure[], jours: Jour[]): Conseil[] {
+export function conseilsDe(heures: Heure[], jours: Jour[], s: Seuils = SEUILS_DEFAUT): Conseil[] {
     const liste: Conseil[] = [], pleins = jours.filter((j) => j.complet)
     if (heures.length >= 12) {
-        const c = creneauxTraitement(heures)
+        const c = creneauxTraitement(heures, s)
         liste.push({
             cle: 'traitement', titre: 'Traiter les cultures', avis: c.length ? 'favorable' : 'defavorable', creneaux: c.slice(0, 5),
             resume: c.length ? 'De bons moments pour pulvériser sont prévus.' : 'Aucun bon moment pour pulvériser dans les deux jours.',
@@ -214,19 +217,19 @@ export function conseilsDe(heures: Heure[], jours: Jour[]): Conseil[] {
 }
 
 /** Une alerte par danger, avec ses jours. Au-delà de 5 jours la prévision est trop peu sûre pour alerter. */
-export function alertesDe(jours: Jour[]): Alerte[] {
+export function alertesDe(jours: Jour[], s: Seuils = SEUILS_DEFAUT): Alerte[] {
     const a: Alerte[] = [], proches = jours.slice(0, 6)
     const ajouter = (cle: string, niveau: Alerte['niveau'], touche: (j: Jour) => boolean, titre: (l: Jour[]) => string, conseil: string) => {
         const l = proches.filter(touche)
         if (l.length) a.push({ cle, niveau, dates: l.map((j) => j.date), titre: titre(l), conseil })
     }
     const jusqua = (l: Jour[], v: (j: Jour) => number) => `${l.length > 1 ? "jusqu'à " : ''}${rond(Math.max(...l.map(v)))}`
-    ajouter('pluie', 'danger', (j) => j.pluie >= 50, (l) => `Très fortes pluies : ${jusqua(l, (j) => j.pluie)} mm`, "Risque d'inondation et d'éboulement. Dégagez les rigoles, mettez récoltes et bêtes à l'abri.")
-    ajouter('pluie', 'attention', (j) => j.pluie >= 30 && j.pluie < 50, (l) => `Fortes pluies : ${jusqua(l, (j) => j.pluie)} mm`, "Ouvrez les rigoles et n'épandez pas d'engrais ces jours-là.")
+    ajouter('pluie', 'danger', (j) => j.pluie >= s.pluie_danger, (l) => `Très fortes pluies : ${jusqua(l, (j) => j.pluie)} mm`, "Risque d'inondation et d'éboulement. Dégagez les rigoles, mettez récoltes et bêtes à l'abri.")
+    ajouter('pluie', 'attention', (j) => j.pluie >= s.pluie_attention && j.pluie < s.pluie_danger, (l) => `Fortes pluies : ${jusqua(l, (j) => j.pluie)} mm`, "Ouvrez les rigoles et n'épandez pas d'engrais ces jours-là.")
     ajouter('orage', 'attention', (j) => j.ciel === 'orage', () => 'Orages possibles', "Ne restez pas au champ ni sous un arbre pendant l'orage.")
-    ajouter('vent', 'attention', (j) => j.vent >= 40, (l) => `Vent fort : ${jusqua(l, (j) => j.vent)} km/h`, 'Tuteurez les bananiers et les tomates.')
-    ajouter('chaleur', 'attention', (j) => j.max >= 35, (l) => `Forte chaleur : ${jusqua(l, (j) => j.max)} °C`, "Arrosez le soir, donnez de l'eau et de l'ombre aux animaux.")
-    ajouter('froid', 'attention', (j) => j.min <= 5, (l) => `Nuits froides : ${Math.min(...l.map((j) => j.min))} °C`, 'Couvrez les pépinières et les jeunes plants le soir.')
+    ajouter('vent', 'attention', (j) => j.vent >= s.vent, (l) => `Vent fort : ${jusqua(l, (j) => j.vent)} km/h`, 'Tuteurez les bananiers et les tomates.')
+    ajouter('chaleur', 'attention', (j) => j.max >= s.chaleur, (l) => `Forte chaleur : ${jusqua(l, (j) => j.max)} °C`, "Arrosez le soir, donnez de l'eau et de l'ombre aux animaux.")
+    ajouter('froid', 'attention', (j) => j.min <= s.froid, (l) => `Nuits froides : ${Math.min(...l.map((j) => j.min))} °C`, 'Couvrez les pépinières et les jeunes plants le soir.')
     const semaine = jours.filter((j) => j.complet).slice(0, 7)
     if (semaine.length === 7 && somme(semaine.map((j) => j.pluie)) < 5) a.push({ cle: 'secheresse', niveau: 'attention', dates: [], titre: 'Semaine presque sans pluie', conseil: "Paillez le sol et gardez l'eau pour les cultures les plus fragiles." })
     return a

@@ -32,7 +32,7 @@ import useDeleteCoop from "@/controller/tanstack/cooperative/useDeleteCoop";
 import useValiderCooperative from "@/controller/tanstack/cooperative/useValiderCooperative";
 import useRejeterCooperative from "@/controller/tanstack/cooperative/useRejeterCooperative";
 import useDesactiverCooperative from "@/controller/tanstack/cooperative/useDesactiverCooperative";
-import usePosAccessCooperative from "@/controller/tanstack/cooperative/usePosAccessCooperative";
+import { useOuvrirPos } from "@/controller/tanstack/cooperative/usePosAccessCooperative";
 import "react-phone-input-2/lib/style.css";
 import axios from "axios";
 import { toast, useToast } from "@/components/ui/use-toast";
@@ -638,11 +638,8 @@ const Home = () => {
   // passe/PIN) - voir controller.cooperatives.ts posAccess(). Ouvre le build
   // web du POS mobile dans un nouvel onglet, déjà authentifié sur cette
   // coopérative.
-  const { mutateAsync: _posAccessCoop } = usePosAccessCooperative();
-  const handlePosAccess = async (id: number) => {
-    const result = await _posAccessCoop({ useid: id, token: token! });
-    if (result?.data?.url) window.open(result.data.url, '_blank');
-  };
+  const ouvrirPos = useOuvrirPos();
+  const handlePosAccess = (id: number) => ouvrirPos(id, token!);
 
   const handleImageUpload = (event: any) => {
     const file = event.target.files[0];

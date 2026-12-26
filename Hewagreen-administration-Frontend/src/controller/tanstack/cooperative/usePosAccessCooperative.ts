@@ -32,4 +32,25 @@ const usePosAccessCooperative = () => {
   );
 };
 
+/**
+ * Ouvre le POS d'une coopérative dans un nouvel onglet. L'onglet est ouvert dès le clic :
+ * ouvert après la réponse du serveur, il serait bloqué par certains navigateurs.
+ * En cas d'échec, il se referme et le message de useMutation (onError) s'affiche.
+ */
+export const useOuvrirPos = () => {
+  const { mutateAsync } = usePosAccessCooperative();
+  return async (id: number, token: string) => {
+    const onglet = window.open("", "_blank");
+    if (onglet) onglet.opener = null;
+    try {
+      const url = (await mutateAsync({ useid: id, token }))?.data?.url;
+      if (!url) onglet?.close();
+      else if (onglet) onglet.location.href = url;
+      else window.location.href = url;
+    } catch {
+      onglet?.close();
+    }
+  };
+};
+
 export default usePosAccessCooperative;

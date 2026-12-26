@@ -16,6 +16,9 @@ const FRAICHEUR = 3 * 3600 * 1000, SECOURS = 24 * 3600 * 1000, MAX_LIEUX = 500, 
 export class ErreurMeteo extends Error { }
 export interface Prevision { serie: Pas[], altitude: number | null, publiee_le: string | null, lue_le: number }
 interface Entree extends Prevision { expire: number, modifiee: string | null }
+/** Pour l'administration : dernière lecture réussie et dernier échec depuis le démarrage du serveur. */
+const sante: { derniere_lecture: number | null, dernier_echec: number | null, motif: string | null } = { derniere_lecture: null, dernier_echec: null, motif: null }
+export const santeMeteo = () => ({ ...sante, lieux_en_memoire: cache.size })
 const cache = new Map<string, Entree>(), enCours = new Map<string, Promise<Prevision>>()
 
 async function lire(cle: string, lat: number, lon: number): Promise<Prevision> {
@@ -34,10 +37,12 @@ async function lire(cle: string, lat: number, lon: number): Promise<Prevision> {
             modifiee: String(r.headers['last-modified'] || '') || ancienne?.modifiee || null,
         }
         cache.delete(cle); cache.set(cle, e)
+        sante.derniere_lecture = maintenant
         while (cache.size > MAX_LIEUX) cache.delete(cache.keys().next().value as string)
         return e
     } catch (e: any) {
         log('Météo : prévision non reçue', e?.response?.status || e?.code || e?.message)
+        sante.dernier_echec = maintenant; sante.motif = String(e?.response?.status || e?.code || e?.message).slice(0, 80)
         if (ancienne && maintenant - ancienne.lue_le < SECOURS) { ancienne.expire = maintenant + 5 * 60 * 1000; return ancienne }
         throw new ErreurMeteo('Les prévisions ne sont pas disponibles pour le moment. Réessayez dans quelques minutes.')
     }
