@@ -32,7 +32,7 @@ const AssistantWhatsApp = ({ token, connecte, numero }: { token: string; connect
           <div className="hidden rounded-lg bg-green-50 p-2 text-green-700 sm:block"><Bot className="h-5 w-5" /></div>
           <div className="min-w-0">
             <h4 className="text-sm font-semibold">Assistant WhatsApp</h4>
-            <p className="max-w-prose text-xs text-gray-500">Répond aux messages reçus : semences, produits phytosanitaires, photo de plante malade, suivi de commande. Il se tait 12 heures dès que votre équipe répond depuis le téléphone.</p>
+            <p className="max-w-prose text-xs text-gray-500">Répond aux messages reçus : semences, produits phytosanitaires, photo de plante malade, suivi de commande, météo du village. Il se tait 12 heures dès que votre équipe répond depuis le téléphone.</p>
           </div>
         </div>
         <div className="flex shrink-0 items-center gap-2">

@@ -1,4 +1,4 @@
-import { avancerCoop, criteresDe, debutCoop, ecrituresNumero, estQuestion, ficheProduit, ficheRecolte, filtrerRecoltes, intentionDe, listeCommandes, listeRecoltes, menu, motsUtiles, regrouperRecoltes, texteRapport, texteWhatsApp, veutAcheter, veutSemer } from '../helper.assistant'
+import { avancerCoop, criteresDe, debutCoop, ecrituresNumero, estQuestion, ficheProduit, ficheRecolte, filtrerRecoltes, intentionDe, listeCommandes, listeRecoltes, menu, motsUtiles, regrouperRecoltes, texteRapport, texteWhatsApp, veutAcheter, veutSemer, lieuDemande, texteMeteo } from '../helper.assistant'
 
 const categories = [{ id: 1, nom: 'Maïs', famille: 'semence' }, { id: 2, nom: 'Haricot', famille: 'semence' }, { id: 3, nom: 'Pomme de terre', famille: 'semence' }, { id: 4, nom: 'Fongicides', famille: 'phyto' }, { id: 5, nom: 'Riz', famille: 'semence' }]
 const lire = (t: string) => criteresDe(t, categories)
@@ -89,5 +89,23 @@ describe('produits agricoles', () => {
     it('filtre par province et distingue récolte et semence', () => {
         expect(filtrerRecoltes(offres, { mots: ['mai'], province: 'sud-kivu' }).map((x) => x.id)).toEqual([2])
         expect(veutSemer('semences de maïs')).toBe(true); expect(veutAcheter('acheter 2 sacs de riz')).toBe(true); expect(veutSemer('maïs')).toBe(false)
+    })
+})
+
+describe('météo', () => {
+    it.each([
+        ['bonjour météo Goma', 'meteo', 'Goma'], ['Météo', 'meteo', ''], ['quelle est la météo à Kitchanga, Masisi demain ?', 'meteo', 'Kitchanga, Masisi'], ['va-t-il pleuvoir à Mbanza-Ngungu cette semaine ?', 'meteo', 'Mbanza-Ngungu'],
+        ["quel temps fera-t-il aujourd'hui au village de Kibati", 'meteo', 'Kibati'], ['pluie Goma', 'meteo', 'Goma'], ['hali ya hewa Uvira kesho', 'meteo', 'Uvira'],
+    ])('« %s » → %s « %s »', (t, type, lieu) => { expect(intentionDe(t).type).toBe(type); expect(lieuDemande(t)).toBe(lieu) })
+    it.each([['quand semer le maïs s\'il va pleuvoir ?', 'autre'], ['la pluie a détruit mon champ de haricot', 'autre'], ['mes feuilles ont des taches après la pluie', 'diagnostic'], ['maïs pour le Nord-Kivu', 'autre']])('« %s » n\'est pas une demande de météo', (t, type) => expect(intentionDe(t).type).toBe(type))
+    it('message : jours nommés, alerte, créneau et lien', () => {
+        const j = (date: string, pluie: number): any => ({ date, max: 24, min: 14, pluie, vent: 10, hr_jour: 60, ciel: pluie ? 'pluie' : 'soleil', complet: true, et0: 4 })
+        const x = texteMeteo({
+            lieu: { id: 'village-12', nom: 'Kitchanga', detail: 'Village, Masisi, Nord-Kivu' }, altitude: 1778.4, heures: [{ t: 0, heure: 9, date: '2026-12-26', temp: 18, hr: 80, vent: 6, pluie: 0, ciel: 'couvert' }],
+            jours: [j('2026-12-26', 0), j('2026-12-27', 35.5), j('2026-12-28', 0)], alertes: [{ cle: 'pluie', niveau: 'attention', dates: ['2026-12-27'], titre: 'Fortes pluies : 36 mm', conseil: 'Ouvrez les rigoles.' }],
+            conseils: [{ cle: 'traitement', titre: 'Traiter les cultures', avis: 'favorable', resume: 'Bons moments prévus.', detail: '', creneaux: [{ date: '2026-12-27', de: 6, a: 10 }, { date: '2026-12-27', de: 15, a: 17 }] }, { cle: 'eau', titre: 'Arroser', avis: 'favorable', resume: 'La pluie suffit.', detail: '' }],
+        })
+        expect(x).toMatch(/Village, Masisi, Nord-Kivu · 1778 m/); expect(x).toMatch(/\*Aujourd'hui\* : 14 à 24 °C, sans pluie\n🌧️ \*Demain\* : 14 à 24 °C, pluie 35,5 mm\n☀️ \*Lundi 28\*/)
+        expect(x).toMatch(/Fortes pluies : 36 mm\* \(demain\)/); expect(x).toMatch(/Demain de 6 h à 10 h et de 15 h à 17 h\./); expect(x).toMatch(/\/meteo\?lieu=village-12/); expect(x).not.toMatch(/Arroser/)
     })
 })

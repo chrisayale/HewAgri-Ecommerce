@@ -24,10 +24,14 @@ import { limitesIA } from '../__helpers/helper.hewagriai'
 import {
     DUREE_INSCRIPTION_MS, FicheCoop, Geographie, Recolte, avancerCoop, debutCoop, ficheRecolte, filtrerRecoltes, listeRecoltes, motsUtiles, numeroCongolais, plat, rappelCoop, regrouperRecoltes, veutAcheter, veutSemer,
     CONSIGNE_ASSISTANT, Criteres, MAX_MESSAGES_JOUR, MAX_PHOTOS_JOUR, MAX_QUESTIONS_JOUR, PAR_LISTE, PAUSE_HUMAIN_MS, T, criteresDe, ecrituresNumero, estQuestion, estVille, ficheProduit,
+    TM, lieuDemande, texteMeteo,
     intentionDe, libelleCriteres, listeCommandes, listeProduits, menu, texteAssistant, texteRapport, texteWhatsApp,
 } from '../__helpers/helper.assistant'
 import { catalogue, commandesDuNumero, produitPublic } from '../__controllers/controller.intrants'
 import { diagnostiquerPhoto } from '../__controllers/controller.hewagriai'
+import { bulletinDe, Lieu, lieuParId, parcellesDe, rechercherLieux } from '../__controllers/controller.meteo'
+import { cleLieu, distinguer, essaisLieu, estVilleOuTerritoire, lieuxDistincts, replisLieu, villeDe } from '../__helpers/helper.meteo'
+import { ErreurMeteo } from './service.meteo'
 import { ErreurIA, iaDisponible, repondreAssistant } from './service.hewagriai'
 
 export interface MessageRecu { id: string, telephone: string, nom?: string, genre: 'texte' | 'photo' | 'autre', texte?: string, de_nous?: boolean, photo?: string }
@@ -117,6 +121,7 @@ async function repondre(m: MessageRecu, i: ReturnType<typeof intentionDe>, conte
         case 'vendre': return dire(T.vendre)
         case 'cooperative': return inscrire(m, etat)
         case 'diagnostic': return photo()
+        case 'meteo': return meteo(m, lieuDemande(m.texte!), etat)
         case 'politesse': return /merci|asante|matondo|melesi/i.test(m.texte!) ? dire(T.merci) : RIEN
         case 'suite': if (contexte.etape === 'liste') return lister(contexte.criteres, contexte.page + 1, etat); if (contexte.etape === 'recoltes') return listerRecoltes(contexte.filtre, contexte.page + 1, etat); break
         case 'nombre': {
@@ -138,6 +143,12 @@ async function repondre(m: MessageRecu, i: ReturnType<typeof intentionDe>, conte
                 const g = regrouperRecoltes(filtrerRecoltes(await recoltes(), contexte.filtre)).find((y) => y.nom === nom)
                 return dire(g ? ficheRecolte(g.nom, g.offres) : "Ce produit n'est plus en vente.")
             }
+            if (contexte.etape === 'meteo' && contexte.ids?.length) {
+                const id = contexte.ids[x - 1]
+                if (!id) return dire(T.choixInvalide(contexte.ids.length))
+                etat.contexte = { ...contexte, quand: 0 } // la liste reste valable, mais le prochain mot n'est plus un lieu
+                return bulletin(await lieuParId(id, id.startsWith('parcelle-') ? await compteDe(m.telephone) : 0))
+            }
             if (contexte.etape === 'deux_sens') {
                 if (x === 1) return listerRecoltes(contexte.filtre, 1, etat)
                 if (x === 2) return lister(contexte.criteres, 1, etat)
@@ -150,10 +161,45 @@ async function repondre(m: MessageRecu, i: ReturnType<typeof intentionDe>, conte
             if (x === 6) return inscrire(m, etat)
             if (x === 7) return dire(T.vendre)
             if (x === 8) return humain()
+            if (x === 9) return meteo(m, '', etat)
             return accueil()
         }
     }
+    // L'assistant vient de demander un lieu : le message suivant en est un, sauf s'il parle d'autre chose.
+    if (contexte.etape === 'meteo' && Date.now() - contexte.quand < ATTENTE_LIEU_MS && !estQuestion(m.texte!) && !veutSemer(m.texte!) && !veutAcheter(m.texte!) && !(await citeProduit(m.texte!))) return meteo(m, lieuDemande(m.texte!), etat)
     return chercher(m.texte || '', contexte, etat, c)
+}
+
+/* --------------------------------- Météo --------------------------------- */
+
+const ATTENTE_LIEU_MS = 30 * 60 * 1000, MAX_LIEUX_PROPOSES = 6
+const compteDe = async (telephone: string): Promise<number> => ((await Users.findOne({ where: { phone: { [Op.in]: ecrituresNumero(telephone) } } as any, attributes: ['id'], raw: true })) as any)?.id || 0
+/** « riz » n'est pas un village, même si « Kabirizi » le contient. */
+async function citeProduit(message: string): Promise<boolean> {
+    const lu = criteresDe(message, (await catalogue({})).categories), mots = motsUtiles(message)
+    return Boolean(lu.categorie || lu.famille || (mots.length && filtrerRecoltes(await recoltes(), { mots }).length))
+}
+async function bulletin(lieu: Lieu | string, demande?: string): Promise<Decision> {
+    if (typeof lieu === 'string') return dire(lieu)
+    try { return dire(texteMeteo({ lieu, demande, ...(await bulletinDe(lieu)) })) } catch (e) { if (e instanceof ErreurMeteo) return dire(e.message); throw e }
+}
+async function meteo(m: MessageRecu, q: string, etat: any): Promise<Decision> {
+    const attendre = (lieux: { id: string }[], texte: string) => { etat.contexte = { etape: 'meteo', quand: Date.now(), ids: lieux.map((l) => l.id) }; return dire(texte) }
+    if (!q) { const parcelles = (await parcellesDe(await compteDe(m.telephone))).slice(0, MAX_LIEUX_PROPOSES); return attendre(parcelles, TM.lieu(parcelles)) }
+    // Une province n'a pas une seule météo ; Kinshasa est aussi une ville.
+    if (Object.values(PROVINCES_CULTURE).some((p) => cleLieu(p) === cleLieu(q)) && !villeDe(cleLieu(q))) return attendre([], TM.province(q))
+    let lieux: Lieu[] = []
+    for (const [nom, ou] of essaisLieu(q)) { lieux = lieuxDistincts(nom, await rechercherLieux(nom, ou)); if (lieux.length) break }
+    if (!lieux.length) {
+        for (const nom of replisLieu(q)) {
+            const l = (await rechercherLieux(nom)).find((x) => estVilleOuTerritoire(nom, x))
+            if (l) { etat.contexte = {}; return bulletin(l, q) }
+        }
+        return attendre([], TM.inconnu(q))
+    }
+    if (lieux.length > 1) { const l = distinguer(lieux.slice(0, MAX_LIEUX_PROPOSES)); return attendre(l, TM.choix(q, l, lieux.length > l.length)) }
+    etat.contexte = {}
+    return bulletin(lieux[0])
 }
 
 /* --------------------------- Produits agricoles --------------------------- */
@@ -317,8 +363,7 @@ async function recevoirPhoto(m: MessageRecu, etat: any): Promise<Decision> {
     if (!m.photo) return { reponses: [T.analyse], veut_photo: true }
     const source = Buffer.from(m.photo, 'base64')
     if (source.length < 1000) return dire(T.photoPerdue)
-    const compte: any = await Users.findOne({ where: { phone: { [Op.in]: ecrituresNumero(m.telephone) } } as any, attributes: ['id'], raw: true })
-    const r = await diagnostiquerPhoto({ compte: compte?.id || null, source, notes: m.texte || '' })
+    const r = await diagnostiquerPhoto({ compte: (await compteDe(m.telephone)) || null, source, notes: m.texte || '' })
     if ('erreur' in r) return dire(r.erreur)
     etat.photos_jour++
     etat.contexte = {}

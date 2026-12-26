@@ -4,6 +4,7 @@
  */
 import { airesDe, ALTITUDES, PROVINCES_CULTURE } from './helper.intrants'
 import type { Rapport } from './helper.hewagriai'
+import { Alerte, Avis, Ciel, Conseil, Heure, Jour, LIBELLE_CIEL } from './helper.meteo'
 
 export const SITE = (process.env.SITE_ECOMMERCE || 'https://kivugreen.cd').replace(/\/+$/, '')
 export const PAR_LISTE = 5
@@ -24,7 +25,7 @@ export function ecrituresNumero(telephone: string): string[] {
     return [`0${court}`, t, `+${t}`, court]
 }
 
-export type Intention = 'stop' | 'menu' | 'humain' | 'commande' | 'vendre' | 'diagnostic' | 'politesse' | 'suite' | 'nombre' | 'cooperative' | 'autre'
+export type Intention = 'stop' | 'menu' | 'humain' | 'commande' | 'vendre' | 'diagnostic' | 'politesse' | 'suite' | 'nombre' | 'cooperative' | 'meteo' | 'autre'
 export const REFERENCE = /\bSE\d{13}\b/i
 
 export function intentionDe(message: string): { type: Intention, nombre?: number, reference?: string } {
@@ -35,6 +36,7 @@ export function intentionDe(message: string): { type: Intention, nombre?: number
     if (/^(stop|arret|arreter|arretez)$/.test(t)) return { type: 'stop' }
     if (/^(suite|suivant|suivants|plus|encore|voir plus)$/.test(t)) return { type: 'suite' }
     if (/^(merci|merci beaucoup|merci bien|asante|asante sana|matondo|melesi|ok|okay|oui|non|d accord|dac|bien|c est bon|bien recu|parfait|super)$/.test(t)) return { type: 'politesse' }
+    if (veutMeteo(message)) return { type: 'meteo' }
     if (mots.length <= 4 && /^(menu|bonjour|bonsoir|bjr|bsr|salut|slt|coucou|cc|hello|hi|hey|jambo|habari|mambo|mbote|aide|help|start|commencer|demarrer)\b/.test(t)) return { type: 'menu' }
     if (/\b(un conseiller|conseillers?$|un agent|un humain|une personne|quelqu un|service client|appelez moi|rappelez moi|reclamation|me plaindre)\b/.test(t)) return { type: 'humain' }
     if (/\b(malades?|maladies?|diagnostic|diagnostiquer|taches?|jauni\w*|jaunes|pourri\w*|fletri\w*|ravageurs?|chenilles?|pucerons?|insectes sur)\b/.test(t) && !/\b(insecticide|fongicide|herbicide|resistant\w*|tolerant\w*)s?\b/.test(t)) return { type: 'diagnostic' }
@@ -92,7 +94,7 @@ const net = (v: any, max = 300) => String(v ?? '').replace(/[*_~`]/g, '').replac
 export const menu = (nom?: string | null) => [
     `Bonjour${nom ? ` ${net(nom, 40)}` : ''} 🌱 Je suis l'assistant automatique de *HewAgri*.`,
     'Répondez avec un numéro :',
-    '*1* Acheter des produits agricoles\n*2* Semences\n*3* Produits phytosanitaires\n*4* Ma plante ou ma volaille est malade\n*5* Suivre ma commande de semences\n*6* Inscrire ma coopérative\n*7* Vendre mes semences sur HewAgri\n*8* Parler à une personne',
+    '*1* Acheter des produits agricoles\n*2* Semences\n*3* Produits phytosanitaires\n*4* Ma plante ou ma volaille est malade\n*5* Suivre ma commande de semences\n*6* Inscrire ma coopérative\n*7* Vendre mes semences sur HewAgri\n*8* Parler à une personne\n*9* Météo de mon village',
     'Ou écrivez simplement ce que vous cherchez, par exemple : _maïs pour le Nord-Kivu_.',
 ].join('\n\n')
 
@@ -168,6 +170,50 @@ export function texteRapport(r: Rapport) {
         !valides.length && autres.length ? `*Matières actives à voir avec un agronome ou un vétérinaire*\n${Array.from(new Set(autres)).slice(0, 3).map((x) => `• ${x}`).join('\n')}` : '',
         `_${net(r.avertissement, 250)}_`,
         PIED,
+    ].filter(Boolean).join('\n\n')
+}
+
+/* ------------------------------ Météo ------------------------------ */
+
+/** « Quand semer s'il va pleuvoir ? » reste une question de culture, sauf si le mot météo est écrit. */
+export function veutMeteo(message: string) {
+    const t = plat(message)
+    if (/\b(meteo|hali ya hewa)\b/.test(t)) return true
+    if (veutSemer(message)) return false
+    return /\b(pleuvoir|pleuvra|quel temps|temps qu il f\w+)\b/.test(t) || /^(la |les )?(pluies?|mvua)( (demain|aujourd|cette|kesho|leo)\b.*| \w+)?$/.test(t)
+}
+const MOTS_METEO = new Set(('meteo pluie pluies pleuvoir pleuvra temps fait fera faire va vas aller quand comment aura aurons sera encore beaucoup prevision previsions agricole demain apres aujourd hui maintenant matin midi soir nuit semaine jour jours prochain prochaine prochains prochaines week end weekend '
+    + 'hali ya hewa mvua kesho leo kwa katika village territoire cite secteur chefferie groupement commune quartier parcelle centre environs vers savoir connaitre dire dites dis moi').split(' '))
+/** Ce qui reste du message une fois les mots de la météo retirés : le lieu, avec sa virgule et ses traits d'union. */
+export const lieuDemande = (message: string) => message.slice(0, 160).replace(/[’']/g, ' ').split(',').map((partie) => partie.split(/\s+/).map((m) => m.replace(/^[^\p{L}]+|[^\p{L}]+$/gu, ''))
+    .filter((m) => m && !plat(m).split(' ').every((x) => VIDES.has(x) || MOTS_METEO.has(x))).join(' ')).filter(Boolean).slice(0, 2).join(', ').slice(0, 80)
+
+const choixLieux = (lieux: { nom: string, detail: string }[]) => lieux.map((l, i) => `*${i + 1}* ${net(l.nom, 60)}${l.detail ? ` (${net(l.detail, 90)})` : ''}`).join('\n')
+export const TM = {
+    lieu: (parcelles: { nom: string, detail: string }[]) => `🌦️ La météo de quel lieu ? Écrivez votre ville ou votre village, par exemple _Kibumba, Nyiragongo_.${parcelles.length ? `\n\nOu choisissez une de vos parcelles :\n${choixLieux(parcelles)}` : ''}\n\n${PIED}`,
+    choix: (q: string, lieux: { nom: string, detail: string }[], reste: boolean) => `Plusieurs lieux répondent à « ${net(q, 60)} ». Lequel ?\n\n${choixLieux(lieux)}\n\n${reste ? 'Il y en a d\'autres : écrivez aussi le territoire, par exemple _Kibumba, Nyiragongo_.\n' : ''}${PIED}`,
+    inconnu: (q: string) => `Je ne trouve pas « ${net(q, 60)} » en RD Congo. Vérifiez l'écriture, ou écrivez la ville ou le territoire le plus proche.\n\n${PIED}`,
+    province: (q: string) => `${net(q, 60)} est trop grand pour une seule météo. Écrivez une ville, un territoire ou un village.\n\n${PIED}`,
+}
+
+const ICONE_CIEL: Record<Ciel, string> = { orage: '⛈️', forte_pluie: '🌧️', pluie: '🌧️', averses: '🌦️', brouillard: '🌫️', couvert: '☁️', eclaircies: '⛅', soleil: '☀️' }
+const ICONE_AVIS: Record<Avis, string> = { favorable: '✅', prudence: '🟡', defavorable: '⛔' }
+const JOURS_SEMAINE = ['dimanche', 'lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi']
+const virgule = (n: number) => String(n).replace('.', ',')
+export function texteMeteo({ lieu, demande, altitude, heures, jours, alertes, conseils }: { demande?: string, lieu: { id: string, nom: string, detail: string }, altitude: number | null, heures: Heure[], jours: Jour[], alertes: Alerte[], conseils: Conseil[] }) {
+    const rang = (date: string) => jours.findIndex((j) => j.date === date)
+    const quand = (date: string) => (rang(date) === 0 ? "aujourd'hui" : rang(date) === 1 ? 'demain' : `${JOURS_SEMAINE[new Date(`${date}T00:00:00Z`).getUTCDay()]} ${Number(date.slice(8))}`)
+    const titre = (date: string) => { const q = quand(date); return q[0].toUpperCase() + q.slice(1) }
+    const h = heures[0], utiles = conseils.filter((c) => c.avis !== 'favorable' || !['eau', 'maladies'].includes(c.cle))
+    return [
+        demande ? `Je n'ai pas trouvé « ${net(demande, 60)} ». Voici la météo de ${net(lieu.nom, 60)}.` : '',
+        `🌦️ *Météo : ${net(lieu.nom, 80)}*\n${[net(lieu.detail, 120), altitude ? `${Math.round(altitude)} m` : ''].filter(Boolean).join(' · ')}`,
+        h ? `Maintenant : ${h.temp} °C, ${LIBELLE_CIEL[h.ciel].toLowerCase()}, vent ${h.vent} km/h` : '',
+        jours.slice(0, 5).map((j) => `${ICONE_CIEL[j.ciel]} *${titre(j.date)}* : ${j.min} à ${j.max} °C, ${j.pluie >= 0.5 ? `pluie ${virgule(j.pluie)} mm` : 'sans pluie'}`).join('\n'),
+        alertes.map((a) => `⚠️ *${a.titre}*${a.dates.length ? ` (${a.dates.map(quand).join(', ')})` : ''}\n${a.conseil}`).join('\n'),
+        utiles.length ? `*Au champ*\n${utiles.map((c) => `${ICONE_AVIS[c.avis]} ${c.titre} : ${c.resume}${c.creneaux?.length ? ` ${c.creneaux.slice(0, 2).map((x, i, l) => `${i && x.date === l[i - 1].date ? ' et' : i ? `, ${quand(x.date)}` : titre(x.date)} de ${x.de} h à ${x.a} h`).join('')}.` : ''}`).join('\n')}` : '',
+        `Heure par heure et 9 jours :\n${SITE}/meteo?lieu=${encodeURIComponent(lieu.id)}`,
+        `_Prévisions : MET Norway. Conseils généraux, à adapter à votre champ._\nAutre lieu : écrivez _météo_ puis son nom. ${PIED}`,
     ].filter(Boolean).join('\n\n')
 }
 

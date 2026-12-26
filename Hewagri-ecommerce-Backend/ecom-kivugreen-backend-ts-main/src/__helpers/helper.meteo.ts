@@ -37,6 +37,32 @@ export const debutDe = (q: string) => `${q.replace(/[\\%_]/g, '\\$&')}%`
 export const variantesDe = (q: string) => debutDe(q).replace(/t?[sc]h/gi, '%h')
 export const cleSon = (v: any) => cleLieu(v).replace(/t?[sc]h/g, 'ch')
 
+/** Une même localité figure souvent comme village, groupement et chefferie : à moins de 15 km, un seul choix. Une ville ou un territoire au nom exact l'emporte sur ses homonymes. */
+export function lieuxDistincts<L extends { id: string, nom: string, lat: number, lon: number }>(q: string, lieux: L[]): L[] {
+    const exacts = lieux.filter((l) => cleSon(l.nom) === cleSon(q)), choix: L[] = []
+    for (const l of exacts.length ? exacts : lieux) if (!choix.some((x) => cleSon(x.nom) === cleSon(l.nom) && Math.abs(x.lat - l.lat) < 0.14 && Math.abs(x.lon - l.lon) < 0.14)) choix.push(l)
+    return exacts.length && /^(ville|territoire)-/.test(choix[0].id) ? choix.slice(0, 1) : choix
+}
+/** « Kitchanga Masisi », « Masisi, Kitchanga » : essais [lieu, territoire ou province], dans l'ordre. */
+export function essaisLieu(texte: string): [string, string][] {
+    const [a, b] = texte.split(',').map((x) => x.trim()), mots = a.split(' ')
+    if (b) return [[a, b], [b, a]]
+    return [[a, ''], ...mots.slice(1, 4).flatMap((_, i): [string, string][] => { const x = mots.slice(0, i + 1).join(' '), y = mots.slice(i + 1).join(' '); return [[x, y], [y, x]] })]
+}
+
+/** « à 24 km au nord-ouest de Sake » : repère depuis la ville la plus proche. */
+export function repereDe(lat: number, lon: number): string {
+    const [km, nom, dy, dx] = VILLES_RDC.map(([n, , a, o]): [number, string, number, number] => [Math.hypot(lat - a, lon - o) * 111, n, lat - a, lon - o]).sort((x, y) => x[0] - y[0])[0]
+    const sens = ["à l'est", 'au nord-est', 'au nord', 'au nord-ouest', "à l'ouest", 'au sud-ouest', 'au sud', 'au sud-est'][(Math.round(Math.atan2(dy, dx) / (Math.PI / 4)) + 8) % 8]
+    return `à ${rond(km)} km ${sens} de ${nom}`
+}
+/** Deux choix écrits pareil ne se distinguent pas : on ajoute leur repère. */
+export const distinguer = <L extends { nom: string, detail: string, lat: number, lon: number }>(lieux: L[]): L[] => lieux.map((l) => (lieux.filter((x) => x.nom === l.nom && x.detail === l.detail).length > 1 ? { ...l, detail: `${l.detail}, ${repereDe(l.lat, l.lon)}` } : l))
+
+/** Village absent de la base : la ville ou le territoire cité avec lui (« Kitchanga, Masisi » → Masisi), le dernier écrit d'abord. */
+export const replisLieu = (texte: string): string[] => essaisLieu(texte).filter(([, ou]) => ou).map(([nom]) => nom).reverse()
+export const estVilleOuTerritoire = (nom: string, l: { id: string, nom: string }) => /^(ville|territoire)-/.test(l.id) && cleSon(l.nom) === cleSon(nom)
+
 /** L'ouest du pays vit à UTC+1, l'est à UTC+2. Sans province connue, la longitude départage. */
 const OUEST = new Set(['kinshasa', 'kongo-central', 'kwango', 'kwilu', 'mai-ndombe', 'equateur', 'mongala', 'nord-ubangi', 'sud-ubangi', 'tshuapa'])
 export const decalageDe = (province: string | null | undefined, lon: number) => (province ? (OUEST.has(cleLieu(province)) ? 1 : 2) : lon < 21 ? 1 : 2)
