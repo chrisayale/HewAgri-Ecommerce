@@ -147,6 +147,19 @@ export async function catalogue(q: any) {
     const actives = Array.from(C.values()).filter((c) => c.actif).sort((a, b) => a.ordre - b.ordre).map((c) => ({ id: c.id as number, nom: c.nom as string, famille: c.famille as string }))
     return { rows: rows.map(({ fiche, ...p }) => p), total: rows.length, toutes, compteurs, categories: actives }
 }
+/** Toutes les variétés d'une culture, même hors vente (conseils de la météo) ; les offres seulement si elles se vendent. */
+export async function varietesDe(categorie: string) {
+    const c: any = await CategoriesIntrants.findOne({ where: { slug: categorie, famille: 'semence', actif: true }, raw: true })
+    if (!c) return []
+    const [produits, m] = await Promise.all([Intrants.findAll({ where: { id_categorie: c.id }, raw: true }) as Promise<any[]>, marche({ id_categorie: c.id })])
+    return produits.map((p) => {
+        const siennes = m.offres.filter((o) => o.id_intrant === p.id).sort((a, b) => Number(a.contenance) - Number(b.contenance)), o = siennes[0]
+        return {
+            nom: p.nom, slug: p.slug, code: p.code, resume: p.resume, images: lireListe(p.images), en_vente: m.produits.some((x) => x.id === p.id), fiche: p.fiche, offres: siennes.length,
+            a_partir_de: o ? { prix: Number(o.prix), devise: o.devise, conditionnement: libelleConditionnement(o) } : null,
+        }
+    })
+}
 export async function produitPublic(slug: string) {
     const { produits, C, S, offres } = await marche({ slug })
     if (!produits.length) return null

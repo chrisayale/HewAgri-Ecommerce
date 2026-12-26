@@ -10,7 +10,18 @@ export interface Heure { heure: number; date: string; temp: number; hr: number; 
 export interface Jour { date: string; max: number; min: number; pluie: number; vent: number; hr_jour: number | null; ciel: Ciel; complet: boolean; et0: number | null }
 export interface Conseil { cle: string; titre: string; avis: Avis; resume: string; detail: string; creneaux?: { date: string; de: number; a: number }[] }
 export interface AlerteMeteo { cle: string; niveau: "attention" | "danger"; dates: string[]; titre: string; conseil: string }
+export interface Saison { code: "A" | "B" | "C"; nom: string; periode: string; validee: boolean }
+export interface VarieteConseillee { nom: string; slug: string; code: string | null; image: string | null; en_vente: boolean; offres: number; a_partir_de: { prix: number; devise: string; conditionnement: string } | null; cycle: string | null; rendement: string | null; secheresse: string | null; raisons: ("province" | "altitude")[] }
+/** La prévision lue pour une culture (backend : helper.meteoculture.ts). */
+export interface ConseilsCulture {
+  culture: { cle: string; nom: string; article: string; validee: boolean }; saison: Saison; periode: { etat: "ouverte" | "bientot" | "fermee"; dit: string; dans: number } | null;
+  conseils: Conseil[]; guide: { titre: string; points: string[] }[]; source: string | null;
+  /** `au_catalogue` : null si le catalogue n'a pas répondu. */
+  semences: { conseil: string | null; au_catalogue: number | null; rows: VarieteConseillee[]; total: number };
+}
 export interface Previsions {
+  /** Absents tant que le serveur n'est pas à jour. */
+  saison?: Saison; culture?: string | null; cultures?: { cle: string; nom: string; validee: boolean }[];
   lieu: Lieu & { province: string | null; altitude: number | null }; publiee_le: string | null; libelles: Record<Ciel, string>;
   maintenant: Heure | null; heures: Heure[]; jours: Jour[]; alertes: AlerteMeteo[]; conseils: Conseil[];
   /** Messages de l'équipe HewAgri (administration). */
@@ -38,6 +49,7 @@ const privee = async <T,>(chemin: string): Promise<T> => {
 
 export const chercherLieux = async (q: string, signal?: AbortSignal) => (await publique<{ rows: Lieu[] }>(`/lieux?q=${encodeURIComponent(q)}`, signal)).rows;
 export const chargerPrevisions = (lieu: string) => (lieu.startsWith("parcelle-") ? privee<Previsions> : publique<Previsions>)(`/previsions?lieu=${encodeURIComponent(lieu)}`);
+export const chargerCulture = (lieu: string, culture: string) => (lieu.startsWith("parcelle-") ? privee<ConseilsCulture> : publique<ConseilsCulture>)(`/culture?lieu=${encodeURIComponent(lieu)}&culture=${encodeURIComponent(culture)}`);
 export const chargerMesParcelles = async () => (await privee<{ rows: Lieu[] }>("/mesparcelles")).rows;
 
 /** Position arrondie à environ 1 km : cela suffit pour la météo. */

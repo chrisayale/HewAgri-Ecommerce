@@ -4,7 +4,7 @@ import { __controllerMeteo as C } from '../__controllers/controller.meteo'
 import { cooperativeIsolation } from '../__middlewares/middleware.cooperativeIsolation'
 import { ipClient } from '../__middlewares/middleware.ratelimit'
 
-/** Météo agricole (controller.meteo.ts). /lieux et /previsions sont ouvertes sans compte : voir isOptionalAuthRoute dans middleware.cookies.ts. */
+/** Météo agricole (controller.meteo.ts). /lieux, /previsions et /culture sont ouvertes sans compte : voir isOptionalAuthRoute dans middleware.cookies.ts. */
 export const __routesMeteo = express.Router()
 
 const limite = (max: number) => rateLimit({
@@ -13,6 +13,7 @@ const limite = (max: number) => rateLimit({
 })
 __routesMeteo.get('/lieux', limite(200), C.lieux)
 __routesMeteo.get('/previsions', limite(80), C.previsions)
+__routesMeteo.get('/culture', limite(150), C.culture)
 __routesMeteo.get('/mesparcelles', limite(80), C.mesParcelles)
 
 // Administration : messages pour l'équipe, ouverture et seuils pour le super-administrateur.

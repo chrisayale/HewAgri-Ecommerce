@@ -13,6 +13,8 @@ import { HttpStatusCode } from '../__enums/enum.httpsstatuscode'
 import { Responder } from '../__helpers/helper.responseserver'
 import { alertesDe, chercherVilles, cleLieu, cleSon, conseilsDe, debutDe, decalageDe, enRDC, heuresDe, joursDe, LIBELLE_CIEL, SEUILS_DEFAUT, variantesDe, villeDe, VILLES_RDC } from '../__helpers/helper.meteo'
 import { BORNES, messagesPour, messageVue, statutMessage, validerMessage, validerSeuils } from '../__helpers/helper.reglagesmeteo'
+import { choisirVarietes, conseilsCulture, cultureDe, cultureDeParcelle, CULTURES, periodeSemis, saisonDe, SOURCE_CULTURES } from '../__helpers/helper.meteoculture'
+import { varietesDe } from './controller.intrants'
 import { ErreurMeteo, previsionDe, santeMeteo } from '../__services/service.meteo'
 import { oublierReglagesMeteo, reglagesMeteo } from '../__services/service.reglagesmeteo'
 import { MessagesMeteo, ReglagesMeteo } from '../__models/model.meteo'
@@ -26,7 +28,7 @@ import { Villages } from '../__models/model.villages'
 const moi = (req: Request) => Number((req as any).currentuser?.__id) || 0
 const echec = (res: Response, error: any, message: string) => { log(error?.message || error); return Responder(res, HttpStatusCode.InternalServerError, message) }
 
-export interface Lieu { id: string, nom: string, detail: string, province: string | null, lat: number, lon: number }
+export interface Lieu { id: string, nom: string, detail: string, province: string | null, lat: number, lon: number, culture?: string | null }
 
 /** Provinces et territoires : 300 lignes qui ne changent presque jamais. */
 let decoupage: { lu: number, provinces: Map<number, string>, territoires: Map<number, { nom: string, province: string }> } | null = null
@@ -89,7 +91,7 @@ export async function lieuParId(brut: string, compte: number): Promise<Lieu | st
         const lat = Number(p?.gps_latitude), lon = Number(p?.gps_longitude)
         if (!p || !lat || !enRDC(lat, lon)) return 'Parcelle introuvable. Connectez-vous avec le compte à qui elle appartient.'
         const pres = await lieuProche(lat, lon)
-        return { ...pres, id: brut, nom: `Parcelle ${p.code_parcelle}`, detail: [p.culture_libre || p.culture, pres.detail].filter(Boolean).join(', ') }
+        return { ...pres, id: brut, nom: `Parcelle ${p.code_parcelle}`, culture: cultureDeParcelle(p.culture, p.culture_libre), detail: [p.culture_libre || p.culture, pres.detail].filter(Boolean).join(', ') }
     }
     if (!GENRES[genre]) return 'Lieu introuvable.'
     const x = await GENRES[genre].modele.findOne({ where: { id }, raw: true })
@@ -118,7 +120,7 @@ export async function bulletinDe(lieu: Lieu, essai = false) {
     if (!r.actif && !essai) throw new ErreurMeteo('La météo est fermée pour le moment. Revenez plus tard.')
     const p = await previsionDe(lieu.lat, lieu.lon), maintenant = Date.now(), dec = decalageDe(lieu.province, lieu.lon)
     const heures = heuresDe(p.serie, dec, maintenant), jours = joursDe(p.serie, lieu.lat, dec, maintenant)
-    return { altitude: p.altitude, publiee_le: p.publiee_le, heures, jours, alertes: alertesDe(jours, r.seuils), conseils: conseilsDe(heures, jours, r.seuils), messages: messagesPour(r.messages, lieu.province, maintenant) }
+    return { date: new Date(maintenant + dec * 3600e3).toISOString().slice(0, 10), pluie_forte: r.seuils.pluie_attention, altitude: p.altitude, publiee_le: p.publiee_le, heures, jours, alertes: alertesDe(jours, r.seuils), conseils: conseilsDe(heures, jours, r.seuils), messages: messagesPour(r.messages, lieu.province, maintenant) }
 }
 
 /** Parcelles d'un compte qui ont une position. */
@@ -146,14 +148,36 @@ export const __controllerMeteo = {
         try {
             const lieu = await lieuParId(String(req.query.lieu || ''), moi(req))
             if (typeof lieu === 'string') return Responder(res, HttpStatusCode.NotFound, lieu)
-            const { altitude, publiee_le, heures, jours, alertes, conseils, messages } = await bulletinDe(lieu)
+            const { date, altitude, publiee_le, heures, jours, alertes, conseils, messages } = await bulletinDe(lieu)
             return Responder(res, HttpStatusCode.Ok, {
-                lieu: { ...vue(lieu), province: lieu.province ? cleLieu(lieu.province) : null, altitude }, publiee_le, libelles: LIBELLE_CIEL,
+                lieu: { ...vue(lieu), province: lieu.province ? cleLieu(lieu.province) : null, altitude }, publiee_le, libelles: LIBELLE_CIEL, saison: saisonDe(date, lieu.province), culture: lieu.culture || null, cultures: CULTURES.map((c) => ({ cle: c.cle, nom: c.nom, validee: Boolean(c.fiche) })),
                 maintenant: heures[0] || null, heures: heures.slice(0, 48).map(({ t, ...h }) => h), jours, alertes, conseils, messages,
             })
         } catch (error: any) {
             if (error instanceof ErreurMeteo) return Responder(res, HttpStatusCode.ServiceUnavailable, error.message)
             return echec(res, error, "Les prévisions n'ont pas pu être lues. Réessayez.")
+        }
+    },
+
+    /** ?lieu=&culture= : la même prévision, lue pour une culture, avec la période de semis et les variétés adaptées. */
+    culture: async (req: Request, res: Response) => {
+        const c = cultureDe(req.query.culture)
+        if (!c) return Responder(res, HttpStatusCode.NotFound, 'Culture inconnue. Choisissez-la dans la liste.')
+        try {
+            const lieu = await lieuParId(String(req.query.lieu || ''), moi(req))
+            if (typeof lieu === 'string') return Responder(res, HttpStatusCode.NotFound, lieu)
+            // Sans catalogue, les conseils restent utiles : on les donne quand même.
+            const [b, varietes] = await Promise.all([bulletinDe(lieu), c.categorie ? varietesDe(c.categorie).catch((e) => { log(e?.message || e); return null }) : []])
+            const saison = saisonDe(b.date, lieu.province)
+            return Responder(res, HttpStatusCode.Ok, {
+                culture: { cle: c.cle, nom: c.nom, article: c.article, validee: Boolean(c.fiche) }, saison, periode: c.fiche && saison.validee ? periodeSemis(c.fiche, b.date) : null,
+                conseils: conseilsCulture(c, { base: b.conseils, heures: b.heures, jours: b.jours, date: b.date, altitude: b.altitude, province: lieu.province, pluie_forte: b.pluie_forte }),
+                guide: c.fiche?.guide || [], source: c.fiche ? SOURCE_CULTURES : null,
+                semences: { conseil: c.fiche?.semence || null, au_catalogue: varietes ? varietes.length : null, ...choisirVarietes(varietes || [], { province: lieu.province, altitude: b.altitude }) },
+            })
+        } catch (error: any) {
+            if (error instanceof ErreurMeteo) return Responder(res, HttpStatusCode.ServiceUnavailable, error.message)
+            return echec(res, error, "Les conseils de cette culture n'ont pas pu être lus. Réessayez.")
         }
     },
 

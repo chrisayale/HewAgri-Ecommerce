@@ -3,8 +3,9 @@
 import Link from "next/link";
 import { CheckCircleIcon, ExclamationTriangleIcon, MegaphoneIcon, XCircleIcon } from "@heroicons/react/24/solid";
 import { WiCloudy, WiDayCloudy, WiDaySunny, WiFog, WiNightAltCloudy, WiNightClear, WiRain, WiShowers, WiThunderstorm } from "react-icons/wi";
-import { Avis, Ciel, Conseil, Jour, mm, nomJour, Previsions as Donnees } from "@/lib/meteo";
+import { Avis, Ciel, Conseil, ConseilsCulture, Jour, mm, nomJour, Previsions as Donnees } from "@/lib/meteo";
 import { dateFr } from "@/components/Banque/ui";
+import { ChoixCulture, GuideCulture, SemencesCulture } from "./Culture";
 
 const carte = "rounded-2xl bg-white p-5 shadow-sm ring-1 ring-slate-200 md:p-7";
 const ICONES: Record<Ciel, typeof WiRain> = { orage: WiThunderstorm, forte_pluie: WiRain, pluie: WiRain, averses: WiShowers, brouillard: WiFog, couvert: WiCloudy, eclaircies: WiDayCloudy, soleil: WiDaySunny };
@@ -20,7 +21,7 @@ const AVIS: Record<Avis, { l: string; c: string; I: typeof CheckCircleIcon }> = 
 };
 /** « Défavorable » ne dit rien d'un arrosage : chaque conseil a ses propres mots. */
 const MOTS: Record<string, Partial<Record<Avis, string>>> = {
-  eau: { favorable: "Pas nécessaire", prudence: "À prévoir", defavorable: "Nécessaire" }, maladies: { favorable: "Risque faible", prudence: "Risque élevé" }, traitement: { defavorable: "Attendez" }, semis: { defavorable: "Attendez" },
+  eau: { favorable: "Pas nécessaire", prudence: "À prévoir", defavorable: "Nécessaire" }, maladies: { favorable: "Risque faible", prudence: "Risque élevé" }, traitement: { defavorable: "Attendez" }, semis: { defavorable: "Attendez" }, engrais: { defavorable: "Attendez" }, recolte: { defavorable: "Attendez" }, climat: { favorable: "Convient", prudence: "À vérifier" },
 };
 
 function UnConseil({ c, aujourdhui }: { c: Conseil; aujourdhui: string }) {
@@ -50,7 +51,7 @@ function LigneJour({ j, aujourdhui, echelle, libelle }: { j: Jour; aujourdhui: s
   );
 }
 
-export default function Previsions({ d }: { d: Donnees }) {
+export default function Previsions({ d, culture, conseils, erreurCulture, onCulture, onReessayer }: { d: Donnees; culture: string; conseils: ConseilsCulture | null; erreurCulture: string; onCulture: (c: string) => void; onReessayer: () => void }) {
   const { lieu, maintenant: m, jours, heures } = d, aujourdhui = jours[0]?.date || m?.date || "";
   const dire = (c: Ciel, h: number) => (c === "soleil" && estNuit(h) ? "Ciel clair" : d.libelles[c]);
   const enPhrase = (l: string[]) => l.map((x, i) => (i ? nomJour(x, aujourdhui).toLowerCase() : nomJour(x, aujourdhui))).join(", ");
@@ -92,10 +93,15 @@ export default function Previsions({ d }: { d: Donnees }) {
         </section>
       ) : null}
 
+      <ChoixCulture d={d} culture={culture} conseils={conseils} onCulture={onCulture} />
+
       <div className="grid items-start gap-6 lg:grid-cols-2">
-        <section className={carte}>
-          <h2 className="mb-5 text-[20px] font-bold text-slate-900">Que faire au champ</h2>
-          <ul className="divide-y divide-slate-200">{d.conseils.map((c) => <UnConseil key={c.cle} c={c} aujourdhui={aujourdhui} />)}</ul>
+        <section className={carte} aria-busy={Boolean(culture && !conseils && !erreurCulture)}>
+          <h2 className="mb-5 text-[20px] font-bold text-slate-900">Que faire au champ{conseils ? <> pour {conseils.culture.article}</> : null}</h2>
+          {culture && erreurCulture ? <p role="alert" className="mb-5 rounded-xl bg-amber-50 px-4 py-3 text-[15px] text-amber-950 ring-1 ring-inset ring-amber-200">{erreurCulture} Voici les conseils généraux. <button type="button" onClick={onReessayer} className="font-semibold underline">Réessayer</button></p> : null}
+          {culture && !conseils && !erreurCulture
+            ? <div role="status" className="space-y-4"><span className="sr-only">Chargement des conseils</span>{[0, 1, 2, 3].map((i) => <div key={i} className="h-20 animate-pulse rounded-xl bg-slate-100 motion-reduce:animate-none" />)}</div>
+            : <ul className="divide-y divide-slate-200">{(conseils?.conseils || d.conseils).map((c) => <UnConseil key={c.cle} c={c} aujourdhui={aujourdhui} />)}</ul>}
           <p className="mt-5 border-t border-slate-200 pt-4 text-[14px] text-slate-600">Conseils calculés à partir des prévisions. Regardez aussi votre sol, et demandez à votre agronome en cas de doute.</p>
         </section>
         <section className={carte}>
@@ -104,6 +110,9 @@ export default function Previsions({ d }: { d: Donnees }) {
           <ul className="mt-2 divide-y divide-slate-200">{jours.map((j) => <LigneJour key={j.date} j={j} aujourdhui={aujourdhui} echelle={echelle} libelle={d.libelles[j.ciel]} />)}</ul>
         </section>
       </div>
+
+      {conseils ? <SemencesCulture c={conseils} lieu={lieu.nom} /> : null}
+      {conseils?.guide.length ? <GuideCulture c={conseils} /> : null}
 
       {heures.length ? (
         <section className={carte}>
