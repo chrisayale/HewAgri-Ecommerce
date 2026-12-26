@@ -59,6 +59,23 @@ export function intentionDe(message: string): { type: Intention, nombre?: number
 /** Tout premier message d'une personne : le menu, quel que soit le mot, sauf si elle demande déjà un service précis. */
 export const menuDAccueil = (genre: string, type: Intention) => genre === 'autre' || (genre === 'texte' && ['menu', 'politesse', 'suite', 'nombre', 'autre'].includes(type))
 
+/** Rattrapage : au-delà d'un jour après la pause, un message d'excuse n'a plus de sens. */
+export const RATTRAPAGE_MAX_MS = 24 * 3600 * 1000
+/** De 6 h à 18 h UTC : jamais avant 7 h ni après 20 h, à Kinshasa comme à Goma. */
+export const heureDeRattrapage = (d: Date) => d.getUTCHours() >= 6 && d.getUTCHours() < 18
+/** Un « ok » ou un « merci » adressé à l'équipe n'attend pas de réponse. */
+const MOTS_POLIS = new Set('ok okay oui non merci beaucoup bien d accord dac asante sana matondo melesi super parfait c est bon recu compris entendu a demain bonne journee soiree nuit vous aussi de rien infiniment'.split(' '))
+export function attendReponse(genre: string, texte = ''): boolean {
+    if (genre !== 'texte' || texte.includes('?')) return true
+    if (['politesse', 'stop', 'audio', 'sans_audio'].includes(intentionDe(texte).type)) return false
+    return !plat(texte).split(' ').every((m) => !m || MOTS_POLIS.has(m)) // un emoji seul ne laisse aucun mot
+}
+/** Personne n'a répondu pendant la pause : c'est le moment d'envoyer le menu. */
+export function aRattraper(c: { muet?: any, pause_jusqua?: any, contexte?: any }, maintenant: Date): boolean {
+    const fin = c.pause_jusqua ? new Date(c.pause_jusqua).getTime() : 0, t = maintenant.getTime()
+    return Boolean(!c.muet && fin && fin <= t && t - fin < RATTRAPAGE_MAX_MS && c.contexte?.attente && heureDeRattrapage(maintenant))
+}
+
 /** Villes que les gens citent plus volontiers que leur province. */
 const VILLES: Record<string, string> = {
     goma: 'nord-kivu', beni: 'nord-kivu', butembo: 'nord-kivu', rutshuru: 'nord-kivu', masisi: 'nord-kivu', bukavu: 'sud-kivu', uvira: 'sud-kivu', kabare: 'sud-kivu', walungu: 'sud-kivu', kalehe: 'sud-kivu',
@@ -131,6 +148,8 @@ export const T = {
     stop: "D'accord, je ne vous répondrai plus automatiquement. Vous continuerez à recevoir vos codes et les nouvelles de vos commandes. Pour me rappeler, écrivez *menu*.",
     autre: 'Je ne sais lire que les messages écrits, les photos et les positions 📍. Écrivez votre demande, ou écrivez *conseiller* pour parler à une personne.',
     incompris: `Je n'ai pas compris. Essayez par exemple _haricot Sud-Kivu_, ou répondez 0️⃣ pour le menu et *conseiller* pour parler à une personne.`,
+    attente: "Désolé pour l'attente 🙏 Votre message est bien arrivé, mais personne n'a encore pu y répondre.",
+    attenteConseiller: "Désolé pour l'attente 🙏 Votre demande est bien notée : une personne de HewAgri doit encore vous répondre. En attendant, je peux vous aider.",
     merci: 'Avec plaisir 🌱',
     panne: "Je n'arrive pas à répondre pour le moment. Réessayez dans quelques minutes, ou écrivez *conseiller* pour parler à une personne.",
     choixInvalide: (n: number) => `Choisissez un numéro entre 1 et ${n}, ou 0️⃣ pour le menu.`,

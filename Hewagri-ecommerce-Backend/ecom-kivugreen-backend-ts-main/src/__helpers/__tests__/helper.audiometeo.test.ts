@@ -1,5 +1,5 @@
 import { aLireHaut, nomDit, texteAudio } from '../helper.audiometeo'
-import { intentionDe, menuDAccueil, meteoPendantPause } from '../helper.assistant'
+import { aRattraper, attendReponse, heureDeRattrapage, intentionDe, menuDAccueil, meteoPendantPause } from '../helper.assistant'
 
 const jour = (date: string, ciel: any, max = 22) => ({ date, max, min: 16, pluie: 3, vent: 10, hr_jour: 80, ciel, complet: true, et0: 4 })
 const jours = [jour('2026-12-26', 'averses'), jour('2026-12-27', 'pluie', 23), jour('2026-12-28', 'averses'), jour('2026-12-29', 'averses'), jour('2026-12-30', 'couvert')]
@@ -8,6 +8,23 @@ const conseils: any[] = [
     { cle: 'semis', titre: 'Semer', avis: 'prudence', resume: 'Seulement 12 mm.' }, { cle: 'sechage', titre: 'Sécher', avis: 'defavorable', resume: 'x' }, { cle: 'maladies', titre: 'M', avis: 'favorable', resume: 'x' },
 ]
 const bulletin = { date: '2026-12-26', jours, alertes: [], conseils } as any
+
+describe('rattrapage après une pause sans réponse', () => {
+    const t = new Date('2026-12-26T10:00:00Z'), il = (h: number) => new Date(t.getTime() - h * 3600000), contexte = { attente: 1 }
+    it('pause finie, réponse attendue, en journée', () => {
+        expect(aRattraper({ pause_jusqua: il(0.1), contexte }, t)).toBe(true)
+        expect(aRattraper({ pause_jusqua: il(23), contexte }, t)).toBe(true)
+        expect([aRattraper({ pause_jusqua: il(-1), contexte }, t), aRattraper({ pause_jusqua: il(25), contexte }, t), aRattraper({ pause_jusqua: null, contexte }, t), aRattraper({ pause_jusqua: il(1), contexte: {} }, t), aRattraper({ muet: 1, pause_jusqua: il(1), contexte }, t)]).toEqual(Array(5).fill(false))
+    })
+    it('heures permises, à Kinshasa comme à Goma', () => {
+        expect(['05:59', '06:00', '17:59', '18:00', '23:00'].map((h) => heureDeRattrapage(new Date(`2026-12-26T${h}:00Z`)))).toEqual([false, true, true, false, false])
+    })
+    it('ok, merci et stop ne comptent pas', () => {
+        expect(['ok', 'merci', 'stop', 'stop audio', 'ok merci', "D'accord, merci beaucoup", 'ok à demain', '👍'].map((x) => attendReponse('texte', x))).toEqual(Array(8).fill(false))
+        expect(['Quel est le prix ?', 'bonjour', '2', 'conseiller', 'ok ?', 'merci, et le prix'].map((x) => attendReponse('texte', x))).toEqual(Array(6).fill(true))
+        expect(attendReponse('photo')).toBe(true)
+    })
+})
 
 describe('premier message', () => {
     it("n'importe quel mot ouvre le menu, un service précis est servi", () => {

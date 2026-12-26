@@ -23,7 +23,7 @@ import { lireObjetJSON } from '../__helpers/helper.annonces'
 import { limitesIA } from '../__helpers/helper.hewagriai'
 import {
     DUREE_INSCRIPTION_MS, FicheCoop, Geographie, Recolte, avancerCoop, debutCoop, ficheRecolte, filtrerRecoltes, listeRecoltes, motsUtiles, numeroCongolais, plat, rappelCoop, regrouperRecoltes, veutAcheter, veutSemer,
-    CONSIGNE_ASSISTANT, Criteres, MAX_MESSAGES_JOUR, MAX_PHOTOS_JOUR, MAX_QUESTIONS_JOUR, PAR_LISTE, PAUSE_EQUIPE_MS, PAUSE_HUMAIN_MS, ATTENTE_LIEU_MS, meteoPendantPause, menuDAccueil, T, criteresDe, ecrituresNumero, estQuestion, estVille, ficheProduit,
+    CONSIGNE_ASSISTANT, Criteres, MAX_MESSAGES_JOUR, MAX_PHOTOS_JOUR, MAX_QUESTIONS_JOUR, PAR_LISTE, PAUSE_EQUIPE_MS, PAUSE_HUMAIN_MS, ATTENTE_LIEU_MS, meteoPendantPause, menuDAccueil, aRattraper, attendReponse, heureDeRattrapage, RATTRAPAGE_MAX_MS, T, criteresDe, ecrituresNumero, estQuestion, estVille, ficheProduit,
     TM, cultureDite, lieuDemande, legendeCulture, legendeGuide, legendeMeteo, MAX_VARIETES, texteCulture, texteGuide, texteMeteo,
     intentionDe, libelleCriteres, listeCommandes, listeProduits, menu, texteAssistant, texteRapport, texteWhatsApp,
 } from '../__helpers/helper.assistant'
@@ -38,6 +38,7 @@ import { ErreurMeteo } from './service.meteo'
 import { preparerVocal, voixDisponible } from './service.voix'
 import { texteAudio } from '../__helpers/helper.audiometeo'
 import { ErreurIA, iaDisponible, repondreAssistant } from './service.hewagriai'
+import { WhatsAppService } from './services.whatsapp'
 
 export interface MessageRecu { id: string, telephone: string, nom?: string, genre: 'texte' | 'photo' | 'position' | 'autre', texte?: string, position?: { lat: number, lon: number, en_direct?: boolean }, de_nous?: boolean, photo?: string, /** Le service WhatsApp sait envoyer des images. */ accepte_images?: boolean, /** …et des vocaux. */ accepte_audio?: boolean }
 /** Une image et sa légende ; `secours` est la version écrite, envoyée si l'image manque ou ne part pas. */
@@ -69,14 +70,15 @@ const dejaVu = (cle: string) => {
 const echanges = new Map<string, { quand: number, liste: { q: string, r: string }[] }>()
 const files = new Map<string, Promise<any>>()
 
-/** Les messages d'une même personne sont traités l'un après l'autre. */
-export function traiterMessage(m: MessageRecu): Promise<Decision> {
-    const avant = files.get(m.telephone) || Promise.resolve()
-    const suite = avant.catch(() => { }).then(() => decider(m))
-    const fin = suite.catch(() => { }).then(() => { if (files.get(m.telephone) === fin) files.delete(m.telephone) })
-    files.set(m.telephone, fin)
+/** Ce qui concerne une même personne est traité l'un après l'autre. */
+function aLaSuite<R>(telephone: string, faire: () => Promise<R>): Promise<R> {
+    const avant = files.get(telephone) || Promise.resolve()
+    const suite = avant.catch(() => { }).then(faire)
+    const fin = suite.catch(() => { }).then(() => { if (files.get(telephone) === fin) files.delete(telephone) })
+    files.set(telephone, fin)
     return suite
 }
+export const traiterMessage = (m: MessageRecu): Promise<Decision> => aLaSuite(m.telephone, () => decider(m))
 
 const aujourdhui = () => new Date().toISOString().slice(0, 10)
 
@@ -90,25 +92,30 @@ async function decider(m: MessageRecu): Promise<Decision> {
     // L'équipe a répondu depuis le téléphone : l'assistant lui laisse la conversation.
     // Un choix de météo en attente est oublié : le « 2 » qui suit répond à l'équipe.
     const contexte = lireObjetJSON(c.contexte)
-    if (m.de_nous) { await ligne.update({ pause_jusqua: new Date(Date.now() + PAUSE_EQUIPE_MS), attend_humain_depuis: null, demande: null, ...(/^meteo/.test(contexte.etape || '') ? { contexte: contexte.sans_audio ? { sans_audio: true } : {} } : {}) }); return RIEN }
+    if (m.de_nous) { await ligne.update({ pause_jusqua: new Date(Date.now() + PAUSE_EQUIPE_MS), attend_humain_depuis: null, demande: null, ...(/^meteo/.test(contexte.etape || '') ? { contexte: contexte.sans_audio ? { sans_audio: true } : {} } : contexte.attente ? { contexte: { ...contexte, attente: undefined } } : {}) }); return RIEN }
 
     const i = m.genre === 'texte' ? intentionDe(m.texte || '') : { type: 'autre' as const }
     const enPause = c.muet || (c.pause_jusqua && new Date(c.pause_jusqua) > new Date())
     const inscription = contexte.etape === 'coop' && Date.now() - (contexte.fiche?.debut || 0) <= DUREE_INSCRIPTION_MS
     const meteoSeule = Boolean(enPause && !c.muet && !inscription && meteoPendantPause(m, contexte)) && !(contexte.etape === 'meteo' && i.type === 'autre' && m.genre === 'texte' && (await citeProduit(m.texte!)))
-    if (enPause && !meteoSeule && i.type !== 'menu') {
+    // « stop » vaut aussi pendant une pause : sinon la personne recevrait le rattrapage.
+    const arret = Boolean(enPause && !c.muet && i.type === 'stop')
+    // Seule l'heure est notée, pas le message : voir rattraperMessages.
+    const noterAttente = async () => { if (!c.muet && !contexte.attente && attendReponse(m.genre, m.texte)) await ligne.update({ contexte: { ...contexte, attente: Date.now() } }) }
+    if (enPause && !meteoSeule && !arret && i.type !== 'menu') {
         // La demande destinée à l'équipe s'affiche dans l'administration.
         if (c.attend_humain_depuis && !m.photo) await ligne.update({ demande: [c.demande, m.genre === 'texte' ? m.texte : `[${m.genre === 'photo' ? 'photo' : m.genre === 'position' ? 'position' : 'pièce jointe'}]`].filter(Boolean).join(' / ').slice(-500) })
+        await noterAttente()
         return RIEN
     }
     // « Bonjour » adressé à la personne de l'équipe qui vient d'écrire ne réveille pas l'assistant ; « menu » si.
-    if (enPause && !meteoSeule && !/^(menu|0)$/.test(plat(m.texte))) return RIEN
+    if (enPause && !meteoSeule && !arret && !/^(menu|0)$/.test(plat(m.texte))) { await noterAttente(); return RIEN }
 
     const memeJour = c.jour === aujourdhui(), n = (k: string) => (memeJour ? Number(c[k]) || 0 : 0)
     if (n('messages_jour') >= MAX_MESSAGES_JOUR) return RIEN
     const etat: any = {
         jour: aujourdhui(), messages_jour: n('messages_jour') + (m.photo ? 0 : 1), photos_jour: n('photos_jour'), questions_jour: n('questions_jour'), nom: m.nom || c.nom,
-        ...(enPause && !meteoSeule ? { muet: false, pause_jusqua: null, attend_humain_depuis: null, demande: null } : {}),
+        ...(enPause && !meteoSeule && !arret ? { muet: false, pause_jusqua: null, attend_humain_depuis: null, demande: null } : {}),
     }
     let r: Decision
     m.accepte_audio = m.accepte_audio && !contexte.sans_audio
@@ -116,8 +123,48 @@ async function decider(m: MessageRecu): Promise<Decision> {
     // « stop audio » reste vrai quand la conversation change de sujet.
     const sans = i.type === 'sans_audio' ? true : i.type === 'audio' ? undefined : contexte.sans_audio
     if (sans || contexte.sans_audio) etat.contexte = { ...(etat.contexte || contexte), sans_audio: sans }
+    // La météo donnée pendant une pause ne répond pas à la question posée à l'équipe ; toute autre réponse, si.
+    if (contexte.attente) etat.contexte = { ...(etat.contexte || contexte), attente: meteoSeule ? contexte.attente : undefined }
     await ligne.update(etat)
     return r
+}
+
+const MAX_RATTRAPAGES = 5
+let rattrapage = false
+/**
+ * Appelée chaque minute : une personne a écrit pendant une pause et personne n'a répondu avant la fin.
+ * L'assistant s'excuse et envoie le menu, une seule fois. Peu d'envois à la fois : WhatsApp bloque les rafales.
+ */
+export async function rattraperMessages(maintenant = new Date()): Promise<number> {
+    if (rattrapage || !heureDeRattrapage(maintenant)) return 0
+    rattrapage = true
+    let envoyes = 0
+    try {
+        if (!(await assistantActif())) return 0
+        const lignes: any[] = await ConversationsAssistant.findAll({ where: { muet: false, pause_jusqua: { [Op.lte]: maintenant, [Op.gt]: new Date(maintenant.getTime() - RATTRAPAGE_MAX_MS) } } as any, order: [['pause_jusqua', 'ASC']], raw: true })
+        const dues = lignes.filter((c) => aRattraper({ ...c, contexte: lireObjetJSON(c.contexte) }, maintenant)).slice(0, MAX_RATTRAPAGES)
+        if (!dues.length || (await WhatsAppService.statut()).etat !== 'connecte') return 0
+        for (const { telephone } of dues) if (await aLaSuite(telephone, () => rattraper(telephone, maintenant))) envoyes++
+    } catch (e: any) { log('Assistant WhatsApp, rattrapage :', e?.message) } finally { rattrapage = false }
+    return envoyes
+}
+async function rattraper(telephone: string, maintenant: Date): Promise<boolean> {
+    // Relue ici : l'équipe ou la personne a pu écrire entre-temps.
+    const ligne = await ConversationsAssistant.findOne({ where: { telephone } })
+    const c: any = ligne?.toJSON(), contexte = lireObjetJSON(c?.contexte)
+    if (!ligne || !aRattraper({ ...c, contexte }, maintenant)) return false
+    const deja = c.jour === aujourdhui() ? Number(c.messages_jour) || 0 : 0
+    if (deja >= MAX_MESSAGES_JOUR) return false
+    const inscription = contexte.etape === 'coop' && contexte.fiche && Date.now() - contexte.fiche.debut <= DUREE_INSCRIPTION_MS
+    const excuse = c.attend_humain_depuis ? T.attenteConseiller : T.attente
+    // Noté avant l'envoi : en cas de doute, mieux vaut un message perdu que deux messages.
+    await ligne.update({
+        contexte: { ...(inscription ? contexte : { etape: 'menu', ...(contexte.sans_audio ? { sans_audio: true } : {}) }), attente: undefined }, pause_jusqua: null, jour: aujourdhui(), messages_jour: deja + 1,
+        ...(c.jour === aujourdhui() ? {} : { photos_jour: 0, questions_jour: 0 }),
+    })
+    const r = await WhatsAppService.envoyer({ to: telephone, message: `${excuse}\n\n${inscription ? rappelCoop(contexte.fiche, numeroCongolais(telephone)) : menu(c.nom)}` })
+    if (r.code !== 200) log('Assistant WhatsApp, rattrapage non envoyé :', r.message)
+    return r.code === 200
 }
 
 async function repondre(m: MessageRecu, i: ReturnType<typeof intentionDe>, contexte: any, etat: any, c: any): Promise<Decision> {
@@ -129,7 +176,7 @@ async function repondre(m: MessageRecu, i: ReturnType<typeof intentionDe>, conte
     if (m.genre === 'autre') return dire(T.autre)
 
     const accueil = () => { etat.contexte = { etape: 'menu' }; return dire(menu(etat.nom)) }
-    const humain = () => { etat.contexte = {}; etat.attend_humain_depuis = new Date(); etat.pause_jusqua = new Date(Date.now() + PAUSE_HUMAIN_MS); etat.demande = null; return dire(T.humain) }
+    const humain = () => { etat.contexte = { attente: Date.now() }; etat.attend_humain_depuis = new Date(); etat.pause_jusqua = new Date(Date.now() + PAUSE_HUMAIN_MS); etat.demande = null; return dire(T.humain) }
     const photo = async () => { if (!(await iaDisponible())) return dire(T.iaFermee); etat.contexte = { etape: 'photo' }; return dire(T.photo) }
     const commandes = async (reference?: string) => dire(listeCommandes(await commandesDuNumero(ecrituresNumero(m.telephone), reference), reference))
 
