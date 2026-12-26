@@ -189,7 +189,7 @@ export const isOptionalAuthRoute = ({ route }: { route: string }) => {
         // Météo agricole : recherche d'un lieu et prévisions (une parcelle exige le jeton de son propriétaire).
         /^\/meteo\/(lieux|previsions|culture)$/,
         // Messages reçus par le service WhatsApp local : clé partagée exigée par la route (routes.assistant.ts).
-        /^\/assistant\/message$/,
+        /^\/assistant\/(message|audio)$/,
         // Partenaires mis en ligne par l'administration (controller.vitrine.ts).
         /^\/partenaires\/en-ligne$/,
         // Formulaire « Nous contacter » (envoi seulement ; la boîte de

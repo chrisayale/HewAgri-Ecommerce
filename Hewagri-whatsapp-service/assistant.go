@@ -33,6 +33,7 @@ const (
 	maxTexte      = 1500
 	maxReponses   = 4
 	maxReponseAPI = 8 * 1024 * 1024 // plusieurs images en base64
+	attenteVocal  = 100 * time.Second
 )
 
 type assistant struct {
@@ -55,6 +56,7 @@ type messageRecu struct {
 	DeNous    bool      `json:"de_nous,omitempty"` // écrit par l'équipe depuis le téléphone
 	Photo     string    `json:"photo,omitempty"`   // base64, seulement si l'API l'a demandée
 	Images    bool      `json:"accepte_images"`    // ce service sait envoyer des images
+	Audio     bool      `json:"accepte_audio"`     // … et des vocaux
 	Position  *position `json:"position,omitempty"`
 }
 
@@ -79,6 +81,14 @@ type decision struct {
 	Reponses  []string `json:"reponses"`
 	Envois    []envoi  `json:"envois"`
 	VeutPhoto bool     `json:"veut_photo"`
+	Audios    []string `json:"audios"` // jetons à échanger contre un vocal, une fois les images parties
+}
+
+// vocal est un son OGG Opus ; Onde est son dessin (64 hauteurs).
+type vocal struct {
+	Audio    []byte `json:"audio"`
+	Secondes uint32 `json:"secondes"`
+	Onde     []byte `json:"onde"`
 }
 
 // lireMessage extrait ce qui est utile ; faux pour ce qui n'est pas une conversation privée récente.
@@ -142,33 +152,52 @@ func telephoneDe(ctx context.Context, c *whatsmeow.Client, i types.MessageInfo) 
 	return ""
 }
 
-func (a *assistant) demander(ctx context.Context, m messageRecu) (decision, error) {
-	var d decision
-	m.Images = true
-	corps, err := json.Marshal(m)
+// appeler envoie un corps JSON à l'API, avec la clé partagée, et lit sa réponse.
+func (a *assistant) appeler(ctx context.Context, url string, envoye, lu any) error {
+	corps, err := json.Marshal(envoye)
 	if err != nil {
-		return d, err
+		return err
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, a.url, bytes.NewReader(corps))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(corps))
 	if err != nil {
-		return d, err
+		return err
 	}
 	req.Header.Set("Content-Type", typeMessage)
 	req.Header.Set("X-Cle-Service", a.cle)
 	rep, err := a.http.Do(req)
 	if err != nil {
-		return d, err
+		return err
 	}
 	defer rep.Body.Close()
 	if rep.StatusCode != http.StatusOK {
-		return d, fmt.Errorf("l'API a répondu %d", rep.StatusCode)
+		return fmt.Errorf("l'API a répondu %d", rep.StatusCode)
 	}
-	err = json.NewDecoder(io.LimitReader(rep.Body, maxReponseAPI)).Decode(&d)
+	return json.NewDecoder(io.LimitReader(rep.Body, maxReponseAPI)).Decode(lu)
+}
+
+func (a *assistant) vocal(ctx context.Context, jeton string) (vocal, error) {
+	var v vocal
+	ctx, annuler := context.WithTimeout(ctx, attenteVocal)
+	defer annuler()
+	err := a.appeler(ctx, strings.TrimSuffix(a.url, "/message")+"/audio", map[string]string{"jeton": jeton}, &v)
+	if err == nil && len(v.Audio) == 0 {
+		err = fmt.Errorf("vocal vide")
+	}
+	return v, err
+}
+
+func (a *assistant) demander(ctx context.Context, m messageRecu) (decision, error) {
+	var d decision
+	m.Images, m.Audio = true, true
+	err := a.appeler(ctx, a.url, m, &d)
 	if len(d.Reponses) > maxReponses {
 		d.Reponses = d.Reponses[:maxReponses]
 	}
 	if len(d.Envois) > maxReponses {
 		d.Envois = d.Envois[:maxReponses]
+	}
+	if len(d.Audios) > 1 {
+		d.Audios = d.Audios[:1]
 	}
 	return d, err
 }
@@ -244,6 +273,16 @@ func (s *Service) repondre(ctx context.Context, c *whatsmeow.Client, chat types.
 			return
 		}
 	}
+	for _, jeton := range d.Audios {
+		_ = c.SendChatPresence(ctx, chat, types.ChatPresenceComposing, types.ChatPresenceMediaAudio)
+		v, err := s.assistant.vocal(ctx, jeton)
+		if err == nil {
+			err = s.expedierVocal(ctx, c, chat.ToNonAD(), v)
+		}
+		if err != nil {
+			log.Printf("Assistant : vocal non envoyé : %v", err)
+		}
+	}
 }
 
 func (s *Service) expedier(ctx context.Context, c *whatsmeow.Client, jid types.JID, texte string) error {
@@ -264,6 +303,22 @@ func messageImage(e envoi, d whatsmeow.UploadResponse) *waE2E.Message {
 		FileEncSHA256: d.FileEncSHA256, FileSHA256: d.FileSHA256, FileLength: proto.Uint64(d.FileLength),
 		Mimetype: proto.String("image/jpeg"), Caption: proto.String(e.Legende), JPEGThumbnail: e.Miniature,
 		Width: proto.Uint32(e.Largeur), Height: proto.Uint32(e.Hauteur),
+	}}
+}
+
+func (s *Service) expedierVocal(ctx context.Context, c *whatsmeow.Client, jid types.JID, v vocal) error {
+	depot, err := c.Upload(ctx, v.Audio, whatsmeow.MediaAudio)
+	if err != nil {
+		return err
+	}
+	return s.expedierMessage(ctx, c, jid, messageVocal(v, depot))
+}
+
+func messageVocal(v vocal, d whatsmeow.UploadResponse) *waE2E.Message {
+	return &waE2E.Message{AudioMessage: &waE2E.AudioMessage{
+		URL: proto.String(d.URL), DirectPath: proto.String(d.DirectPath), MediaKey: d.MediaKey,
+		FileEncSHA256: d.FileEncSHA256, FileSHA256: d.FileSHA256, FileLength: proto.Uint64(d.FileLength),
+		Mimetype: proto.String("audio/ogg; codecs=opus"), PTT: proto.Bool(true), Seconds: proto.Uint32(v.Secondes), Waveform: v.Onde,
 	}}
 }
 

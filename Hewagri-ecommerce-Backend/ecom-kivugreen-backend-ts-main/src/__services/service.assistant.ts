@@ -35,12 +35,14 @@ import { Culture, cultureDe, CULTURES, saisonDe } from '../__helpers/helper.mete
 import { Carte, carteCulture, carteGuide, carteMeteo } from '../__helpers/helper.cartemeteo'
 import { ImageWhatsApp, photoCarte, rendreCarte } from './service.cartemeteo'
 import { ErreurMeteo } from './service.meteo'
+import { preparerVocal, voixDisponible } from './service.voix'
+import { texteAudio } from '../__helpers/helper.audiometeo'
 import { ErreurIA, iaDisponible, repondreAssistant } from './service.hewagriai'
 
-export interface MessageRecu { id: string, telephone: string, nom?: string, genre: 'texte' | 'photo' | 'position' | 'autre', texte?: string, position?: { lat: number, lon: number, en_direct?: boolean }, de_nous?: boolean, photo?: string, /** Le service WhatsApp sait envoyer des images. */ accepte_images?: boolean }
+export interface MessageRecu { id: string, telephone: string, nom?: string, genre: 'texte' | 'photo' | 'position' | 'autre', texte?: string, position?: { lat: number, lon: number, en_direct?: boolean }, de_nous?: boolean, photo?: string, /** Le service WhatsApp sait envoyer des images. */ accepte_images?: boolean, /** …et des vocaux. */ accepte_audio?: boolean }
 /** Une image et sa légende ; `secours` est la version écrite, envoyée si l'image manque ou ne part pas. */
 export interface Envoi extends Partial<ImageWhatsApp> { legende: string, secours: string }
-export interface Decision { reponses: string[], envois?: Envoi[], veut_photo?: boolean }
+export interface Decision { reponses: string[], envois?: Envoi[], veut_photo?: boolean, /** Jetons des vocaux à demander ensuite sur /assistant/audio. */ audios?: string[] }
 const RIEN: Decision = { reponses: [] }
 const dire = (...reponses: string[]): Decision => ({ reponses })
 
@@ -105,7 +107,12 @@ async function decider(m: MessageRecu): Promise<Decision> {
         ...(enPause ? { muet: false, pause_jusqua: null, attend_humain_depuis: null, demande: null } : {}),
     }
     let r: Decision
-    try { r = await repondre(m, i, lireObjetJSON(c.contexte), etat, c) } catch (e: any) { log('Assistant WhatsApp :', e?.message); r = dire(T.panne) }
+    const contexte = lireObjetJSON(c.contexte)
+    m.accepte_audio = m.accepte_audio && !contexte.sans_audio
+    try { r = await repondre(m, i, contexte, etat, c) } catch (e: any) { log('Assistant WhatsApp :', e?.message); r = dire(T.panne) }
+    // « stop audio » reste vrai quand la conversation change de sujet.
+    const sans = i.type === 'sans_audio' ? true : i.type === 'audio' ? undefined : contexte.sans_audio
+    if (sans || contexte.sans_audio) etat.contexte = { ...(etat.contexte || contexte), sans_audio: sans }
     await ligne.update(etat)
     return r
 }
@@ -124,6 +131,8 @@ async function repondre(m: MessageRecu, i: ReturnType<typeof intentionDe>, conte
     switch (i.type) {
         case 'menu': return accueil()
         case 'stop': etat.muet = true; return dire(T.stop)
+        case 'sans_audio': return dire(TM.sansAudio)
+        case 'audio': return dire((await voixDisponible()) ? TM.avecAudio : TM.audioAbsent)
         case 'humain': return humain()
         case 'commande': return commandes(i.reference)
         case 'vendre': return dire(T.vendre)
@@ -204,10 +213,23 @@ async function enCartes(m: MessageRecu, liste: { carte: () => Carte | Promise<Ca
         try { return { ...(await rendreCarte(await carte())), legende, secours } } catch (e: any) { log('Carte météo :', e?.message); return { legende, secours } }
     })) }
 }
+/** Le vocal se prépare pendant que l'image part ; sans lui, la réponse ne change pas. */
+async function avecVocal(m: MessageRecu, d: Decision, texte: () => string): Promise<Decision> {
+    if (!m.accepte_audio || !d.envois?.length) return d
+    try {
+        const jeton = await preparerVocal(texte())
+        if (!jeton) return d
+        const envois = d.envois.map((e, i, l) => (i === l.length - 1 ? { ...e, legende: `${e.legende}\n\n${TM.vocal}`, secours: `${e.secours}\n\n${TM.vocal}` } : e))
+        return { ...d, envois, audios: [jeton] }
+    } catch (e: any) { log('Vocal météo :', e?.message); return d }
+}
+const cultureLue = (c: Awaited<ReturnType<typeof conseilsPour>>, avecMeteo: boolean) => ({ avecMeteo, nom: c.culture.nom, article: c.culture.article, conseils: conseilsLus(c.conseils as any), semences: Math.min(c.semences.rows.length, MAX_VARIETES), guide: c.guide.length > 0 })
+/** Comme sur la carte : l'eau et les maladies seulement s'il y a quelque chose à faire. */
+const conseilsLus = (l: any[]) => l.filter((c) => c.avis !== 'favorable' || !['eau', 'maladies'].includes(c.cle))
 async function ficheCulture(lieu: Lieu, culture: Culture, b: Awaited<ReturnType<typeof bulletinDe>>) {
     const c = await conseilsPour(lieu, culture)
     const carte = async () => carteCulture({ c, culture, lieu, b, varietes: await Promise.all(c.semences.rows.slice(0, MAX_VARIETES).map(async (v) => ({ ...v, photo: await photoCarte(v.image) }))) })
-    return { carte, legende: legendeCulture(c, lieu), secours: texteCulture({ c, lieu, jours: b.jours }) }
+    return { c, carte, legende: legendeCulture(c, lieu), secours: texteCulture({ c, lieu, jours: b.jours }) }
 }
 /** Bulletin, puis conseils de la culture si elle est connue (dite dans le message ou enregistrée avec la parcelle) ; sinon la liste des cultures. */
 async function bulletin(m: MessageRecu, lieu: Lieu | string, etat: any, culture?: string | null, demande?: string): Promise<Decision> {
@@ -217,9 +239,10 @@ async function bulletin(m: MessageRecu, lieu: Lieu | string, etat: any, culture?
     try {
         const b = await bulletinDe(lieu), saison = saisonDe(b.date, lieu.province), seul = Boolean(k)
         const cartes = [{ carte: () => carteMeteo({ lieu, b, saison, seul }), legende: legendeMeteo({ lieu, demande, ...b, seul }), secours: texteMeteo({ lieu, demande, ...b, saison, seul }) } as Parameters<typeof enCartes>[1][number]]
-        if (k) cartes.push(await ficheCulture(lieu, k, b))
+        const fiche = k ? await ficheCulture(lieu, k, b) : null
+        if (fiche) cartes.push(fiche)
         etat.contexte = { etape: 'meteo_culture', quand: Date.now(), lieu: lieu.id, culture: k?.cle }
-        return await enCartes(m, cartes)
+        return await avecVocal(m, await enCartes(m, cartes), () => texteAudio({ lieu, bulletin: b, culture: fiche ? cultureLue(fiche.c, true) : undefined }))
     } catch (e) { if (e instanceof ErreurMeteo) return dire(e.message); throw e }
 }
 async function conseilsDeCulture(m: MessageRecu, id: string, culture: string, etat: any, guide = false): Promise<Decision> {
@@ -228,7 +251,7 @@ async function conseilsDeCulture(m: MessageRecu, id: string, culture: string, et
     etat.contexte = { etape: 'meteo_culture', quand: Date.now(), lieu: id, culture }
     try {
         const b = await bulletinDe(lieu)
-        if (!guide) return await enCartes(m, [await ficheCulture(lieu, k, b)])
+        if (!guide) { const fiche = await ficheCulture(lieu, k, b); return await avecVocal(m, await enCartes(m, [fiche]), () => texteAudio({ lieu, bulletin: b, culture: cultureLue(fiche.c, false) })) }
         const c = await conseilsPour(lieu, k)
         return c.guide.length ? await enCartes(m, [{ carte: () => carteGuide({ c, date: b.date }), legende: legendeGuide(c), secours: texteGuide(c) }]) : dire(texteGuide(c))
     } catch (e) { if (e instanceof ErreurMeteo) return dire(e.message); throw e }

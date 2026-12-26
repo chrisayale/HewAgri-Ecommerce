@@ -29,7 +29,7 @@ export function ecrituresNumero(telephone: string): string[] {
     return [`0${court}`, t, `+${t}`, court]
 }
 
-export type Intention = 'stop' | 'menu' | 'humain' | 'commande' | 'vendre' | 'diagnostic' | 'politesse' | 'suite' | 'nombre' | 'cooperative' | 'meteo' | 'autre'
+export type Intention = 'stop' | 'menu' | 'humain' | 'commande' | 'vendre' | 'diagnostic' | 'politesse' | 'suite' | 'nombre' | 'cooperative' | 'meteo' | 'audio' | 'sans_audio' | 'autre'
 export const REFERENCE = /\bSE\d{13}\b/i
 
 export function intentionDe(message: string): { type: Intention, nombre?: number, reference?: string } {
@@ -38,6 +38,8 @@ export function intentionDe(message: string): { type: Intention, nombre?: number
     if (ref) return { type: 'commande', reference: ref[0].toUpperCase() }
     if (/^\d{1,2}$/.test(t)) return Number(t) === 0 ? { type: 'menu' } : { type: 'nombre', nombre: Number(t) }
     if (/^(stop|arret|arreter|arretez)$/.test(t)) return { type: 'stop' }
+    if (/^(stop|sans|pas d|plus d|arret|arreter|arretez)( l)? ?(audios?|vocal|vocaux)$|^(audios?|vocal|vocaux) (stop|non)$/.test(t)) return { type: 'sans_audio' }
+    if (/^(avec |remettre |ecouter )?(l )?(audios?|vocal|vocaux)( oui)?$/.test(t)) return { type: 'audio' }
     if (/^(suite|suivant|suivants|plus|encore|voir plus)$/.test(t)) return { type: 'suite' }
     if (/^(merci|merci beaucoup|merci bien|asante|asante sana|matondo|melesi|ok|okay|oui|non|d accord|dac|bien|c est bon|bien recu|parfait|super)$/.test(t)) return { type: 'politesse' }
     if (veutMeteo(message)) return { type: 'meteo' }
@@ -206,6 +208,11 @@ const choixCultures = () => CULTURES.map((c, i) => `${chiffres(i + 1)} ${c.nom}`
 const choixLieux = (lieux: { nom: string, detail: string }[]) => lieux.map((l, i) => `${chiffres(i + 1)} ${net(l.nom, 60)}${l.detail ? ` (${net(l.detail, 90)})` : ''}`).join('\n')
 const ENVOYER_POSITION = '📍 Ou envoyez votre position : touchez 📎 (ou ➕), puis *Localisation*, puis *Envoyer votre localisation actuelle*.'
 export const TM = {
+    /** Ajouté sous l'image quand un vocal suit. */
+    vocal: '🔊 Le message vocal arrive. Pour ne plus en recevoir : _stop audio_.',
+    sansAudio: `D'accord, je n'enverrai plus de vocal avec la météo. Pour les remettre, écrivez _audio_.\n\n${PIED}`,
+    avecAudio: `🔊 Vous recevrez un vocal avec la météo. Écrivez _météo_ puis le nom de votre lieu. Pour l'arrêter : _stop audio_.\n\n_Voix de synthèse : corpus SIWIS, université d'Édimbourg, CC BY 4.0._\n\n${PIED}`,
+    audioAbsent: `Les vocaux ne sont pas disponibles pour le moment. La météo arrive en image.\n\n${PIED}`,
     horsPays: `Cette position est hors de la RD Congo : la météo agricole couvre seulement ce pays. Écrivez une ville ou un village.\n\n${PIED}`,
     lieu: (parcelles: { nom: string, detail: string }[]) => `🌦️ La météo de quel lieu ? Écrivez votre ville ou votre village, par exemple _Kibumba, Nyiragongo_.\n\n${ENVOYER_POSITION}${parcelles.length ? `\n\nOu choisissez une de vos parcelles :\n${choixLieux(parcelles)}` : ''}\n\n${PIED}`,
     choix: (q: string, lieux: { nom: string, detail: string }[], reste: boolean) => `Plusieurs lieux répondent à « ${net(q, 60)} ». Lequel ?\n\n${choixLieux(lieux)}\n\n${reste ? 'Il y en a d\'autres : écrivez aussi le territoire, par exemple _Kibumba, Nyiragongo_.\n' : ''}${PIED}`,

@@ -59,11 +59,35 @@ func TestLireMessage(t *testing.T) {
 	}
 }
 
+func TestVocal(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var b map[string]string
+		if r.URL.Path != "/api/assistant/audio" || r.Header.Get("X-Cle-Service") != "k" || json.NewDecoder(r.Body).Decode(&b) != nil || b["jeton"] != "abc" {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(vocal{Audio: []byte("OggS"), Secondes: 41, Onde: []byte{1, 100}})
+	}))
+	defer srv.Close()
+	a := nouvelAssistant(srv.URL+"/api/assistant/message", "k")
+	v, err := a.vocal(context.Background(), "abc")
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := messageVocal(v, whatsmeow.UploadResponse{DirectPath: "/x", FileLength: 4}).GetAudioMessage()
+	if !m.GetPTT() || m.GetSeconds() != 41 || m.GetMimetype() != "audio/ogg; codecs=opus" || len(m.GetWaveform()) != 2 {
+		t.Fatalf("vocal inattendu : %+v", m)
+	}
+	if _, err := a.vocal(context.Background(), "autre"); err == nil {
+		t.Fatal("un vocal absent doit être une erreur")
+	}
+}
+
 func TestDemander(t *testing.T) {
 	cle := strings.Repeat("k", 40)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var m messageRecu
-		if r.Header.Get("X-Cle-Service") != cle || r.Header.Get("Content-Type") != typeMessage || json.NewDecoder(r.Body).Decode(&m) != nil || !m.Images {
+		if r.Header.Get("X-Cle-Service") != cle || r.Header.Get("Content-Type") != typeMessage || json.NewDecoder(r.Body).Decode(&m) != nil || !m.Images || !m.Audio {
 			w.WriteHeader(http.StatusUnauthorized)
 			return
 		}

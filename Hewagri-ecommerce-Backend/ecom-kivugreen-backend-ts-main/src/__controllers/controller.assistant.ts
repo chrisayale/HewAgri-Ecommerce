@@ -5,6 +5,7 @@ import { HttpStatusCode as H } from '../__enums/enum.httpsstatuscode'
 import { Responder } from '../__helpers/helper.responseserver'
 import { Services } from '../__services/serives.all'
 import { cleServiceValide } from '../__services/services.whatsapp'
+import { vocalDe } from '../__services/service.voix'
 import { MessageRecu, clorreDemande, reglerAssistant, suiviAssistant, traiterMessage } from '../__services/service.assistant'
 
 const compte = (req: Request) => Number((req as any).currentuser?.__id) || 0
@@ -18,9 +19,14 @@ export const __controllerAssistant = {
         const p = b.position, position = Number.isFinite(p?.lat) && Number.isFinite(p?.lon) && Math.abs(p.lat) <= 90 && Math.abs(p.lon) <= 180 ? { lat: p.lat, lon: p.lon, en_direct: p.en_direct === true } : undefined
         const m: MessageRecu = {
             id, telephone, genre: b.genre === 'position' && !position ? 'autre' : b.genre, position, nom: String(b.nom ?? '').replace(/\s+/g, ' ').trim().slice(0, 80) || undefined, texte: String(b.texte ?? '').trim().slice(0, 1500),
-            de_nous: b.de_nous === true, accepte_images: b.accepte_images === true, photo: typeof b.photo === 'string' && b.photo ? b.photo : undefined,
+            de_nous: b.de_nous === true, accepte_images: b.accepte_images === true, accepte_audio: b.accepte_audio === true, photo: typeof b.photo === 'string' && b.photo ? b.photo : undefined,
         }
         try { return res.status(H.Ok).json(await traiterMessage(m)) } catch (e: any) { log('Assistant WhatsApp :', e?.message); return res.status(H.InternalServerError).json({ reponses: [] }) }
+    },
+    /** Vocal annoncé par une réponse : attend la fin de sa fabrication. */
+    audio: async (req: Request, res: Response) => {
+        const vocal = await vocalDe(String((req.body as any)?.jeton ?? '')).catch(() => null)
+        return vocal ? res.status(H.Ok).json(vocal) : res.status(H.NotFound).json({})
     },
     cleObligatoire: (req: Request, res: Response, next: () => void) => (cleServiceValide(req.headers['x-cle-service']) ? next() : res.status(H.Unauthorized).json({ reponses: [] })),
 

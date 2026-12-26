@@ -1,0 +1,41 @@
+import { aLireHaut, nomDit, texteAudio } from '../helper.audiometeo'
+import { intentionDe } from '../helper.assistant'
+
+const jour = (date: string, ciel: any, max = 22) => ({ date, max, min: 16, pluie: 3, vent: 10, hr_jour: 80, ciel, complet: true, et0: 4 })
+const jours = [jour('2026-12-26', 'averses'), jour('2026-12-27', 'pluie', 23), jour('2026-12-28', 'averses'), jour('2026-12-29', 'averses'), jour('2026-12-30', 'couvert')]
+const conseils: any[] = [
+    { cle: 'traitement', titre: 'Traiter', avis: 'favorable', resume: 'x', creneaux: [{ date: '2026-12-27', de: 15, a: 18 }, { date: '2026-12-28', de: 6, a: 8 }] },
+    { cle: 'semis', titre: 'Semer', avis: 'prudence', resume: 'Seulement 12 mm.' }, { cle: 'sechage', titre: 'Sécher', avis: 'defavorable', resume: 'x' }, { cle: 'maladies', titre: 'M', avis: 'favorable', resume: 'x' },
+]
+const bulletin = { date: '2026-12-26', jours, alertes: [], conseils } as any
+
+describe('vocal météo', () => {
+    it('noms de lieux écrits comme ils se disent', () => {
+        expect(['Masisi', 'Bukavu', 'Rutshuru', 'Kitchanga', 'Kichanga', 'Kinshasa', 'Beni', 'Camp David', 'Muku II', 'Équateur'].map(nomDit)).toEqual(['Massissi', 'Boukavou', 'Routchourou', 'Kitchanga', 'Kitchanga', 'Kinchassa', 'Béni', 'Camp David', 'Moukou 2', 'Équateur'])
+    })
+    it('unités en toutes lettres', () => {
+        expect(aLireHaut('Vent fort : 45 km/h, 12 mm, 25 °C, 2 000 m ⚠️ *NPK* 7 litres par m²')).toBe('Vent fort : 45 kilomètres par heure, 12 millimètres, 25 degrés, 2000 mètres NPK 7 litres par mètre carré')
+    })
+    it('météo seule : jours groupés, actions courtes', () => {
+        const t = texteAudio({ lieu: { id: 'territoire-211', nom: 'Masisi' }, bulletin })
+        expect(t).toContain('Bonjour. Voici la météo agricole de Massissi, pour ce samedi 26 décembre.')
+        expect(t).toContain('Lundi et mardi, de petites pluies. Mercredi, un ciel nuageux.')
+        expect(t).toContain('Vous pouvez traiter vos cultures demain de 15 heures à 18 heures et lundi de 6 heures à 8 heures.')
+        expect(t).not.toMatch(/mildiou|undefined|averses|\d mm/)
+        expect(t.trim()).toMatch(/Bon travail, avec Hiou Agri\.$/)
+    })
+    it("l'alerte passe avant la prévision, et le texte reste court", () => {
+        const t = texteAudio({ lieu: { id: 'gps-1,2', nom: 'Votre position', detail: 'Près de Murara, Goma, Nord-Kivu' }, bulletin: { ...bulletin, alertes: [{ cle: 'pluie', niveau: 'danger', dates: ['2026-12-27'], titre: 'Très fortes pluies : 60 mm', conseil: 'Dégagez les rigoles.' }], messages: [{ titre: 'Avis', message: 'mot '.repeat(400) }] } })
+        expect(t.length).toBeLessThan(1100)
+        const u = texteAudio({ lieu: { id: 'gps-1,2', nom: 'Votre position', detail: 'Près de Murara, Goma, Nord-Kivu' }, bulletin: { ...bulletin, alertes: [{ cle: 'pluie', niveau: 'danger', dates: ['2026-12-27'], titre: 'Très fortes pluies : 60 mm', conseil: 'Dégagez les rigoles.' }] } })
+        expect(u).toContain('votre position, près de Mourara'); expect(u).toContain('Attention. Très fortes pluies : 60 millimètres, demain. Dégagez les rigoles.')
+        expect(u.indexOf('Attention')).toBeLessThan(u.indexOf("Aujourd'hui"))
+    })
+    it('culture : le verdict se dit, sans le mildiou des autres cultures', () => {
+        const t = texteAudio({ lieu: { id: 'v', nom: 'Masisi' }, bulletin, culture: { avecMeteo: false, nom: 'Manioc', article: 'le manioc', semences: 2, guide: false, conseils: [{ cle: 'recolte', titre: 'Sécher le manioc', avis: 'defavorable', resume: 'De la pluie est prévue chaque jour.' }, { cle: 'maladies', titre: 'Surveiller', avis: 'prudence', resume: 'Temps favorable au mildiou de la pomme de terre et de la tomate.' }, { cle: 'eau', titre: 'Arroser', avis: 'prudence', resume: 'Il manquerait 7 litres.' }] } })
+        expect(t).toBe("Voici les conseils pour le manioc, à Massissi.\nSécher le manioc. Déconseillé pour le moment. De la pluie est prévue chaque jour.\nArrosez les légumes et les jeunes plants, tôt le matin ou le soir.\nLes semences adaptées sont écrites sur l'image.\nBon travail, avec Hiou Agri.")
+    })
+    it('mots « audio » et « stop audio », sans changer « stop »', () => {
+        expect(['stop audio', 'Sans audio', 'stop vocal', 'audio', 'Vocal', 'stop', 'météo Goma'].map((x) => intentionDe(x).type)).toEqual(['sans_audio', 'sans_audio', 'sans_audio', 'audio', 'audio', 'stop', 'meteo'])
+    })
+})
