@@ -1,4 +1,4 @@
-import { avancerCoop, chiffres, criteresDe, debutCoop, ecrituresNumero, estQuestion, ficheProduit, ficheRecolte, filtrerRecoltes, intentionDe, listeCommandes, listeRecoltes, menu, motsUtiles, regrouperRecoltes, texteRapport, texteWhatsApp, veutAcheter, veutSemer, lieuDemande, texteMeteo } from '../helper.assistant'
+import { T, avancerCoop, chiffres, criteresDe, debutCoop, ecrituresNumero, estQuestion, ficheProduit, ficheRecolte, filtrerRecoltes, intentionDe, listeCommandes, listeRecoltes, menu, motsUtiles, regrouperRecoltes, texteRapport, texteWhatsApp, veutAcheter, veutSemer, lieuDemande, texteMeteo } from '../helper.assistant'
 
 const categories = [{ id: 1, nom: 'Maïs', famille: 'semence' }, { id: 2, nom: 'Haricot', famille: 'semence' }, { id: 3, nom: 'Pomme de terre', famille: 'semence' }, { id: 4, nom: 'Fongicides', famille: 'phyto' }, { id: 5, nom: 'Riz', famille: 'semence' }]
 const lire = (t: string) => criteresDe(t, categories)
@@ -114,3 +114,5 @@ describe('numéros en emoji', () => {
     it('menu et longues listes', () => { expect(menu()).toContain('1\uFE0F\u20E3 Acheter'); expect(menu()).toContain('9\uFE0F\u20E3 Météo'); expect(menu()).not.toMatch(/\*\d\*/); expect(chiffres(12)).toBe('1\uFE0F\u20E32\uFE0F\u20E3') })
     it('une réponse en emoji vaut le chiffre', () => { expect(intentionDe('2\uFE0F\u20E3')).toEqual({ type: 'nombre', nombre: 2 }); expect(intentionDe('1\uFE0F\u20E32\uFE0F\u20E3')).toEqual({ type: 'nombre', nombre: 12 }); expect(intentionDe('0\uFE0F\u20E3').type).toBe('menu') })
 })
+
+it("aucun produit en vente : l'acheteur sait quoi faire", () => expect(T.ferme).toMatch(/aucun produit en vente[\s\S]*\*conseiller\*, puis le produit, la quantité et votre ville/))

@@ -109,7 +109,7 @@ export const T = {
     iaFermee: `Le diagnostic par photo n'est pas encore ouvert. Écrivez *conseiller* pour parler à une personne.`,
     photoPerdue: "Je n'ai pas pu lire cette photo. Envoyez-la de nouveau, s'il vous plaît.",
     photosMax: `Vous avez utilisé vos ${MAX_PHOTOS_JOUR} analyses du jour. Réessayez demain, ou écrivez *conseiller* pour parler à une personne.`,
-    ferme: "Aucun produit agricole n'est en vente pour le moment. Réessayez plus tard, ou écrivez *conseiller* pour parler à une personne.",
+    ferme: `🧺 Les coopératives n'ont encore mis aucun produit en vente sur HewAgri.\n\nVous cherchez un produit ? Écrivez *conseiller*, puis le produit, la quantité et votre ville : notre équipe lira votre demande.\n\n${PIED}`,
     rayons: (noms: string[]) => `🧺 Que voulez-vous acheter ?\n\n${noms.map((n, i) => `${chiffres(i + 1)} ${n}`).join('\n')}\n\nOu écrivez le produit, par exemple _riz_ ou _haricot Nord-Kivu_.\n\n${PIED}`,
     deuxSens: (mot: string) => `« ${net(mot, 60)} » : que cherchez-vous ?\n\n1️⃣ Acheter la récolte (produit agricole)\n2️⃣ Des semences à planter\n\n${PIED}`,
     coopAnnulee: `Inscription annulée, rien n'a été envoyé.\n\n${PIED}`,
