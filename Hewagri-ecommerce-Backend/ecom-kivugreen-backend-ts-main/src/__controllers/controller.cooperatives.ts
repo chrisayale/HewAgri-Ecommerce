@@ -49,7 +49,7 @@ import { agregerProduction, agregerVentes, calculerReputation } from "../__helpe
 import { calculerCashFlowCooperative } from "../__helpers/helper.cashflowengine"
 import { ventesDirectesValidees, ventesDirectesEnCdf } from "../__services/service.encaissements"
 import { repartirEncaissements, ilYADouzeMois } from "../__helpers/helper.encaissements"
-import { calculerCashFlowBancableCooperative } from "../__helpers/helper.cashflowbancable"
+import { calculerCashFlowBancableCooperative, echeancesCreditsEnCdf } from "../__helpers/helper.cashflowbancable"
 import { determinerStatutCarte, calculerPrixCarteDevise } from "../__helpers/helper.cartemembre"
 
 const { POS_WEB_BASE_URL } = process.env
@@ -494,7 +494,8 @@ export const __controllerCooperatives = {
             })
 
             const commandesJson = commandesRows.map(r => r.toJSON() as any)
-            const commandesPayees = commandesJson.filter(cmd => cmd.state === statusCommandes['payed'])
+            // Une commande livrée a été payée avant : elle reste une vente (même règle que helper.encaissements.ts).
+            const commandesPayees = commandesJson.filter(cmd => [statusCommandes['payed'], statusCommandes['shiiped']].includes(cmd.state))
             const creditsCoopJson = creditsCoopRows.map(r => r.toJSON() as any)
             const creditsMembreJson = creditsMembreRows.map(r => r.toJSON() as any)
             const taux_remboursement_interne_pct = calculerTauxRemboursementInterne(creditsMembreJson)
@@ -512,12 +513,17 @@ export const __controllerCooperatives = {
             // versées + pénalités QC + échéances des crédits coopérative actifs.
             const taux_change = (configRow?.toJSON() as any)?.taux_change
             const creditsCoopActifs = creditsCoopJson.filter((cr: any) => cr.status === 1 && cr.statut_remboursement === 'en_cours')
+            // Ancienne commande sans montant net enregistré : laissée hors de la trésorerie, sinon elle crée une saison à 0.
+            const ventes_nettes = [
+                ...commandesPayees.filter((c: any) => c.montant_net_cooperative != null).map((c: any) => ({ date: c.createdAt, montant: Number(c.montant_net_cooperative) || 0 })),
+                ...ventesDirectesEnCdf(ventesDirectes, taux_change),
+            ]
             const cashflow = calculerCashFlowCooperative({
-                ventes_nettes: [...commandesPayees.map((c: any) => ({ date: c.createdAt, montant: Number(c.montant_net_cooperative) || 0 })), ...ventesDirectesEnCdf(ventesDirectes, taux_change)],
+                ventes_nettes,
                 adhesions: paiementsAdhesionJson.map((p: any) => ({ date: p.createdAt, montant: Number(p.montant) || 0 })),
                 retributions_versees: retributionsRows.map(r => { const d = r.toJSON() as any; return { date: d.createdAt, montant: Number(d.montant) || 0 } }),
                 penalites: controlesRows.map(r => { const d = r.toJSON() as any; return { date: d.createdAt, montant: Number(d.penalite_montant) || 0 } }),
-                echeances_credits: creditsCoopActifs.map((cr: any) => ({ campagne: cr.campagne, annee: cr.annee, date: cr.createdAt, montant: Number(cr.montant) || 0 })),
+                echeances_credits: echeancesCreditsEnCdf(creditsCoopActifs, taux_change),
                 taux_change,
             })
             // Cash Flow BANCABLE coopérative (voir helper.cashflowbancable.ts) -
@@ -527,11 +533,11 @@ export const __controllerCooperatives = {
             // saisonnière - utilisé notamment quand ce dashboard est consulté
             // via controller.banks.ts scanQr() sur une carte coopérative.
             const cashflow_bancable = calculerCashFlowBancableCooperative({
-                ventes_nettes: [...commandesPayees.map((c: any) => ({ date: c.createdAt, montant: Number(c.montant_net_cooperative) || 0 })), ...ventesDirectesEnCdf(ventesDirectes, taux_change)],
+                ventes_nettes,
                 adhesions: paiementsAdhesionJson.map((p: any) => ({ date: p.createdAt, montant: Number(p.montant) || 0 })),
                 retributions_versees: retributionsRows.map(r => { const d = r.toJSON() as any; return { date: d.createdAt, montant: Number(d.montant) || 0 } }),
                 penalites: controlesRows.map(r => { const d = r.toJSON() as any; return { date: d.createdAt, montant: Number(d.penalite_montant) || 0 } }),
-                echeances_credits: creditsCoopActifs.map((cr: any) => ({ campagne: cr.campagne, annee: cr.annee, date: cr.createdAt, montant: Number(cr.montant) || 0 })),
+                echeances_credits: echeancesCreditsEnCdf(creditsCoopActifs, taux_change),
                 taux_change,
             })
             const periodeActuelle = c.frais_adhesion_periode_actuelle

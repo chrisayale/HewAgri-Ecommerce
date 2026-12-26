@@ -19,7 +19,8 @@ import { Banks } from "../__models/model.banks";
 import { Hasmembers } from "../__models/model.hasmembers";
 import { mapCreditsAnterieurs } from "../__helpers/helper.dossierscredit";
 import { determinerTypeCredit, resoudreCooperativeCible, validerDemandeCredit, normaliserBanquesCibles, estVisiblePourBanque } from "../__helpers/helper.creditrequest";
-import { calculerDSCRBancable } from "../__helpers/helper.cashflowbancable";
+import { Configs } from "../__models/model.configs";
+import { calculerDSCRBancable, montantCreditCdf } from "../__helpers/helper.cashflowbancable";
 import { trouverBanqueUtilisateur } from "./controller.banks";
 import { analyserDossierMembre, analyserDossierCooperative, piecesJointesMembre, piecesJointesCooperative, cheminPiece } from "../__services/service.analysebanque";
 import { accesEspaceBanque, peutDeciderCredit, filtrerTrierCreditsBanque, optionsFiltresBanque, syntheseBanque, nomMembreCredit } from "../__helpers/helper.espacebanque";
@@ -480,13 +481,14 @@ export const __controllersCredits = {
             let cashflow_snapshot: string | undefined
             let dscr_snapshot: number | undefined
             try {
+                const configRow = await Configs.findOne({ order: [['id', 'DESC']] })
                 const cashflow = finalIdMember
                     ? await Services.calculerCashFlowBancableActuelMembre({ id_membre: finalIdMember })
                     : await Services.calculerCashFlowBancableActuelCooperative({ id_cooperative })
                 cashflow_snapshot = JSON.stringify(cashflow)
                 dscr_snapshot = calculerDSCRBancable({
                     cash_flow_net_moyen_par_saison: cashflow.cash_flow_net_moyen_par_saison_cdf,
-                    montant_credit_demande: montantDemande,
+                    montant_credit_demande: montantCreditCdf({ montant: montantDemande, currency }, (configRow?.toJSON() as any)?.taux_change),
                     periode_remboursement_mois: periodeRemboursementMois,
                 }).dscr
             } catch (err) {

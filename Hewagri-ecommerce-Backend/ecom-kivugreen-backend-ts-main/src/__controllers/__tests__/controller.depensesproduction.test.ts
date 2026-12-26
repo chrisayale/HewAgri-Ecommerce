@@ -15,6 +15,7 @@ jest.mock('../../__models/model.histories', () => ({ Historiquesmembersstocks: m
 jest.mock('../../__models/model.credits', () => ({ Credits: mockModel() }));
 jest.mock('../../__models/model.hasmembers', () => ({ Hasmembers: mockModel() }));
 jest.mock('../../__models/model.stocks', () => ({ Stocks: mockModel() }));
+jest.mock('../../__models/model.configs', () => ({ Configs: mockModel() }));
 
 import { __controllerDepensesProduction } from '../controller.depensesproduction';
 import { DepensesProduction } from '../../__models/model.depensesproduction';

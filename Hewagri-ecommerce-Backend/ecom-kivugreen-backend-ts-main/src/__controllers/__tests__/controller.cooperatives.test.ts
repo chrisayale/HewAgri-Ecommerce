@@ -1056,6 +1056,32 @@ describe('controller.cooperatives.dashboard (mini-dashboard, réservé au super_
     expect(body.activites_recentes).toHaveLength(3);
   });
 
+  it('convertit en francs un crédit en USD dans la trésorerie', async () => {
+    (Cooperatives as any).findOne.mockResolvedValue(fakeCoop({}));
+    (Commandes as any).findAll.mockResolvedValue([]);
+    (Credits as any).findAll.mockImplementation(async ({ where }: any) => where.type_credit === 'cooperative' ? [{ toJSON: () => ({ id: 1, montant: 100, currency: 'USD', status: 1, statut_remboursement: 'en_cours', campagne: 'A', annee: 2026 }) }] : []);
+    const res = mockRes();
+    await __controllerCooperatives.dashboard({ params: { idcooperative: '1' }, query: {} } as unknown as Request, res);
+    const data = (res.json as jest.Mock).mock.calls[0][0].data;
+    expect(data.cashflow_bancable.total_decaissements_cdf).toBe(280000);
+    expect(data.cashflow.total_decaissements_cdf).toBe(280000);
+    (Credits as any).findAll.mockResolvedValue([]);
+  });
+
+  it('compte les ventes livrées comme les ventes payées, dans les ventes et dans la trésorerie', async () => {
+    const lire = async (states: number[]) => {
+      (Cooperatives as any).findOne.mockResolvedValue(fakeCoop({}));
+      (Commandes as any).findAll.mockResolvedValue(states.map((state, i) => ({ toJSON: () => ({ id: i, state, prix_total: 100, montant_net_cooperative: 90, montant_commission_cooperative: 10, montant_net_producteur: 80, currency: 'CDF', createdAt: new Date().toISOString() }) })));
+      const res = mockRes();
+      await __controllerCooperatives.dashboard({ params: { idcooperative: '1' }, query: {} } as unknown as Request, res);
+      return (res.json as jest.Mock).mock.calls[0][0].data;
+    };
+    const livree = await lire([3, 4, 0, 1, 2]), payees = await lire([3, 3]);
+    expect(livree.kpis.ventes).toEqual({ count: 2, valorisation: { CDF: 200 }, commission_cooperative: { CDF: 20 }, net_producteurs: { CDF: 160 } });
+    expect(livree.cashflow).toEqual(payees.cashflow);
+    expect(livree.cashflow_bancable).toEqual(payees.cashflow_bancable);
+  });
+
   it('erreur 500 propre si une requête échoue', async () => {
     (Cooperatives as any).findOne.mockResolvedValue(fakeCoop({}));
     (Commandes as any).findAll.mockRejectedValue(new Error('DB down'));

@@ -67,7 +67,7 @@ import { ControleQualites } from '../__models/model.controlequalite';
 import { PaiementsAdhesion } from '../__models/model.paiementsadhesion';
 import { Credits } from '../__models/model.credits';
 import { calculerCashFlowMembre, calculerCashFlowCooperative } from '../__helpers/helper.cashflowengine';
-import { calculerCashFlowBancableMembre, calculerCashFlowBancableCooperative } from '../__helpers/helper.cashflowbancable';
+import { calculerCashFlowBancableMembre, calculerCashFlowBancableCooperative, echeancesCreditsEnCdf } from '../__helpers/helper.cashflowbancable';
 import { serialiserSnapshot } from '../__helpers/helper.auditlog';
 import { modeLivraisonValide, resoudrePrixLivraison } from '../__helpers/helper.livraison';
 import { adresseLivraisonRequise, calculerFraisLivraisonCdf, lieuxLivraison, analyserTelephoneMobileMoney, MINIMUM_PAIEMENT_USD } from '../__helpers/helper.checkout';
@@ -753,7 +753,7 @@ export const Services = {
             revenus_approvisionnement: livraisons.map(l => { const d = l.toJSON() as any; return { date: lireDateProduction(d.date_production, d.createdAt), montant: (Number(d.montant_cdf) || 0) - (Number(d.montant_commission_kivugreen) || 0) - (Number(d.montant_commission_cooperative) || 0) } }),
             retributions: retributions.map(r => { const d = r.toJSON() as any; return { date: d.createdAt, montant: Number(d.montant) || 0 } }),
             depenses_production: depenses.map(dp => { const d = dp.toJSON() as any; return { campagne: d.campagne, annee: d.annee, montant: Number(d.montant) || 0 } }),
-            echeances_credits: creditsActifs.map((c: any) => ({ campagne: c.campagne, annee: c.annee, date: c.createdAt, montant: Number(c.montant) || 0 })),
+            echeances_credits: echeancesCreditsEnCdf(creditsActifs, (configRow?.toJSON() as any)?.taux_change),
             taux_change: (configRow?.toJSON() as any)?.taux_change,
         })
     },
@@ -776,7 +776,7 @@ export const Services = {
             adhesions: adhesionsRows.map(p => { const d = p.toJSON() as any; return { date: d.createdAt, montant: Number(d.montant) || 0 } }),
             retributions_versees: retributionsRows.map(r => { const d = r.toJSON() as any; return { date: d.createdAt, montant: Number(d.montant) || 0 } }),
             penalites: controlesRows.map(r => { const d = r.toJSON() as any; return { date: d.createdAt, montant: Number(d.penalite_montant) || 0 } }),
-            echeances_credits: creditsActifs.map((c: any) => ({ campagne: c.campagne, annee: c.annee, date: c.createdAt, montant: Number(c.montant) || 0 })),
+            echeances_credits: echeancesCreditsEnCdf(creditsActifs, (configRow?.toJSON() as any)?.taux_change),
             taux_change: (configRow?.toJSON() as any)?.taux_change,
         })
     },

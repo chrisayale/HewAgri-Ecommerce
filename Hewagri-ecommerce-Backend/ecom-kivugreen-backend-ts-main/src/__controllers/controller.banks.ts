@@ -23,7 +23,7 @@ import { agregerSaisonsMembre, mapCreditsAnterieurs } from "../__helpers/helper.
 import { calculerCashFlowSaison } from "../__helpers/helper.cashflowsaison";
 import { Retributions } from "../__models/model.retributions";
 import { Configs } from "../__models/model.configs";
-import { calculerCashFlowBancableMembre, calculerDSCRBancable } from "../__helpers/helper.cashflowbancable";
+import { calculerCashFlowBancableMembre, calculerDSCRBancable, echeancesCreditsEnCdf, montantCreditCdf } from "../__helpers/helper.cashflowbancable";
 import { validerDemandeBanque, suiviDemandeBanque, accesEspaceBanque, decoderCodeCarte, decisionConnexionBanque, normaliserConnexionBanque } from "../__helpers/helper.espacebanque";
 
 
@@ -383,6 +383,7 @@ export const __controllerBanks = {
                 Retributions.findAll({ where: { id_membre, statut: 'reussi' } }),
                 Configs.findOne({ order: [['id', 'DESC']] }),
             ])
+            const taux_change = (configRow?.toJSON() as any)?.taux_change
             const idsCooperatives = memberships.map(m => (m.toJSON() as any).TblEcomCooperativeId).filter(Boolean)
             const cooperativesRows = idsCooperatives.length ? await Cooperatives.findAll({ where: { id: idsCooperatives }, attributes: ['id', 'cooperative', 'sigle'] }) : []
             const cooperativesParId = new Map(cooperativesRows.map(c => [(c.toJSON() as any).id, c.toJSON() as any]))
@@ -401,7 +402,7 @@ export const __controllerBanks = {
                 const cashflow = calculerCashFlowSaison({
                     revenus: livraisonsRows.map(l => l.toJSON() as any),
                     depenses: depensesRows.map(d => d.toJSON() as any),
-                    credits: creditsCoop,
+                    credits: creditsCoop.map((c: any) => ({ ...c, montant: montantCreditCdf(c, taux_change) })),
                 })
                 return {
                     cooperative: cooperativesParId.get(id_cooperative) || { id: id_cooperative },
@@ -424,11 +425,10 @@ export const __controllerBanks = {
             // production détaillées PAR POSTE + échéances des crédits actifs.
             const creditsJson = creditsRows.map(c => c.toJSON() as any)
             const creditsActifs = creditsJson.filter((c: any) => c.status === 1 && c.statut_remboursement === 'en_cours')
-            const taux_change = (configRow?.toJSON() as any)?.taux_change
             const cashflow_bancable = calculerCashFlowBancableMembre({
                 revenus_approvisionnement: livraisonsGlobal.map(l => { const d = l.toJSON() as any; return { date: d.date_production, montant: (Number(d.montant_cdf) || 0) - (Number(d.montant_commission_kivugreen) || 0) - (Number(d.montant_commission_cooperative) || 0) } }),
                 depenses_production: depensesGlobal.map(dp => { const d = dp.toJSON() as any; return { campagne: d.campagne, annee: d.annee, poste: d.poste, montant: Number(d.montant) || 0 } }),
-                echeances_credits: creditsActifs.map((c: any) => ({ campagne: c.campagne, annee: c.annee, date: c.createdAt, montant: Number(c.montant) || 0 })),
+                echeances_credits: echeancesCreditsEnCdf(creditsActifs, taux_change),
                 taux_change,
             })
             // DSCR bancable calculé sur la demande de crédit EN ATTENTE la plus
@@ -437,7 +437,7 @@ export const __controllerBanks = {
             const creditEnAttente = creditsJson.find((c: any) => c.status === 0) || null
             const dscr_bancable = creditEnAttente ? calculerDSCRBancable({
                 cash_flow_net_moyen_par_saison: cashflow_bancable.cash_flow_net_moyen_par_saison_cdf,
-                montant_credit_demande: creditEnAttente.montant,
+                montant_credit_demande: montantCreditCdf(creditEnAttente, taux_change),
                 periode_remboursement_mois: creditEnAttente.periode_remboursement,
             }) : null
             // Rétributions reçues (toutes coopératives) - informatif

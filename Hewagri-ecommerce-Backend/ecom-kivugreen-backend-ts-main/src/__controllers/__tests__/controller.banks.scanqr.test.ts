@@ -57,7 +57,7 @@ beforeEach(() => {
 
 describe('controller.banks.scanQr - contrôle d\'accès banque', () => {
   it("403 si l'appelant n'est responsable d'aucune banque", async () => {
-    (Banks.findOne as jest.Mock).mockResolvedValue(null);
+    (Banks.findAll as jest.Mock).mockResolvedValue([]);
     const req = { params: { code: 'ABC123' }, query: {}, currentuser: { __id: 1 } } as unknown as Request;
     const res = mockRes();
 
@@ -70,7 +70,7 @@ describe('controller.banks.scanQr - contrôle d\'accès banque', () => {
 
 describe('controller.banks.scanQr - carte coopérative', () => {
   it('délègue à __controllerCooperatives.dashboard quand le code correspond à un num_enregistrement', async () => {
-    (Banks.findOne as jest.Mock).mockResolvedValue(instanceOf(Banks, { id: 9 }));
+    (Banks.findAll as jest.Mock).mockResolvedValue([instanceOf(Banks, { id: 9, statut: 'active' })]);
     (Cooperatives.findOne as jest.Mock).mockResolvedValue(instanceOf(Cooperatives, { id: 42, num_enregistrement: '123456789012' }));
 
     const req = { params: { code: '123456789012' }, query: {}, currentuser: { __id: 1 } } as unknown as Request;
@@ -87,7 +87,7 @@ describe('controller.banks.scanQr - carte coopérative', () => {
 
 describe('controller.banks.scanQr - carte agriculteur (multi-coopératives)', () => {
   it("retourne uniquement les coopératives dont l'agriculteur est membre, jamais une autre", async () => {
-    (Banks.findOne as jest.Mock).mockResolvedValue(instanceOf(Banks, { id: 9 }));
+    (Banks.findAll as jest.Mock).mockResolvedValue([instanceOf(Banks, { id: 9, statut: 'active' })]);
     (Cooperatives.findOne as jest.Mock).mockResolvedValue(null);
     (Hasmembers.findOne as jest.Mock).mockResolvedValue(instanceOf(Hasmembers, { TblEcomUserId: 77, carte: 'CARTE-77' }));
     (Users.findOne as jest.Mock).mockResolvedValue(instanceOf(Users, { id: 77, nom: 'Mukeba', postnom: 'Jean', phone: '+243800000001' }));
@@ -149,8 +149,30 @@ describe('controller.banks.scanQr - carte agriculteur (multi-coopératives)', ()
     expect(payload.dscr_bancable.niveau).toBe('solide');
   });
 
+  it('convertit les crédits en USD dans le cash flow et dans le ratio de remboursement', async () => {
+    (Banks.findAll as jest.Mock).mockResolvedValue([instanceOf(Banks, { id: 9, statut: 'active' })]);
+    (Cooperatives.findOne as jest.Mock).mockResolvedValue(null);
+    (Hasmembers.findOne as jest.Mock).mockResolvedValue(instanceOf(Hasmembers, { TblEcomUserId: 77, carte: 'CARTE-77' }));
+    (Users.findOne as jest.Mock).mockResolvedValue(instanceOf(Users, { id: 77 }));
+    (Hasmembers.findAll as jest.Mock).mockResolvedValue([instanceOf(Hasmembers, { TblEcomCooperativeId: 5 })]);
+    (Cooperatives.findAll as jest.Mock).mockResolvedValue([instanceOf(Cooperatives, { id: 5 })]);
+    (Credits.findAll as jest.Mock).mockResolvedValue([
+      instanceOf(Credits, { id: 3, id_cooperative: 5, montant: 100, currency: 'USD', status: 0, periode_remboursement: 4 }),
+      instanceOf(Credits, { id: 2, id_cooperative: 5, montant: 10, currency: 'USD', status: 1, statut_remboursement: 'en_cours', campagne: 'A', annee: 2026 }),
+    ]);
+    (Historiquesmembersstocks.findAll as jest.Mock).mockResolvedValue([instanceOf(Historiquesmembersstocks, { date_production: '2026-03-01', montant_cdf: 1000000 })]);
+    (DepensesProduction.findAll as jest.Mock).mockResolvedValue([]);
+    const res = mockRes();
+    await __controllerBanks.scanQr({ params: { code: 'CARTE-77' }, query: {}, currentuser: { __id: 1 } } as unknown as Request, res);
+
+    const payload = (res.json as jest.Mock).mock.calls[0][0].data;
+    expect(payload.cashflow_bancable.total_decaissements_cdf).toBe(28000);
+    expect(payload.dscr_bancable.echeance_par_saison_cdf).toBe(280000);
+    expect(payload.cooperatives[0].cashflow.total_credits_saison).toBe(308000);
+  });
+
   it('404 si le code ne correspond ni à une coopérative ni à une carte membre', async () => {
-    (Banks.findOne as jest.Mock).mockResolvedValue(instanceOf(Banks, { id: 9 }));
+    (Banks.findAll as jest.Mock).mockResolvedValue([instanceOf(Banks, { id: 9, statut: 'active' })]);
     (Cooperatives.findOne as jest.Mock).mockResolvedValue(null);
     (Hasmembers.findOne as jest.Mock).mockResolvedValue(null);
 

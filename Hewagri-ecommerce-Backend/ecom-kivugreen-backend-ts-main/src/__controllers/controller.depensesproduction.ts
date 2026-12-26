@@ -7,6 +7,8 @@ import { Stocks } from "../__models/model.stocks";
 import { HttpStatusCode } from "../__enums/enum.httpsstatuscode";
 import { Responder } from "../__helpers/helper.responseserver";
 import { Unites } from "../__models/model.unitemesures";
+import { Configs } from "../__models/model.configs";
+import { montantCreditCdf } from "../__helpers/helper.cashflowbancable";
 import { posteDepenseValide, calculerCashFlowSaison, repartirCreditsSaison, resumerLivraisonsSaison, livraisonDansSaison } from "../__helpers/helper.cashflowsaison";
 import { log } from "console";
 
@@ -119,7 +121,7 @@ export const __controllerDepensesProduction = {
             const whereCredits: any = { id_user: parseInt(id_user), id_cooperative, type_credit: 'member', annee: parseInt(annee) }
             if (campagne) { whereDepenses.campagne = campagne; whereCredits.campagne = campagne }
 
-            const [revenusRows, depensesRows, creditsRows] = await Promise.all([
+            const [revenusRows, depensesRows, creditsRows, configRow] = await Promise.all([
                 Historiquesmembersstocks.findAll({
                     where: { TblEcomUserId: parseInt(id_user), TblEcomCooperativeId: id_cooperative },
                     include: [
@@ -131,7 +133,9 @@ export const __controllerDepensesProduction = {
                 }),
                 DepensesProduction.findAll({ where: whereDepenses }),
                 Credits.findAll({ where: whereCredits }),
+                Configs.findOne({ order: [['id', 'DESC']] }),
             ])
+            const taux_change = (configRow?.toJSON() as any)?.taux_change
 
             const livraisons = revenusRows
                 .map(r => r.toJSON() as any)
@@ -140,7 +144,7 @@ export const __controllerDepensesProduction = {
                     stock_campagne: l.__tbl_ecom_stock?.campagne, stock_annee: l.__tbl_ecom_stock?.annee,
                 }, campagne || undefined, parseInt(annee)))
             // Seuls les crédits VALIDÉS pèsent sur le cash flow (voir repartirCreditsSaison).
-            const credits = repartirCreditsSaison(creditsRows.map(c => c.toJSON() as any))
+            const credits = repartirCreditsSaison(creditsRows.map(r => { const c = r.toJSON() as any; return { ...c, montant: montantCreditCdf(c, taux_change) } }))
             const resultat = calculerCashFlowSaison({
                 revenus: livraisons,
                 depenses: depensesRows.map(d => d.toJSON() as any),

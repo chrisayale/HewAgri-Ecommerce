@@ -14,6 +14,7 @@
  * et créeraient un double comptage si additionnées.
  */
 
+import { enCdf } from './helper.pilotage'
 import { determinerSaison } from './helper.dossierscredit'
 import { POSTES_DEPENSE, LIBELLES_POSTES_DEPENSE, posteDepenseValide, dateLivraison } from './helper.cashflowsaison'
 
@@ -230,3 +231,14 @@ export function calculerDSCRBancable({
     const niveau = dscr >= 1.5 ? 'solide' : dscr >= 1.1 ? 'modere' : 'tendu'
     return { dscr, niveau, echeance_par_saison_cdf }
 }
+
+/** Taux utilisé si la configuration n'en donne pas : un crédit en USD ne doit jamais disparaître du calcul. */
+const TAUX_PAR_DEFAUT = 2800
+
+/** Montant d'un crédit en CDF. Le cash flow est en CDF, alors qu'un crédit peut être en USD. */
+export const montantCreditCdf = (credit: { montant?: any, currency?: any }, taux_change: number | null | undefined): number =>
+    enCdf(credit.montant, credit.currency, Number(taux_change) > 0 ? Number(taux_change) : TAUX_PAR_DEFAUT)
+
+/** Crédits actifs prêts pour un calcul de cash flow, convertis en CDF. */
+export const echeancesCreditsEnCdf = (credits: any[], taux_change: number | null | undefined): LigneSaisonniere[] =>
+    credits.map((c) => ({ campagne: c.campagne, annee: c.annee, date: c.createdAt, montant: montantCreditCdf(c, taux_change) }))
