@@ -1,5 +1,5 @@
 import { aLireHaut, nomDit, texteAudio } from '../helper.audiometeo'
-import { intentionDe, meteoPendantPause } from '../helper.assistant'
+import { intentionDe, menuDAccueil, meteoPendantPause } from '../helper.assistant'
 
 const jour = (date: string, ciel: any, max = 22) => ({ date, max, min: 16, pluie: 3, vent: 10, hr_jour: 80, ciel, complet: true, et0: 4 })
 const jours = [jour('2026-12-26', 'averses'), jour('2026-12-27', 'pluie', 23), jour('2026-12-28', 'averses'), jour('2026-12-29', 'averses'), jour('2026-12-30', 'couvert')]
@@ -8,6 +8,15 @@ const conseils: any[] = [
     { cle: 'semis', titre: 'Semer', avis: 'prudence', resume: 'Seulement 12 mm.' }, { cle: 'sechage', titre: 'Sécher', avis: 'defavorable', resume: 'x' }, { cle: 'maladies', titre: 'M', avis: 'favorable', resume: 'x' },
 ]
 const bulletin = { date: '2026-12-26', jours, alertes: [], conseils } as any
+
+describe('premier message', () => {
+    it("n'importe quel mot ouvre le menu, un service précis est servi", () => {
+        const menu = (t: string) => menuDAccueil('texte', intentionDe(t).type)
+        expect(['azerty', 'ok', 'merci', '5', '?', '👍', 'maïs', 'suite', 'bonjour', 'je veux du riz'].map(menu)).toEqual(Array(10).fill(true))
+        expect(['météo Goma', 'conseiller', 'stop', 'ma commande', 'inscrire une coopérative'].map(menu)).toEqual(Array(5).fill(false))
+        expect([menuDAccueil('autre', 'autre'), menuDAccueil('photo', 'autre'), menuDAccueil('position', 'autre')]).toEqual([true, false, false])
+    })
+})
 
 describe('pause : l’équipe parle, la météo répond quand même', () => {
     const dit = (texte: string, contexte: any = {}) => meteoPendantPause({ genre: 'texte', texte }, contexte, 1000)

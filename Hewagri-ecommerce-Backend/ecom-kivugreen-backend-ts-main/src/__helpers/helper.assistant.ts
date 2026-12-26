@@ -56,6 +56,9 @@ export function intentionDe(message: string): { type: Intention, nombre?: number
     return { type: 'autre' }
 }
 
+/** Tout premier message d'une personne : le menu, quel que soit le mot, sauf si elle demande déjà un service précis. */
+export const menuDAccueil = (genre: string, type: Intention) => genre === 'autre' || (genre === 'texte' && ['menu', 'politesse', 'suite', 'nombre', 'autre'].includes(type))
+
 /** Villes que les gens citent plus volontiers que leur province. */
 const VILLES: Record<string, string> = {
     goma: 'nord-kivu', beni: 'nord-kivu', butembo: 'nord-kivu', rutshuru: 'nord-kivu', masisi: 'nord-kivu', bukavu: 'sud-kivu', uvira: 'sud-kivu', kabare: 'sud-kivu', walungu: 'sud-kivu', kalehe: 'sud-kivu',

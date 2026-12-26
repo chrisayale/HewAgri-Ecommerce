@@ -23,7 +23,7 @@ import { lireObjetJSON } from '../__helpers/helper.annonces'
 import { limitesIA } from '../__helpers/helper.hewagriai'
 import {
     DUREE_INSCRIPTION_MS, FicheCoop, Geographie, Recolte, avancerCoop, debutCoop, ficheRecolte, filtrerRecoltes, listeRecoltes, motsUtiles, numeroCongolais, plat, rappelCoop, regrouperRecoltes, veutAcheter, veutSemer,
-    CONSIGNE_ASSISTANT, Criteres, MAX_MESSAGES_JOUR, MAX_PHOTOS_JOUR, MAX_QUESTIONS_JOUR, PAR_LISTE, PAUSE_EQUIPE_MS, PAUSE_HUMAIN_MS, ATTENTE_LIEU_MS, meteoPendantPause, T, criteresDe, ecrituresNumero, estQuestion, estVille, ficheProduit,
+    CONSIGNE_ASSISTANT, Criteres, MAX_MESSAGES_JOUR, MAX_PHOTOS_JOUR, MAX_QUESTIONS_JOUR, PAR_LISTE, PAUSE_EQUIPE_MS, PAUSE_HUMAIN_MS, ATTENTE_LIEU_MS, meteoPendantPause, menuDAccueil, T, criteresDe, ecrituresNumero, estQuestion, estVille, ficheProduit,
     TM, cultureDite, lieuDemande, legendeCulture, legendeGuide, legendeMeteo, MAX_VARIETES, texteCulture, texteGuide, texteMeteo,
     intentionDe, libelleCriteres, listeCommandes, listeProduits, menu, texteAssistant, texteRapport, texteWhatsApp,
 } from '../__helpers/helper.assistant'
@@ -122,6 +122,8 @@ async function decider(m: MessageRecu): Promise<Decision> {
 
 async function repondre(m: MessageRecu, i: ReturnType<typeof intentionDe>, contexte: any, etat: any, c: any): Promise<Decision> {
     if (contexte.etape === 'coop' && i.type !== 'stop') { const r = await suivreInscription(m, contexte.fiche, etat); if (r) return r }
+    // Personne à qui l'assistant n'a encore jamais répondu (le compteur garde le total du dernier jour).
+    if (!Number(c.messages_jour) && menuDAccueil(m.genre, i.type)) { etat.contexte = { etape: 'menu' }; return dire(menu(etat.nom)) }
     if (m.genre === 'photo') return recevoirPhoto(m, etat)
     if (m.genre === 'position' && m.position) return meteoIci(m, m.position, contexte, etat)
     if (m.genre === 'autre') return dire(T.autre)
