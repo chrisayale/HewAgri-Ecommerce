@@ -682,7 +682,7 @@ export const AboutcoopScreen = ({ navigation, route }) => {
             <CompleterProfil visible={showProfil} profil={profil} idcooperative={idcooperative} onFermer={() => setShowProfil(false)} onEnregistre={() => {
                 setShowProfil(false)
                 fetchProfil()
-                global.profilCoopModifie = true // l'accueil relit ses tâches au retour
+                global.accueilARafraichir = true // l'accueil relit ses tâches au retour
                 Snackbar.show({ text: 'Profil enregistré.', duration: Snackbar.LENGTH_LONG, backgroundColor: Colors.successColor || '#2E7D32' })
             }} />
 

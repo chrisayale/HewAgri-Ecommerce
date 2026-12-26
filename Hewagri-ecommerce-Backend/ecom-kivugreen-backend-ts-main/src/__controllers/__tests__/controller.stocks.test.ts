@@ -67,7 +67,7 @@ describe('controller.stocks.in - historique créé à CHAQUE livraison (régress
 
   it('crée une ligne d\'historique (avec prix réel) même quand Hasproducts existait déjà', async () => {
     ((Hasproducts as any).findOrCreate as jest.Mock).mockResolvedValue([
-      row({ qte: 10 }, { update: jest.fn().mockResolvedValue(true) }),
+      row({ qte: 10 }, { increment: jest.fn().mockResolvedValue(true) }),
       false, // Hasproducts existait déjà : AVANT ce correctif, aucun historique n'était créé ici
     ]);
 
@@ -91,7 +91,7 @@ describe('controller.stocks.in - historique créé à CHAQUE livraison (régress
 
   it('convertit en CDF quand la livraison est en USD', async () => {
     ((Hasproducts as any).findOrCreate as jest.Mock).mockResolvedValue([
-      row({ qte: 10 }, { update: jest.fn().mockResolvedValue(true) }),
+      row({ qte: 10 }, { increment: jest.fn().mockResolvedValue(true) }),
       false,
     ]);
     const reqUsd = fakeReq();
@@ -105,7 +105,7 @@ describe('controller.stocks.in - historique créé à CHAQUE livraison (régress
 
   it('initialise qte_restante = qte sur la ligne d\'historique (lot FIFO/FEFO consommable)', async () => {
     ((Hasproducts as any).findOrCreate as jest.Mock).mockResolvedValue([
-      row({ qte: 10 }, { update: jest.fn().mockResolvedValue(true) }),
+      row({ qte: 10 }, { increment: jest.fn().mockResolvedValue(true) }),
       false,
     ]);
 
@@ -117,7 +117,7 @@ describe('controller.stocks.in - historique créé à CHAQUE livraison (régress
 
   it('persiste la saison (campagne/annee) choisie sur le lot de stock', async () => {
     ((Hasproducts as any).findOrCreate as jest.Mock).mockResolvedValue([
-      row({ qte: 10 }, { update: jest.fn().mockResolvedValue(true) }),
+      row({ qte: 10 }, { increment: jest.fn().mockResolvedValue(true) }),
       false,
     ]);
     const req = fakeReq();
@@ -133,7 +133,7 @@ describe('controller.stocks.in - historique créé à CHAQUE livraison (régress
 
   it('accepte un approvisionnement sans saison (campagne/annee restent null)', async () => {
     ((Hasproducts as any).findOrCreate as jest.Mock).mockResolvedValue([
-      row({ qte: 10 }, { update: jest.fn().mockResolvedValue(true) }),
+      row({ qte: 10 }, { increment: jest.fn().mockResolvedValue(true) }),
       false,
     ]);
 
@@ -146,7 +146,7 @@ describe('controller.stocks.in - historique créé à CHAQUE livraison (régress
 
   it('snapshote les déductions (commission KivuGreen + commission coopérative) sur la ligne d\'historique', async () => {
     ((Hasproducts as any).findOrCreate as jest.Mock).mockResolvedValue([
-      row({ qte: 10 }, { update: jest.fn().mockResolvedValue(true) }),
+      row({ qte: 10 }, { increment: jest.fn().mockResolvedValue(true) }),
       false,
     ]);
 
@@ -162,7 +162,7 @@ describe('controller.stocks.in - historique créé à CHAQUE livraison (régress
 
   it("renvoie le détail des déductions par produit dans la réponse (pour le reçu)", async () => {
     ((Hasproducts as any).findOrCreate as jest.Mock).mockResolvedValue([
-      row({ qte: 10 }, { update: jest.fn().mockResolvedValue(true) }),
+      row({ qte: 10 }, { increment: jest.fn().mockResolvedValue(true) }),
       false,
     ]);
     const res = mockRes();
@@ -180,7 +180,7 @@ describe('controller.stocks.in - historique créé à CHAQUE livraison (régress
 
   it("applique une retenue éventuelle fournie par item", async () => {
     ((Hasproducts as any).findOrCreate as jest.Mock).mockResolvedValue([
-      row({ qte: 10 }, { update: jest.fn().mockResolvedValue(true) }),
+      row({ qte: 10 }, { increment: jest.fn().mockResolvedValue(true) }),
       false,
     ]);
     const req = fakeReq();

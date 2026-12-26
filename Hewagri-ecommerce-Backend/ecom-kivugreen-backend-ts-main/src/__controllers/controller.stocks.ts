@@ -1,3 +1,4 @@
+import { VentesDirectes, VentesDirectesLignes } from '../__models/model.ventesdirectes'
 import { randomLongNumber } from './../__helpers/helper.random';
 import { Stocks } from "../__models/model.stocks";
 import { HttpStatusCode } from "../__enums/enum.httpsstatuscode";
@@ -26,6 +27,15 @@ import { idsParcellesDemandees, preparerRepartition, LigneRepartition } from '..
 import { attacherParcelles, parcellesParId } from '../__services/service.productionparcelles';
 import { ProductionsParcelles } from '../__models/model.productionsparcelles';
 import { Op } from 'sequelize';
+
+/** Lignes vendues au comptoir (hors annulations), au format des commandes. */
+const ventesDirectesCooperative = async (id_cooperative: number): Promise<any[]> => {
+    const ventes = await VentesDirectes.findAll({ where: { id_cooperative, statut: 'validee' }, attributes: ['id', 'currency'], raw: true }) as any[]
+    if (!ventes.length) return []
+    const devise = new Map(ventes.map((v) => [v.id, v.currency]))
+    const lignes = await VentesDirectesLignes.findAll({ where: { id_vente: [...devise.keys()] }, attributes: ['id_vente', 'id_produit', 'qte', 'total', 'createdAt'], raw: true }) as any[]
+    return lignes.map((l) => ({ id_produit: l.id_produit, qte: l.qte, prix_total: Number(l.total), currency: devise.get(l.id_vente), createdAt: l.createdAt }))
+}
 
 export const __controllerStocks = {
     historiqueapprovisionnementpartransaction: async (req: Request, res: Response, next: NextFunction) => {
@@ -459,13 +469,8 @@ export const __controllerStocks = {
 
                         if (!created) {
                             // Mise à jour des quantités (stock agrégé par produit/coopérative)
-                            const { qte: currentQte } = createdItem.toJSON();
-                            await createdItem.update(
-                                {
-                                    qte: currentQte + qte,
-                                },
-                                { transaction }
-                            );
+                            // Addition faite par la base : une vente au même instant n'est pas écrasée.
+                            await createdItem.increment('qte', { by: qte, transaction });
                         }
 
                         // DATA INTEGRITY FIX: une ligne d'historique n'était créée
@@ -1075,7 +1080,8 @@ export const __controllerStocks = {
      * Écoulement du stock par produit (écran POS "Stock écoulé") : ruptures,
      * produits sous le seuil, couverture en jours, vitesse de vente et
      * quantité à réapprovisionner - voir helper.ecoulementstock.ts.
-     * Ventes = commandes payées (state 2, 3, 4 ; 0 = non payée, 1 = annulée).
+     * Ventes = commandes payées (state 2, 3, 4 ; 0 = non payée, 1 = annulée)
+     * et ventes directes au comptoir non annulées.
      */
     ecoulement: async (req: Request, res: Response) => {
         const { idcooperative } = req.params as any
@@ -1084,7 +1090,7 @@ export const __controllerStocks = {
             Hasproducts.belongsTo(Produits)
             Hasproducts.belongsTo(Unites)
             Hasproducts.belongsTo(Categories)
-            const [hasproducts, historiques, commandes] = await Promise.all([
+            const [hasproducts, historiques, commandes, directes] = await Promise.all([
                 Hasproducts.findAll({
                     where: { TblEcomCooperativeId: idcooperative },
                     include: [
@@ -1103,6 +1109,7 @@ export const __controllerStocks = {
                     attributes: ['id_produit', 'qte', 'prix_total', 'currency', 'createdAt'],
                     raw: true,
                 }),
+                ventesDirectesCooperative(Number(idcooperative)),
             ])
             const produits = hasproducts.map((h) => {
                 const hp = h.toJSON() as any
@@ -1117,7 +1124,7 @@ export const __controllerStocks = {
                 }
             })
             const entrees = (historiques as any[]).map((h) => ({ id_produit: h.TblEcomProduitId, qte: Number(h.qte) || 0, date: h.date_production || h.createdAt, id_membre: h.TblEcomUserId }))
-            const ventes = (commandes as any[]).map((c) => ({ id_produit: c.id_produit, qte: Number(c.qte) || 0, prix_total: c.prix_total, currency: c.currency, date: c.createdAt }))
+            const ventes = [...(commandes as any[]), ...directes].map((c) => ({ id_produit: c.id_produit, qte: Number(c.qte) || 0, prix_total: c.prix_total, currency: c.currency, date: c.createdAt }))
             return Responder(res, HttpStatusCode.Ok, analyserEcoulement({ produits, entrees, ventes }))
         } catch (error) {
             log(error)

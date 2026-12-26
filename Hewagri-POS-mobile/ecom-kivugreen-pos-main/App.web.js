@@ -73,6 +73,7 @@ import { LivraisonScanScreen } from './screens/Livraison/LivraisonScan';
 import { PreparationsCommandeScreen } from './screens/PreparationsCommande/PreparationsCommandeScreen';
 import { DetailsPreparationCommandeScreen } from './screens/PreparationsCommande/DetailsPreparationCommandeScreen';
 import { DemandesAchatScreen } from './screens/DemandesAchat/DemandesAchatScreen';
+import { VenteDirecteScreen } from './screens/VenteDirecte/VenteDirecteScreen';
 
 const Stack = createNativeStackNavigator();
 
@@ -131,6 +132,7 @@ export default function App() {
           <Stack.Screen name={routes['memberdetailedstats']} component={MemberDetailedStats} />
           <Stack.Screen name={routes['preparationscommande']} component={PreparationsCommandeScreen} />
           <Stack.Screen name={routes['demandesachat']} component={DemandesAchatScreen} />
+          <Stack.Screen name={routes['ventedirecte']} component={VenteDirecteScreen} />
           <Stack.Screen name={routes['detailspreparationcommande']} component={DetailsPreparationCommandeScreen} />
           <Stack.Screen name={routes['depensesproduction']} component={DepensesProductionScreen} />
           <Stack.Screen name={routes['financecooperative']} component={FinanceCooperativeScreen} />

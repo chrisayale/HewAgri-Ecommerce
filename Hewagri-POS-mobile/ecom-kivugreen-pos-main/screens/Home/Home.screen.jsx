@@ -362,9 +362,9 @@ export const HomeScreen = ({ navigation }) => {
   // Only fetch on initial load, not on every focus - use pull-to-refresh for manual refresh
   useFocusEffect(
     React.useCallback(() => {
-      if (!hasLoadedInitialData.current || global.profilCoopModifie) {
+      if (!hasLoadedInitialData.current || global.accueilARafraichir) {
         hasLoadedInitialData.current = true;
-        global.profilCoopModifie = false;
+        global.accueilARafraichir = false;
         refreshData();
       }
     }, [])
@@ -394,8 +394,9 @@ export const HomeScreen = ({ navigation }) => {
       ],
     },
     {
-      id: 'commandes', title: 'Commandes', color: '#1D6FB8',
+      id: 'commandes', title: 'Ventes & commandes', color: '#1D6FB8',
       items: [
+        { id: 'ventedirecte', label: 'Vente directe', hint: 'Espèces ou Mobile Money', icon: 'point-of-sale', route: routes['ventedirecte'] },
         { id: 'commandes', label: 'Toutes les commandes', hint: 'Liste complète', icon: 'cart-arrow-down', route: routes['commandes'] },
         { id: 'preparationscommande', label: 'À traiter', hint: 'À préparer / livrer', icon: 'truck-fast', route: routes['preparationscommande'] },
         { id: 'commandesdone', label: 'Effectuées', hint: 'Livrées et clôturées', icon: 'cart-check', route: routes['commandesdone'] },
@@ -484,6 +485,7 @@ export const HomeScreen = ({ navigation }) => {
 
   // --- Actions rapides
   const actions = [
+    { label: 'Vente directe', icon: 'point-of-sale', route: routes['ventedirecte'] },
     { label: 'Approvisionner', icon: 'store-plus', route: routes['bonentree'] },
     { label: 'Nouveau membre', icon: 'account-plus', route: routes['addmember'] },
     { label: 'Préparer les commandes', icon: 'truck-fast-outline', route: routes['preparationscommande'] },
