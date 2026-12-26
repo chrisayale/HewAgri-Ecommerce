@@ -14,9 +14,10 @@ export const __controllerAssistant = {
     message: async (req: Request, res: Response) => {
         const b = req.body as any
         const telephone = String(b?.telephone ?? '').replace(/\D/g, ''), id = String(b?.id ?? '').slice(0, 120)
-        if (!id || !/^\d{8,15}$/.test(telephone) || !['texte', 'photo', 'autre'].includes(b?.genre)) return res.status(H.BadRequest).json({ reponses: [] })
+        if (!id || !/^\d{8,15}$/.test(telephone) || !['texte', 'photo', 'position', 'autre'].includes(b?.genre)) return res.status(H.BadRequest).json({ reponses: [] })
+        const p = b.position, position = Number.isFinite(p?.lat) && Number.isFinite(p?.lon) && Math.abs(p.lat) <= 90 && Math.abs(p.lon) <= 180 ? { lat: p.lat, lon: p.lon, en_direct: p.en_direct === true } : undefined
         const m: MessageRecu = {
-            id, telephone, genre: b.genre, nom: String(b.nom ?? '').replace(/\s+/g, ' ').trim().slice(0, 80) || undefined, texte: String(b.texte ?? '').trim().slice(0, 1500),
+            id, telephone, genre: b.genre === 'position' && !position ? 'autre' : b.genre, position, nom: String(b.nom ?? '').replace(/\s+/g, ' ').trim().slice(0, 80) || undefined, texte: String(b.texte ?? '').trim().slice(0, 1500),
             de_nous: b.de_nous === true, accepte_images: b.accepte_images === true, photo: typeof b.photo === 'string' && b.photo ? b.photo : undefined,
         }
         try { return res.status(H.Ok).json(await traiterMessage(m)) } catch (e: any) { log('Assistant WhatsApp :', e?.message); return res.status(H.InternalServerError).json({ reponses: [] }) }

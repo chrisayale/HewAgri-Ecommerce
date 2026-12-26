@@ -1,4 +1,4 @@
-import { T, avancerCoop, chiffres, criteresDe, debutCoop, ecrituresNumero, estQuestion, ficheProduit, ficheRecolte, filtrerRecoltes, intentionDe, listeCommandes, listeRecoltes, menu, motsUtiles, regrouperRecoltes, texteRapport, texteWhatsApp, veutAcheter, veutSemer, cultureDite, lieuDemande, texteCulture, texteGuide, texteMeteo } from '../helper.assistant'
+import { T, avancerCoop, chiffres, criteresDe, debutCoop, ecrituresNumero, estQuestion, ficheProduit, ficheRecolte, filtrerRecoltes, intentionDe, listeCommandes, listeRecoltes, menu, motsUtiles, regrouperRecoltes, texteRapport, texteWhatsApp, veutAcheter, veutSemer, cultureDite, legendeMeteo, TM, lieuDemande, texteCulture, texteGuide, texteMeteo } from '../helper.assistant'
 
 const categories = [{ id: 1, nom: 'Maïs', famille: 'semence' }, { id: 2, nom: 'Haricot', famille: 'semence' }, { id: 3, nom: 'Pomme de terre', famille: 'semence' }, { id: 4, nom: 'Fongicides', famille: 'phyto' }, { id: 5, nom: 'Riz', famille: 'semence' }]
 const lire = (t: string) => criteresDe(t, categories)
@@ -133,6 +133,12 @@ describe('météo par culture', () => {
         const x = ecrire({ ...c, culture: { ...c.culture, validee: false }, guide: [], periode: null, semences: { conseil: null, au_catalogue: 0, total: 0, rows: [] } })
         expect(x).toMatch(/pas encore validé de conseils pour le maïs/); expect(x).toMatch(/pas encore de variété/); expect(x).not.toMatch(/\*suite\*/); expect(texteGuide({ ...c, guide: [] })).toMatch(/pas encore de guide validé/)
     })
+})
+
+it('position partagée : la légende nomme le lieu proche, la question explique comment envoyer sa position', () => {
+    const l = legendeMeteo({ lieu: { id: 'gps--1.68,29.22', nom: 'Votre position', detail: 'Près de Kibati, Nyiragongo, Nord-Kivu' }, jours: [], alertes: [] })
+    expect(l).toMatch(/^🌦️ \*Météo : Votre position\*\n📍 Près de Kibati, Nyiragongo, Nord-Kivu\n\n/); expect(l.length).toBeLessThan(1000)
+    expect(TM.lieu([])).toMatch(/📎.*\*Localisation\*/)
 })
 
 describe('numéros en emoji', () => {

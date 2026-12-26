@@ -120,7 +120,7 @@ export const T = {
     vendre: `Pour vendre vos semences ou vos produits phytosanitaires, remplissez la demande ici :\n${SITE}/espace-semencier\n\nHewAgri vérifie votre agrément, puis vous recevez votre code d'accès.\n\n${PIED}`,
     humain: "C'est noté 👤 Une personne de HewAgri vous répondra ici dès que possible. Écrivez votre demande maintenant, elle la lira.\n\nJe reste silencieux en attendant. Pour me rappeler, écrivez *menu*.",
     stop: "D'accord, je ne vous répondrai plus automatiquement. Vous continuerez à recevoir vos codes et les nouvelles de vos commandes. Pour me rappeler, écrivez *menu*.",
-    autre: 'Je ne sais lire que les messages écrits et les photos. Écrivez votre demande, ou écrivez *conseiller* pour parler à une personne.',
+    autre: 'Je ne sais lire que les messages écrits, les photos et les positions 📍. Écrivez votre demande, ou écrivez *conseiller* pour parler à une personne.',
     incompris: `Je n'ai pas compris. Essayez par exemple _haricot Sud-Kivu_, ou répondez 0️⃣ pour le menu et *conseiller* pour parler à une personne.`,
     merci: 'Avec plaisir 🌱',
     panne: "Je n'arrive pas à répondre pour le moment. Réessayez dans quelques minutes, ou écrivez *conseiller* pour parler à une personne.",
@@ -204,11 +204,13 @@ export function cultureDite(q: string): { culture: string | null, reste: string 
 /** Deux cultures par ligne : la liste tient sur un petit écran. */
 const choixCultures = () => CULTURES.map((c, i) => `${chiffres(i + 1)} ${c.nom}`).reduce<string[]>((l, x, i) => { if (i % 2) l[l.length - 1] += `   ${x}`; else l.push(x); return l }, []).join('\n')
 const choixLieux = (lieux: { nom: string, detail: string }[]) => lieux.map((l, i) => `${chiffres(i + 1)} ${net(l.nom, 60)}${l.detail ? ` (${net(l.detail, 90)})` : ''}`).join('\n')
+const ENVOYER_POSITION = '📍 Ou envoyez votre position : touchez 📎 (ou ➕), puis *Localisation*, puis *Envoyer votre localisation actuelle*.'
 export const TM = {
-    lieu: (parcelles: { nom: string, detail: string }[]) => `🌦️ La météo de quel lieu ? Écrivez votre ville ou votre village, par exemple _Kibumba, Nyiragongo_.${parcelles.length ? `\n\nOu choisissez une de vos parcelles :\n${choixLieux(parcelles)}` : ''}\n\n${PIED}`,
+    horsPays: `Cette position est hors de la RD Congo : la météo agricole couvre seulement ce pays. Écrivez une ville ou un village.\n\n${PIED}`,
+    lieu: (parcelles: { nom: string, detail: string }[]) => `🌦️ La météo de quel lieu ? Écrivez votre ville ou votre village, par exemple _Kibumba, Nyiragongo_.\n\n${ENVOYER_POSITION}${parcelles.length ? `\n\nOu choisissez une de vos parcelles :\n${choixLieux(parcelles)}` : ''}\n\n${PIED}`,
     choix: (q: string, lieux: { nom: string, detail: string }[], reste: boolean) => `Plusieurs lieux répondent à « ${net(q, 60)} ». Lequel ?\n\n${choixLieux(lieux)}\n\n${reste ? 'Il y en a d\'autres : écrivez aussi le territoire, par exemple _Kibumba, Nyiragongo_.\n' : ''}${PIED}`,
-    inconnu: (q: string) => `Je ne trouve pas « ${net(q, 60)} » en RD Congo. Vérifiez l'écriture, ou écrivez la ville ou le territoire le plus proche.\n\n${PIED}`,
-    province: (q: string) => `${net(q, 60)} est trop grand pour une seule météo. Écrivez une ville, un territoire ou un village.\n\n${PIED}`,
+    inconnu: (q: string) => `Je ne trouve pas « ${net(q, 60)} » en RD Congo. Vérifiez l'écriture, ou écrivez la ville ou le territoire le plus proche.\n\n${ENVOYER_POSITION}\n\n${PIED}`,
+    province: (q: string) => `${net(q, 60)} est trop grand pour une seule météo. Écrivez une ville, un territoire ou un village.\n\n${ENVOYER_POSITION}\n\n${PIED}`,
 }
 
 const ICONE_CIEL: Record<Ciel, string> = { orage: '⛈️', forte_pluie: '🌧️', pluie: '🌧️', averses: '🌦️', brouillard: '🌫️', couvert: '☁️', eclaircies: '⛅', soleil: '☀️' }
@@ -236,7 +238,7 @@ export function texteMeteo({ lieu, demande, altitude, heures, jours, alertes, co
         utiles.length ? `*Au champ*\n${utiles.map((c) => ligneConseil(c, quand)).join('\n')}` : '',
         seul ? '' : `🌱 *Votre culture ?* Répondez avec son numéro pour des conseils et des semences adaptés :\n${choixCultures()}`,
         `Heure par heure et 9 jours :\n${SITE}/meteo?lieu=${encodeURIComponent(lieu.id)}`,
-        `_Prévisions : MET Norway. Conseils généraux, à adapter à votre champ._\nAutre lieu : écrivez _météo_ puis son nom. ${PIED}`,
+        `_Prévisions : MET Norway. Conseils généraux, à adapter à votre champ._\nAutre lieu : écrivez _météo_ puis son nom, ou envoyez une position 📍. ${PIED}`,
     ].filter(Boolean).join('\n\n')
 }
 
@@ -268,12 +270,12 @@ export const texteGuide = (c: Pick<ConseilsPour, 'culture' | 'guide' | 'source' 
 ].join('\n\n') : `Il n'y a pas encore de guide validé pour ${c.culture.article}. Écrivez *conseiller* pour parler à une personne.\n\n${PIED}`
 
 /* Légendes des cartes en image (helper.cartemeteo.ts) : ce qu'on ne peut ni toucher ni choisir dans une image. */
-export const legendeMeteo = ({ lieu, demande, jours, alertes, messages = [], seul }: { lieu: { id: string, nom: string }, demande?: string, jours: Jour[], alertes: Alerte[], messages?: { titre: string }[], seul?: boolean }) => [
+export const legendeMeteo = ({ lieu, demande, jours, alertes, messages = [], seul }: { lieu: { id: string, nom: string, detail?: string }, demande?: string, jours: Jour[], alertes: Alerte[], messages?: { titre: string }[], seul?: boolean }) => [
     demande ? `Je n'ai pas trouvé « ${net(demande, 60)} ». Voici la météo de ${net(lieu.nom, 60)}.` : '',
-    [`🌦️ *Météo : ${net(lieu.nom, 80)}*`, ...messages.map((x) => `📢 ${net(x.titre, 120)}`), ...alertes.map((a) => `⚠️ ${a.titre}${a.dates.length ? ` (${a.dates.map(quandDe(jours)).join(', ')})` : ''}`)].join('\n'),
+    [`🌦️ *Météo : ${net(lieu.nom, 80)}*`, /^gps-/.test(lieu.id) && lieu.detail ? `📍 ${net(lieu.detail, 120)}` : '', ...messages.map((x) => `📢 ${net(x.titre, 120)}`), ...alertes.map((a) => `⚠️ ${a.titre}${a.dates.length ? ` (${a.dates.map(quandDe(jours)).join(', ')})` : ''}`)].filter(Boolean).join('\n'),
     seul ? '' : `🌱 *Votre culture ?* Répondez avec son numéro :\n${choixCultures()}`,
     `Heure par heure et 9 jours :\n${SITE}/meteo?lieu=${encodeURIComponent(lieu.id)}`,
-    `Autre lieu : écrivez _météo_ puis son nom.${seul ? '' : ` ${PIED}`}`,
+    `Autre lieu : écrivez _météo_ puis son nom, ou envoyez une position 📍.${seul ? '' : ` ${PIED}`}`,
 ].filter(Boolean).join('\n\n')
 export const legendeCulture = (c: ConseilsPour, lieu: { id: string, nom: string }) => {
     const vente = c.semences.rows.slice(0, MAX_VARIETES).filter((v) => v.en_vente)

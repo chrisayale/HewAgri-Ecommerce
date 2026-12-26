@@ -33,6 +33,14 @@ func TestLireMessage(t *testing.T) {
 	if m, _, ok := lireMessage(message(prive, 0, &waE2E.Message{AudioMessage: &waE2E.AudioMessage{}}), time.Now()); !ok || m.Genre != "autre" {
 		t.Fatalf("message vocal mal lu : %+v", m)
 	}
+	lieu := &waE2E.Message{LocationMessage: &waE2E.LocationMessage{DegreesLatitude: proto.Float64(-1.68), DegreesLongitude: proto.Float64(29.22)}}
+	if m, _, ok := lireMessage(message(prive, 0, lieu), time.Now()); !ok || m.Genre != "position" || m.Position == nil || m.Position.Lat != -1.68 || m.Position.Lon != 29.22 || m.Position.EnDirect {
+		t.Fatalf("position mal lue : %+v", m)
+	}
+	direct := &waE2E.Message{LiveLocationMessage: &waE2E.LiveLocationMessage{DegreesLatitude: proto.Float64(-1.68), DegreesLongitude: proto.Float64(29.22)}}
+	if m, _, ok := lireMessage(message(prive, 0, direct), time.Now()); !ok || m.Position == nil || !m.Position.EnDirect {
+		t.Fatalf("position en direct mal lue : %+v", m)
+	}
 	long := &waE2E.Message{Conversation: proto.String(strings.Repeat("é", maxTexte+50))}
 	if m, _, _ := lireMessage(message(prive, 0, long), time.Now()); len([]rune(m.Texte)) != maxTexte {
 		t.Fatalf("texte non tronqué : %d", len([]rune(m.Texte)))

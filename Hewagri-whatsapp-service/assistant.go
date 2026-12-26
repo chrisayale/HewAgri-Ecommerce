@@ -47,14 +47,22 @@ func nouvelAssistant(url, cle string) *assistant {
 }
 
 type messageRecu struct {
-	ID        string `json:"id"`
-	Telephone string `json:"telephone"`
-	Nom       string `json:"nom,omitempty"`
-	Genre     string `json:"genre"` // texte | photo | autre
-	Texte     string `json:"texte,omitempty"`
-	DeNous    bool   `json:"de_nous,omitempty"` // écrit par l'équipe depuis le téléphone
-	Photo     string `json:"photo,omitempty"`   // base64, seulement si l'API l'a demandée
-	Images    bool   `json:"accepte_images"`    // ce service sait envoyer des images
+	ID        string    `json:"id"`
+	Telephone string    `json:"telephone"`
+	Nom       string    `json:"nom,omitempty"`
+	Genre     string    `json:"genre"` // texte | photo | position | autre
+	Texte     string    `json:"texte,omitempty"`
+	DeNous    bool      `json:"de_nous,omitempty"` // écrit par l'équipe depuis le téléphone
+	Photo     string    `json:"photo,omitempty"`   // base64, seulement si l'API l'a demandée
+	Images    bool      `json:"accepte_images"`    // ce service sait envoyer des images
+	Position  *position `json:"position,omitempty"`
+}
+
+// position partagée par la personne ; EnDirect : WhatsApp la renvoie pendant qu'elle se déplace.
+type position struct {
+	Lat      float64 `json:"lat"`
+	Lon      float64 `json:"lon"`
+	EnDirect bool    `json:"en_direct"`
 }
 
 // envoi est une image JPEG avec sa légende ; Secours est la version écrite, envoyée si l'image ne part pas.
@@ -94,7 +102,13 @@ func lireMessage(e *events.Message, maintenant time.Time) (messageRecu, *waE2E.I
 	case m.GetImageMessage() != nil:
 		photo = m.GetImageMessage()
 		r.Genre, r.Texte = "photo", photo.GetCaption()
-	case m.GetAudioMessage() == nil && m.GetVideoMessage() == nil && m.GetDocumentMessage() == nil && m.GetLocationMessage() == nil && m.GetStickerMessage() == nil && m.GetContactMessage() == nil:
+	case m.GetLocationMessage() != nil:
+		l := m.GetLocationMessage()
+		r.Genre, r.Position = "position", &position{l.GetDegreesLatitude(), l.GetDegreesLongitude(), l.GetIsLive()}
+	case m.GetLiveLocationMessage() != nil:
+		l := m.GetLiveLocationMessage()
+		r.Genre, r.Position = "position", &position{l.GetDegreesLatitude(), l.GetDegreesLongitude(), true}
+	case m.GetAudioMessage() == nil && m.GetVideoMessage() == nil && m.GetDocumentMessage() == nil && m.GetStickerMessage() == nil && m.GetContactMessage() == nil:
 		return messageRecu{}, nil, false // message technique
 	}
 	r.Texte = tronquer(strings.TrimSpace(r.Texte), maxTexte)

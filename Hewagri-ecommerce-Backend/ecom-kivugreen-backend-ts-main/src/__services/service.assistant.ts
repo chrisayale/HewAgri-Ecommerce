@@ -37,7 +37,7 @@ import { ImageWhatsApp, photoCarte, rendreCarte } from './service.cartemeteo'
 import { ErreurMeteo } from './service.meteo'
 import { ErreurIA, iaDisponible, repondreAssistant } from './service.hewagriai'
 
-export interface MessageRecu { id: string, telephone: string, nom?: string, genre: 'texte' | 'photo' | 'autre', texte?: string, de_nous?: boolean, photo?: string, /** Le service WhatsApp sait envoyer des images. */ accepte_images?: boolean }
+export interface MessageRecu { id: string, telephone: string, nom?: string, genre: 'texte' | 'photo' | 'position' | 'autre', texte?: string, position?: { lat: number, lon: number, en_direct?: boolean }, de_nous?: boolean, photo?: string, /** Le service WhatsApp sait envoyer des images. */ accepte_images?: boolean }
 /** Une image et sa légende ; `secours` est la version écrite, envoyée si l'image manque ou ne part pas. */
 export interface Envoi extends Partial<ImageWhatsApp> { legende: string, secours: string }
 export interface Decision { reponses: string[], envois?: Envoi[], veut_photo?: boolean }
@@ -80,6 +80,8 @@ const aujourdhui = () => new Date().toISOString().slice(0, 10)
 
 async function decider(m: MessageRecu): Promise<Decision> {
     if (!(await assistantActif()) || dejaVu(`${m.telephone}:${m.id}${m.photo ? ':photo' : ''}`)) return RIEN
+    // Une position en direct arrive encore et encore : une seule réponse par heure.
+    if (m.position?.en_direct && dejaVu(`${m.telephone}:direct:${new Date().toISOString().slice(0, 13)}`)) return RIEN
     const [ligne] = await ConversationsAssistant.findOrCreate({ where: { telephone: m.telephone }, defaults: { telephone: m.telephone, nom: m.de_nous ? null : m.nom || null, jour: aujourdhui() } })
     const c: any = ligne.toJSON()
 
@@ -90,7 +92,7 @@ async function decider(m: MessageRecu): Promise<Decision> {
     const enPause = c.muet || (c.pause_jusqua && new Date(c.pause_jusqua) > new Date())
     if (enPause && i.type !== 'menu') {
         // La demande destinée à l'équipe s'affiche dans l'administration.
-        if (c.attend_humain_depuis && !m.photo) await ligne.update({ demande: [c.demande, m.genre === 'texte' ? m.texte : `[${m.genre === 'photo' ? 'photo' : 'pièce jointe'}]`].filter(Boolean).join(' / ').slice(-500) })
+        if (c.attend_humain_depuis && !m.photo) await ligne.update({ demande: [c.demande, m.genre === 'texte' ? m.texte : `[${m.genre === 'photo' ? 'photo' : m.genre === 'position' ? 'position' : 'pièce jointe'}]`].filter(Boolean).join(' / ').slice(-500) })
         return RIEN
     }
     // « Bonjour » adressé à la personne de l'équipe qui vient d'écrire ne réveille pas l'assistant ; « menu » si.
@@ -111,6 +113,7 @@ async function decider(m: MessageRecu): Promise<Decision> {
 async function repondre(m: MessageRecu, i: ReturnType<typeof intentionDe>, contexte: any, etat: any, c: any): Promise<Decision> {
     if (contexte.etape === 'coop' && i.type !== 'stop') { const r = await suivreInscription(m, contexte.fiche, etat); if (r) return r }
     if (m.genre === 'photo') return recevoirPhoto(m, etat)
+    if (m.genre === 'position' && m.position) return meteoIci(m, m.position, contexte, etat)
     if (m.genre === 'autre') return dire(T.autre)
 
     const accueil = () => { etat.contexte = { etape: 'menu' }; return dire(menu(etat.nom)) }
@@ -229,6 +232,12 @@ async function conseilsDeCulture(m: MessageRecu, id: string, culture: string, et
         const c = await conseilsPour(lieu, k)
         return c.guide.length ? await enCartes(m, [{ carte: () => carteGuide({ c, date: b.date }), legende: legendeGuide(c), secours: texteGuide(c) }]) : dire(texteGuide(c))
     } catch (e) { if (e instanceof ErreurMeteo) return dire(e.message); throw e }
+}
+/** Position partagée : météo de ce point, et de la culture déjà demandée (« météo maïs », puis la position). Arrondie à 1 km, jamais le point exact. */
+async function meteoIci(m: MessageRecu, p: { lat: number, lon: number }, contexte: any, etat: any): Promise<Decision> {
+    const lieu = await lieuParId(`gps-${p.lat.toFixed(2)},${p.lon.toFixed(2)}`, 0), culture = contexte.etape === 'meteo' ? contexte.culture : null
+    if (typeof lieu === 'string') { etat.contexte = { etape: 'meteo', quand: Date.now(), culture, ids: [] }; return dire(TM.horsPays) }
+    return bulletin(m, lieu, etat, culture)
 }
 async function meteo(m: MessageRecu, q: string, etat: any, culture?: string | null): Promise<Decision> {
     const attendre = (lieux: { id: string }[], texte: string) => { etat.contexte = { etape: 'meteo', quand: Date.now(), culture, ids: lieux.map((l) => l.id) }; return dire(texte) }
