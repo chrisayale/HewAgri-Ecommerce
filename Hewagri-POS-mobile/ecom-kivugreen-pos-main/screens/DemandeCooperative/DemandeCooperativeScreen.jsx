@@ -14,7 +14,7 @@ import { routes } from '../../assets/helper/helper.routes';
 // validerParcellesCommunautaires, validerFormalisation).
 
 export const OPERATEURS = ['Airtel Money', 'M-Pesa', 'Orange Money', 'Afrimoney'];
-const BANQUES = ['Equity BCDC', 'Rawbank', 'Trust Merchant Bank (TMB)', 'FIBANK', 'Ecobank', 'Autre'];
+export const BANQUES = ['Equity BCDC', 'Rawbank', 'Trust Merchant Bank (TMB)', 'FIBANK', 'Ecobank', 'Autre'];
 export const ROLES = ['Président/Coordonnateur', 'Vice-président/Vice-coordonnateur', 'Secrétaire général', 'Comptable/Trésorerie', 'Conseiller/Conseillère', 'Opérateur POS/Informaticien', 'Autre'];
 export const CULTURES = ['Manioc', 'Maïs', 'Haricot', 'Riz', 'Café', 'Cacao', 'Banane', 'Arachide', 'Palmier à huile', 'Légumes maraîchers'];
 // Formes juridiques - Acte uniforme OHADA sur les sociétés coopératives
@@ -163,7 +163,7 @@ export const BoutonAjout = ({ label, onPress }) => (
   </Pressable>
 );
 
-const Interrupteur = ({ valeur, onChange, oui = 'Oui', non = 'Non' }) => (
+export const Interrupteur = ({ valeur, onChange, oui = 'Oui', non = 'Non' }) => (
   <View style={{ flexDirection: 'row', backgroundColor: '#EEF3F0', borderRadius: 12, padding: 4, marginBottom: 16 }}>
     {[[true, oui], [false, non]].map(([v, l]) => (
       <Pressable key={l} onPress={() => onChange(v)} style={{ flex: 1, alignItems: 'center', paddingVertical: 10, borderRadius: 9, backgroundColor: valeur === v ? '#FFFFFF' : 'transparent', ...(valeur === v ? Shadows.shadow.sm : {}) }}>

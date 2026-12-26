@@ -11,6 +11,7 @@ import { btnHeader, Colors } from '../../assets/styles/Styles';
 import { Layout, Responsive } from '../../assets/tokens/DesignTokens';
 import { isLocalDevMode, endpoint } from '../../assets/configs/configs';
 import { useWindowDimensions } from 'react-native';
+import { manquants } from '../Aboutcoop/CompleterProfil';
 // global is a built-in JavaScript global object (like window on web)
 
 // Même convention que l'e-commerce (resolveImageUrl.ts) : chemin déjà
@@ -184,6 +185,7 @@ export const HomeScreen = ({ navigation }) => {
       digitalisation: coop?.digitalisation || null,
       statut: coop?.statut || null,
       forme_juridique: coop?.forme_juridique || null,
+      profil_manquants: coop ? manquants(coop) : [],
     });
   };
 
@@ -360,8 +362,9 @@ export const HomeScreen = ({ navigation }) => {
   // Only fetch on initial load, not on every focus - use pull-to-refresh for manual refresh
   useFocusEffect(
     React.useCallback(() => {
-      if (!hasLoadedInitialData.current) {
+      if (!hasLoadedInitialData.current || global.profilCoopModifie) {
         hasLoadedInitialData.current = true;
+        global.profilCoopModifie = false;
         refreshData();
       }
     }, [])
@@ -493,6 +496,7 @@ export const HomeScreen = ({ navigation }) => {
   const enRetard = Math.max(0, (Number(dashboard?.adhesions?.total_membres) || 0) - aJour);
   const cartesExpirees = (Number(dashboard?.cartes?.expirees) || 0) + (Number(activite?.cartes_bientot_expirees) || 0);
   const taches = [
+    activite?.profil_manquants?.length > 0 && { n: activite.profil_manquants.length, titre: `Profil à compléter : ${activite.profil_manquants.join(', ')}`, icon: 'clipboard-edit-outline', couleur: '#D97706', route: routes['aboutcoop'], params: { completer: true } },
     activite?.demandes_achat?.nouvelles > 0 && { n: activite.demandes_achat.nouvelles, titre: "Nouvelles demandes d'achat de clients", icon: 'bullhorn-outline', couleur: '#C4520E', route: routes['demandesachat'] },
     activite?.commandes?.a_traiter > 0 && { n: activite.commandes.a_traiter, titre: 'Commandes à préparer ou livrer', icon: 'truck-fast-outline', couleur: '#1D6FB8', route: routes['preparationscommande'] },
     dashboard?.cartes?.a_commander > 0 && { n: dashboard.cartes.a_commander, titre: 'Cartes de membre à commander', icon: 'card-account-details-outline', couleur: '#C4520E', route: routes['members'] },

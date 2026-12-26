@@ -171,7 +171,7 @@ const Repartition = ({ titre, a, b, la, lb, ca = UI.vert, cb = '#8E6CC9' }) => {
     )
 }
 
-export const AboutcoopScreen = ({ navigation }) => {
+export const AboutcoopScreen = ({ navigation, route }) => {
     const idcooperative = global.coopec?.id || global.idcooperative
 
     const [profil, setProfil] = React.useState(global.coopec || {})
@@ -357,6 +357,8 @@ export const AboutcoopScreen = ({ navigation }) => {
     const { width } = useWindowDimensions()
     const large = width >= 900
     const aCompleter = isLoading ? [] : manquants(profil)
+    // Depuis la tâche de l'accueil : le formulaire s'ouvre dès que le profil est chargé.
+    React.useEffect(() => { if (route?.params?.completer && profil.id) { setShowProfil(true); navigation.setParams({ completer: undefined }) } }, [route?.params?.completer, profil.id])
     const responsable = profil.__tbl_ecom_user
     const statutCoop = STATUT_COOP[profil.statut] || null
     const declares = Number(nombre_membres_declares) || 0
@@ -636,7 +638,7 @@ export const AboutcoopScreen = ({ navigation }) => {
                         <SafeIcon IconComponent={Ionicons} name="create-outline" size={20} color={aCompleter.length ? STATUT.attention.fg : UI.vert} />
                         <View style={{ flex: 1 }}>
                             <Text style={{ fontFamily: F.b, fontSize: 14, color: UI.ink }}>{aCompleter.length ? 'Compléter le profil' : 'Modifier le profil'}</Text>
-                            <Text style={{ fontFamily: F.r, fontSize: 12.5, color: aCompleter.length ? STATUT.attention.fg : UI.muted }}>{aCompleter.length ? `Il manque : ${aCompleter.join(', ')}.` : 'Identité, cultures, comité de gestion'}</Text>
+                            <Text style={{ fontFamily: F.r, fontSize: 12.5, color: aCompleter.length ? STATUT.attention.fg : UI.muted }}>{aCompleter.length ? `Il manque : ${aCompleter.join(', ')}.` : 'Identité, localisation, cultures, comité, comptes'}</Text>
                         </View>
                         <SafeIcon IconComponent={Ionicons} name="chevron-forward" size={18} color={aCompleter.length ? STATUT.attention.fg : UI.muted} />
                     </Pressable>
@@ -680,6 +682,7 @@ export const AboutcoopScreen = ({ navigation }) => {
             <CompleterProfil visible={showProfil} profil={profil} idcooperative={idcooperative} onFermer={() => setShowProfil(false)} onEnregistre={() => {
                 setShowProfil(false)
                 fetchProfil()
+                global.profilCoopModifie = true // l'accueil relit ses tâches au retour
                 Snackbar.show({ text: 'Profil enregistré.', duration: Snackbar.LENGTH_LONG, backgroundColor: Colors.successColor || '#2E7D32' })
             }} />
 

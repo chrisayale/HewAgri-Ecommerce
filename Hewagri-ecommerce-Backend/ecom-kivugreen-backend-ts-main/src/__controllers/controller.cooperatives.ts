@@ -25,6 +25,7 @@ import { checkFileType, calcPriceAsSomme } from "../__helpers/helper.all"
 import { hashPWD, comparePWD, isValidPin4 } from "../__helpers/helper.passwords"
 import { genererCodeChiffres } from "../__helpers/helper.verroupin"
 import { messageCoopActivee } from "../__helpers/helper.assistant"
+import { enRDC } from "../__helpers/helper.meteo"
 import { Middleware } from "../__middlewares/middleware.cookies"
 import { Op } from "sequelize"
 import { Commandes } from "../__models/model.commandes"
@@ -73,6 +74,9 @@ function validerMoyensPaiement(mobile_money: any, comptes_bancaires: any): strin
             return "Chaque moyen Mobile Money doit avoir un opérateur valide (Airtel Money, M-Pesa, Orange Money, Afrimoney), un numéro et un nom de compte"
         }
     }
+    return validerComptesBancaires(comptes_bancaires)
+}
+function validerComptesBancaires(comptes_bancaires: any): string | null {
     if (comptes_bancaires !== undefined && comptes_bancaires !== null) {
         if (!Array.isArray(comptes_bancaires) || comptes_bancaires.length > 4) {
             return "Au maximum 4 comptes bancaires sont acceptés"
@@ -1070,6 +1074,7 @@ export const __controllerCooperatives = {
      * La coopérative complète elle-même son profil (POS, après validation).
      * Les comptes de paiement ne s'ajoutent que s'il n'y en a aucun : les
      * changer ensuite passe par l'administration (détournement de fonds).
+     * Province et territoire : même règle, ils ne se complètent que s'ils manquent.
      */
     completerProfil: async (req: Request, res: Response) => {
         const b = (req.body || {}) as any
@@ -1095,6 +1100,31 @@ export const __controllerCooperatives = {
                 const erreur = validerMoyensPaiement(b.mobile_money, undefined)
                 if (erreur) return Responder(res, HttpStatusCode.NotAcceptable, erreur)
                 maj.mobile_money = b.mobile_money.map((x: any) => ({ operateur: x.operateur, numero: texte(x.numero, 20), nom_compte: texte(x.nom_compte, 100) }))
+            }
+            if (b.comptes_bancaires !== undefined) {
+                if ((parseJSONField(c.comptes_bancaires) || []).length) return Responder(res, HttpStatusCode.NotAcceptable, "Vos comptes bancaires sont déjà enregistrés. Contactez HewAgri pour les changer.")
+                const erreur = Array.isArray(b.comptes_bancaires) ? validerComptesBancaires(b.comptes_bancaires) : 'Les comptes bancaires doivent être une liste.'
+                if (erreur) return Responder(res, HttpStatusCode.NotAcceptable, erreur)
+                maj.comptes_bancaires = b.comptes_bancaires.map((x: any) => ({ banque: texte(x.banque, 80), numero_compte: texte(x.numero_compte, 40), nom_compte: texte(x.nom_compte, 100) }))
+            }
+            if (b.id_province !== undefined || b.id_territoire !== undefined) {
+                const province = Number(b.id_province ?? c.id_province), territoire = b.id_territoire ? Number(b.id_territoire) : null
+                if ((c.id_province && c.id_province !== province) || (c.id_territoire && territoire && c.id_territoire !== territoire)) return Responder(res, HttpStatusCode.NotAcceptable, 'La province et le territoire sont déjà enregistrés. Contactez HewAgri pour les changer.')
+                if (!(await Provinces.findOne({ where: { id: province || 0 } }))) return Responder(res, HttpStatusCode.NotAcceptable, 'Choisissez une province de la liste.')
+                if (territoire !== null && !(await Territoires.findOne({ where: { id: territoire, idprovince: province } as any }))) return Responder(res, HttpStatusCode.NotAcceptable, 'Ce territoire ne fait pas partie de la province choisie.')
+                maj.id_province = province
+                if (territoire !== null) maj.id_territoire = territoire
+            }
+            if (b.coordonnees_gps) {
+                const [lat, lon] = String(b.coordonnees_gps).split(',').map((x) => (x.trim() ? Number(x) : NaN))
+                if (!enRDC(lat, lon)) return Responder(res, HttpStatusCode.NotAcceptable, 'Cette position GPS est hors de la RD Congo.')
+                maj.coordonnees_gps = `${lat.toFixed(6)},${lon.toFixed(6)}`
+            }
+            if (b.a_parcelles_communautaires !== undefined) {
+                const a = b.a_parcelles_communautaires === true, erreur = validerParcellesCommunautaires(a, b.parcelles_communautaires)
+                if (erreur || (a && b.parcelles_communautaires.some((p: any) => !(Number(p.superficie_ha) > 0)))) return Responder(res, HttpStatusCode.NotAcceptable, erreur || "La superficie d'une parcelle doit être supérieure à 0.")
+                maj.a_parcelles_communautaires = a
+                maj.parcelles_communautaires = a ? b.parcelles_communautaires.slice(0, 10).map((p: any) => ({ ...p, code_parcelle: texte(p.code_parcelle, 80), superficie_ha: Number(p.superficie_ha), adresse: texte(p.adresse, 160), culture: texte(p.culture, 60) })) : []
             }
             if (!Object.keys(maj).length) return Responder(res, HttpStatusCode.NotAcceptable, 'Aucune information à enregistrer.')
             await coop.update(maj)
