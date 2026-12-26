@@ -53,8 +53,9 @@ async function lieuDe(genre: string, x: any): Promise<Lieu | null> {
     if (!lat || !enRDC(lat, lon)) return null
     let idterritoire = genre === 'territoire' ? x.id : x.idterritoire
     if (genre === 'groupement') idterritoire = ((await Chefferies.findOne({ where: { id: x.idchefferie }, attributes: ['idterritoire'], raw: true })) as any)?.idterritoire
+    const libelle = genre === 'village' ? { ville: 'Ville', quartier: 'Quartier' }[x.type_localite as string] || g.libelle : g.libelle
     const t = d.territoires.get(idterritoire), province = t?.province || d.provinces.get(x.idprovince) || null
-    return { id: `${genre}-${x.id}`, nom: x[g.champ], detail: [g.libelle, genre === 'territoire' || t?.nom === province ? '' : t?.nom, province].filter(Boolean).join(', '), province, lat, lon }
+    return { id: `${genre}-${x.id}`, nom: x[g.champ], detail: [libelle, genre === 'territoire' || t?.nom === province || t?.nom === x[g.champ] ? '' : t?.nom, province].filter(Boolean).join(', '), province, lat, lon }
 }
 const deVille = ([nom, province, lat, lon]: [string, string, number, number]): Lieu => ({ id: `ville-${cleLieu(nom)}`, nom, detail: `Ville, ${province}`, province, lat, lon })
 const vue = (l: Lieu) => ({ id: l.id, nom: l.nom, detail: l.detail })
@@ -70,7 +71,7 @@ async function lieuProche(latitude: number, longitude: number): Promise<Lieu> {
         order: [[literal(`POW(latitude - (${Number(lat)}), 2) + POW(longitude - (${Number(lon)}), 2)`), 'ASC']],
     })
     const l = v && (await lieuDe('village', v))
-    const lieu = l ? { ...ici, detail: `Près de ${l.nom}, ${l.detail.replace(/^Village, /, '')}`, province: l.province } : ici
+    const lieu = l ? { ...ici, detail: `Près de ${l.nom}, ${l.detail.replace(/^(Village|Ville|Quartier), /, '')}`, province: l.province } : ici
     if (proches.size >= 1000) proches.clear()
     proches.set(`${lat},${lon}`, lieu)
     return lieu
@@ -108,6 +109,8 @@ export async function rechercherLieux(q: string, ou = ''): Promise<Lieu[]> {
         return Promise.all(rows.map((x) => lieuDe(genre, x)))
     }))).flat().filter(Boolean) as Lieu[]
     let tous = [...chercherVilles(q).map(deVille), ...(await chercher(debutDe(q)))]
+    // Une grande ville est aussi un territoire et une localité de la base : on ne la propose qu'une fois.
+    tous = tous.filter((l, i) => !tous.slice(0, i).some((v) => v.detail.startsWith('Ville, ') && cleLieu(v.nom) === cleLieu(l.nom) && Math.abs(v.lat - l.lat) < 0.25 && Math.abs(v.lon - l.lon) < 0.25))
     if (variantesDe(q) !== debutDe(q)) { const deja = new Set(tous.map((l) => l.id)); tous.push(...(await chercher(variantesDe(q))).filter((l) => !deja.has(l.id) && cleSon(l.nom).startsWith(cleSon(q)))) }
     // Rien au début des noms : on cherche au milieu (« Himbi » dans « Quartier Himbi »).
     if (!tous.length && q.length >= 3) tous = await chercher(`%${debutDe(q)}`)
