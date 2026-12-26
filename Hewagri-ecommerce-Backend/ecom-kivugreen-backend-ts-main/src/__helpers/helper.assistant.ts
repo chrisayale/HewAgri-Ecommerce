@@ -5,6 +5,7 @@
 import { airesDe, ALTITUDES, PROVINCES_CULTURE } from './helper.intrants'
 import type { Rapport } from './helper.hewagriai'
 import { Alerte, Avis, Ciel, Conseil, Heure, Jour, LIBELLE_CIEL } from './helper.meteo'
+import { CULTURES, Saison } from './helper.meteoculture'
 
 export const SITE = (process.env.SITE_ECOMMERCE || 'https://kivugreen.cd').replace(/\/+$/, '')
 export const PAR_LISTE = 5
@@ -97,7 +98,7 @@ const net = (v: any, max = 300) => String(v ?? '').replace(/[*_~`]/g, '').replac
 export const menu = (nom?: string | null) => [
     `Bonjour${nom ? ` ${net(nom, 40)}` : ''} 🌱 Je suis l'assistant automatique de *HewAgri*.`,
     'Répondez avec un numéro :',
-    '1️⃣ Acheter des produits agricoles\n2️⃣ Semences\n3️⃣ Produits phytosanitaires\n4️⃣ Ma plante ou ma volaille est malade\n5️⃣ Suivre ma commande de semences\n6️⃣ Inscrire ma coopérative\n7️⃣ Vendre mes semences sur HewAgri\n8️⃣ Parler à une personne\n9️⃣ Météo de mon village',
+    '1️⃣ Acheter des produits agricoles\n2️⃣ Semences\n3️⃣ Produits phytosanitaires\n4️⃣ Ma plante ou ma volaille est malade\n5️⃣ Suivre ma commande de semences\n6️⃣ Inscrire ma coopérative\n7️⃣ Vendre mes semences sur HewAgri\n8️⃣ Parler à une personne\n9️⃣ Météo et conseils pour ma culture',
     'Ou écrivez simplement ce que vous cherchez, par exemple : _maïs pour le Nord-Kivu_.',
 ].join('\n\n')
 
@@ -191,6 +192,17 @@ const MOTS_METEO = new Set(('meteo pluie pluies pleuvoir pleuvra temps fait fera
 export const lieuDemande = (message: string) => message.slice(0, 160).replace(/[’']/g, ' ').split(',').map((partie) => partie.split(/\s+/).map((m) => m.replace(/^[^\p{L}]+|[^\p{L}]+$/gu, ''))
     .filter((m) => m && !plat(m).split(' ').every((x) => VIDES.has(x) || MOTS_METEO.has(x))).join(' ')).filter(Boolean).slice(0, 2).join(', ').slice(0, 80)
 
+/** Sépare la culture du lieu : « maïs Goma » → maïs, Goma. */
+export function cultureDite(q: string): { culture: string | null, reste: string } {
+    const mots = q.split(/\s+/).filter(Boolean), dits = mots.map(plat)
+    for (const c of CULTURES) for (const nom of [c.nom, ...(c.cle === 'bananier' ? ['banane'] : [])]) {
+        const cherche = plat(nom).split(' ').filter((m) => !VIDES.has(m) || m === 'mais'), i = dits.findIndex((_, k) => cherche.every((m, n) => dits[k + n] === m || (dits[k + n] && singulier(dits[k + n]) === m)))
+        if (i >= 0) return { culture: c.cle, reste: [...mots.slice(0, i), ...mots.slice(i + cherche.length)].join(' ').replace(/^[\s,]+|[\s,]+$/g, '') }
+    }
+    return { culture: null, reste: q }
+}
+/** Deux cultures par ligne : la liste tient sur un petit écran. */
+const choixCultures = () => CULTURES.map((c, i) => `${chiffres(i + 1)} ${c.nom}`).reduce<string[]>((l, x, i) => { if (i % 2) l[l.length - 1] += `   ${x}`; else l.push(x); return l }, []).join('\n')
 const choixLieux = (lieux: { nom: string, detail: string }[]) => lieux.map((l, i) => `${chiffres(i + 1)} ${net(l.nom, 60)}${l.detail ? ` (${net(l.detail, 90)})` : ''}`).join('\n')
 export const TM = {
     lieu: (parcelles: { nom: string, detail: string }[]) => `🌦️ La météo de quel lieu ? Écrivez votre ville ou votre village, par exemple _Kibumba, Nyiragongo_.${parcelles.length ? `\n\nOu choisissez une de vos parcelles :\n${choixLieux(parcelles)}` : ''}\n\n${PIED}`,
@@ -202,24 +214,58 @@ export const TM = {
 const ICONE_CIEL: Record<Ciel, string> = { orage: '⛈️', forte_pluie: '🌧️', pluie: '🌧️', averses: '🌦️', brouillard: '🌫️', couvert: '☁️', eclaircies: '⛅', soleil: '☀️' }
 const ICONE_AVIS: Record<Avis, string> = { favorable: '✅', prudence: '🟡', defavorable: '⛔' }
 const JOURS_SEMAINE = ['dimanche', 'lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi']
+const quandDe = (jours: Jour[]) => (date: string) => {
+    const rang = jours.findIndex((j) => j.date === date)
+    return rang === 0 ? "aujourd'hui" : rang === 1 ? 'demain' : `${JOURS_SEMAINE[new Date(`${date}T00:00:00Z`).getUTCDay()]} ${Number(date.slice(8))}`
+}
+const majuscule = (t: string) => t[0].toUpperCase() + t.slice(1)
+type ConseilDit = Omit<Conseil, 'cle'> & { cle: string }
+/** L'eau et les maladies ne sont citées que s'il y a quelque chose à faire. */
+const aDire = <C extends ConseilDit>(conseils: C[]) => conseils.filter((c) => c.avis !== 'favorable' || !['eau', 'maladies'].includes(c.cle))
+const ligneConseil = (c: ConseilDit, quand: (d: string) => string) => `${ICONE_AVIS[c.avis]} ${c.titre} : ${c.resume}${c.creneaux?.length ? ` ${c.creneaux.slice(0, 2).map((x, i, l) => `${i && x.date === l[i - 1].date ? ' et' : i ? `, ${quand(x.date)}` : majuscule(quand(x.date))} de ${x.de} h à ${x.a} h`).join('')}.` : ''}`
 const virgule = (n: number) => String(n).replace('.', ',')
-export function texteMeteo({ lieu, demande, altitude, heures, jours, alertes, conseils, messages = [] }: { messages?: { titre: string, message: string }[], demande?: string, lieu: { id: string, nom: string, detail: string }, altitude: number | null, heures: Heure[], jours: Jour[], alertes: Alerte[], conseils: Conseil[] }) {
-    const rang = (date: string) => jours.findIndex((j) => j.date === date)
-    const quand = (date: string) => (rang(date) === 0 ? "aujourd'hui" : rang(date) === 1 ? 'demain' : `${JOURS_SEMAINE[new Date(`${date}T00:00:00Z`).getUTCDay()]} ${Number(date.slice(8))}`)
-    const titre = (date: string) => { const q = quand(date); return q[0].toUpperCase() + q.slice(1) }
-    const h = heures[0], utiles = conseils.filter((c) => c.avis !== 'favorable' || !['eau', 'maladies'].includes(c.cle))
+export function texteMeteo({ lieu, demande, altitude, heures, jours, alertes, conseils, saison, seul, messages = [] }: { /** La culture suit dans un autre message : ni conseils généraux ni liste. */ seul?: boolean, saison?: Saison, messages?: { titre: string, message: string }[], demande?: string, lieu: { id: string, nom: string, detail: string }, altitude: number | null, heures: Heure[], jours: Jour[], alertes: Alerte[], conseils: Conseil[] }) {
+    const quand = quandDe(jours), titre = (date: string) => majuscule(quand(date)), h = heures[0], utiles = seul ? [] : aDire(conseils)
     return [
         demande ? `Je n'ai pas trouvé « ${net(demande, 60)} ». Voici la météo de ${net(lieu.nom, 60)}.` : '',
-        `🌦️ *Météo : ${net(lieu.nom, 80)}*\n${[net(lieu.detail, 120), altitude ? `${Math.round(altitude)} m` : ''].filter(Boolean).join(' · ')}`,
+        `🌦️ *Météo : ${net(lieu.nom, 80)}*\n${[net(lieu.detail, 120), altitude ? `${Math.round(altitude)} m` : ''].filter(Boolean).join(' · ')}${saison ? `\n📅 ${saison.nom}, ${saison.periode}` : ''}`,
         h ? `Maintenant : ${h.temp} °C, ${LIBELLE_CIEL[h.ciel].toLowerCase()}, vent ${h.vent} km/h` : '',
         jours.slice(0, 5).map((j) => `${ICONE_CIEL[j.ciel]} *${titre(j.date)}* : ${j.min} à ${j.max} °C, ${j.pluie >= 0.5 ? `pluie ${virgule(j.pluie)} mm` : 'sans pluie'}`).join('\n'),
         messages.map((x) => `📢 *${net(x.titre, 120)}*\n${net(x.message, 600)}`).join('\n'),
         alertes.map((a) => `⚠️ *${a.titre}*${a.dates.length ? ` (${a.dates.map(quand).join(', ')})` : ''}\n${a.conseil}`).join('\n'),
-        utiles.length ? `*Au champ*\n${utiles.map((c) => `${ICONE_AVIS[c.avis]} ${c.titre} : ${c.resume}${c.creneaux?.length ? ` ${c.creneaux.slice(0, 2).map((x, i, l) => `${i && x.date === l[i - 1].date ? ' et' : i ? `, ${quand(x.date)}` : titre(x.date)} de ${x.de} h à ${x.a} h`).join('')}.` : ''}`).join('\n')}` : '',
+        utiles.length ? `*Au champ*\n${utiles.map((c) => ligneConseil(c, quand)).join('\n')}` : '',
+        seul ? '' : `🌱 *Votre culture ?* Répondez avec son numéro pour des conseils et des semences adaptés :\n${choixCultures()}`,
         `Heure par heure et 9 jours :\n${SITE}/meteo?lieu=${encodeURIComponent(lieu.id)}`,
         `_Prévisions : MET Norway. Conseils généraux, à adapter à votre champ._\nAutre lieu : écrivez _météo_ puis son nom. ${PIED}`,
     ].filter(Boolean).join('\n\n')
 }
+
+export interface ConseilsPour { culture: { cle: string, nom: string, article: string, validee: boolean }, saison: Saison, periode: { etat: string, dit: string, dans: number } | null, conseils: ConseilDit[], guide: { titre: string, points: string[] }[], source: string | null, semences: { conseil: string | null, au_catalogue: number | null, total: number, rows: { nom: string, slug: string, en_vente: boolean, cycle: string | null, a_partir_de: any, raisons: string[] }[] } }
+const MAX_VARIETES = 4
+/** Conseils d'une culture à un lieu, lus dans la prévision (même calcul que la page météo du site). */
+export function texteCulture({ c, lieu, jours }: { c: ConseilsPour, lieu: { id: string, nom: string }, jours: Jour[] }) {
+    const quand = quandDe(jours), s = c.semences, varietes = s.rows.slice(0, MAX_VARIETES), p = c.periode
+    const semence = (v: ConseilsPour['semences']['rows'][number]) => `• *${net(v.nom, 60)}*${v.cycle ? `, ${net(v.cycle, 40)}` : ''}${v.en_vente ? `, ${offreCourte(v)}\n  ${SITE}/semences/${v.slug}` : ''}`
+    return [
+        `🌱 *${c.culture.nom} : ${net(lieu.nom, 80)}*\n📅 ${c.saison.nom}, ${c.saison.periode}${p && p.etat !== 'ouverte' ? `\nProchain semis dans ${p.dans} jour${p.dans > 1 ? 's' : ''}` : ''}`,
+        c.culture.validee ? '' : `Les agronomes n'ont pas encore validé de conseils pour ${c.culture.article} : voici les conseils généraux.`,
+        aDire(c.conseils).map((x) => `${ligneConseil(x, quand)}${c.culture.validee && (x.cle === 'semis' || (x.cle === 'engrais' && x.avis !== 'defavorable') || (x.cle === 'climat' && x.avis !== 'favorable') || (x.cle === 'maladies')) && x.detail ? `\n_${net(x.detail, 420)}_` : ''}`).join('\n\n'),
+        [
+            '*Semences adaptées à ce lieu*',
+            varietes.length ? varietes.map(semence).join('\n') : s.au_catalogue === 0 ? "Le catalogue national n'a pas encore de variété pour cette culture." : s.au_catalogue === null ? "Le catalogue des semences n'a pas répondu." : 'Aucune variété du catalogue national ne cite ce lieu ou cette altitude.',
+            varietes.length && varietes.every((v) => !v.en_vente) ? `Pas encore ${varietes.length > 1 ? 'vendues' : 'vendue'} sur HewAgri.` : '',
+            s.conseil || 'Prenez une semence certifiée.',
+        ].filter(Boolean).join('\n'),
+        `Voir aussi sur le site :\n${SITE}/meteo?lieu=${encodeURIComponent(lieu.id)}&culture=${c.culture.cle}`,
+        [c.guide.length ? `Écrivez *suite* pour cultiver ${c.culture.article} étape par étape.` : '', 'Autre culture : écrivez son nom.', PIED].filter(Boolean).join('\n'),
+    ].filter(Boolean).join('\n\n')
+}
+export const texteGuide = (c: Pick<ConseilsPour, 'culture' | 'guide' | 'source' | 'saison'>) => c.guide.length ? [
+    `📘 *Cultiver ${c.culture.article}, étape par étape*`,
+    ...c.guide.map((g, i) => `${chiffres(i + 1)} *${g.titre}*\n${g.points.map((x) => `• ${x}`).join('\n')}`),
+    `_${c.saison.validee ? c.source : `${c.source?.replace('de la province', 'du Nord-Kivu')} À adapter à votre région.`}_`,
+    `Autre culture : écrivez son nom. ${PIED}`,
+].join('\n\n') : `Il n'y a pas encore de guide validé pour ${c.culture.article}. Écrivez *conseiller* pour parler à une personne.\n\n${PIED}`
 
 /* ------------------------------ Produits agricoles ------------------------------ */
 

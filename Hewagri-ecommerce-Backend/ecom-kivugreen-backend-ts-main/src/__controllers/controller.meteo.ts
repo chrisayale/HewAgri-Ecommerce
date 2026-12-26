@@ -13,7 +13,7 @@ import { HttpStatusCode } from '../__enums/enum.httpsstatuscode'
 import { Responder } from '../__helpers/helper.responseserver'
 import { alertesDe, chercherVilles, cleLieu, cleSon, conseilsDe, debutDe, decalageDe, enRDC, heuresDe, joursDe, LIBELLE_CIEL, SEUILS_DEFAUT, variantesDe, villeDe, VILLES_RDC } from '../__helpers/helper.meteo'
 import { BORNES, messagesPour, messageVue, statutMessage, validerMessage, validerSeuils } from '../__helpers/helper.reglagesmeteo'
-import { choisirVarietes, conseilsCulture, cultureDe, cultureDeParcelle, CULTURES, periodeSemis, saisonDe, SOURCE_CULTURES } from '../__helpers/helper.meteoculture'
+import { choisirVarietes, conseilsCulture, Culture, cultureDe, cultureDeParcelle, CULTURES, periodeSemis, saisonDe, SOURCE_CULTURES } from '../__helpers/helper.meteoculture'
 import { varietesDe } from './controller.intrants'
 import { ErreurMeteo, previsionDe, santeMeteo } from '../__services/service.meteo'
 import { oublierReglagesMeteo, reglagesMeteo } from '../__services/service.reglagesmeteo'
@@ -25,6 +25,8 @@ import { Provinces } from '../__models/model.provinces'
 import { Territoires } from '../__models/model.territoires'
 import { Villages } from '../__models/model.villages'
 
+/** « patate » désigne la pomme de terre dans les parcelles : on écrit le vrai nom. */
+const nomCulture = (p: any): string => p.culture_libre || cultureDe(cultureDeParcelle(p.culture, null))?.nom || p.culture
 const moi = (req: Request) => Number((req as any).currentuser?.__id) || 0
 const echec = (res: Response, error: any, message: string) => { log(error?.message || error); return Responder(res, HttpStatusCode.InternalServerError, message) }
 
@@ -91,7 +93,7 @@ export async function lieuParId(brut: string, compte: number): Promise<Lieu | st
         const lat = Number(p?.gps_latitude), lon = Number(p?.gps_longitude)
         if (!p || !lat || !enRDC(lat, lon)) return 'Parcelle introuvable. Connectez-vous avec le compte à qui elle appartient.'
         const pres = await lieuProche(lat, lon)
-        return { ...pres, id: brut, nom: `Parcelle ${p.code_parcelle}`, culture: cultureDeParcelle(p.culture, p.culture_libre), detail: [p.culture_libre || p.culture, pres.detail].filter(Boolean).join(', ') }
+        return { ...pres, id: brut, nom: `Parcelle ${p.code_parcelle}`, culture: cultureDeParcelle(p.culture, p.culture_libre), detail: [nomCulture(p), pres.detail].filter(Boolean).join(', ') }
     }
     if (!GENRES[genre]) return 'Lieu introuvable.'
     const x = await GENRES[genre].modele.findOne({ where: { id }, raw: true })
@@ -122,12 +124,24 @@ export async function bulletinDe(lieu: Lieu, essai = false) {
     const heures = heuresDe(p.serie, dec, maintenant), jours = joursDe(p.serie, lieu.lat, dec, maintenant)
     return { date: new Date(maintenant + dec * 3600e3).toISOString().slice(0, 10), pluie_forte: r.seuils.pluie_attention, altitude: p.altitude, publiee_le: p.publiee_le, heures, jours, alertes: alertesDe(jours, r.seuils), conseils: conseilsDe(heures, jours, r.seuils), messages: messagesPour(r.messages, lieu.province, maintenant) }
 }
+/** Prévision, saison et variétés pour une culture : le site et l'assistant WhatsApp disent la même chose. */
+export async function conseilsPour(lieu: Lieu, c: Culture) {
+    // Sans catalogue, les conseils restent utiles : on les donne quand même.
+    const [b, varietes] = await Promise.all([bulletinDe(lieu), c.categorie ? varietesDe(c.categorie).catch((e) => { log(e?.message || e); return null }) : []])
+    const saison = saisonDe(b.date, lieu.province)
+    return {
+        culture: { cle: c.cle, nom: c.nom, article: c.article, validee: Boolean(c.fiche) }, saison, periode: c.fiche && saison.validee ? periodeSemis(c.fiche, b.date) : null,
+        conseils: conseilsCulture(c, { base: b.conseils, heures: b.heures, jours: b.jours, date: b.date, altitude: b.altitude, province: lieu.province, pluie_forte: b.pluie_forte }),
+        guide: c.fiche?.guide || [], source: c.fiche ? SOURCE_CULTURES : null,
+        semences: { conseil: c.fiche?.semence || null, au_catalogue: varietes ? varietes.length : null, ...choisirVarietes(varietes || [], { province: lieu.province, altitude: b.altitude }) },
+    }
+}
 
 /** Parcelles d'un compte qui ont une position. */
 export async function parcellesDe(compte: number): Promise<{ id: string, nom: string, detail: string }[]> {
     if (!compte) return []
     const rows: any[] = await Parcelles.findAll({ where: { id_user: compte, gps_latitude: { [Op.ne]: null } } as any, attributes: ['id', 'code_parcelle', 'culture', 'culture_libre'], order: [['id', 'DESC']], limit: 30, raw: true })
-    return rows.map((p) => ({ id: `parcelle-${p.id}`, nom: `Parcelle ${p.code_parcelle}`, detail: p.culture_libre || p.culture || '' }))
+    return rows.map((p) => ({ id: `parcelle-${p.id}`, nom: `Parcelle ${p.code_parcelle}`, detail: nomCulture(p) || '' }))
 }
 
 /** Provinces proposées pour un message : celles des villages et celles des grandes villes, qui n'ont pas toujours le même découpage. */
@@ -166,15 +180,7 @@ export const __controllerMeteo = {
         try {
             const lieu = await lieuParId(String(req.query.lieu || ''), moi(req))
             if (typeof lieu === 'string') return Responder(res, HttpStatusCode.NotFound, lieu)
-            // Sans catalogue, les conseils restent utiles : on les donne quand même.
-            const [b, varietes] = await Promise.all([bulletinDe(lieu), c.categorie ? varietesDe(c.categorie).catch((e) => { log(e?.message || e); return null }) : []])
-            const saison = saisonDe(b.date, lieu.province)
-            return Responder(res, HttpStatusCode.Ok, {
-                culture: { cle: c.cle, nom: c.nom, article: c.article, validee: Boolean(c.fiche) }, saison, periode: c.fiche && saison.validee ? periodeSemis(c.fiche, b.date) : null,
-                conseils: conseilsCulture(c, { base: b.conseils, heures: b.heures, jours: b.jours, date: b.date, altitude: b.altitude, province: lieu.province, pluie_forte: b.pluie_forte }),
-                guide: c.fiche?.guide || [], source: c.fiche ? SOURCE_CULTURES : null,
-                semences: { conseil: c.fiche?.semence || null, au_catalogue: varietes ? varietes.length : null, ...choisirVarietes(varietes || [], { province: lieu.province, altitude: b.altitude }) },
-            })
+            return Responder(res, HttpStatusCode.Ok, await conseilsPour(lieu, c))
         } catch (error: any) {
             if (error instanceof ErreurMeteo) return Responder(res, HttpStatusCode.ServiceUnavailable, error.message)
             return echec(res, error, "Les conseils de cette culture n'ont pas pu être lus. Réessayez.")

@@ -1,4 +1,4 @@
-import { T, avancerCoop, chiffres, criteresDe, debutCoop, ecrituresNumero, estQuestion, ficheProduit, ficheRecolte, filtrerRecoltes, intentionDe, listeCommandes, listeRecoltes, menu, motsUtiles, regrouperRecoltes, texteRapport, texteWhatsApp, veutAcheter, veutSemer, lieuDemande, texteMeteo } from '../helper.assistant'
+import { T, avancerCoop, chiffres, criteresDe, debutCoop, ecrituresNumero, estQuestion, ficheProduit, ficheRecolte, filtrerRecoltes, intentionDe, listeCommandes, listeRecoltes, menu, motsUtiles, regrouperRecoltes, texteRapport, texteWhatsApp, veutAcheter, veutSemer, cultureDite, lieuDemande, texteCulture, texteGuide, texteMeteo } from '../helper.assistant'
 
 const categories = [{ id: 1, nom: 'Maïs', famille: 'semence' }, { id: 2, nom: 'Haricot', famille: 'semence' }, { id: 3, nom: 'Pomme de terre', famille: 'semence' }, { id: 4, nom: 'Fongicides', famille: 'phyto' }, { id: 5, nom: 'Riz', famille: 'semence' }]
 const lire = (t: string) => criteresDe(t, categories)
@@ -107,6 +107,31 @@ describe('météo', () => {
         })
         expect(x).toMatch(/Village, Masisi, Nord-Kivu · 1778 m/); expect(x).toMatch(/\*Aujourd'hui\* : 14 à 24 °C, sans pluie\n🌧️ \*Demain\* : 14 à 24 °C, pluie 35,5 mm\n☀️ \*Lundi 28\*/)
         expect(x).toMatch(/Fortes pluies : 36 mm\* \(demain\)/); expect(x).toMatch(/Demain de 6 h à 10 h et de 15 h à 17 h\./); expect(x).toMatch(/\/meteo\?lieu=village-12/); expect(x).not.toMatch(/Arroser/)
+    })
+})
+
+describe('météo par culture', () => {
+    it.each([
+        ['météo maïs Goma', 'mais', 'Goma'], ['météo pour la pomme de terre à Butembo', 'pomme-de-terre', 'Butembo'], ['météo Kibumba, Nyiragongo haricots', 'haricot', 'Kibumba, Nyiragongo'], ['météo tomates', 'tomate', ''],
+        ['météo banane Beni', 'bananier', 'Beni'], ['météo patate douce', 'patate-douce', ''], ['météo Kabirizi', null, 'Kabirizi'], ['météo Mai Ndombe', null, 'Mai Ndombe'], ['météo Goma', null, 'Goma'],
+    ])('« %s » → %s, « %s »', (t, culture, reste) => expect(cultureDite(lieuDemande(t))).toEqual({ culture, reste }))
+    const variete = { nom: 'Kitoko', slug: 'mais-kitoko', en_vente: false, cycle: '125-130 jours', a_partir_de: null, raisons: ['province'] }
+    const c: any = {
+        culture: { cle: 'mais', nom: 'Maïs', article: 'le maïs', validee: true }, saison: { code: 'A', nom: 'Saison A', periode: 'septembre 2026 à janvier 2027', validee: true }, periode: { etat: 'fermee', dit: 'vers la mi-février 2027', dans: 41 },
+        conseils: [{ cle: 'semis', titre: 'Semer le maïs', avis: 'defavorable', resume: "Ce n'est pas la période.", detail: 'Préparez le fumier.' }, { cle: 'eau', titre: 'Arroser', avis: 'favorable', resume: 'La pluie suffit.', detail: '' }],
+        guide: [{ titre: 'Semer', points: ['Semez tôt.'] }], source: 'Conseils validés à Goma par des agronomes de la province.', semences: { conseil: 'Semence certifiée.', au_catalogue: 27, total: 1, rows: [variete] },
+    }
+    const ecrire = (x: any) => texteCulture({ c: x, lieu: { id: 'ville-goma', nom: 'Goma' }, jours: [] })
+    it('saison, conseil, semence sans lien mort et guide', () => {
+        const x = ecrire(c)
+        expect(x).toMatch(/Saison A, septembre 2026 à janvier 2027\nProchain semis dans 41 jours/); expect(x).toMatch(/⛔ Semer le maïs : Ce n'est pas la période\.\n_Préparez le fumier\._/); expect(x).not.toMatch(/Arroser/)
+        expect(x).toMatch(/\*Kitoko\*, 125-130 jours\nPas encore vendue sur HewAgri/); expect(x).not.toMatch(/semences\/mais-kitoko/); expect(x).toMatch(/lieu=ville-goma&culture=mais/); expect(x).toMatch(/\*suite\*/)
+        expect(texteGuide(c)).toMatch(/1\uFE0F\u20E3 \*Semer\*\n• Semez tôt\./)
+    })
+    it('variété en vente : prix et lien', () => expect(ecrire({ ...c, semences: { ...c.semences, rows: [{ ...variete, en_vente: true, a_partir_de: { prix: 5000, devise: 'CDF', conditionnement: 'sac de 2 kg' } }] } })).toMatch(/dès 5 000 CDF \(sac de 2 kg\)\n {2}https:\/\/kivugreen\.cd\/semences\/mais-kitoko/))
+    it('culture sans fiche validée ou sans variété : dit clairement', () => {
+        const x = ecrire({ ...c, culture: { ...c.culture, validee: false }, guide: [], periode: null, semences: { conseil: null, au_catalogue: 0, total: 0, rows: [] } })
+        expect(x).toMatch(/pas encore validé de conseils pour le maïs/); expect(x).toMatch(/pas encore de variété/); expect(x).not.toMatch(/\*suite\*/); expect(texteGuide({ ...c, guide: [] })).toMatch(/pas encore de guide validé/)
     })
 })
 

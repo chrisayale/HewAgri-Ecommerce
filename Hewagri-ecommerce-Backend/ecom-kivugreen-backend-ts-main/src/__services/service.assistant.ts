@@ -24,13 +24,14 @@ import { limitesIA } from '../__helpers/helper.hewagriai'
 import {
     DUREE_INSCRIPTION_MS, FicheCoop, Geographie, Recolte, avancerCoop, debutCoop, ficheRecolte, filtrerRecoltes, listeRecoltes, motsUtiles, numeroCongolais, plat, rappelCoop, regrouperRecoltes, veutAcheter, veutSemer,
     CONSIGNE_ASSISTANT, Criteres, MAX_MESSAGES_JOUR, MAX_PHOTOS_JOUR, MAX_QUESTIONS_JOUR, PAR_LISTE, PAUSE_HUMAIN_MS, T, criteresDe, ecrituresNumero, estQuestion, estVille, ficheProduit,
-    TM, lieuDemande, texteMeteo,
+    TM, cultureDite, lieuDemande, texteCulture, texteGuide, texteMeteo,
     intentionDe, libelleCriteres, listeCommandes, listeProduits, menu, texteAssistant, texteRapport, texteWhatsApp,
 } from '../__helpers/helper.assistant'
 import { catalogue, commandesDuNumero, produitPublic } from '../__controllers/controller.intrants'
 import { diagnostiquerPhoto } from '../__controllers/controller.hewagriai'
-import { bulletinDe, Lieu, lieuParId, parcellesDe, rechercherLieux } from '../__controllers/controller.meteo'
+import { bulletinDe, conseilsPour, Lieu, lieuParId, parcellesDe, rechercherLieux } from '../__controllers/controller.meteo'
 import { cleLieu, distinguer, essaisLieu, estVilleOuTerritoire, lieuxDistincts, replisLieu, villeDe } from '../__helpers/helper.meteo'
+import { cultureDe, CULTURES, saisonDe } from '../__helpers/helper.meteoculture'
 import { ErreurMeteo } from './service.meteo'
 import { ErreurIA, iaDisponible, repondreAssistant } from './service.hewagriai'
 
@@ -121,9 +122,9 @@ async function repondre(m: MessageRecu, i: ReturnType<typeof intentionDe>, conte
         case 'vendre': return dire(T.vendre)
         case 'cooperative': return inscrire(m, etat)
         case 'diagnostic': return photo()
-        case 'meteo': return meteo(m, lieuDemande(m.texte!), etat)
+        case 'meteo': { const { culture, reste } = cultureDite(lieuDemande(m.texte!)); return meteo(m, reste, etat, culture) }
         case 'politesse': return /merci|asante|matondo|melesi/i.test(m.texte!) ? dire(T.merci) : RIEN
-        case 'suite': if (contexte.etape === 'liste') return lister(contexte.criteres, contexte.page + 1, etat); if (contexte.etape === 'recoltes') return listerRecoltes(contexte.filtre, contexte.page + 1, etat); break
+        case 'suite': if (contexte.etape === 'liste') return lister(contexte.criteres, contexte.page + 1, etat); if (contexte.etape === 'recoltes') return listerRecoltes(contexte.filtre, contexte.page + 1, etat); if (contexte.etape === 'meteo_culture' && contexte.culture) return conseilsDeCulture(m, contexte.lieu, contexte.culture, etat, true); break
         case 'nombre': {
             const x = i.nombre!
             if (contexte.etape === 'liste') {
@@ -146,8 +147,11 @@ async function repondre(m: MessageRecu, i: ReturnType<typeof intentionDe>, conte
             if (contexte.etape === 'meteo' && contexte.ids?.length) {
                 const id = contexte.ids[x - 1]
                 if (!id) return dire(T.choixInvalide(contexte.ids.length))
-                etat.contexte = { ...contexte, quand: 0 } // la liste reste valable, mais le prochain mot n'est plus un lieu
-                return bulletin(await lieuParId(id, id.startsWith('parcelle-') ? await compteDe(m.telephone) : 0))
+                return bulletin(await lieuDuMessage(m, id), etat, contexte.culture)
+            }
+            if (contexte.etape === 'meteo_culture') {
+                const k = CULTURES[x - 1]
+                return k ? conseilsDeCulture(m, contexte.lieu, k.cle, etat) : dire(T.choixInvalide(CULTURES.length))
             }
             if (contexte.etape === 'deux_sens') {
                 if (x === 1) return listerRecoltes(contexte.filtre, 1, etat)
@@ -166,7 +170,12 @@ async function repondre(m: MessageRecu, i: ReturnType<typeof intentionDe>, conte
         }
     }
     // L'assistant vient de demander un lieu : le message suivant en est un, sauf s'il parle d'autre chose.
-    if (contexte.etape === 'meteo' && Date.now() - contexte.quand < ATTENTE_LIEU_MS && !estQuestion(m.texte!) && !veutSemer(m.texte!) && !veutAcheter(m.texte!) && !(await citeProduit(m.texte!))) return meteo(m, lieuDemande(m.texte!), etat)
+    if (contexte.etape === 'meteo' && Date.now() - contexte.quand < ATTENTE_LIEU_MS && !estQuestion(m.texte!) && !veutSemer(m.texte!) && !veutAcheter(m.texte!) && !(await citeProduit(m.texte!))) return meteo(m, lieuDemande(m.texte!), etat, contexte.culture)
+    // Après un bulletin, le nom d'une culture seul demande ses conseils ; « acheter du riz » reste un achat.
+    if (contexte.etape === 'meteo_culture' && Date.now() - contexte.quand < ATTENTE_LIEU_MS && !veutAcheter(m.texte!) && !veutSemer(m.texte!)) {
+        const { culture, reste } = cultureDite(lieuDemande(m.texte!))
+        if (culture && !reste) return conseilsDeCulture(m, contexte.lieu, culture, etat)
+    }
     return chercher(m.texte || '', contexte, etat, c)
 }
 
@@ -179,12 +188,31 @@ async function citeProduit(message: string): Promise<boolean> {
     const lu = criteresDe(message, (await catalogue({})).categories), mots = motsUtiles(message)
     return Boolean(lu.categorie || lu.famille || (mots.length && filtrerRecoltes(await recoltes(), { mots }).length))
 }
-async function bulletin(lieu: Lieu | string, demande?: string): Promise<Decision> {
+/** Une parcelle ne se lit que par son propriétaire. */
+const lieuDuMessage = async (m: MessageRecu, id: string) => lieuParId(id, id.startsWith('parcelle-') ? await compteDe(m.telephone) : 0)
+/** Bulletin, puis conseils de la culture si elle est connue (dite dans le message ou enregistrée avec la parcelle) ; sinon la liste des cultures. */
+async function bulletin(lieu: Lieu | string, etat: any, culture?: string | null, demande?: string): Promise<Decision> {
+    etat.contexte = {}
     if (typeof lieu === 'string') return dire(lieu)
-    try { return dire(texteMeteo({ lieu, demande, ...(await bulletinDe(lieu)) })) } catch (e) { if (e instanceof ErreurMeteo) return dire(e.message); throw e }
+    const k = cultureDe(culture || lieu.culture)
+    try {
+        const b = await bulletinDe(lieu), textes = [texteMeteo({ lieu, demande, ...b, saison: saisonDe(b.date, lieu.province), seul: Boolean(k) })]
+        if (k) textes.push(texteCulture({ c: await conseilsPour(lieu, k), lieu, jours: b.jours }))
+        etat.contexte = { etape: 'meteo_culture', quand: Date.now(), lieu: lieu.id, culture: k?.cle }
+        return dire(...textes)
+    } catch (e) { if (e instanceof ErreurMeteo) return dire(e.message); throw e }
 }
-async function meteo(m: MessageRecu, q: string, etat: any): Promise<Decision> {
-    const attendre = (lieux: { id: string }[], texte: string) => { etat.contexte = { etape: 'meteo', quand: Date.now(), ids: lieux.map((l) => l.id) }; return dire(texte) }
+async function conseilsDeCulture(m: MessageRecu, id: string, culture: string, etat: any, guide = false): Promise<Decision> {
+    const lieu = await lieuDuMessage(m, id), k = cultureDe(culture)
+    if (typeof lieu === 'string' || !k) { etat.contexte = {}; return dire(typeof lieu === 'string' ? lieu : T.incompris) }
+    etat.contexte = { etape: 'meteo_culture', quand: Date.now(), lieu: id, culture }
+    try {
+        const c = await conseilsPour(lieu, k)
+        return dire(guide ? texteGuide(c) : texteCulture({ c, lieu, jours: (await bulletinDe(lieu)).jours }))
+    } catch (e) { if (e instanceof ErreurMeteo) return dire(e.message); throw e }
+}
+async function meteo(m: MessageRecu, q: string, etat: any, culture?: string | null): Promise<Decision> {
+    const attendre = (lieux: { id: string }[], texte: string) => { etat.contexte = { etape: 'meteo', quand: Date.now(), culture, ids: lieux.map((l) => l.id) }; return dire(texte) }
     if (!q) { const parcelles = (await parcellesDe(await compteDe(m.telephone))).slice(0, MAX_LIEUX_PROPOSES); return attendre(parcelles, TM.lieu(parcelles)) }
     // Une province n'a pas une seule météo ; Kinshasa est aussi une ville.
     if (Object.values(PROVINCES_CULTURE).some((p) => cleLieu(p) === cleLieu(q)) && !villeDe(cleLieu(q))) return attendre([], TM.province(q))
@@ -193,13 +221,12 @@ async function meteo(m: MessageRecu, q: string, etat: any): Promise<Decision> {
     if (!lieux.length) {
         for (const nom of replisLieu(q)) {
             const l = (await rechercherLieux(nom)).find((x) => estVilleOuTerritoire(nom, x))
-            if (l) { etat.contexte = {}; return bulletin(l, q) }
+            if (l) return bulletin(l, etat, culture, q)
         }
         return attendre([], TM.inconnu(q))
     }
     if (lieux.length > 1) { const l = distinguer(lieux.slice(0, MAX_LIEUX_PROPOSES)); return attendre(l, TM.choix(q, l, lieux.length > l.length)) }
-    etat.contexte = {}
-    return bulletin(lieux[0])
+    return bulletin(lieux[0], etat, culture)
 }
 
 /* --------------------------- Produits agricoles --------------------------- */
