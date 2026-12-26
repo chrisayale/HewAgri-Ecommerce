@@ -24,19 +24,23 @@ import { limitesIA } from '../__helpers/helper.hewagriai'
 import {
     DUREE_INSCRIPTION_MS, FicheCoop, Geographie, Recolte, avancerCoop, debutCoop, ficheRecolte, filtrerRecoltes, listeRecoltes, motsUtiles, numeroCongolais, plat, rappelCoop, regrouperRecoltes, veutAcheter, veutSemer,
     CONSIGNE_ASSISTANT, Criteres, MAX_MESSAGES_JOUR, MAX_PHOTOS_JOUR, MAX_QUESTIONS_JOUR, PAR_LISTE, PAUSE_HUMAIN_MS, T, criteresDe, ecrituresNumero, estQuestion, estVille, ficheProduit,
-    TM, cultureDite, lieuDemande, texteCulture, texteGuide, texteMeteo,
+    TM, cultureDite, lieuDemande, legendeCulture, legendeGuide, legendeMeteo, MAX_VARIETES, texteCulture, texteGuide, texteMeteo,
     intentionDe, libelleCriteres, listeCommandes, listeProduits, menu, texteAssistant, texteRapport, texteWhatsApp,
 } from '../__helpers/helper.assistant'
 import { catalogue, commandesDuNumero, produitPublic } from '../__controllers/controller.intrants'
 import { diagnostiquerPhoto } from '../__controllers/controller.hewagriai'
 import { bulletinDe, conseilsPour, Lieu, lieuParId, parcellesDe, rechercherLieux } from '../__controllers/controller.meteo'
 import { cleLieu, distinguer, essaisLieu, estVilleOuTerritoire, lieuxDistincts, replisLieu, villeDe } from '../__helpers/helper.meteo'
-import { cultureDe, CULTURES, saisonDe } from '../__helpers/helper.meteoculture'
+import { Culture, cultureDe, CULTURES, saisonDe } from '../__helpers/helper.meteoculture'
+import { Carte, carteCulture, carteGuide, carteMeteo } from '../__helpers/helper.cartemeteo'
+import { ImageWhatsApp, photoCarte, rendreCarte } from './service.cartemeteo'
 import { ErreurMeteo } from './service.meteo'
 import { ErreurIA, iaDisponible, repondreAssistant } from './service.hewagriai'
 
-export interface MessageRecu { id: string, telephone: string, nom?: string, genre: 'texte' | 'photo' | 'autre', texte?: string, de_nous?: boolean, photo?: string }
-export interface Decision { reponses: string[], veut_photo?: boolean }
+export interface MessageRecu { id: string, telephone: string, nom?: string, genre: 'texte' | 'photo' | 'autre', texte?: string, de_nous?: boolean, photo?: string, /** Le service WhatsApp sait envoyer des images. */ accepte_images?: boolean }
+/** Une image et sa légende ; `secours` est la version écrite, envoyée si l'image manque ou ne part pas. */
+export interface Envoi extends Partial<ImageWhatsApp> { legende: string, secours: string }
+export interface Decision { reponses: string[], envois?: Envoi[], veut_photo?: boolean }
 const RIEN: Decision = { reponses: [] }
 const dire = (...reponses: string[]): Decision => ({ reponses })
 
@@ -147,7 +151,7 @@ async function repondre(m: MessageRecu, i: ReturnType<typeof intentionDe>, conte
             if (contexte.etape === 'meteo' && contexte.ids?.length) {
                 const id = contexte.ids[x - 1]
                 if (!id) return dire(T.choixInvalide(contexte.ids.length))
-                return bulletin(await lieuDuMessage(m, id), etat, contexte.culture)
+                return bulletin(m, await lieuDuMessage(m, id), etat, contexte.culture)
             }
             if (contexte.etape === 'meteo_culture') {
                 const k = CULTURES[x - 1]
@@ -190,16 +194,29 @@ async function citeProduit(message: string): Promise<boolean> {
 }
 /** Une parcelle ne se lit que par son propriétaire. */
 const lieuDuMessage = async (m: MessageRecu, id: string) => lieuParId(id, id.startsWith('parcelle-') ? await compteDe(m.telephone) : 0)
+/** Chaque réponse en image signée HewAgri ; une image ratée n'empêche jamais la réponse. */
+async function enCartes(m: MessageRecu, liste: { carte: () => Carte | Promise<Carte>, legende: string, secours: string }[]): Promise<Decision> {
+    if (!m.accepte_images) return dire(...liste.map((x) => x.secours))
+    return { reponses: [], envois: await Promise.all(liste.map(async ({ carte, legende, secours }) => {
+        try { return { ...(await rendreCarte(await carte())), legende, secours } } catch (e: any) { log('Carte météo :', e?.message); return { legende, secours } }
+    })) }
+}
+async function ficheCulture(lieu: Lieu, culture: Culture, b: Awaited<ReturnType<typeof bulletinDe>>) {
+    const c = await conseilsPour(lieu, culture)
+    const carte = async () => carteCulture({ c, culture, lieu, b, varietes: await Promise.all(c.semences.rows.slice(0, MAX_VARIETES).map(async (v) => ({ ...v, photo: await photoCarte(v.image) }))) })
+    return { carte, legende: legendeCulture(c, lieu), secours: texteCulture({ c, lieu, jours: b.jours }) }
+}
 /** Bulletin, puis conseils de la culture si elle est connue (dite dans le message ou enregistrée avec la parcelle) ; sinon la liste des cultures. */
-async function bulletin(lieu: Lieu | string, etat: any, culture?: string | null, demande?: string): Promise<Decision> {
+async function bulletin(m: MessageRecu, lieu: Lieu | string, etat: any, culture?: string | null, demande?: string): Promise<Decision> {
     etat.contexte = {}
     if (typeof lieu === 'string') return dire(lieu)
     const k = cultureDe(culture || lieu.culture)
     try {
-        const b = await bulletinDe(lieu), textes = [texteMeteo({ lieu, demande, ...b, saison: saisonDe(b.date, lieu.province), seul: Boolean(k) })]
-        if (k) textes.push(texteCulture({ c: await conseilsPour(lieu, k), lieu, jours: b.jours }))
+        const b = await bulletinDe(lieu), saison = saisonDe(b.date, lieu.province), seul = Boolean(k)
+        const cartes = [{ carte: () => carteMeteo({ lieu, b, saison, seul }), legende: legendeMeteo({ lieu, demande, ...b, seul }), secours: texteMeteo({ lieu, demande, ...b, saison, seul }) } as Parameters<typeof enCartes>[1][number]]
+        if (k) cartes.push(await ficheCulture(lieu, k, b))
         etat.contexte = { etape: 'meteo_culture', quand: Date.now(), lieu: lieu.id, culture: k?.cle }
-        return dire(...textes)
+        return await enCartes(m, cartes)
     } catch (e) { if (e instanceof ErreurMeteo) return dire(e.message); throw e }
 }
 async function conseilsDeCulture(m: MessageRecu, id: string, culture: string, etat: any, guide = false): Promise<Decision> {
@@ -207,8 +224,10 @@ async function conseilsDeCulture(m: MessageRecu, id: string, culture: string, et
     if (typeof lieu === 'string' || !k) { etat.contexte = {}; return dire(typeof lieu === 'string' ? lieu : T.incompris) }
     etat.contexte = { etape: 'meteo_culture', quand: Date.now(), lieu: id, culture }
     try {
+        const b = await bulletinDe(lieu)
+        if (!guide) return await enCartes(m, [await ficheCulture(lieu, k, b)])
         const c = await conseilsPour(lieu, k)
-        return dire(guide ? texteGuide(c) : texteCulture({ c, lieu, jours: (await bulletinDe(lieu)).jours }))
+        return c.guide.length ? await enCartes(m, [{ carte: () => carteGuide({ c, date: b.date }), legende: legendeGuide(c), secours: texteGuide(c) }]) : dire(texteGuide(c))
     } catch (e) { if (e instanceof ErreurMeteo) return dire(e.message); throw e }
 }
 async function meteo(m: MessageRecu, q: string, etat: any, culture?: string | null): Promise<Decision> {
@@ -221,12 +240,12 @@ async function meteo(m: MessageRecu, q: string, etat: any, culture?: string | nu
     if (!lieux.length) {
         for (const nom of replisLieu(q)) {
             const l = (await rechercherLieux(nom)).find((x) => estVilleOuTerritoire(nom, x))
-            if (l) return bulletin(l, etat, culture, q)
+            if (l) return bulletin(m, l, etat, culture, q)
         }
         return attendre([], TM.inconnu(q))
     }
     if (lieux.length > 1) { const l = distinguer(lieux.slice(0, MAX_LIEUX_PROPOSES)); return attendre(l, TM.choix(q, l, lieux.length > l.length)) }
-    return bulletin(lieux[0], etat, culture)
+    return bulletin(m, lieux[0], etat, culture)
 }
 
 /* --------------------------- Produits agricoles --------------------------- */

@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"go.mau.fi/whatsmeow"
 	"go.mau.fi/whatsmeow/proto/waE2E"
 	"go.mau.fi/whatsmeow/types"
 	"go.mau.fi/whatsmeow/types/events"
@@ -54,16 +55,23 @@ func TestDemander(t *testing.T) {
 	cle := strings.Repeat("k", 40)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var m messageRecu
-		if r.Header.Get("X-Cle-Service") != cle || r.Header.Get("Content-Type") != typeMessage || json.NewDecoder(r.Body).Decode(&m) != nil {
+		if r.Header.Get("X-Cle-Service") != cle || r.Header.Get("Content-Type") != typeMessage || json.NewDecoder(r.Body).Decode(&m) != nil || !m.Images {
 			w.WriteHeader(http.StatusUnauthorized)
 			return
 		}
-		_ = json.NewEncoder(w).Encode(decision{Reponses: []string{m.Texte, "2", "3", "4", "5"}, VeutPhoto: true})
+		_ = json.NewEncoder(w).Encode(decision{Reponses: []string{m.Texte, "2", "3", "4", "5"}, VeutPhoto: true, Envois: []envoi{{Image: []byte{0xff, 0xd8}, Largeur: 1080, Hauteur: 2200, Legende: "Goma", Secours: "texte"}}})
 	}))
 	defer srv.Close()
 	d, err := nouvelAssistant(srv.URL, cle).demander(context.Background(), messageRecu{Texte: "salut"})
 	if err != nil || len(d.Reponses) != maxReponses || d.Reponses[0] != "salut" || !d.VeutPhoto {
 		t.Fatalf("réponse inattendue : %+v %v", d, err)
+	}
+	if len(d.Envois) != 1 || string(d.Envois[0].Image) != "\xff\xd8" || d.Envois[0].Secours != "texte" {
+		t.Fatalf("image mal lue : %+v", d.Envois)
+	}
+	i := messageImage(d.Envois[0], whatsmeow.UploadResponse{DirectPath: "/x", FileLength: 2}).GetImageMessage()
+	if i.GetCaption() != "Goma" || i.GetMimetype() != "image/jpeg" || i.GetHeight() != 2200 || i.GetFileLength() != 2 {
+		t.Fatalf("message image inattendu : %+v", i)
 	}
 	if _, err := nouvelAssistant(srv.URL, "mauvaise").demander(context.Background(), messageRecu{}); err == nil {
 		t.Fatal("un refus de l'API doit être une erreur")

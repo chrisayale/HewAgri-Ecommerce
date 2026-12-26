@@ -32,6 +32,7 @@ const (
 	maxPhoto      = 12 * 1024 * 1024
 	maxTexte      = 1500
 	maxReponses   = 4
+	maxReponseAPI = 8 * 1024 * 1024 // plusieurs images en base64
 )
 
 type assistant struct {
@@ -53,10 +54,22 @@ type messageRecu struct {
 	Texte     string `json:"texte,omitempty"`
 	DeNous    bool   `json:"de_nous,omitempty"` // écrit par l'équipe depuis le téléphone
 	Photo     string `json:"photo,omitempty"`   // base64, seulement si l'API l'a demandée
+	Images    bool   `json:"accepte_images"`    // ce service sait envoyer des images
+}
+
+// envoi est une image JPEG avec sa légende ; Secours est la version écrite, envoyée si l'image ne part pas.
+type envoi struct {
+	Image     []byte `json:"image"` // base64 dans le JSON
+	Miniature []byte `json:"miniature"`
+	Largeur   uint32 `json:"largeur"`
+	Hauteur   uint32 `json:"hauteur"`
+	Legende   string `json:"legende"`
+	Secours   string `json:"secours"`
 }
 
 type decision struct {
 	Reponses  []string `json:"reponses"`
+	Envois    []envoi  `json:"envois"`
 	VeutPhoto bool     `json:"veut_photo"`
 }
 
@@ -117,6 +130,7 @@ func telephoneDe(ctx context.Context, c *whatsmeow.Client, i types.MessageInfo) 
 
 func (a *assistant) demander(ctx context.Context, m messageRecu) (decision, error) {
 	var d decision
+	m.Images = true
 	corps, err := json.Marshal(m)
 	if err != nil {
 		return d, err
@@ -135,9 +149,12 @@ func (a *assistant) demander(ctx context.Context, m messageRecu) (decision, erro
 	if rep.StatusCode != http.StatusOK {
 		return d, fmt.Errorf("l'API a répondu %d", rep.StatusCode)
 	}
-	err = json.NewDecoder(io.LimitReader(rep.Body, 256*1024)).Decode(&d)
+	err = json.NewDecoder(io.LimitReader(rep.Body, maxReponseAPI)).Decode(&d)
 	if len(d.Reponses) > maxReponses {
 		d.Reponses = d.Reponses[:maxReponses]
+	}
+	if len(d.Envois) > maxReponses {
+		d.Envois = d.Envois[:maxReponses]
 	}
 	return d, err
 }
@@ -171,7 +188,7 @@ func (s *Service) recevoir(c *whatsmeow.Client, e *events.Message) {
 			log.Printf("Assistant : %v", err)
 			return
 		}
-		s.repondre(ctx, c, e.Info.Chat, d.Reponses)
+		s.repondre(ctx, c, e.Info.Chat, d)
 		if !d.VeutPhoto || photo == nil || photo.GetFileLength() > maxPhoto {
 			return
 		}
@@ -189,12 +206,22 @@ func (s *Service) recevoir(c *whatsmeow.Client, e *events.Message) {
 			log.Printf("Assistant : %v", err)
 			return
 		}
-		s.repondre(ctx, c, e.Info.Chat, d.Reponses)
+		s.repondre(ctx, c, e.Info.Chat, d)
 	}()
 }
 
-func (s *Service) repondre(ctx context.Context, c *whatsmeow.Client, chat types.JID, textes []string) {
-	for _, t := range textes {
+func (s *Service) repondre(ctx context.Context, c *whatsmeow.Client, chat types.JID, d decision) {
+	for _, e := range d.Envois {
+		if len(e.Image) > 0 {
+			err := s.expedierImage(ctx, c, chat.ToNonAD(), e)
+			if err == nil {
+				continue
+			}
+			log.Printf("Assistant : image non envoyée, texte à la place : %v", err)
+		}
+		d.Reponses = append(d.Reponses, e.Secours)
+	}
+	for _, t := range d.Reponses {
 		if strings.TrimSpace(t) == "" {
 			continue
 		}
@@ -205,14 +232,35 @@ func (s *Service) repondre(ctx context.Context, c *whatsmeow.Client, chat types.
 	}
 }
 
-// expedier envoie un texte en respectant l'écart entre deux messages, partagé avec les codes et notifications.
 func (s *Service) expedier(ctx context.Context, c *whatsmeow.Client, jid types.JID, texte string) error {
+	return s.expedierMessage(ctx, c, jid, &waE2E.Message{Conversation: proto.String(texte)})
+}
+
+func (s *Service) expedierImage(ctx context.Context, c *whatsmeow.Client, jid types.JID, e envoi) error {
+	depot, err := c.Upload(ctx, e.Image, whatsmeow.MediaImage) // hors du verrou : un dépôt lent ne retarde pas les codes
+	if err != nil {
+		return err
+	}
+	return s.expedierMessage(ctx, c, jid, messageImage(e, depot))
+}
+
+func messageImage(e envoi, d whatsmeow.UploadResponse) *waE2E.Message {
+	return &waE2E.Message{ImageMessage: &waE2E.ImageMessage{
+		URL: proto.String(d.URL), DirectPath: proto.String(d.DirectPath), MediaKey: d.MediaKey,
+		FileEncSHA256: d.FileEncSHA256, FileSHA256: d.FileSHA256, FileLength: proto.Uint64(d.FileLength),
+		Mimetype: proto.String("image/jpeg"), Caption: proto.String(e.Legende), JPEGThumbnail: e.Miniature,
+		Width: proto.Uint32(e.Largeur), Height: proto.Uint32(e.Hauteur),
+	}}
+}
+
+// expedierMessage respecte l'écart entre deux messages, partagé avec les codes et notifications.
+func (s *Service) expedierMessage(ctx context.Context, c *whatsmeow.Client, jid types.JID, m *waE2E.Message) error {
 	s.envoiMu.Lock()
 	defer s.envoiMu.Unlock()
 	if attente := ecartEnvois - time.Since(s.dernierEnvoi); attente > 0 {
 		time.Sleep(attente)
 	}
-	_, err := c.SendMessage(ctx, jid, &waE2E.Message{Conversation: proto.String(texte)})
+	_, err := c.SendMessage(ctx, jid, m)
 	s.dernierEnvoi = time.Now()
 	return err
 }

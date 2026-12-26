@@ -17,7 +17,7 @@ export const __controllerAssistant = {
         if (!id || !/^\d{8,15}$/.test(telephone) || !['texte', 'photo', 'autre'].includes(b?.genre)) return res.status(H.BadRequest).json({ reponses: [] })
         const m: MessageRecu = {
             id, telephone, genre: b.genre, nom: String(b.nom ?? '').replace(/\s+/g, ' ').trim().slice(0, 80) || undefined, texte: String(b.texte ?? '').trim().slice(0, 1500),
-            de_nous: b.de_nous === true, photo: typeof b.photo === 'string' && b.photo ? b.photo : undefined,
+            de_nous: b.de_nous === true, accepte_images: b.accepte_images === true, photo: typeof b.photo === 'string' && b.photo ? b.photo : undefined,
         }
         try { return res.status(H.Ok).json(await traiterMessage(m)) } catch (e: any) { log('Assistant WhatsApp :', e?.message); return res.status(H.InternalServerError).json({ reponses: [] }) }
     },

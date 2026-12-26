@@ -240,8 +240,8 @@ export function texteMeteo({ lieu, demande, altitude, heures, jours, alertes, co
     ].filter(Boolean).join('\n\n')
 }
 
-export interface ConseilsPour { culture: { cle: string, nom: string, article: string, validee: boolean }, saison: Saison, periode: { etat: string, dit: string, dans: number } | null, conseils: ConseilDit[], guide: { titre: string, points: string[] }[], source: string | null, semences: { conseil: string | null, au_catalogue: number | null, total: number, rows: { nom: string, slug: string, en_vente: boolean, cycle: string | null, a_partir_de: any, raisons: string[] }[] } }
-const MAX_VARIETES = 4
+export interface ConseilsPour { culture: { cle: string, nom: string, article: string, validee: boolean }, saison: Saison, periode: { etat: string, dit: string, dans: number } | null, conseils: ConseilDit[], guide: { titre: string, points: string[] }[], source: string | null, semences: { conseil: string | null, au_catalogue: number | null, total: number, rows: { nom: string, slug: string, en_vente: boolean, cycle: string | null, a_partir_de: any, raisons: string[], image?: string | null, rendement?: string | null }[] } }
+export const MAX_VARIETES = 4
 /** Conseils d'une culture à un lieu, lus dans la prévision (même calcul que la page météo du site). */
 export function texteCulture({ c, lieu, jours }: { c: ConseilsPour, lieu: { id: string, nom: string }, jours: Jour[] }) {
     const quand = quandDe(jours), s = c.semences, varietes = s.rows.slice(0, MAX_VARIETES), p = c.periode
@@ -266,6 +266,24 @@ export const texteGuide = (c: Pick<ConseilsPour, 'culture' | 'guide' | 'source' 
     `_${c.saison.validee ? c.source : `${c.source?.replace('de la province', 'du Nord-Kivu')} À adapter à votre région.`}_`,
     `Autre culture : écrivez son nom. ${PIED}`,
 ].join('\n\n') : `Il n'y a pas encore de guide validé pour ${c.culture.article}. Écrivez *conseiller* pour parler à une personne.\n\n${PIED}`
+
+/* Légendes des cartes en image (helper.cartemeteo.ts) : ce qu'on ne peut ni toucher ni choisir dans une image. */
+export const legendeMeteo = ({ lieu, demande, jours, alertes, messages = [], seul }: { lieu: { id: string, nom: string }, demande?: string, jours: Jour[], alertes: Alerte[], messages?: { titre: string }[], seul?: boolean }) => [
+    demande ? `Je n'ai pas trouvé « ${net(demande, 60)} ». Voici la météo de ${net(lieu.nom, 60)}.` : '',
+    [`🌦️ *Météo : ${net(lieu.nom, 80)}*`, ...messages.map((x) => `📢 ${net(x.titre, 120)}`), ...alertes.map((a) => `⚠️ ${a.titre}${a.dates.length ? ` (${a.dates.map(quandDe(jours)).join(', ')})` : ''}`)].join('\n'),
+    seul ? '' : `🌱 *Votre culture ?* Répondez avec son numéro :\n${choixCultures()}`,
+    `Heure par heure et 9 jours :\n${SITE}/meteo?lieu=${encodeURIComponent(lieu.id)}`,
+    `Autre lieu : écrivez _météo_ puis son nom.${seul ? '' : ` ${PIED}`}`,
+].filter(Boolean).join('\n\n')
+export const legendeCulture = (c: ConseilsPour, lieu: { id: string, nom: string }) => {
+    const vente = c.semences.rows.slice(0, MAX_VARIETES).filter((v) => v.en_vente)
+    return [
+        `🌱 *${c.culture.nom} : ${net(lieu.nom, 80)}*`,
+        vente.length ? `*Semences sur HewAgri*\n${vente.map((v) => `• ${net(v.nom, 60)}, ${offreCourte(v)}\n  ${SITE}/semences/${v.slug}`).join('\n')}` : '',
+        [c.guide.length ? `Écrivez *suite* pour cultiver ${c.culture.article} étape par étape.` : '', 'Autre culture : écrivez son nom.', PIED].filter(Boolean).join('\n'),
+    ].filter(Boolean).join('\n\n')
+}
+export const legendeGuide = (c: Pick<ConseilsPour, 'culture'>) => `📘 *Cultiver ${c.culture.article}, étape par étape*\n\nAutre culture : écrivez son nom. ${PIED}`
 
 /* ------------------------------ Produits agricoles ------------------------------ */
 
