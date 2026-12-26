@@ -160,7 +160,7 @@ export function TableauCashFlow({ cashflow, dscr }: { cashflow: any; dscr?: { va
             ))}
           </dl>
           <p className="mt-2 text-[11.5px] text-slate-500">
-            Estimation : capital en parts égales chaque mois, sans les intérêts{cashflow.dette.derniere_echeance ? `, jusqu'au ${dateFr(cashflow.dette.derniere_echeance)}` : ""}. Une échéance passée n'est pas forcément payée. Le tableau par saison ne compte que les échéances passées.
+            Estimation : capital en parts égales chaque mois, sans les intérêts{cashflow.dette.derniere_echeance ? `, jusqu'au ${dateFr(cashflow.dette.derniere_echeance)}` : ""}. Une échéance passée n&apos;est pas forcément payée. Le tableau par saison ne compte que les échéances passées.
           </p>
         </div>
       ) : null}
