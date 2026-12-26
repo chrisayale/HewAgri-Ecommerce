@@ -112,7 +112,9 @@ async function decider(m: MessageRecu): Promise<Decision> {
     if (enPause && !meteoSeule && !arret && !/^(menu|0)$/.test(plat(m.texte))) { await noterAttente(); return RIEN }
 
     const memeJour = c.jour === aujourdhui(), n = (k: string) => (memeJour ? Number(c[k]) || 0 : 0)
-    if (n('messages_jour') >= MAX_MESSAGES_JOUR) return RIEN
+    // La photo suit un message déjà compté. À la limite, la personne est prévenue une fois, puis silence.
+    if (!m.photo && n('messages_jour') === MAX_MESSAGES_JOUR) { await ligne.update({ jour: aujourdhui(), messages_jour: MAX_MESSAGES_JOUR + 1 }); return dire(T.limite) }
+    if (n('messages_jour') > MAX_MESSAGES_JOUR) return RIEN
     const etat: any = {
         jour: aujourdhui(), messages_jour: n('messages_jour') + (m.photo ? 0 : 1), photos_jour: n('photos_jour'), questions_jour: n('questions_jour'), nom: m.nom || c.nom,
         ...(enPause && !meteoSeule && !arret ? { muet: false, pause_jusqua: null, attend_humain_depuis: null, demande: null } : {}),
@@ -132,8 +134,8 @@ async function decider(m: MessageRecu): Promise<Decision> {
 const MAX_RATTRAPAGES = 5
 let rattrapage = false
 /**
- * Appelée chaque minute : une personne a écrit pendant une pause et personne n'a répondu avant la fin.
- * L'assistant s'excuse et envoie le menu, une seule fois. Peu d'envois à la fois : WhatsApp bloque les rafales.
+ * Appelée chaque minute : une personne a écrit pendant une pause et l'équipe ne lui répond pas (aRattraper).
+ * L'assistant s'excuse, envoie le menu, une seule fois, et reprend la conversation. Peu d'envois à la fois : WhatsApp bloque les rafales.
  */
 export async function rattraperMessages(maintenant = new Date()): Promise<number> {
     if (rattrapage || !heureDeRattrapage(maintenant)) return 0
@@ -141,7 +143,7 @@ export async function rattraperMessages(maintenant = new Date()): Promise<number
     let envoyes = 0
     try {
         if (!(await assistantActif())) return 0
-        const lignes: any[] = await ConversationsAssistant.findAll({ where: { muet: false, pause_jusqua: { [Op.lte]: maintenant, [Op.gt]: new Date(maintenant.getTime() - RATTRAPAGE_MAX_MS) } } as any, order: [['pause_jusqua', 'ASC']], raw: true })
+        const lignes: any[] = await ConversationsAssistant.findAll({ where: { muet: false, pause_jusqua: { [Op.gt]: new Date(maintenant.getTime() - RATTRAPAGE_MAX_MS) } } as any, order: [['pause_jusqua', 'ASC']], raw: true })
         const dues = lignes.filter((c) => aRattraper({ ...c, contexte: lireObjetJSON(c.contexte) }, maintenant)).slice(0, MAX_RATTRAPAGES)
         if (!dues.length || (await WhatsAppService.statut()).etat !== 'connecte') return 0
         for (const { telephone } of dues) if (await aLaSuite(telephone, () => rattraper(telephone, maintenant))) envoyes++

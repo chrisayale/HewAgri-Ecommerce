@@ -10,11 +10,13 @@ const conseils: any[] = [
 const bulletin = { date: '2026-12-26', jours, alertes: [], conseils } as any
 
 describe('rattrapage après une pause sans réponse', () => {
-    const t = new Date('2026-12-26T10:00:00Z'), il = (h: number) => new Date(t.getTime() - h * 3600000), contexte = { attente: 1 }
-    it('pause finie, réponse attendue, en journée', () => {
-        expect(aRattraper({ pause_jusqua: il(0.1), contexte }, t)).toBe(true)
-        expect(aRattraper({ pause_jusqua: il(23), contexte }, t)).toBe(true)
-        expect([aRattraper({ pause_jusqua: il(-1), contexte }, t), aRattraper({ pause_jusqua: il(25), contexte }, t), aRattraper({ pause_jusqua: null, contexte }, t), aRattraper({ pause_jusqua: il(1), contexte: {} }, t), aRattraper({ muet: 1, pause_jusqua: il(1), contexte }, t)]).toEqual(Array(5).fill(false))
+    const t = new Date('2026-12-26T10:00:00Z'), il = (h: number) => new Date(t.getTime() - h * 3600000), ecrit = (min: number) => ({ attente: t.getTime() - min * 60000 }), contexte = ecrit(30)
+    it("dix minutes sans réponse de l'équipe, en journée", () => {
+        expect([9, 10, 11, 12 * 60, 25 * 60].map((min) => aRattraper({ pause_jusqua: il(-1), contexte: ecrit(min) }, t))).toEqual([false, true, true, true, false])
+        expect([aRattraper({ pause_jusqua: null, contexte }, t), aRattraper({ pause_jusqua: il(-1), contexte: {} }, t), aRattraper({ muet: 1, pause_jusqua: il(-1), contexte }, t)]).toEqual(Array(3).fill(false))
+    })
+    it('conseiller demandé : toute la pause', () => {
+        expect([-1, 0.1, 23, 25].map((h) => aRattraper({ attend_humain_depuis: il(12), pause_jusqua: il(h), contexte }, t))).toEqual([false, true, true, false])
     })
     it('heures permises, à Kinshasa comme à Goma', () => {
         expect(['05:59', '06:00', '17:59', '18:00', '23:00'].map((h) => heureDeRattrapage(new Date(`2026-12-26T${h}:00Z`)))).toEqual([false, true, true, false, false])

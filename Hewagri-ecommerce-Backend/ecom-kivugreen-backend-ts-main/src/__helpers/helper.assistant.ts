@@ -10,7 +10,7 @@ import { CULTURES, Saison } from './helper.meteoculture'
 export const SITE = (process.env.SITE_ECOMMERCE || 'https://kivugreen.cd').replace(/\/+$/, '')
 export const PAR_LISTE = 5
 /** Réponses automatiques par personne et par jour : au-delà, silence (coût, et robots qui se répondent). */
-export const MAX_MESSAGES_JOUR = 80
+export const MAX_MESSAGES_JOUR = 200
 export const MAX_PHOTOS_JOUR = 5
 export const MAX_QUESTIONS_JOUR = 15
 /** Durée du silence quand une personne de l'équipe a pris la conversation. */
@@ -59,7 +59,9 @@ export function intentionDe(message: string): { type: Intention, nombre?: number
 /** Tout premier message d'une personne : le menu, quel que soit le mot, sauf si elle demande déjà un service précis. */
 export const menuDAccueil = (genre: string, type: Intention) => genre === 'autre' || (genre === 'texte' && ['menu', 'politesse', 'suite', 'nombre', 'autre'].includes(type))
 
-/** Rattrapage : au-delà d'un jour après la pause, un message d'excuse n'a plus de sens. */
+/** Sans réponse de l'équipe après ce délai, l'assistant reprend la conversation. */
+export const DELAI_EQUIPE_MS = 10 * 60 * 1000
+/** Rattrapage : après un jour de retard, un message d'excuse n'a plus de sens. */
 export const RATTRAPAGE_MAX_MS = 24 * 3600 * 1000
 /** De 6 h à 18 h UTC : jamais avant 7 h ni après 20 h, à Kinshasa comme à Goma. */
 export const heureDeRattrapage = (d: Date) => d.getUTCHours() >= 6 && d.getUTCHours() < 18
@@ -70,10 +72,12 @@ export function attendReponse(genre: string, texte = ''): boolean {
     if (['politesse', 'stop', 'audio', 'sans_audio'].includes(intentionDe(texte).type)) return false
     return !plat(texte).split(' ').every((m) => !m || MOTS_POLIS.has(m)) // un emoji seul ne laisse aucun mot
 }
-/** Personne n'a répondu pendant la pause : c'est le moment d'envoyer le menu. */
-export function aRattraper(c: { muet?: any, pause_jusqua?: any, contexte?: any }, maintenant: Date): boolean {
-    const fin = c.pause_jusqua ? new Date(c.pause_jusqua).getTime() : 0, t = maintenant.getTime()
-    return Boolean(!c.muet && fin && fin <= t && t - fin < RATTRAPAGE_MAX_MS && c.contexte?.attente && heureDeRattrapage(maintenant))
+/** La personne attend depuis trop longtemps : dix minutes, ou toute la pause si elle a demandé un conseiller. */
+export function aRattraper(c: { muet?: any, pause_jusqua?: any, attend_humain_depuis?: any, contexte?: any }, maintenant: Date): boolean {
+    const attente = Number(c.contexte?.attente)
+    if (c.muet || !c.pause_jusqua || !attente || !heureDeRattrapage(maintenant)) return false
+    const retard = maintenant.getTime() - (c.attend_humain_depuis ? new Date(c.pause_jusqua).getTime() : attente + DELAI_EQUIPE_MS)
+    return retard >= 0 && retard < RATTRAPAGE_MAX_MS
 }
 
 /** Villes que les gens citent plus volontiers que leur province. */
@@ -150,6 +154,7 @@ export const T = {
     incompris: `Je n'ai pas compris. Essayez par exemple _haricot Sud-Kivu_, ou répondez 0️⃣ pour le menu et *conseiller* pour parler à une personne.`,
     attente: "Désolé pour l'attente 🙏 Votre message est bien arrivé, mais personne n'a encore pu y répondre.",
     attenteConseiller: "Désolé pour l'attente 🙏 Votre demande est bien notée : une personne de HewAgri doit encore vous répondre. En attendant, je peux vous aider.",
+    limite: "Vous avez atteint la limite de messages pour aujourd'hui. Je vous répondrai de nouveau demain matin 🌱\n\nVous pouvez laisser votre demande ici : une personne de HewAgri pourra la lire.",
     merci: 'Avec plaisir 🌱',
     panne: "Je n'arrive pas à répondre pour le moment. Réessayez dans quelques minutes, ou écrivez *conseiller* pour parler à une personne.",
     choixInvalide: (n: number) => `Choisissez un numéro entre 1 et ${n}, ou 0️⃣ pour le menu.`,

@@ -285,6 +285,6 @@ app.use((req: Request, res: Response, next: NextFunction) => {
 
 server.listen(PORT, () => {
     console.log(`< ========== > ${APP_NAME} TEST APP ON ${APP_PORT} < ========== >`);
-    // Assistant WhatsApp : personnes restées sans réponse à la fin d'une pause.
+    // Assistant WhatsApp : personnes restées sans réponse pendant une pause.
     setInterval(() => { rattraperMessages() }, 60 * 1000).unref();
 });
