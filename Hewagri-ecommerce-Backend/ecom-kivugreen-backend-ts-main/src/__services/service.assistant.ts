@@ -23,7 +23,7 @@ import { lireObjetJSON } from '../__helpers/helper.annonces'
 import { limitesIA } from '../__helpers/helper.hewagriai'
 import {
     DUREE_INSCRIPTION_MS, FicheCoop, Geographie, Recolte, avancerCoop, debutCoop, ficheRecolte, filtrerRecoltes, listeRecoltes, motsUtiles, numeroCongolais, plat, rappelCoop, regrouperRecoltes, veutAcheter, veutSemer,
-    CONSIGNE_ASSISTANT, Criteres, MAX_MESSAGES_JOUR, MAX_PHOTOS_JOUR, MAX_QUESTIONS_JOUR, PAR_LISTE, PAUSE_EQUIPE_MS, PAUSE_HUMAIN_MS, ATTENTE_LIEU_MS, meteoPendantPause, menuDAccueil, aRattraper, attendReponse, heureDeRattrapage, RATTRAPAGE_MAX_MS, T, criteresDe, ecrituresNumero, estQuestion, estVille, ficheProduit,
+    CONSIGNE_ASSISTANT, Criteres, MAX_MESSAGES_JOUR, MAX_PHOTOS_JOUR, MAX_QUESTIONS_JOUR, PAR_LISTE, PAUSE_EQUIPE_MS, PAUSE_HUMAIN_MS, ATTENTE_LIEU_MS, meteoPendantPause, menuDAccueil, aRattraper, attendReponse, RATTRAPAGE_MAX_MS, T, criteresDe, ecrituresNumero, estQuestion, estVille, ficheProduit,
     TM, cultureDite, lieuDemande, legendeCulture, legendeGuide, legendeMeteo, MAX_VARIETES, texteCulture, texteGuide, texteMeteo,
     intentionDe, libelleCriteres, listeCommandes, listeProduits, menu, texteAssistant, texteRapport, texteWhatsApp,
 } from '../__helpers/helper.assistant'
@@ -138,7 +138,7 @@ let rattrapage = false
  * L'assistant s'excuse, envoie le menu, une seule fois, et reprend la conversation. Peu d'envois à la fois : WhatsApp bloque les rafales.
  */
 export async function rattraperMessages(maintenant = new Date()): Promise<number> {
-    if (rattrapage || !heureDeRattrapage(maintenant)) return 0
+    if (rattrapage) return 0
     rattrapage = true
     let envoyes = 0
     try {

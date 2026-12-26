@@ -63,8 +63,6 @@ export const menuDAccueil = (genre: string, type: Intention) => genre === 'autre
 export const DELAI_EQUIPE_MS = 10 * 60 * 1000
 /** Rattrapage : après un jour de retard, un message d'excuse n'a plus de sens. */
 export const RATTRAPAGE_MAX_MS = 24 * 3600 * 1000
-/** De 6 h à 18 h UTC : jamais avant 7 h ni après 20 h, à Kinshasa comme à Goma. */
-export const heureDeRattrapage = (d: Date) => d.getUTCHours() >= 6 && d.getUTCHours() < 18
 /** Un « ok » ou un « merci » adressé à l'équipe n'attend pas de réponse. */
 const MOTS_POLIS = new Set('ok okay oui non merci beaucoup bien d accord dac asante sana matondo melesi super parfait c est bon recu compris entendu a demain bonne journee soiree nuit vous aussi de rien infiniment'.split(' '))
 export function attendReponse(genre: string, texte = ''): boolean {
@@ -72,10 +70,10 @@ export function attendReponse(genre: string, texte = ''): boolean {
     if (['politesse', 'stop', 'audio', 'sans_audio'].includes(intentionDe(texte).type)) return false
     return !plat(texte).split(' ').every((m) => !m || MOTS_POLIS.has(m)) // un emoji seul ne laisse aucun mot
 }
-/** La personne attend depuis trop longtemps : dix minutes, ou toute la pause si elle a demandé un conseiller. */
+/** Jour et nuit : la personne attend depuis trop longtemps, dix minutes, ou toute la pause si elle a demandé un conseiller. */
 export function aRattraper(c: { muet?: any, pause_jusqua?: any, attend_humain_depuis?: any, contexte?: any }, maintenant: Date): boolean {
     const attente = Number(c.contexte?.attente)
-    if (c.muet || !c.pause_jusqua || !attente || !heureDeRattrapage(maintenant)) return false
+    if (c.muet || !c.pause_jusqua || !attente) return false
     const retard = maintenant.getTime() - (c.attend_humain_depuis ? new Date(c.pause_jusqua).getTime() : attente + DELAI_EQUIPE_MS)
     return retard >= 0 && retard < RATTRAPAGE_MAX_MS
 }

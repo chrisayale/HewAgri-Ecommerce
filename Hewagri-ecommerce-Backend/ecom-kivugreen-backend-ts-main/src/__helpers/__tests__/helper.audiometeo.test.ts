@@ -1,5 +1,5 @@
 import { aLireHaut, nomDit, texteAudio } from '../helper.audiometeo'
-import { aRattraper, attendReponse, heureDeRattrapage, intentionDe, menuDAccueil, meteoPendantPause } from '../helper.assistant'
+import { aRattraper, attendReponse, intentionDe, menuDAccueil, meteoPendantPause } from '../helper.assistant'
 
 const jour = (date: string, ciel: any, max = 22) => ({ date, max, min: 16, pluie: 3, vent: 10, hr_jour: 80, ciel, complet: true, et0: 4 })
 const jours = [jour('2026-12-26', 'averses'), jour('2026-12-27', 'pluie', 23), jour('2026-12-28', 'averses'), jour('2026-12-29', 'averses'), jour('2026-12-30', 'couvert')]
@@ -11,15 +11,16 @@ const bulletin = { date: '2026-12-26', jours, alertes: [], conseils } as any
 
 describe('rattrapage après une pause sans réponse', () => {
     const t = new Date('2026-12-26T10:00:00Z'), il = (h: number) => new Date(t.getTime() - h * 3600000), ecrit = (min: number) => ({ attente: t.getTime() - min * 60000 }), contexte = ecrit(30)
-    it("dix minutes sans réponse de l'équipe, en journée", () => {
+    it("dix minutes sans réponse de l'équipe", () => {
         expect([9, 10, 11, 12 * 60, 25 * 60].map((min) => aRattraper({ pause_jusqua: il(-1), contexte: ecrit(min) }, t))).toEqual([false, true, true, true, false])
         expect([aRattraper({ pause_jusqua: null, contexte }, t), aRattraper({ pause_jusqua: il(-1), contexte: {} }, t), aRattraper({ muet: 1, pause_jusqua: il(-1), contexte }, t)]).toEqual(Array(3).fill(false))
     })
     it('conseiller demandé : toute la pause', () => {
         expect([-1, 0.1, 23, 25].map((h) => aRattraper({ attend_humain_depuis: il(12), pause_jusqua: il(h), contexte }, t))).toEqual([false, true, true, false])
     })
-    it('heures permises, à Kinshasa comme à Goma', () => {
-        expect(['05:59', '06:00', '17:59', '18:00', '23:00'].map((h) => heureDeRattrapage(new Date(`2026-12-26T${h}:00Z`)))).toEqual([false, true, true, false, false])
+    it('à toute heure, tous les jours', () => {
+        const a = Array.from({ length: 7 * 24 }, (_, h) => new Date(Date.UTC(2026, 11, 21, h)))
+        expect(a.every((x) => aRattraper({ pause_jusqua: new Date(x.getTime() + 3600000), contexte: { attente: x.getTime() - 11 * 60000 } }, x))).toBe(true)
     })
     it('ok, merci et stop ne comptent pas', () => {
         expect(['ok', 'merci', 'stop', 'stop audio', 'ok merci', "D'accord, merci beaucoup", 'ok à demain', '👍'].map((x) => attendReponse('texte', x))).toEqual(Array(8).fill(false))
