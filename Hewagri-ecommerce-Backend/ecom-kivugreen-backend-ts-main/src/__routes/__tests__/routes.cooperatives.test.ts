@@ -35,6 +35,10 @@ jest.mock('../../__models/model.histories', () => ({ Historiquesmembersstocks: m
 jest.mock('../../__models/model.stocks', () => ({ Stocks: mockModel() }));
 jest.mock('../../__models/model.dossierscredit', () => ({ DossiersCredit: mockModel() }));
 jest.mock('../../__models/model.paiementsadhesion', () => ({ PaiementsAdhesion: mockModel() }));
+jest.mock('../../__models/model.hasproducts', () => ({ Hasproducts: mockModel() }));
+jest.mock('../../__models/model.unitemesures', () => ({ Unites: mockModel() }));
+jest.mock('../../__models/model.configs', () => ({ Configs: mockModel() }));
+jest.mock('../../__services/service.encaissements', () => ({ ventesDirectesValidees: jest.fn().mockResolvedValue([]) }));
 jest.mock('../../__services/serives.all', () => ({ Services: {} }));
 jest.mock('../../__services/services.images', () => ({ ServiceImage: { onUploadImage: jest.fn() } }));
 // Middleware réel (multer) non pertinent ici - on teste le câblage des
@@ -82,6 +86,7 @@ describe('routes.cooperatives.ts - câblage super_admin (création/validation)',
       ['put', '/cooperatives/cooperative/1/desactiver'],
       ['post', '/cooperatives/cooperative/1/pos-access'],
       ['get', '/cooperatives/cooperative/1/dashboard'],
+      ['get', '/cooperatives/cooperative/1/vue-ensemble'],
     ];
 
     it.each(CAS)('%s %s : 403 un admin (rôle 2), pas seulement les rôles inférieurs', async (methode, chemin) => {

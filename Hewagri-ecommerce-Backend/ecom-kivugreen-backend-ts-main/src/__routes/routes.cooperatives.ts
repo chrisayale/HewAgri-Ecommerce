@@ -1,3 +1,4 @@
+import { vueEnsembleCooperative } from '../__controllers/controller.vueensemble';
 import { __controllerCooperatives } from '../__controllers/controller.cooperatives';
 import { coopecModelValidator, onValidate, userModelOnSignin, userModelValidator } from '../__middlewares/middleware.datavalidator'
 import { fileUploadMiddlewares } from '../__middlewares/middleware.fileupload'
@@ -41,6 +42,8 @@ __routesCooperatives.get("/cooperative/:idcooperative", __controllerCooperatives
 __routesCooperatives.get("/cooperative/:idcooperative/vitrine", __controllerCooperatives.vitrine)
 // Mini-dashboard complet (profil, digitalisation, KPIs, activités) - réservé au super_admin.
 __routesCooperatives.get("/cooperative/:idcooperative/dashboard", cooperativeIsolation.superAdminOnly, __controllerCooperatives.dashboard)
+// Chiffres détaillés de la même page : ventes, produits, crédits, évolution par mois.
+__routesCooperatives.get("/cooperative/:idcooperative/vue-ensemble", cooperativeIsolation.superAdminOnly, vueEnsembleCooperative)
 // Enregistrement d'un paiement d'adhésion (opération courante) - responsable
 // de gestion de SA PROPRE coopérative (manager/admin/super_admin), pas
 // réservé au super_admin contrairement à la configuration (update() ci-dessus).

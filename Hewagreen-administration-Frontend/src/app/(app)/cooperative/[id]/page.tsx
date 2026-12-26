@@ -2,7 +2,7 @@
 import React, { useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { useQuery } from "react-query";
-import { Breadcrumb, Tabs, Tag, Avatar, Empty, Spin, DatePicker, Popconfirm, Table, Progress } from "antd";
+import { Breadcrumb, Tabs, Tag, Avatar, Empty, Spin, DatePicker, Popconfirm, Table } from "antd";
 import useAuth from "@/controller/hooks/useAuth";
 import { _codeAccesCooperative, _cooperativeDashboard, _rejeterCooperative } from "@/controller/tanstack/cooperative/getCooperative.service";
 import { _recapitulatifReversements, _reversementManuel, _reversementAutomatique } from "@/controller/tanstack/reversements/getReversements.service";
@@ -11,6 +11,7 @@ import useValiderCooperative from "@/controller/tanstack/cooperative/useValiderC
 import useRejeterCooperative from "@/controller/tanstack/cooperative/useRejeterCooperative";
 import useDesactiverCooperative from "@/controller/tanstack/cooperative/useDesactiverCooperative";
 import { useOuvrirPos } from "@/controller/tanstack/cooperative/usePosAccessCooperative";
+import VueEnsemble from "@/components/cooperatives/VueEnsemble";
 import { baseURL } from "@/controller/api/config/baseUrl";
 import { Button } from "@/components/ui/button";
 import dayjs from "dayjs";
@@ -166,6 +167,9 @@ export default function CooperativeDashboardPage() {
     { enabled: Boolean(token) && Boolean(id) && isSuperAdmin }
   );
 
+  // Fiche sans période : déjà en mémoire (premier affichage), les niveaux ne changent pas avec les dates.
+  const { data: fiche } = useQuery(["coop-dashboard", id, null], () => _cooperativeDashboard(id, token!), { enabled: Boolean(token) && Boolean(id) && isSuperAdmin });
+
   const { mutateAsync: valider } = useValiderCooperative();
   const { mutateAsync: desactiver } = useDesactiverCooperative();
   const ouvrirPos = useOuvrirPos();
@@ -194,7 +198,7 @@ export default function CooperativeDashboardPage() {
       <div className="flex justify-between items-center my-4">
         <Button onClick={() => router.push("/cooperative")}>&larr; Retour à la liste</Button>
         <RangePicker
-          onChange={(vals) => setPeriode(vals ? [vals[0]!.toISOString(), vals[1]!.toISOString()] : null)}
+          onChange={(vals) => setPeriode(vals?.[0] && vals[1] ? [vals[0].startOf("day").toISOString(), vals[1].endOf("day").toISOString()] : null)}
           placeholder={["Date début", "Date fin"]}
         />
       </div>
@@ -207,13 +211,18 @@ export default function CooperativeDashboardPage() {
         </Empty>
       ) : (
         <>
-          <div className="flex items-center gap-4 mb-4 bg-white shadow-md rounded-md p-4">
-            <Avatar src={`${baseURL}/${data.profil?.logo}`} size={64} />
-            <div className="flex-1">
-              <p className="text-xl font-bold">{data.profil?.cooperative} ({data.profil?.sigle})</p>
-              <p className="text-sm text-gray-500">{data.profil?.adresse} · {data.profil?.phone}</p>
+          <div className="mb-4 flex flex-wrap items-center gap-4 rounded-xl border border-slate-200 bg-white p-5">
+            <Avatar src={data.profil?.logo ? `${baseURL}/${data.profil.logo}` : undefined} size={64} className="!bg-emerald-700 !text-[20px] !font-bold">
+              {String(data.profil?.sigle || data.profil?.cooperative || "").slice(0, 2).toUpperCase()}
+            </Avatar>
+            <div className="min-w-[200px] flex-1">
+              <h1 className="text-xl font-bold text-slate-900">{data.profil?.cooperative}{data.profil?.sigle ? ` (${data.profil.sigle})` : ""}</h1>
+              <p className="text-sm text-slate-600">{[data.profil?.adresse, data.profil?.phone].filter(Boolean).join(", ")}</p>
+              <p className="mt-0.5 text-[13px] text-slate-500">
+                {data.profil?.num_enregistrement ? `N° ${data.profil.num_enregistrement}. ` : ""}{data.profil?.createdAt ? `Inscrite le ${dayjs(data.profil.createdAt).format("DD/MM/YYYY")}.` : ""}
+              </p>
             </div>
-            <StatutTag statut={data.profil?.statut} />
+            <div className="flex flex-wrap gap-1"><Tag color={data.profil?.isformel ? "green" : "orange"}>{data.profil?.isformel ? "Formelle" : "Informelle"}</Tag><StatutTag statut={data.profil?.statut} /></div>
           </div>
 
           <Tabs
@@ -222,72 +231,10 @@ export default function CooperativeDashboardPage() {
                 key: "overview",
                 label: "Vue d'ensemble",
                 children: (
-                  <>
-                  <div className="bg-white shadow-md rounded-md p-4 mb-4">
-                    <div className="flex justify-between items-center mb-2">
-                      <p className="text-sm font-semibold">Niveau de digitalisation</p>
-                      <p className="text-2xl font-bold">{data.profil?.taux_digitalisation_membres ?? 0}%</p>
-                    </div>
-                    <Progress
-                      percent={data.profil?.taux_digitalisation_membres ?? 0}
-                      status={(data.profil?.taux_digitalisation_membres ?? 0) >= 70 ? "success" : "active"}
-                      strokeColor={(data.profil?.taux_digitalisation_membres ?? 0) >= 40 ? undefined : "#ff4d4f"}
-                    />
-                    <p className="text-xs text-gray-400 mt-2">
-                      60% du score = membres réellement enregistrés / membres déclarés
-                      {" "}({data.profil?.membres_digitalises ?? 0} / {data.profil?.nombre_membres_declares ?? "—"}
-                      {data.profil?.digitalisation?.ratio_membres_pct != null ? ` = ${data.profil.digitalisation.ratio_membres_pct}%` : ""}).
-                      {" "}20% complétude du profil ({data.profil?.digitalisation?.score_completude ?? 0}/20) + 20% activité/traçabilité ({data.profil?.digitalisation?.score_activite ?? 0}/20).
-                    </p>
-                  </div>
-                  <div className="bg-white shadow-md rounded-md p-4 mb-4">
-                    <div className="flex justify-between items-center mb-2">
-                      <p className="text-sm font-semibold">
-                        Niveau de formalisation
-                        {" — "}
-                        <Tag color={data.profil?.isformel ? "green" : "orange"}>{data.profil?.isformel ? "Formelle" : "Informelle"}</Tag>
-                      </p>
-                      <p className="text-2xl font-bold">{data.profil?.formalisation?.score_total ?? 0}%</p>
-                    </div>
-                    <Progress
-                      percent={data.profil?.formalisation?.score_total ?? 0}
-                      status={(data.profil?.formalisation?.score_total ?? 0) >= 75 ? "success" : "active"}
-                      strokeColor={(data.profil?.formalisation?.score_total ?? 0) >= 50 ? undefined : "#ff4d4f"}
-                    />
-                    <p className="text-xs text-gray-400 mt-2">
-                      Palier : <strong>{data.profil?.formalisation?.palier ?? "Informel"}</strong>
-                      {data.profil?.forme_juridique ? ` · Forme juridique : ${data.profil.forme_juridique}` : ""}
-                      {" "}· Documents additionnels : {data.profil?.formalisation?.nb_documents_additionnels ?? 0}
-                      {" "}· Import-export : {data.profil?.formalisation?.nb_documents_import_export ?? 0}
-                    </p>
-                    {!!data.profil?.formalisation?.documents_obligatoires?.length && (
-                      <div className="flex flex-wrap gap-2 mt-3">
-                        {data.profil.formalisation.documents_obligatoires.map((d: any) => (
-                          <Tag key={d.categorie} color={d.satisfait ? "green" : "red"}>
-                            {d.satisfait ? "✓" : "✗"} {d.libelle}
-                          </Tag>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                  <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-                    <Kpi title="Membres digitalisés" value={`${data.profil?.membres_digitalises ?? 0} / ${data.profil?.nombre_membres_declares ?? '—'}`}
-                      sub={data.profil?.taux_digitalisation_membres !== null ? `${data.profil?.taux_digitalisation_membres}% digitalisation globale` : "Effectif déclaré manquant"} />
-                    <Kpi title="Ventes" value={Object.entries(data.kpis?.ventes?.valorisation || {}).map(([cur, v]: any) => `${v} ${cur}`).join(' / ') || '0'}
-                      sub={`${data.kpis?.ventes?.count ?? 0} commande(s) payée(s)`} />
-                    <Kpi title="Commission coopérative" value={Object.entries(data.kpis?.ventes?.commission_cooperative || {}).map(([cur, v]: any) => `${v} ${cur}`).join(' / ') || '0'}
-                      sub={`Taux appliqué : ${data.profil?.taux_commission_vente ?? 0}%`} />
-                    <Kpi title="Net producteurs" value={Object.entries(data.kpis?.ventes?.net_producteurs || {}).map(([cur, v]: any) => `${v} ${cur}`).join(' / ') || '0'}
-                      sub="Montant reversé après commission" />
-                    <Kpi title="Approvisionnements" value={data.kpis?.approvisionnements?.quantite_totale ?? 0}
-                      sub={`${data.kpis?.approvisionnements?.count ?? 0} livraison(s)`} />
-                    <Kpi title="Crédits" value={`${data.kpis?.credits?.cooperative?.count ?? 0} coop / ${data.kpis?.credits?.membre?.count ?? 0} membres`}
-                      sub={data.kpis?.credits?.membre?.taux_remboursement_interne_pct !== null ? `${data.kpis.credits.membre.taux_remboursement_interne_pct}% remboursement interne` : "Aucun crédit membre clôturé"} />
-                    <Kpi title="Stocks" value={data.kpis?.stocks?.count ?? 0} sub="transactions de stock" />
-                    <Kpi title="Dossier de crédit" value={data.dossier_credit ? `${data.dossier_credit.score}/100 (${data.dossier_credit.classe})` : "Aucun"}
-                      sub={data.dossier_credit?.reference} />
-                  </div>
-                  </>
+                  <VueEnsemble
+                    id={id} token={token!} periode={periode} profil={(fiche || data).profil} membres={(fiche || data).membres}
+                    dossier={data.dossier_credit} tauxRemboursement={data.kpis?.credits?.membre?.taux_remboursement_interne_pct ?? null}
+                  />
                 ),
               },
               {
