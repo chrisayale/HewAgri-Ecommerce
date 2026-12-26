@@ -15,7 +15,10 @@ export const MAX_QUESTIONS_JOUR = 15
 /** Durée du silence quand une personne de l'équipe a pris la conversation. */
 export const PAUSE_HUMAIN_MS = 12 * 3600 * 1000
 
-export const plat = (v: any) => String(v ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()
+/** Numéro d'un choix en emoji : 1 → 1️⃣, 12 → 1️⃣2️⃣. */
+export const chiffres = (n: number) => String(n).replace(/\d/g, '$&\uFE0F\u20E3')
+/** Une réponse en emoji (1️⃣) se lit comme le chiffre. */
+export const plat = (v: any) => String(v ?? '').normalize('NFD').replace(/[\u0300-\u036f\uFE0F\u20E3]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()
 
 /** Écritures possibles d'un numéro en base : « 0… », « 243… », « +243… » ou sans préfixe. */
 export function ecrituresNumero(telephone: string): string[] {
@@ -87,28 +90,28 @@ export const estQuestion = (message: string) => { const t = plat(message); retur
 
 const nombre = (n: number, d: string) => `${n.toLocaleString('fr-FR', { maximumFractionDigits: d === 'USD' ? 2 : 0 }).replace(/[\u202f\u00a0]/g, ' ')} ${d}`
 export const prix = nombre
-const PIED = 'Répondez *0* pour le menu.'
+const PIED = 'Répondez 0️⃣ pour le menu.'
 /** WhatsApp met en forme *, _ et ~ : une donnée ne doit pas casser le message. */
 const net = (v: any, max = 300) => String(v ?? '').replace(/[*_~`]/g, '').replace(/\s+/g, ' ').trim().slice(0, max)
 
 export const menu = (nom?: string | null) => [
     `Bonjour${nom ? ` ${net(nom, 40)}` : ''} 🌱 Je suis l'assistant automatique de *HewAgri*.`,
     'Répondez avec un numéro :',
-    '*1* Acheter des produits agricoles\n*2* Semences\n*3* Produits phytosanitaires\n*4* Ma plante ou ma volaille est malade\n*5* Suivre ma commande de semences\n*6* Inscrire ma coopérative\n*7* Vendre mes semences sur HewAgri\n*8* Parler à une personne\n*9* Météo de mon village',
+    '1️⃣ Acheter des produits agricoles\n2️⃣ Semences\n3️⃣ Produits phytosanitaires\n4️⃣ Ma plante ou ma volaille est malade\n5️⃣ Suivre ma commande de semences\n6️⃣ Inscrire ma coopérative\n7️⃣ Vendre mes semences sur HewAgri\n8️⃣ Parler à une personne\n9️⃣ Météo de mon village',
     'Ou écrivez simplement ce que vous cherchez, par exemple : _maïs pour le Nord-Kivu_.',
 ].join('\n\n')
 
 export const T = {
     vide: `Le catalogue ouvre bientôt : aucun produit n'est encore proposé à la vente.\n\nVous pouvez le consulter ici : ${SITE}/semences\n\n${PIED}`,
-    cultures: (noms: string[], famille: string) => `${famille === 'phyto' ? 'Quel type de produit' : 'Quelle culture'} cherchez-vous ?\n\n${noms.map((n, i) => `*${i + 1}* ${n}`).join('\n')}\n\n${PIED}`,
+    cultures: (noms: string[], famille: string) => `${famille === 'phyto' ? 'Quel type de produit' : 'Quelle culture'} cherchez-vous ?\n\n${noms.map((n, i) => `${chiffres(i + 1)} ${n}`).join('\n')}\n\n${PIED}`,
     photo: '📷 Envoyez une *photo nette et proche* de la feuille, du fruit ou de la volaille malade. Ajoutez en légende la culture et ce que vous observez.\n\nJe vous répondrai en une à deux minutes.',
     analyse: "🔎 Photo reçue. J'analyse, cela prend une à deux minutes.",
     iaFermee: `Le diagnostic par photo n'est pas encore ouvert. Écrivez *conseiller* pour parler à une personne.`,
     photoPerdue: "Je n'ai pas pu lire cette photo. Envoyez-la de nouveau, s'il vous plaît.",
     photosMax: `Vous avez utilisé vos ${MAX_PHOTOS_JOUR} analyses du jour. Réessayez demain, ou écrivez *conseiller* pour parler à une personne.`,
     ferme: "Aucun produit agricole n'est en vente pour le moment. Réessayez plus tard, ou écrivez *conseiller* pour parler à une personne.",
-    rayons: (noms: string[]) => `🧺 Que voulez-vous acheter ?\n\n${noms.map((n, i) => `*${i + 1}* ${n}`).join('\n')}\n\nOu écrivez le produit, par exemple _riz_ ou _haricot Nord-Kivu_.\n\n${PIED}`,
-    deuxSens: (mot: string) => `« ${net(mot, 60)} » : que cherchez-vous ?\n\n*1* Acheter la récolte (produit agricole)\n*2* Des semences à planter\n\n${PIED}`,
+    rayons: (noms: string[]) => `🧺 Que voulez-vous acheter ?\n\n${noms.map((n, i) => `${chiffres(i + 1)} ${n}`).join('\n')}\n\nOu écrivez le produit, par exemple _riz_ ou _haricot Nord-Kivu_.\n\n${PIED}`,
+    deuxSens: (mot: string) => `« ${net(mot, 60)} » : que cherchez-vous ?\n\n1️⃣ Acheter la récolte (produit agricole)\n2️⃣ Des semences à planter\n\n${PIED}`,
     coopAnnulee: `Inscription annulée, rien n'a été envoyé.\n\n${PIED}`,
     coopDeja: 'Une coopérative est déjà inscrite ou en cours de vérification avec ce numéro. Écrivez *conseiller* pour parler à une personne.',
     coopTrop: "Vous avez déjà envoyé plusieurs demandes aujourd'hui. Réessayez demain, ou écrivez *conseiller* pour parler à une personne.",
@@ -117,10 +120,10 @@ export const T = {
     humain: "C'est noté 👤 Une personne de HewAgri vous répondra ici dès que possible. Écrivez votre demande maintenant, elle la lira.\n\nJe reste silencieux en attendant. Pour me rappeler, écrivez *menu*.",
     stop: "D'accord, je ne vous répondrai plus automatiquement. Vous continuerez à recevoir vos codes et les nouvelles de vos commandes. Pour me rappeler, écrivez *menu*.",
     autre: 'Je ne sais lire que les messages écrits et les photos. Écrivez votre demande, ou écrivez *conseiller* pour parler à une personne.',
-    incompris: `Je n'ai pas compris. Essayez par exemple _haricot Sud-Kivu_, ou répondez *0* pour le menu et *conseiller* pour parler à une personne.`,
+    incompris: `Je n'ai pas compris. Essayez par exemple _haricot Sud-Kivu_, ou répondez 0️⃣ pour le menu et *conseiller* pour parler à une personne.`,
     merci: 'Avec plaisir 🌱',
     panne: "Je n'arrive pas à répondre pour le moment. Réessayez dans quelques minutes, ou écrivez *conseiller* pour parler à une personne.",
-    choixInvalide: (n: number) => `Choisissez un numéro entre 1 et ${n}, ou *0* pour le menu.`,
+    choixInvalide: (n: number) => `Choisissez un numéro entre 1 et ${n}, ou 0️⃣ pour le menu.`,
 }
 
 export function libelleCriteres(c: Criteres, categorie?: string) {
@@ -132,7 +135,7 @@ export function listeProduits({ rows, total, page, titre, conseil, uneCulture }:
     const debut = (page - 1) * PAR_LISTE
     return [
         `*${titre}* : ${total} résultat${total > 1 ? 's' : ''}`,
-        rows.map((p, i) => `*${debut + i + 1}* ${net(p.nom, 80)}${p.categorie && !uneCulture ? ` (${net(p.categorie, 40)})` : ''}\n${[p.resume && net(p.resume, 110), offreCourte(p)].filter(Boolean).join('\n')}`).join('\n\n'),
+        rows.map((p, i) => `${chiffres(debut + i + 1)} ${net(p.nom, 80)}${p.categorie && !uneCulture ? ` (${net(p.categorie, 40)})` : ''}\n${[p.resume && net(p.resume, 110), offreCourte(p)].filter(Boolean).join('\n')}`).join('\n\n'),
         [`Répondez avec un numéro pour voir la fiche.`, debut + rows.length < total ? 'Écrivez *suite* pour les suivants.' : '', conseil || '', PIED].filter(Boolean).join('\n'),
     ].join('\n\n')
 }
@@ -188,7 +191,7 @@ const MOTS_METEO = new Set(('meteo pluie pluies pleuvoir pleuvra temps fait fera
 export const lieuDemande = (message: string) => message.slice(0, 160).replace(/[’']/g, ' ').split(',').map((partie) => partie.split(/\s+/).map((m) => m.replace(/^[^\p{L}]+|[^\p{L}]+$/gu, ''))
     .filter((m) => m && !plat(m).split(' ').every((x) => VIDES.has(x) || MOTS_METEO.has(x))).join(' ')).filter(Boolean).slice(0, 2).join(', ').slice(0, 80)
 
-const choixLieux = (lieux: { nom: string, detail: string }[]) => lieux.map((l, i) => `*${i + 1}* ${net(l.nom, 60)}${l.detail ? ` (${net(l.detail, 90)})` : ''}`).join('\n')
+const choixLieux = (lieux: { nom: string, detail: string }[]) => lieux.map((l, i) => `${chiffres(i + 1)} ${net(l.nom, 60)}${l.detail ? ` (${net(l.detail, 90)})` : ''}`).join('\n')
 export const TM = {
     lieu: (parcelles: { nom: string, detail: string }[]) => `🌦️ La météo de quel lieu ? Écrivez votre ville ou votre village, par exemple _Kibumba, Nyiragongo_.${parcelles.length ? `\n\nOu choisissez une de vos parcelles :\n${choixLieux(parcelles)}` : ''}\n\n${PIED}`,
     choix: (q: string, lieux: { nom: string, detail: string }[], reste: boolean) => `Plusieurs lieux répondent à « ${net(q, 60)} ». Lequel ?\n\n${choixLieux(lieux)}\n\n${reste ? 'Il y en a d\'autres : écrivez aussi le territoire, par exemple _Kibumba, Nyiragongo_.\n' : ''}${PIED}`,
@@ -235,7 +238,7 @@ export function listeRecoltes({ groupes, page, titre }: { groupes: ReturnType<ty
     const debut = (page - 1) * PAR_LISTE, rows = groupes.slice(debut, debut + PAR_LISTE)
     return [
         `🧺 *${net(titre, 80)}* : ${groupes.length} produit${groupes.length > 1 ? 's' : ''}`,
-        rows.map((g, i) => `*${debut + i + 1}* ${net(g.nom, 80)}\n${g.offres.length > 1 ? 'dès ' : ''}${nombre(g.offres[0].prix, g.offres[0].devise)} / ${g.offres[0].unite}, ${g.offres.length > 1 ? `${g.offres.length} vendeurs` : `chez ${net(g.offres[0].cooperative, 60)}`}`).join('\n\n'),
+        rows.map((g, i) => `${chiffres(debut + i + 1)} ${net(g.nom, 80)}\n${g.offres.length > 1 ? 'dès ' : ''}${nombre(g.offres[0].prix, g.offres[0].devise)} / ${g.offres[0].unite}, ${g.offres.length > 1 ? `${g.offres.length} vendeurs` : `chez ${net(g.offres[0].cooperative, 60)}`}`).join('\n\n'),
         ['Répondez avec un numéro pour voir les vendeurs et acheter.', debut + rows.length < groupes.length ? 'Écrivez *suite* pour les suivants.' : '', PIED].filter(Boolean).join('\n'),
     ].join('\n\n')
 }
@@ -274,13 +277,13 @@ const Q = (f: FicheCoop, numero: string | null): string => {
     switch (f.etape) {
         case 'nom': return `🤝 *Inscrire une coopérative*\n\n6 questions, 2 minutes. Vous compléterez le reste après la validation.\n\n*1/6* Quel est le nom de la coopérative ?\n\n${ANNULER}`
         case 'lieu': return '*2/6* Où se trouve-t-elle ? Écrivez le territoire ou la ville, puis le village ou le quartier.\n\nPar exemple : _Masisi, Kitchanga_'
-        case 'choix_lieu': return `Quel lieu exactement ?\n\n${(f.choix || []).map((l, i) => `*${i + 1}* ${l.libelle}`).join('\n')}`
+        case 'choix_lieu': return `Quel lieu exactement ?\n\n${(f.choix || []).map((l, i) => `${chiffres(i + 1)} ${l.libelle}`).join('\n')}`
         case 'province': return 'Dans quelle *province* est-ce ? Par exemple : _Nord-Kivu_'
         case 'membres': return '*3/6* Combien de membres compte-t-elle ?'
-        case 'statut': return '*4/6* Est-elle formelle ou informelle ?\n\n*1* Formelle (elle a des documents officiels)\n*2* Informelle (pas encore de documents)'
+        case 'statut': return '*4/6* Est-elle formelle ou informelle ?\n\n1️⃣ Formelle (elle a des documents officiels)\n2️⃣ Informelle (pas encore de documents)'
         case 'responsable': return '*5/6* Quel est le nom complet du ou de la responsable ?'
-        case 'telephone': return `*6/6* Quel est le numéro du ou de la responsable ? Le code d'accès y sera envoyé *par WhatsApp*.\n\n${numero ? `*1* Ce numéro WhatsApp (${numero})\n\nOu écrivez un autre numéro, par exemple _0991234567_.` : 'Écrivez un numéro congolais, par exemple _0991234567_.'}`
-        case 'verification': return ['*Vérifiez votre demande*', `Coopérative : ${f.nom}\nLieu : ${f.adresse} (${f.lieu})\nMembres : ${f.membres}\nStatut : ${f.formelle ? 'formelle' : 'informelle'}\nResponsable : ${f.responsable}\nTéléphone : ${f.telephone}`, '*1* Envoyer la demande\n*2* Recommencer', ANNULER].join('\n\n')
+        case 'telephone': return `*6/6* Quel est le numéro du ou de la responsable ? Le code d'accès y sera envoyé *par WhatsApp*.\n\n${numero ? `1️⃣ Ce numéro WhatsApp (${numero})\n\nOu écrivez un autre numéro, par exemple _0991234567_.` : 'Écrivez un numéro congolais, par exemple _0991234567_.'}`
+        case 'verification': return ['*Vérifiez votre demande*', `Coopérative : ${f.nom}\nLieu : ${f.adresse} (${f.lieu})\nMembres : ${f.membres}\nStatut : ${f.formelle ? 'formelle' : 'informelle'}\nResponsable : ${f.responsable}\nTéléphone : ${f.telephone}`, '1️⃣ Envoyer la demande\n2️⃣ Recommencer', ANNULER].join('\n\n')
     }
 }
 export const debutCoop = (numero: string | null, maintenant = Date.now()): { fiche: FicheCoop, texte: string } => { const fiche: FicheCoop = { etape: 'nom', debut: maintenant }; return { fiche, texte: Q(fiche, numero) } }
@@ -304,10 +307,10 @@ export function avancerCoop(f: FicheCoop, reponse: string, geo: Geographie, nume
         case 'choix_lieu': { const l = f.choix?.[choix - 1]; return l ? place(l, f.adresse!) : redire(`Répondez avec un numéro entre 1 et ${f.choix?.length || 1}.`) }
         case 'province': { const L = lieuxDans(reponse, { ...geo, territoires: [] }); return L.length === 1 ? place(L[0], f.adresse!) : redire("Je ne reconnais pas cette province.") }
         case 'membres': { const n = Number((reponse.replace(/(\d)[\s.](?=\d{3}\b)/g, '$1').match(/\d+/) || [])[0]); return n >= 2 && n <= 100000 ? aller({ etape: 'statut', membres: n }) : redire('Écrivez un nombre, par exemple _45_ (2 au minimum).') }
-        case 'statut': { const formelle = choix === 1 || /^formel/.test(t) ? true : choix === 2 || /informel|pas formel|non formel/.test(t) ? false : null; return formelle === null ? redire('Répondez *1* ou *2*.') : aller({ etape: 'responsable', formelle }) }
+        case 'statut': { const formelle = choix === 1 || /^formel/.test(t) ? true : choix === 2 || /informel|pas formel|non formel/.test(t) ? false : null; return formelle === null ? redire('Répondez 1️⃣ ou 2️⃣.') : aller({ etape: 'responsable', formelle }) }
         case 'responsable': return nomValide(100) && !/\d/.test(v) ? aller({ etape: 'telephone', responsable: v }) : redire('Écrivez le nom et le prénom, sans chiffre.')
         case 'telephone': { const tel = choix === 1 && numero ? numero : numeroCongolais(reponse); return tel ? aller({ etape: 'verification', telephone: tel }) : redire("Ce numéro n'est pas valable. Il doit être congolais et avoir 10 chiffres.") }
-        case 'verification': return choix === 1 || /^(oui|envoyer|ok|d accord)$/.test(t) ? { fiche: f, texte: '', envoyer: true } : choix === 2 || /^recommencer$/.test(t) ? debutCoop(numero) : redire('Répondez *1* pour envoyer ou *2* pour recommencer.')
+        case 'verification': return choix === 1 || /^(oui|envoyer|ok|d accord)$/.test(t) ? { fiche: f, texte: '', envoyer: true } : choix === 2 || /^recommencer$/.test(t) ? debutCoop(numero) : redire('Répondez 1️⃣ pour envoyer ou 2️⃣ pour recommencer.')
     }
 }
 export const messageCoopActivee = ({ responsable, cooperative, phone, pin, pos }: { responsable?: string | null, cooperative: string, phone: string, pin: string, pos: string }) =>

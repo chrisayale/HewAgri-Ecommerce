@@ -1,4 +1,4 @@
-import { avancerCoop, criteresDe, debutCoop, ecrituresNumero, estQuestion, ficheProduit, ficheRecolte, filtrerRecoltes, intentionDe, listeCommandes, listeRecoltes, menu, motsUtiles, regrouperRecoltes, texteRapport, texteWhatsApp, veutAcheter, veutSemer, lieuDemande, texteMeteo } from '../helper.assistant'
+import { avancerCoop, chiffres, criteresDe, debutCoop, ecrituresNumero, estQuestion, ficheProduit, ficheRecolte, filtrerRecoltes, intentionDe, listeCommandes, listeRecoltes, menu, motsUtiles, regrouperRecoltes, texteRapport, texteWhatsApp, veutAcheter, veutSemer, lieuDemande, texteMeteo } from '../helper.assistant'
 
 const categories = [{ id: 1, nom: 'Maïs', famille: 'semence' }, { id: 2, nom: 'Haricot', famille: 'semence' }, { id: 3, nom: 'Pomme de terre', famille: 'semence' }, { id: 4, nom: 'Fongicides', famille: 'phyto' }, { id: 5, nom: 'Riz', famille: 'semence' }]
 const lire = (t: string) => criteresDe(t, categories)
@@ -108,4 +108,9 @@ describe('météo', () => {
         expect(x).toMatch(/Village, Masisi, Nord-Kivu · 1778 m/); expect(x).toMatch(/\*Aujourd'hui\* : 14 à 24 °C, sans pluie\n🌧️ \*Demain\* : 14 à 24 °C, pluie 35,5 mm\n☀️ \*Lundi 28\*/)
         expect(x).toMatch(/Fortes pluies : 36 mm\* \(demain\)/); expect(x).toMatch(/Demain de 6 h à 10 h et de 15 h à 17 h\./); expect(x).toMatch(/\/meteo\?lieu=village-12/); expect(x).not.toMatch(/Arroser/)
     })
+})
+
+describe('numéros en emoji', () => {
+    it('menu et longues listes', () => { expect(menu()).toContain('1\uFE0F\u20E3 Acheter'); expect(menu()).toContain('9\uFE0F\u20E3 Météo'); expect(menu()).not.toMatch(/\*\d\*/); expect(chiffres(12)).toBe('1\uFE0F\u20E32\uFE0F\u20E3') })
+    it('une réponse en emoji vaut le chiffre', () => { expect(intentionDe('2\uFE0F\u20E3')).toEqual({ type: 'nombre', nombre: 2 }); expect(intentionDe('1\uFE0F\u20E32\uFE0F\u20E3')).toEqual({ type: 'nombre', nombre: 12 }); expect(intentionDe('0\uFE0F\u20E3').type).toBe('menu') })
 })

@@ -89,7 +89,7 @@ async function decider(m: MessageRecu): Promise<Decision> {
         return RIEN
     }
     // « Bonjour » adressé à la personne de l'équipe qui vient d'écrire ne réveille pas l'assistant ; « menu » si.
-    if (enPause && !/^\s*(menu|0)\s*$/i.test(m.texte || '')) return RIEN
+    if (enPause && !/^(menu|0)$/.test(plat(m.texte))) return RIEN
 
     const memeJour = c.jour === aujourdhui(), n = (k: string) => (memeJour ? Number(c[k]) || 0 : 0)
     if (n('messages_jour') >= MAX_MESSAGES_JOUR) return RIEN
@@ -230,7 +230,7 @@ async function choisirRayon(etat: any): Promise<Decision> {
 }
 async function listerRecoltes(filtre: any, page: number, etat: any): Promise<Decision> {
     const groupes = regrouperRecoltes(filtrerRecoltes(await recoltes(), filtre)), vus = page * PAR_LISTE
-    if ((page - 1) * PAR_LISTE >= groupes.length) return dire(page > 1 ? "C'est tout pour cette recherche. Répondez avec un numéro de la liste, ou *0* pour le menu." : T.ferme)
+    if ((page - 1) * PAR_LISTE >= groupes.length) return dire(page > 1 ? "C'est tout pour cette recherche. Répondez avec un numéro de la liste, ou 0️⃣ pour le menu." : T.ferme)
     etat.contexte = { etape: 'recoltes', filtre, page, noms: groupes.slice(0, vus).map((g) => g.nom) }
     return dire(listeRecoltes({ groupes, page, titre: [filtre.categorie || (filtre.mots?.length ? filtre.mots.join(' ') : 'Produits agricoles'), filtre.province && PROVINCES_CULTURE[filtre.province]].filter(Boolean).join(' · ') }))
 }
@@ -303,7 +303,7 @@ async function choisirCulture(famille: string, etat: any): Promise<Decision> {
 async function lister(criteres: Criteres, page: number, etat: any, deja?: any): Promise<Decision> {
     const r = deja || await catalogue(criteres)
     const debut = (page - 1) * PAR_LISTE, rows = r.rows.slice(debut, debut + PAR_LISTE)
-    if (!rows.length) return dire(page > 1 ? "C'est tout pour cette recherche. Répondez avec un numéro de la liste, ou *0* pour le menu." : `Aucun résultat pour ${libelleCriteres(criteres, nomDe(r, criteres))}.\n\nÉlargissez la recherche, ou répondez *0* pour le menu.`)
+    if (!rows.length) return dire(page > 1 ? "C'est tout pour cette recherche. Répondez avec un numéro de la liste, ou 0️⃣ pour le menu." : `Aucun résultat pour ${libelleCriteres(criteres, nomDe(r, criteres))}.\n\nÉlargissez la recherche, ou répondez 0️⃣ pour le menu.`)
     // Les numéros continuent d'une page à l'autre : « 2 » désigne toujours la même variété.
     etat.contexte = { etape: 'liste', criteres, page, slugs: r.rows.slice(0, debut + rows.length).map((p: any) => p.slug) }
     return dire(listeProduits({ rows, total: r.rows.length, page, uneCulture: Boolean(criteres.categorie), titre: libelleCriteres(criteres, nomDe(r, criteres)), conseil: criteres.famille !== 'phyto' && !criteres.aire && r.rows.length > PAR_LISTE ? 'Écrivez votre province pour trier, par exemple _Nord-Kivu_.' : '' }))
