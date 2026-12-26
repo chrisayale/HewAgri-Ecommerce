@@ -1,4 +1,4 @@
-import { calculerCashFlowBancableMembre, calculerCashFlowBancableCooperative, calculerDSCRBancable, detteCreditsEnCdf, echeancesCreditsEnCdf } from '../helper.cashflowbancable';
+import { calculerCashFlowBancableMembre, calculerCashFlowBancableCooperative, calculerDSCRBancable, creditsEnDefaut, detteCreditsEnCdf, echeancesCreditsEnCdf } from '../helper.cashflowbancable';
 
 describe('crédits en cours répartis sur leur durée', () => {
   const gapi = { montant: 98800, currency: 'USD', periode_remboursement: 36, date_validation: '2025-05-10T03:13:00.000Z', createdAt: '2025-05-02', campagne: 'B', annee: 2025 };
@@ -28,6 +28,18 @@ describe('crédits en cours répartis sur leur durée', () => {
 
   it('sans durée, garde le crédit en une fois sur sa saison', () => {
     expect(echeancesCreditsEnCdf([{ ...gapi, periode_remboursement: null }], 2800, jour)).toEqual([expect.objectContaining({ campagne: 'B', annee: 2025, montant: 276640000 })]);
+  });
+
+  it('signale les crédits en défaut, en CDF, sans les demandes ni les crédits en cours', () => {
+    const d = creditsEnDefaut([
+      { ...gapi, status: 1, statut_remboursement: 'en_cours' },
+      { montant: 100, currency: 'USD', status: 1, statut_remboursement: 'defaut', date_validation: '2025-05-04' },
+      { montant: 31550000, currency: 'CDF', status: 1, statut_remboursement: 'defaut' },
+      { montant: 5, currency: 'CDF', status: 0, statut_remboursement: null },
+    ], 2800);
+    expect(d).toMatchObject({ nombre: 2, montant_cdf: 31830000 });
+    expect(d.credits[0]).toEqual({ montant: 100, currency: 'USD', date_validation: '2025-05-04', date_echeance: null });
+    expect(creditsEnDefaut([], 2800)).toEqual({ nombre: 0, montant_cdf: 0, credits: [] });
   });
 
   it('sans crédit, la dette est à 0', () => {

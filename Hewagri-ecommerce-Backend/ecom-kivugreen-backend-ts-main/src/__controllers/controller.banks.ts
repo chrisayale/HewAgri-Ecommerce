@@ -23,7 +23,7 @@ import { agregerSaisonsMembre, mapCreditsAnterieurs } from "../__helpers/helper.
 import { calculerCashFlowSaison } from "../__helpers/helper.cashflowsaison";
 import { Retributions } from "../__models/model.retributions";
 import { Configs } from "../__models/model.configs";
-import { calculerCashFlowBancableMembre, calculerDSCRBancable, detteCreditsEnCdf, echeancesCreditsEnCdf, montantCreditCdf } from "../__helpers/helper.cashflowbancable";
+import { calculerCashFlowBancableMembre, calculerDSCRBancable, creditsEnDefaut, detteCreditsEnCdf, echeancesCreditsEnCdf, montantCreditCdf } from "../__helpers/helper.cashflowbancable";
 import { validerDemandeBanque, suiviDemandeBanque, accesEspaceBanque, decoderCodeCarte, decisionConnexionBanque, normaliserConnexionBanque } from "../__helpers/helper.espacebanque";
 
 
@@ -431,7 +431,7 @@ export const __controllerBanks = {
                 depenses_production: depensesGlobal.map(dp => { const d = dp.toJSON() as any; return { campagne: d.campagne, annee: d.annee, poste: d.poste, montant: Number(d.montant) || 0 } }),
                 taux_change,
             }
-            const cashflow_bancable = { dette, ...calculerCashFlowBancableMembre({ ...activite, echeances_credits: echeancesCreditsEnCdf(creditsActifs, taux_change) }) }
+            const cashflow_bancable = { dette, defaut: creditsEnDefaut(creditsJson, taux_change), ...calculerCashFlowBancableMembre({ ...activite, echeances_credits: echeancesCreditsEnCdf(creditsActifs, taux_change) }) }
             // Capacité pour un nouveau crédit : on retire aussi les mensualités à venir des
             // crédits en cours (4 mois par saison), même si aucune n'est encore échue.
             const net_moyen_disponible = Math.min(

@@ -114,6 +114,26 @@ export function Alerte({ ton = "ambre", titre, children }: { ton?: "ambre" | "ro
   );
 }
 
+/** Crédits marqués « en défaut » : à voir avant toute décision. */
+export function AlerteDefaut({ defaut }: { defaut?: { nombre: number; montant_cdf: number; credits: any[] } | null }) {
+  if (!defaut?.nombre) return null;
+  return (
+    <Alerte ton="rouge" titre={`${nombre(defaut.nombre)} crédit${defaut.nombre > 1 ? "s" : ""} en défaut de remboursement`}>
+      <ul className="space-y-0.5">
+        {defaut.credits.map((c, i) => (
+          <li key={i}>
+            <b className="tabular-nums notranslate">{montant(c.montant, c.currency)}</b>
+            {c.date_validation ? <> accordé le {dateFr(c.date_validation)}</> : null}
+            {c.date_echeance ? <>, à rembourser avant le {dateFr(c.date_echeance)}</> : null}
+          </li>
+        ))}
+      </ul>
+      {defaut.nombre > 1 ? <p className="mt-1">Total : <b className="tabular-nums notranslate">{montant(defaut.montant_cdf)}</b></p> : null}
+      <p className="mt-1 text-[12px]">Montant emprunté au départ : la part déjà remboursée n&apos;est pas enregistrée. Il n&apos;est pas compté dans le cash flow ci-dessous.</p>
+    </Alerte>
+  );
+}
+
 export function Vide({ titre, texte }: { titre: string; texte?: string }) {
   return (
     <div className="flex flex-col items-center justify-center px-6 py-12 text-center">

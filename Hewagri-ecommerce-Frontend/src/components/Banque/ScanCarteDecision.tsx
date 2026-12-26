@@ -5,7 +5,7 @@ import { useReactToPrint } from "react-to-print";
 import { QrCodeIcon, XMarkIcon, PrinterIcon, ArrowPathIcon } from "@heroicons/react/24/outline";
 import { useAppDispatch, useAppSelector } from "@/lib/hook";
 import { scanCarteBanque, resetScan } from "@/lib/redux/slices/bankSlice";
-import { Carte, EnTeteCarte, Bouton, Alerte, Badge, TableauCashFlow, montant, nombre, dateFr, REMBOURSEMENT } from "./ui";
+import { Carte, EnTeteCarte, Bouton, Alerte, AlerteDefaut, Badge, TableauCashFlow, montant, nombre, dateFr, REMBOURSEMENT } from "./ui";
 
 const Stat = ({ label, valeur }: { label: string; valeur: React.ReactNode }) => (
   <div className="rounded-xl bg-slate-50 px-3 py-2">
@@ -93,6 +93,7 @@ export default function ScanCarteDecision() {
                   </div>
                   {r.dossier_credit ? <div className="rounded-xl bg-emerald-50 px-3 py-2 text-right"><p className="text-[11.5px] text-emerald-700">Score dossier</p><p className="text-[18px] font-bold text-emerald-800">{r.dossier_credit.score}/100 · {r.dossier_credit.classe}</p></div> : null}
                 </div>
+                <AlerteDefaut defaut={r.cashflow_bancable?.defaut} />
                 <div className="grid grid-cols-2 gap-2 md:grid-cols-4">
                   <Stat label="Membres actifs" valeur={`${nombre(r.membres?.membres_actifs)} (${nombre(r.membres?.pourcentage_femmes)} % femmes)`} />
                   <Stat label="Adhésions à jour" valeur={`${nombre(r.kpis?.adhesions?.membres_a_jour)} / ${nombre(r.kpis?.adhesions?.total_membres)}`} />
@@ -118,6 +119,7 @@ export default function ScanCarteDecision() {
                   </div>
                   {r.credit_en_attente ? <div className="rounded-xl bg-amber-50 px-3 py-2 text-right"><p className="text-[11.5px] text-amber-700">Demande en attente</p><p className="text-[16px] font-bold text-amber-800 notranslate">{montant(r.credit_en_attente.montant, r.credit_en_attente.currency)}</p><p className="text-[11.5px] text-amber-700">sur {r.credit_en_attente.periode_remboursement} mois</p></div> : null}
                 </div>
+                <AlerteDefaut defaut={r.cashflow_bancable?.defaut} />
                 <div className="grid grid-cols-2 gap-2 md:grid-cols-4">
                   <Stat label="Coopératives" valeur={nombre(r.cooperatives?.length)} />
                   <Stat label="Crédits antérieurs" valeur={nombre(credits.length)} />

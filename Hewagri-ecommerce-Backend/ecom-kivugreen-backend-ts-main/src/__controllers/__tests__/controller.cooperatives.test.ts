@@ -1068,6 +1068,18 @@ describe('controller.cooperatives.dashboard (mini-dashboard, réservé au super_
     (Credits as any).findAll.mockResolvedValue([]);
   });
 
+  it('signale un crédit en défaut sans le mettre dans la trésorerie', async () => {
+    (Cooperatives as any).findOne.mockResolvedValue(fakeCoop({}));
+    (Commandes as any).findAll.mockResolvedValue([]);
+    (Credits as any).findAll.mockImplementation(async ({ where }: any) => where.type_credit === 'cooperative' ? [{ toJSON: () => ({ id: 1, montant: 31550000, currency: 'CDF', status: 1, statut_remboursement: 'defaut' }) }] : []);
+    const res = mockRes();
+    await __controllerCooperatives.dashboard({ params: { idcooperative: '1' }, query: {} } as unknown as Request, res);
+    const cf = (res.json as jest.Mock).mock.calls[0][0].data.cashflow_bancable;
+    expect(cf.defaut).toMatchObject({ nombre: 1, montant_cdf: 31550000 });
+    expect(cf.total_decaissements_cdf).toBe(0);
+    (Credits as any).findAll.mockResolvedValue([]);
+  });
+
   it('compte les ventes livrées comme les ventes payées, dans les ventes et dans la trésorerie', async () => {
     const lire = async (states: number[]) => {
       (Cooperatives as any).findOne.mockResolvedValue(fakeCoop({}));

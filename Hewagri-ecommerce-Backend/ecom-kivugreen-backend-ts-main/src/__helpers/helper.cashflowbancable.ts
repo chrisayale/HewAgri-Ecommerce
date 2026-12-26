@@ -275,6 +275,28 @@ function echeancierCredit(credit: any, taux_change: number | null | undefined): 
 export const echeancesCreditsEnCdf = (credits: any[], taux_change: number | null | undefined, maintenant: Date = new Date()): LigneSaisonniere[] =>
     credits.flatMap((c) => echeancierCredit(c, taux_change)).filter((e) => !e.date || e.date <= maintenant).map((e) => e.ligne)
 
+export interface CreditsEnDefaut {
+    nombre: number
+    montant_cdf: number
+    credits: { montant: number, currency: string, date_validation: string | Date | null, date_echeance: string | Date | null }[]
+}
+
+/**
+ * Crédits validés marqués « en défaut ». Signalés à part, jamais dans le cash flow :
+ * le montant est celui emprunté, car la part déjà remboursée n'est pas enregistrée.
+ */
+export function creditsEnDefaut(credits: any[], taux_change: number | null | undefined): CreditsEnDefaut {
+    const defauts = credits.filter((c) => c.status === 1 && c.statut_remboursement === 'defaut')
+    return {
+        nombre: defauts.length,
+        montant_cdf: arrondi(defauts.reduce((s, c) => s + montantCreditCdf(c, taux_change), 0)),
+        credits: defauts.map((c) => ({
+            montant: Number(c.montant) || 0, currency: String(c.currency || 'CDF').toUpperCase(),
+            date_validation: c.date_validation ?? null, date_echeance: c.date_echeance ?? null,
+        })),
+    }
+}
+
 export interface DetteCredits {
     total_cdf: number
     echu_cdf: number
