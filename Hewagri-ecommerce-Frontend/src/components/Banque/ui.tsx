@@ -146,6 +146,24 @@ export function TableauCashFlow({ cashflow, dscr }: { cashflow: any; dscr?: { va
         ))}
       </div>
       {v != null ? <PastilleDscr valeur={v} /> : null}
+      {cashflow.dette?.total_cdf > 0 ? (
+        <div className="rounded-xl border border-slate-200 px-3 py-2.5 text-[12.5px]">
+          <p className="font-semibold text-slate-800">Crédits en cours</p>
+          <dl className="mt-1.5 grid grid-cols-2 gap-x-4 gap-y-2 sm:grid-cols-4">
+            {[
+              ["Capital emprunté", montant(cashflow.dette.total_cdf)],
+              ["Échéances passées", montant(cashflow.dette.echu_cdf)],
+              ["Échéances à venir", montant(cashflow.dette.a_venir_cdf)],
+              ["Prochaine mensualité", cashflow.dette.prochaine_echeance_cdf > 0 ? montant(cashflow.dette.prochaine_echeance_cdf) : "Aucune"],
+            ].map(([l, val]) => (
+              <div key={l}><dt className="text-[11.5px] text-slate-500">{l}</dt><dd className="font-semibold tabular-nums text-slate-900 notranslate">{val}</dd></div>
+            ))}
+          </dl>
+          <p className="mt-2 text-[11.5px] text-slate-500">
+            Estimation : capital en parts égales chaque mois, sans les intérêts{cashflow.dette.derniere_echeance ? `, jusqu'au ${dateFr(cashflow.dette.derniere_echeance)}` : ""}. Une échéance passée n'est pas forcément payée. Le tableau par saison ne compte que les échéances passées.
+          </p>
+        </div>
+      ) : null}
       {saisons.length ? (
         <div className="overflow-x-auto rounded-xl border border-slate-200">
           <table className="w-full min-w-[560px] text-[12px]">

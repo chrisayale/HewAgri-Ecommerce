@@ -171,6 +171,25 @@ describe('controller.banks.scanQr - carte agriculteur (multi-coopératives)', ()
     expect(payload.cooperatives[0].cashflow.total_credits_saison).toBe(308000);
   });
 
+  it('retire du ratio les mensualités à venir, même quand aucune n\'est encore échue', async () => {
+    (Banks.findAll as jest.Mock).mockResolvedValue([instanceOf(Banks, { id: 9, statut: 'active' })]);
+    (Cooperatives.findOne as jest.Mock).mockResolvedValue(null);
+    (Hasmembers.findOne as jest.Mock).mockResolvedValue(instanceOf(Hasmembers, { TblEcomUserId: 77, carte: 'CARTE-77' }));
+    (Users.findOne as jest.Mock).mockResolvedValue(instanceOf(Users, { id: 77 }));
+    (Hasmembers.findAll as jest.Mock).mockResolvedValue([]);
+    (Credits.findAll as jest.Mock).mockResolvedValue([
+      instanceOf(Credits, { id: 3, montant: 1000, currency: 'CDF', status: 0, periode_remboursement: 4 }),
+      instanceOf(Credits, { id: 2, montant: 12000, currency: 'CDF', status: 1, statut_remboursement: 'en_cours', periode_remboursement: 12, date_validation: new Date() }),
+    ]);
+    (Historiquesmembersstocks.findAll as jest.Mock).mockResolvedValue([instanceOf(Historiquesmembersstocks, { date_production: '2026-03-01', montant_cdf: 10000 })]);
+    (DepensesProduction.findAll as jest.Mock).mockResolvedValue([]);
+    const res = mockRes();
+    await __controllerBanks.scanQr({ params: { code: 'CARTE-77' }, query: {}, currentuser: { __id: 1 } } as unknown as Request, res);
+    const payload = (res.json as jest.Mock).mock.calls[0][0].data;
+    expect(payload.cashflow_bancable.dette).toMatchObject({ total_cdf: 12000, a_venir_cdf: 12000, prochaine_echeance_cdf: 1000 });
+    expect(payload.dscr_bancable.dscr).toBe(6); // (10000 - 4 x 1000) / 1000
+  });
+
   it('404 si le code ne correspond ni à une coopérative ni à une carte membre', async () => {
     (Banks.findAll as jest.Mock).mockResolvedValue([instanceOf(Banks, { id: 9, statut: 'active' })]);
     (Cooperatives.findOne as jest.Mock).mockResolvedValue(null);

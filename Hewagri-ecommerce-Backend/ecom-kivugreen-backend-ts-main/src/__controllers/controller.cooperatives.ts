@@ -49,7 +49,7 @@ import { agregerProduction, agregerVentes, calculerReputation } from "../__helpe
 import { calculerCashFlowCooperative } from "../__helpers/helper.cashflowengine"
 import { ventesDirectesValidees, ventesDirectesEnCdf } from "../__services/service.encaissements"
 import { repartirEncaissements, ilYADouzeMois } from "../__helpers/helper.encaissements"
-import { calculerCashFlowBancableCooperative, echeancesCreditsEnCdf } from "../__helpers/helper.cashflowbancable"
+import { calculerCashFlowBancableCooperative, detteCreditsEnCdf, echeancesCreditsEnCdf } from "../__helpers/helper.cashflowbancable"
 import { determinerStatutCarte, calculerPrixCarteDevise } from "../__helpers/helper.cartemembre"
 
 const { POS_WEB_BASE_URL } = process.env
@@ -532,14 +532,14 @@ export const __controllerCooperatives = {
             // crédit), avec décaissements détaillés par nature et marge
             // saisonnière - utilisé notamment quand ce dashboard est consulté
             // via controller.banks.ts scanQr() sur une carte coopérative.
-            const cashflow_bancable = calculerCashFlowBancableCooperative({
+            const cashflow_bancable = { dette: detteCreditsEnCdf(creditsCoopActifs, taux_change), ...calculerCashFlowBancableCooperative({
                 ventes_nettes,
                 adhesions: paiementsAdhesionJson.map((p: any) => ({ date: p.createdAt, montant: Number(p.montant) || 0 })),
                 retributions_versees: retributionsRows.map(r => { const d = r.toJSON() as any; return { date: d.createdAt, montant: Number(d.montant) || 0 } }),
                 penalites: controlesRows.map(r => { const d = r.toJSON() as any; return { date: d.createdAt, montant: Number(d.penalite_montant) || 0 } }),
                 echeances_credits: echeancesCreditsEnCdf(creditsCoopActifs, taux_change),
                 taux_change,
-            })
+            }) }
             const periodeActuelle = c.frais_adhesion_periode_actuelle
             const paiementsPeriodeActuelle = periodeActuelle ? paiementsAdhesionJson.filter(p => p.periode === periodeActuelle) : []
             const membresAJourIds = new Set(paiementsPeriodeActuelle.map(p => p.TblEcomUserId))

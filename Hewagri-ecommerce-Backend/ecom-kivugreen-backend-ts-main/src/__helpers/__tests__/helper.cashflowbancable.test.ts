@@ -1,4 +1,39 @@
-import { calculerCashFlowBancableMembre, calculerCashFlowBancableCooperative, calculerDSCRBancable } from '../helper.cashflowbancable';
+import { calculerCashFlowBancableMembre, calculerCashFlowBancableCooperative, calculerDSCRBancable, detteCreditsEnCdf, echeancesCreditsEnCdf } from '../helper.cashflowbancable';
+
+describe('crédits en cours répartis sur leur durée', () => {
+  const gapi = { montant: 98800, currency: 'USD', periode_remboursement: 36, date_validation: '2025-05-10T03:13:00.000Z', createdAt: '2025-05-02', campagne: 'B', annee: 2025 };
+  const jour = new Date('2026-12-26T12:00:00Z');
+  const total = (l: { montant: number }[]) => l.reduce((s, x) => s + x.montant, 0);
+
+  it('ne met dans la trésorerie que les mensualités passées, et garde le reste visible', () => {
+    const lignes = echeancesCreditsEnCdf([gapi], 2800, jour);
+    const dette = detteCreditsEnCdf([gapi], 2800, jour);
+    expect(lignes).toHaveLength(19); // du 10 juin 2025 au 10 décembre 2026
+    expect(dette.total_cdf).toBe(276640000);
+    expect(dette.echu_cdf).toBeCloseTo(total(lignes), 1);
+    expect(dette.echu_cdf + dette.a_venir_cdf).toBeCloseTo(276640000, 1);
+    expect(dette.derniere_echeance?.toISOString().slice(0, 10)).toBe('2028-05-10');
+  });
+
+  it('arrivé à terme, compte exactement le capital', () => {
+    const fin = new Date('2030-01-01');
+    expect(total(echeancesCreditsEnCdf([gapi], 2800, fin))).toBeCloseTo(276640000, 1);
+    expect(detteCreditsEnCdf([gapi], 2800, fin)).toMatchObject({ a_venir_cdf: 0, prochaine_echeance_cdf: 0 });
+  });
+
+  it('gère la fin de mois : validé le 31 janvier, dû le 28 février', () => {
+    const [l] = echeancesCreditsEnCdf([{ montant: 100, currency: 'CDF', periode_remboursement: 2, date_validation: '2026-01-31T10:00:00Z' }], 2800, jour);
+    expect((l.date as Date).toISOString().slice(0, 10)).toBe('2026-02-28');
+  });
+
+  it('sans durée, garde le crédit en une fois sur sa saison', () => {
+    expect(echeancesCreditsEnCdf([{ ...gapi, periode_remboursement: null }], 2800, jour)).toEqual([expect.objectContaining({ campagne: 'B', annee: 2025, montant: 276640000 })]);
+  });
+
+  it('sans crédit, la dette est à 0', () => {
+    expect(detteCreditsEnCdf([], 2800, jour)).toEqual({ total_cdf: 0, echu_cdf: 0, a_venir_cdf: 0, prochaine_echeance_cdf: 0, derniere_echeance: null });
+  });
+});
 
 describe('calculerCashFlowBancableMembre - fiabilité (aucun double comptage revenus/rétributions)', () => {
   it("n'accepte PAS les rétributions comme paramètre : seuls les revenus nets des livraisons comptent en encaissement", () => {

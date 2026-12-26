@@ -239,6 +239,63 @@ const TAUX_PAR_DEFAUT = 2800
 export const montantCreditCdf = (credit: { montant?: any, currency?: any }, taux_change: number | null | undefined): number =>
     enCdf(credit.montant, credit.currency, Number(taux_change) > 0 ? Number(taux_change) : TAUX_PAR_DEFAUT)
 
-/** Crédits actifs prêts pour un calcul de cash flow, convertis en CDF. */
-export const echeancesCreditsEnCdf = (credits: any[], taux_change: number | null | undefined): LigneSaisonniere[] =>
-    credits.map((c) => ({ campagne: c.campagne, annee: c.annee, date: c.createdAt, montant: montantCreditCdf(c, taux_change) }))
+/** Même jour, `mois` mois plus tard (dernier jour du mois si ce jour n'existe pas). */
+function moisApres(depart: Date, mois: number): Date {
+    const d = new Date(depart)
+    d.setUTCDate(1)
+    d.setUTCMonth(d.getUTCMonth() + mois)
+    const dernierJour = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0)).getUTCDate()
+    d.setUTCDate(Math.min(depart.getUTCDate(), dernierJour))
+    return d
+}
+
+/**
+ * Échéancier estimé, en CDF : le capital en parts égales, une par mois, à partir
+ * du mois qui suit la validation. Aucun échéancier ni remboursement partiel n'est
+ * enregistré, et les intérêts ne sont pas connus. Sans durée ou sans date, le
+ * crédit reste en une seule fois sur sa saison.
+ */
+function echeancierCredit(credit: any, taux_change: number | null | undefined): { date: Date | null, ligne: LigneSaisonniere }[] {
+    const montant = montantCreditCdf(credit, taux_change)
+    const mois = Math.floor(Number(credit.periode_remboursement) || 0)
+    const source = credit.date_validation || credit.createdAt
+    const depart = source ? new Date(source) : null
+    if (mois <= 0 || !depart || Number.isNaN(depart.getTime())) {
+        return [{ date: null, ligne: { campagne: credit.campagne, annee: credit.annee, date: credit.createdAt, montant } }]
+    }
+    const part = arrondi(montant / mois)
+    return Array.from({ length: mois }, (_, i) => {
+        const date = moisApres(depart, i + 1)
+        const saison = determinerSaison(date)
+        return { date, ligne: { campagne: saison.code, annee: saison.annee, date, montant: i === mois - 1 ? arrondi(montant - part * (mois - 1)) : part } }
+    })
+}
+
+/** Échéances des crédits actifs déjà arrivées à terme : elles se comparent aux encaissements déjà reçus. */
+export const echeancesCreditsEnCdf = (credits: any[], taux_change: number | null | undefined, maintenant: Date = new Date()): LigneSaisonniere[] =>
+    credits.flatMap((c) => echeancierCredit(c, taux_change)).filter((e) => !e.date || e.date <= maintenant).map((e) => e.ligne)
+
+export interface DetteCredits {
+    total_cdf: number
+    echu_cdf: number
+    a_venir_cdf: number
+    prochaine_echeance_cdf: number
+    derniere_echeance: Date | null
+}
+
+/** Dette complète des crédits actifs : la part à venir n'est pas dans le cash flow, elle doit rester visible. */
+export function detteCreditsEnCdf(credits: any[], taux_change: number | null | undefined, maintenant: Date = new Date()): DetteCredits {
+    const plans = credits.map((c) => echeancierCredit(c, taux_change))
+    const aVenir = plans.map((p) => p.filter((e) => e.date && e.date > maintenant))
+    const somme = (l: { ligne: LigneSaisonniere }[]) => arrondi(l.reduce((s, e) => s + e.ligne.montant, 0))
+    const total_cdf = somme(plans.flat())
+    const a_venir_cdf = somme(aVenir.flat())
+    const dates = plans.flat().flatMap((e) => (e.date ? [e.date.getTime()] : []))
+    return {
+        total_cdf,
+        echu_cdf: arrondi(total_cdf - a_venir_cdf),
+        a_venir_cdf,
+        prochaine_echeance_cdf: somme(aVenir.flatMap((p) => p.slice(0, 1))),
+        derniere_echeance: dates.length ? new Date(Math.max(...dates)) : null,
+    }
+}

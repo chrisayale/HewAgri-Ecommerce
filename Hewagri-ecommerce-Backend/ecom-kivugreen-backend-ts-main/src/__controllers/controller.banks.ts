@@ -23,7 +23,7 @@ import { agregerSaisonsMembre, mapCreditsAnterieurs } from "../__helpers/helper.
 import { calculerCashFlowSaison } from "../__helpers/helper.cashflowsaison";
 import { Retributions } from "../__models/model.retributions";
 import { Configs } from "../__models/model.configs";
-import { calculerCashFlowBancableMembre, calculerDSCRBancable, echeancesCreditsEnCdf, montantCreditCdf } from "../__helpers/helper.cashflowbancable";
+import { calculerCashFlowBancableMembre, calculerDSCRBancable, detteCreditsEnCdf, echeancesCreditsEnCdf, montantCreditCdf } from "../__helpers/helper.cashflowbancable";
 import { validerDemandeBanque, suiviDemandeBanque, accesEspaceBanque, decoderCodeCarte, decisionConnexionBanque, normaliserConnexionBanque } from "../__helpers/helper.espacebanque";
 
 
@@ -425,18 +425,25 @@ export const __controllerBanks = {
             // production détaillées PAR POSTE + échéances des crédits actifs.
             const creditsJson = creditsRows.map(c => c.toJSON() as any)
             const creditsActifs = creditsJson.filter((c: any) => c.status === 1 && c.statut_remboursement === 'en_cours')
-            const cashflow_bancable = calculerCashFlowBancableMembre({
+            const dette = detteCreditsEnCdf(creditsActifs, taux_change)
+            const activite = {
                 revenus_approvisionnement: livraisonsGlobal.map(l => { const d = l.toJSON() as any; return { date: d.date_production, montant: (Number(d.montant_cdf) || 0) - (Number(d.montant_commission_kivugreen) || 0) - (Number(d.montant_commission_cooperative) || 0) } }),
                 depenses_production: depensesGlobal.map(dp => { const d = dp.toJSON() as any; return { campagne: d.campagne, annee: d.annee, poste: d.poste, montant: Number(d.montant) || 0 } }),
-                echeances_credits: echeancesCreditsEnCdf(creditsActifs, taux_change),
                 taux_change,
-            })
+            }
+            const cashflow_bancable = { dette, ...calculerCashFlowBancableMembre({ ...activite, echeances_credits: echeancesCreditsEnCdf(creditsActifs, taux_change) }) }
+            // Capacité pour un nouveau crédit : on retire aussi les mensualités à venir des
+            // crédits en cours (4 mois par saison), même si aucune n'est encore échue.
+            const net_moyen_disponible = Math.min(
+                cashflow_bancable.cash_flow_net_moyen_par_saison_cdf,
+                calculerCashFlowBancableMembre({ ...activite, echeances_credits: [] }).cash_flow_net_moyen_par_saison_cdf - dette.prochaine_echeance_cdf * 4,
+            )
             // DSCR bancable calculé sur la demande de crédit EN ATTENTE la plus
             // récente (celle que la banque est probablement en train
             // d'examiner) - absent s'il n'y a aucune demande en attente.
             const creditEnAttente = creditsJson.find((c: any) => c.status === 0) || null
             const dscr_bancable = creditEnAttente ? calculerDSCRBancable({
-                cash_flow_net_moyen_par_saison: cashflow_bancable.cash_flow_net_moyen_par_saison_cdf,
+                cash_flow_net_moyen_par_saison: net_moyen_disponible,
                 montant_credit_demande: montantCreditCdf(creditEnAttente, taux_change),
                 periode_remboursement_mois: creditEnAttente.periode_remboursement,
             }) : null
