@@ -13,9 +13,7 @@ export const PAR_LISTE = 5
 export const MAX_MESSAGES_JOUR = 200
 export const MAX_PHOTOS_JOUR = 5
 export const MAX_QUESTIONS_JOUR = 15
-/** Durée du silence quand une personne de l'équipe a pris la conversation. */
-export const PAUSE_HUMAIN_MS = 12 * 3600 * 1000
-/** Après un message écrit par l'équipe depuis le téléphone : le temps d'une discussion. */
+/** Silence après un message de l'équipe ou une demande de conseiller ; écourté si l'équipe ne répond pas (DELAI_EQUIPE_MS). */
 export const PAUSE_EQUIPE_MS = 2 * 3600 * 1000
 /** Un choix de météo (lieu, culture) reste valable une demi-heure. */
 export const ATTENTE_LIEU_MS = 30 * 60 * 1000
@@ -70,11 +68,11 @@ export function attendReponse(genre: string, texte = ''): boolean {
     if (['politesse', 'stop', 'audio', 'sans_audio'].includes(intentionDe(texte).type)) return false
     return !plat(texte).split(' ').every((m) => !m || MOTS_POLIS.has(m)) // un emoji seul ne laisse aucun mot
 }
-/** Jour et nuit : la personne attend depuis trop longtemps, dix minutes, ou toute la pause si elle a demandé un conseiller. */
-export function aRattraper(c: { muet?: any, pause_jusqua?: any, attend_humain_depuis?: any, contexte?: any }, maintenant: Date): boolean {
+/** Jour et nuit : la personne attend une réponse de l'équipe, ou un conseiller, depuis dix minutes. */
+export function aRattraper(c: { muet?: any, pause_jusqua?: any, contexte?: any }, maintenant: Date): boolean {
     const attente = Number(c.contexte?.attente)
     if (c.muet || !c.pause_jusqua || !attente) return false
-    const retard = maintenant.getTime() - (c.attend_humain_depuis ? new Date(c.pause_jusqua).getTime() : attente + DELAI_EQUIPE_MS)
+    const retard = maintenant.getTime() - attente - DELAI_EQUIPE_MS
     return retard >= 0 && retard < RATTRAPAGE_MAX_MS
 }
 

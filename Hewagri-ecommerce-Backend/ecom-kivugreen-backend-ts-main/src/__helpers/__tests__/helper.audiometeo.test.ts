@@ -15,9 +15,6 @@ describe('rattrapage après une pause sans réponse', () => {
         expect([9, 10, 11, 12 * 60, 25 * 60].map((min) => aRattraper({ pause_jusqua: il(-1), contexte: ecrit(min) }, t))).toEqual([false, true, true, true, false])
         expect([aRattraper({ pause_jusqua: null, contexte }, t), aRattraper({ pause_jusqua: il(-1), contexte: {} }, t), aRattraper({ muet: 1, pause_jusqua: il(-1), contexte }, t)]).toEqual(Array(3).fill(false))
     })
-    it('conseiller demandé : toute la pause', () => {
-        expect([-1, 0.1, 23, 25].map((h) => aRattraper({ attend_humain_depuis: il(12), pause_jusqua: il(h), contexte }, t))).toEqual([false, true, true, false])
-    })
     it('à toute heure, tous les jours', () => {
         const a = Array.from({ length: 7 * 24 }, (_, h) => new Date(Date.UTC(2026, 11, 21, h)))
         expect(a.every((x) => aRattraper({ pause_jusqua: new Date(x.getTime() + 3600000), contexte: { attente: x.getTime() - 11 * 60000 } }, x))).toBe(true)

@@ -23,7 +23,7 @@ import { lireObjetJSON } from '../__helpers/helper.annonces'
 import { limitesIA } from '../__helpers/helper.hewagriai'
 import {
     DUREE_INSCRIPTION_MS, FicheCoop, Geographie, Recolte, avancerCoop, debutCoop, ficheRecolte, filtrerRecoltes, listeRecoltes, motsUtiles, numeroCongolais, plat, rappelCoop, regrouperRecoltes, veutAcheter, veutSemer,
-    CONSIGNE_ASSISTANT, Criteres, MAX_MESSAGES_JOUR, MAX_PHOTOS_JOUR, MAX_QUESTIONS_JOUR, PAR_LISTE, PAUSE_EQUIPE_MS, PAUSE_HUMAIN_MS, ATTENTE_LIEU_MS, meteoPendantPause, menuDAccueil, aRattraper, attendReponse, RATTRAPAGE_MAX_MS, T, criteresDe, ecrituresNumero, estQuestion, estVille, ficheProduit,
+    CONSIGNE_ASSISTANT, Criteres, MAX_MESSAGES_JOUR, MAX_PHOTOS_JOUR, MAX_QUESTIONS_JOUR, PAR_LISTE, PAUSE_EQUIPE_MS, ATTENTE_LIEU_MS, meteoPendantPause, menuDAccueil, aRattraper, attendReponse, RATTRAPAGE_MAX_MS, T, criteresDe, ecrituresNumero, estQuestion, estVille, ficheProduit,
     TM, cultureDite, lieuDemande, legendeCulture, legendeGuide, legendeMeteo, MAX_VARIETES, texteCulture, texteGuide, texteMeteo,
     intentionDe, libelleCriteres, listeCommandes, listeProduits, menu, texteAssistant, texteRapport, texteWhatsApp,
 } from '../__helpers/helper.assistant'
@@ -178,7 +178,7 @@ async function repondre(m: MessageRecu, i: ReturnType<typeof intentionDe>, conte
     if (m.genre === 'autre') return dire(T.autre)
 
     const accueil = () => { etat.contexte = { etape: 'menu' }; return dire(menu(etat.nom)) }
-    const humain = () => { etat.contexte = { attente: Date.now() }; etat.attend_humain_depuis = new Date(); etat.pause_jusqua = new Date(Date.now() + PAUSE_HUMAIN_MS); etat.demande = null; return dire(T.humain) }
+    const humain = () => { etat.contexte = { attente: Date.now() }; etat.attend_humain_depuis = new Date(); etat.pause_jusqua = new Date(Date.now() + PAUSE_EQUIPE_MS); etat.demande = null; return dire(T.humain) }
     const photo = async () => { if (!(await iaDisponible())) return dire(T.iaFermee); etat.contexte = { etape: 'photo' }; return dire(T.photo) }
     const commandes = async (reference?: string) => dire(listeCommandes(await commandesDuNumero(ecrituresNumero(m.telephone), reference), reference))
 
