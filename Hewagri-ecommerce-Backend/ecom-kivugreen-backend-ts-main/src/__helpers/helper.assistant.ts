@@ -15,6 +15,10 @@ export const MAX_PHOTOS_JOUR = 5
 export const MAX_QUESTIONS_JOUR = 15
 /** Durée du silence quand une personne de l'équipe a pris la conversation. */
 export const PAUSE_HUMAIN_MS = 12 * 3600 * 1000
+/** Après un message écrit par l'équipe depuis le téléphone : le temps d'une discussion. */
+export const PAUSE_EQUIPE_MS = 2 * 3600 * 1000
+/** Un choix de météo (lieu, culture) reste valable une demi-heure. */
+export const ATTENTE_LIEU_MS = 30 * 60 * 1000
 
 /** Numéro d'un choix en emoji : 1 → 1️⃣, 12 → 1️⃣2️⃣. */
 export const chiffres = (n: number) => String(n).replace(/\d/g, '$&\uFE0F\u20E3')
@@ -193,6 +197,24 @@ const MOTS_METEO = new Set(('meteo pluie pluies pleuvoir pleuvra temps fait fera
 /** Ce qui reste du message une fois les mots de la météo retirés : le lieu, avec sa virgule et ses traits d'union. */
 export const lieuDemande = (message: string) => message.slice(0, 160).replace(/[’']/g, ' ').split(',').map((partie) => partie.split(/\s+/).map((m) => m.replace(/^[^\p{L}]+|[^\p{L}]+$/gu, ''))
     .filter((m) => m && !plat(m).split(' ').every((x) => VIDES.has(x) || MOTS_METEO.has(x))).join(' ')).filter(Boolean).slice(0, 2).join(', ').slice(0, 80)
+
+/**
+ * Pendant une pause, l'équipe parle avec la personne : seule la météo clairement demandée reçoit une
+ * réponse, puis la suite de cet échange (numéro, lieu, culture). « La météo est mauvaise » s'adresse à l'équipe.
+ */
+export function meteoPendantPause(m: { genre: string, texte?: string }, contexte: any, maintenant = Date.now()): boolean {
+    if (m.genre === 'position') return true
+    if (m.genre !== 'texte' || !m.texte) return false
+    const t = plat(m.texte), n = t.split(' ').length
+    if (n <= 8 && /^((quelle est|donnez? moi|donnez?|je veux|je voudrais) )?(la )?(meteo|hali ya hewa)\b(?! (est|etait|a|n|va|sera|s)\b)/.test(t)) return true
+    if (!/^meteo/.test(contexte?.etape || '') || maintenant - contexte.quand > ATTENTE_LIEU_MS) return false
+    const { type } = intentionDe(m.texte)
+    if (type === 'nombre') return true
+    if (type === 'suite') return Boolean(contexte.culture) && contexte.etape === 'meteo_culture'
+    if (type !== 'autre' || n > 5 || estQuestion(m.texte) || veutSemer(m.texte) || veutAcheter(m.texte)) return false
+    const { culture, reste } = cultureDite(lieuDemande(m.texte))
+    return contexte.etape === 'meteo' ? Boolean(reste) : Boolean(culture && !reste)
+}
 
 /** Sépare la culture du lieu : « maïs Goma » → maïs, Goma. */
 export function cultureDite(q: string): { culture: string | null, reste: string } {

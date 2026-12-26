@@ -23,7 +23,7 @@ import { lireObjetJSON } from '../__helpers/helper.annonces'
 import { limitesIA } from '../__helpers/helper.hewagriai'
 import {
     DUREE_INSCRIPTION_MS, FicheCoop, Geographie, Recolte, avancerCoop, debutCoop, ficheRecolte, filtrerRecoltes, listeRecoltes, motsUtiles, numeroCongolais, plat, rappelCoop, regrouperRecoltes, veutAcheter, veutSemer,
-    CONSIGNE_ASSISTANT, Criteres, MAX_MESSAGES_JOUR, MAX_PHOTOS_JOUR, MAX_QUESTIONS_JOUR, PAR_LISTE, PAUSE_HUMAIN_MS, T, criteresDe, ecrituresNumero, estQuestion, estVille, ficheProduit,
+    CONSIGNE_ASSISTANT, Criteres, MAX_MESSAGES_JOUR, MAX_PHOTOS_JOUR, MAX_QUESTIONS_JOUR, PAR_LISTE, PAUSE_EQUIPE_MS, PAUSE_HUMAIN_MS, ATTENTE_LIEU_MS, meteoPendantPause, T, criteresDe, ecrituresNumero, estQuestion, estVille, ficheProduit,
     TM, cultureDite, lieuDemande, legendeCulture, legendeGuide, legendeMeteo, MAX_VARIETES, texteCulture, texteGuide, texteMeteo,
     intentionDe, libelleCriteres, listeCommandes, listeProduits, menu, texteAssistant, texteRapport, texteWhatsApp,
 } from '../__helpers/helper.assistant'
@@ -88,26 +88,29 @@ async function decider(m: MessageRecu): Promise<Decision> {
     const c: any = ligne.toJSON()
 
     // L'équipe a répondu depuis le téléphone : l'assistant lui laisse la conversation.
-    if (m.de_nous) { await ligne.update({ pause_jusqua: new Date(Date.now() + PAUSE_HUMAIN_MS), attend_humain_depuis: null, demande: null }); return RIEN }
+    // Un choix de météo en attente est oublié : le « 2 » qui suit répond à l'équipe.
+    const contexte = lireObjetJSON(c.contexte)
+    if (m.de_nous) { await ligne.update({ pause_jusqua: new Date(Date.now() + PAUSE_EQUIPE_MS), attend_humain_depuis: null, demande: null, ...(/^meteo/.test(contexte.etape || '') ? { contexte: contexte.sans_audio ? { sans_audio: true } : {} } : {}) }); return RIEN }
 
     const i = m.genre === 'texte' ? intentionDe(m.texte || '') : { type: 'autre' as const }
     const enPause = c.muet || (c.pause_jusqua && new Date(c.pause_jusqua) > new Date())
-    if (enPause && i.type !== 'menu') {
+    const inscription = contexte.etape === 'coop' && Date.now() - (contexte.fiche?.debut || 0) <= DUREE_INSCRIPTION_MS
+    const meteoSeule = Boolean(enPause && !c.muet && !inscription && meteoPendantPause(m, contexte)) && !(contexte.etape === 'meteo' && i.type === 'autre' && m.genre === 'texte' && (await citeProduit(m.texte!)))
+    if (enPause && !meteoSeule && i.type !== 'menu') {
         // La demande destinée à l'équipe s'affiche dans l'administration.
         if (c.attend_humain_depuis && !m.photo) await ligne.update({ demande: [c.demande, m.genre === 'texte' ? m.texte : `[${m.genre === 'photo' ? 'photo' : m.genre === 'position' ? 'position' : 'pièce jointe'}]`].filter(Boolean).join(' / ').slice(-500) })
         return RIEN
     }
     // « Bonjour » adressé à la personne de l'équipe qui vient d'écrire ne réveille pas l'assistant ; « menu » si.
-    if (enPause && !/^(menu|0)$/.test(plat(m.texte))) return RIEN
+    if (enPause && !meteoSeule && !/^(menu|0)$/.test(plat(m.texte))) return RIEN
 
     const memeJour = c.jour === aujourdhui(), n = (k: string) => (memeJour ? Number(c[k]) || 0 : 0)
     if (n('messages_jour') >= MAX_MESSAGES_JOUR) return RIEN
     const etat: any = {
         jour: aujourdhui(), messages_jour: n('messages_jour') + (m.photo ? 0 : 1), photos_jour: n('photos_jour'), questions_jour: n('questions_jour'), nom: m.nom || c.nom,
-        ...(enPause ? { muet: false, pause_jusqua: null, attend_humain_depuis: null, demande: null } : {}),
+        ...(enPause && !meteoSeule ? { muet: false, pause_jusqua: null, attend_humain_depuis: null, demande: null } : {}),
     }
     let r: Decision
-    const contexte = lireObjetJSON(c.contexte)
     m.accepte_audio = m.accepte_audio && !contexte.sans_audio
     try { r = await repondre(m, i, contexte, etat, c) } catch (e: any) { log('Assistant WhatsApp :', e?.message); r = dire(T.panne) }
     // « stop audio » reste vrai quand la conversation change de sujet.
@@ -197,7 +200,7 @@ async function repondre(m: MessageRecu, i: ReturnType<typeof intentionDe>, conte
 
 /* --------------------------------- Météo --------------------------------- */
 
-const ATTENTE_LIEU_MS = 30 * 60 * 1000, MAX_LIEUX_PROPOSES = 6
+const MAX_LIEUX_PROPOSES = 6
 const compteDe = async (telephone: string): Promise<number> => ((await Users.findOne({ where: { phone: { [Op.in]: ecrituresNumero(telephone) } } as any, attributes: ['id'], raw: true })) as any)?.id || 0
 /** « riz » n'est pas un village, même si « Kabirizi » le contient. */
 async function citeProduit(message: string): Promise<boolean> {

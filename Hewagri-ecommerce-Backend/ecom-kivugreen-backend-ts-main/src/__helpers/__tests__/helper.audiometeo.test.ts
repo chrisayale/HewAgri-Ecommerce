@@ -1,5 +1,5 @@
 import { aLireHaut, nomDit, texteAudio } from '../helper.audiometeo'
-import { intentionDe } from '../helper.assistant'
+import { intentionDe, meteoPendantPause } from '../helper.assistant'
 
 const jour = (date: string, ciel: any, max = 22) => ({ date, max, min: 16, pluie: 3, vent: 10, hr_jour: 80, ciel, complet: true, et0: 4 })
 const jours = [jour('2026-12-26', 'averses'), jour('2026-12-27', 'pluie', 23), jour('2026-12-28', 'averses'), jour('2026-12-29', 'averses'), jour('2026-12-30', 'couvert')]
@@ -8,6 +8,24 @@ const conseils: any[] = [
     { cle: 'semis', titre: 'Semer', avis: 'prudence', resume: 'Seulement 12 mm.' }, { cle: 'sechage', titre: 'Sécher', avis: 'defavorable', resume: 'x' }, { cle: 'maladies', titre: 'M', avis: 'favorable', resume: 'x' },
 ]
 const bulletin = { date: '2026-12-26', jours, alertes: [], conseils } as any
+
+describe('pause : l’équipe parle, la météo répond quand même', () => {
+    const dit = (texte: string, contexte: any = {}) => meteoPendantPause({ genre: 'texte', texte }, contexte, 1000)
+    it('demande claire ou position', () => {
+        expect(['météo Goma', 'Météo', 'Donnez-moi la météo de Masisi', 'hali ya hewa Goma', 'météo maïs Beni'].map((x) => dit(x))).toEqual([true, true, true, true, true])
+        expect(meteoPendantPause({ genre: 'position' }, {})).toBe(true)
+    })
+    it("tout le reste va à l'équipe", () => {
+        expect(['La météo est mauvaise', 'On vient demain si la météo le permet', '2', 'Goma', 'bonjour', 'suite', 'oui', 'je veux acheter du maïs', 'la météo était bonne hier'].map((x) => dit(x))).toEqual(Array(9).fill(false))
+        expect(meteoPendantPause({ genre: 'photo' }, { etape: 'meteo', quand: 900 }, 1000)).toBe(false)
+    })
+    it('suite de cet échange, une demi-heure', () => {
+        const lieu = { etape: 'meteo', quand: 900 }, culture = { etape: 'meteo_culture', quand: 900, culture: 'mais' }
+        expect([dit('2', lieu), dit('Kibumba', lieu), dit('2', culture), dit('haricot', culture), dit('suite', culture)]).toEqual([true, true, true, true, true])
+        expect([dit('merci', lieu), dit('je serai là à 15 h avec les sacs', lieu), dit('à demain', culture), dit('suite', { ...culture, culture: undefined })]).toEqual([false, false, false, false])
+        expect(meteoPendantPause({ genre: 'texte', texte: '2' }, lieu, 900 + 31 * 60000)).toBe(false)
+    })
+})
 
 describe('vocal météo', () => {
     it('noms de lieux écrits comme ils se disent', () => {
